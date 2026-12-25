@@ -1,0 +1,259 @@
+import { useId, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
+import { days, money, ranges, replay, series, type Period, type Rule, type Strategy } from "../lib/demo";
+
+export function Sparkline({ value, seed }: { value: number; seed: number }) {
+  const pts = series(value, "30D", seed, 46);
+  const min = Math.min(...pts),
+    max = Math.max(...pts);
+  return (
+    <svg viewBox="0 0 100 32" className="sparkline" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={value >= 0 ? "var(--green)" : "var(--red)"}
+        strokeWidth="1.65"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        points={pts
+          .map(
+            (v, i) =>
+              ((i * 98) / 45 + 1).toFixed(2) +
+              "," +
+              (28 - ((v - min) / (max - min || 1)) * 24).toFixed(2),
+          )
+          .join(" ")}
+      />
+    </svg>
+  );
+}
+
+function stamp(fraction: number, period: Period, asOf: number) {
+  const d = new Date(asOf - (1 - fraction) * days[period] * 86400000);
+  return d.toLocaleString(
+    "en-US",
+    period === "1D"
+      ? { hour: "numeric", minute: "2-digit", timeZone: "Asia/Hong_Kong" }
+      : { month: "short", day: "numeric", timeZone: "Asia/Hong_Kong" },
+  );
+}
+
+export function Plot({
+  points,
+  period,
+  asOf,
+  compact = false,
+}: {
+  points: number[];
+  period: Period;
+  asOf: number;
+  compact?: boolean;
+}) {
+  const uid = useId().replaceAll(":", "");
+  const [cursor, setCursor] = useState<number | null>(null);
+  const lo = Math.min(...points),
+    hi = Math.max(...points);
+  const step = Math.max(0.01, (hi - lo) / 4);
+  const power = 10 ** Math.floor(Math.log10(step));
+  const tick =
+    ([1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10].find((x) => x * power >= step) ?? 10) * power;
+  const bottom = Math.floor(lo / tick) * tick;
+  const rows = Math.max(1, Math.ceil((hi - bottom) / tick));
+  const top = bottom + tick * rows;
+  const x = (i: number) => (100 * i) / (points.length - 1),
+    y = (v: number) => (100 * (top - v)) / (top - bottom);
+  const path = points.map((v, i) => (i ? "L" : "M") + x(i).toFixed(3) + " " + y(v).toFixed(3)).join(" ");
+  const selected = cursor == null ? null : Math.min(cursor, points.length - 1);
+  const color = points.at(-1)! < points[0] ? "#dc625b" : "#f56535";
+  const label = (i: number) => stamp(i / (points.length - 1), period, asOf);
+  const fmt = (v: number) =>
+    Math.abs(v) >= 10000
+      ? (v < 0 ? "−" : "") + "$" + Number((Math.abs(v) / 1000).toFixed(1)) + "k"
+      : (v < 0 ? "−" : "") +
+        "$" +
+        Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: tick < 1 ? 2 : tick % 1 ? 1 : 0 });
+  return (
+    <div className={"plot " + (compact ? "compact" : "")}>
+      <div
+        className="graph"
+        tabIndex={0}
+        role="slider"
+        aria-label="Simulated P&L history"
+        aria-valuemin={0}
+        aria-valuemax={points.length - 1}
+        aria-valuenow={selected ?? points.length - 1}
+        aria-valuetext={
+          label(selected ?? points.length - 1) + " " + money(points[selected ?? points.length - 1])
+        }
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setCursor(null);
+          if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+            e.preventDefault();
+            setCursor(
+              Math.min(
+                points.length - 1,
+                Math.max(0, (selected ?? points.length - 1) + (e.key === "ArrowLeft" ? -1 : 1)),
+              ),
+            );
+          }
+        }}
+        onPointerMove={(e) => {
+          const b = e.currentTarget.getBoundingClientRect();
+          setCursor(
+            Math.round(Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)) * (points.length - 1)),
+          );
+        }}
+        onPointerLeave={() => setCursor(null)}
+        onBlur={() => setCursor(null)}
+      >
+        {Array.from({ length: rows + 1 }, (_, i) => (
+          <div key={i} className="gridline" style={{ top: (100 * i) / rows + "%" }}>
+            <span>{fmt(top - i * tick)}</span>
+          </div>
+        ))}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id={uid} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={color} stopOpacity=".21" />
+              <stop offset="1" stopColor={color} stopOpacity=".006" />
+            </linearGradient>
+          </defs>
+          <path d={path + " L100 100H0Z"} fill={"url(#" + uid + ")"} />
+          <path
+            d={path}
+            fill="none"
+            stroke={color}
+            strokeWidth={compact ? 1.8 : 2.25}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <i
+          className="end-point"
+          style={{
+            top: y(points[selected ?? points.length - 1]) + "%",
+            left: x(selected ?? points.length - 1) + "%",
+            background: color,
+          }}
+        />
+        {selected !== null && (
+          <div className="cross" style={{ left: x(selected) + "%" }}>
+            <div className={x(selected) > 55 ? "to-left" : ""}>
+              {label(selected)}
+              <strong>{money(points[selected])}</strong>
+            </div>
+          </div>
+        )}
+        <div className="dates">
+          {Array.from({ length: 6 }, (_, i) => (
+            <span key={i}>{stamp(i / 5, period, asOf)}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Performance({
+  strategies,
+  asOf,
+  seed = 0,
+}: {
+  strategies: Strategy[];
+  asOf: number;
+  seed?: number;
+}) {
+  const [range, choose] = useState<Period>("30D");
+  const [hidden, hide] = useState(false);
+  const sum = (key: "pnl" | "realized" | "costs") => strategies.reduce((a, s) => a + (s[key] ?? 0), 0);
+  const net = sum("pnl"),
+    costs = sum("costs"),
+    realized = sum("realized");
+  const points = series(net, range, seed);
+  const diff = net - points[0];
+  const Icon = diff >= 0 ? ArrowUpRight : ArrowDownRight;
+  const value = (v: number) => (hidden ? "••••••" : money(v));
+  if (strategies.every((s) => s.pnl === null))
+    return (
+      <section className="card empty">
+        <strong>No fills yet</strong>
+        <p>Simulated P&L will appear here after the first fill. Backtest results are separate.</p>
+      </section>
+    );
+  return (
+    <section className="card performance">
+      <div className="chart-top">
+        <div>
+          <div className="pnl-label">
+            Total P&L{" "}
+            <button
+              className="icon-btn"
+              aria-label={hidden ? "Show amounts" : "Hide amounts"}
+              onClick={() => hide(!hidden)}
+            >
+              {hidden ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+          <div className="figure">{value(net)}</div>
+          <div className="change">
+            <span className={diff < 0 ? "neg" : "pos"}>
+              <Icon size={16} />
+              {hidden ? "••••" : money(Math.abs(diff))}
+            </span>{" "}
+            {range === "All"
+              ? "all time"
+              : range === "1D"
+                ? "past 24 hours"
+                : "past " + days[range] + " days"}
+          </div>
+        </div>
+        <div className="seg" aria-label="Chart period">
+          {ranges.map((r) => (
+            <button key={r} aria-pressed={range === r} onClick={() => choose(r)}>
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+      {hidden ? (
+        <div className="plot empty">Amounts hidden</div>
+      ) : (
+        <Plot key={range} points={points} period={range} asOf={asOf} />
+      )}
+      <div className="totals">
+        <div>
+          Realized P&L<strong>{value(realized)}</strong>
+        </div>
+        <div>
+          Unrealized P&L<strong>{value(net - realized + costs)}</strong>
+        </div>
+        <div>
+          Fees & funding<strong>{value(-costs)}</strong>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function Replay({ rule, asOf }: { rule: Rule; asOf: number }) {
+  const { net, cost, fills, points } = replay(rule);
+  return (
+    <div className="replay">
+      <div className="line">
+        <strong>30-day backtest</strong>
+        <span className="tag">Synthetic</span>
+      </div>
+      <div className="results">
+        <b className={net < 0 ? "neg" : "pos"}>{money(net, true)}</b>
+        <span>
+          {fills} buys · {money(cost)} invested
+        </span>
+      </div>
+      <Plot points={points} period="30D" asOf={asOf} compact />
+      <small>
+        Illustration only. First qualifying hourly close each day, held to the end. No fees or slippage.{" "}
+        {rule.today ? "The replay repeats today’s rule across 30 days." : ""}
+      </small>
+    </div>
+  );
+}

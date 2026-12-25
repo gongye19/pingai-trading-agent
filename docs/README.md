@@ -6,11 +6,11 @@
 
 [本地启动](../README.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
 
-**当前已完成前后端启动骨架，以下业务功能为设计方案。** 示例均不含交易授权。执行范围仅限 Hyperliquid 测试网，模拟结果单独标识。
+**当前可运行本地交互原型，后端仅提供状态检查。** 业务模块文档描述目标能力。 示例均不含交易授权。执行范围仅限 Hyperliquid 测试网，模拟结果单独标识。
 
 | 想了解什么 | 阅读入口 |
 | --- | --- |
-| 前端与 Agent 有哪些候选参考 | [Mobbin 与 Affect UI 调研](design/ui-references.md) |
+| 前端原型如何应用设计参考 | [Mobbin 与 Affect UI 调研](design/ui-references.md) |
 | AI 如何管理记忆、调用工具和维护规则 | [选型对比](design/agent-selection.md) · [Agent 编排](modules/agent/README.md) · [Skills](modules/agent/skills/README.md) · [记忆](modules/agent/memory.md) · [工具](modules/agent/tools.md) |
 | 怎样从零散笔记整理投资观点 | [知识、偏好与研究](modules/knowledge.md) |
 | 使用哪些免费来源，怎样授权付费请求 | [数据源网关](modules/sources/README.md) |

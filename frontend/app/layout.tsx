@@ -1,9 +1,17 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "@fontsource-variable/inter";
 import "./style.css";
+import "./workspace.css";
 
-export const metadata: Metadata = { title: "PingAI · 开发环境" };
-
+export const metadata: Metadata = {
+  title: "PingAI · Investment workspace",
+  description: "Explore ideas, model trading rules and track simulated results.",
+};
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="zh-CN"><body>{children}</body></html>;
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
 }
