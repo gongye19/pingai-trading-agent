@@ -1,0 +1,12 @@
+:root { color-scheme: light; background: #f8f9f5; color: #182f29; font: 16px system-ui, sans-serif; }
+body { margin: 0; }
+main { width: min(550px, 86vw); margin: 14vh auto 3rem; }
+header { display: flex; gap: .6rem; align-items: center; font: 600 1.65rem Georgia, serif; }
+svg, a, [data-state=ready] { color: #106a54; }
+h1 { margin: 3.5rem 0 .5rem; font-size: clamp(1.8rem, 6vw, 2.5rem); letter-spacing: -.03em; }
+p, dt { color: #51645e; }
+dl { margin: 2.5rem 0 2rem; border-top: 1px solid #cdd9d1; }
+dl div { display: flex; justify-content: space-between; padding: 1.2rem 0; border-bottom: 1px solid #cdd9d1; }
+dd { text-align: right; }
+[data-state]:not([data-state=ready]) { color: #934217; }
+a { text-underline-offset: .3rem; }

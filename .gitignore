@@ -29,3 +29,4 @@ secrets/
 wallets/
 session-logs/
 docs/reference/Full-stack_engineering_take-home.pdf
+frontend/next-env.d.ts
