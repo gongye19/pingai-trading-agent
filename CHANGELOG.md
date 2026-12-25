@@ -4,6 +4,12 @@
 
 ## 2026-12-25
 
+### 工作区与 Agent 流程调研
+
+- 改动　记录 [Mobbin 与 Affect UI 候选参考](docs/design/ui-references.md)，未改前端代码。
+- 原因　对照策略盈亏、研究入口和交易确认，区分 Agent 进展、授权与交易所回执。
+- 验证　查看两组 Coinbase 和一组 Notion 完整截图序列，验证 Agent Trail 收起与 Approval Gates 请求修改。未验证交易所异常流程。
+
 ### 全新克隆启动验证
 
 - 改动　补充前端备用端口命令，忽略 Next.js 开发服务器自动生成的局部提示文件。
