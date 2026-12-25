@@ -1,0 +1,29 @@
+{
+  "dsl_version": "1.0",
+  "signal_id": "us.treasury.spread_10y_2y",
+  "version": 1,
+  "scope": "US.TREASURY",
+  "kind": "macro",
+  "inputs": {
+    "curve": {
+      "capability": "macro.yield_curve",
+      "policy_version": 2,
+      "unit": "percent"
+    }
+  },
+  "calculation": {
+    "op": "spread_bps",
+    "left": "10Y",
+    "right": "2Y",
+    "join": "same_observation_date"
+  },
+  "output": {
+    "type": "decimal",
+    "unit": "bp"
+  },
+  "refresh": {
+    "on": "new_source_revision",
+    "expiry": "next_expected_release",
+    "on_missing": "unknown"
+  }
+}

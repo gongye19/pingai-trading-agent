@@ -1,0 +1,78 @@
+{
+  "dsl_version": "1.1",
+  "strategy_id": "eth-dip",
+  "clock": {
+    "timezone": "Asia/Hong_Kong",
+    "on": "bar_close",
+    "interval": "1h"
+  },
+  "instrument": {
+    "venue": "hyperliquid_testnet",
+    "market": "perpetual",
+    "symbol": "ETH",
+    "series": "trade_candles"
+  },
+  "rules": [
+    {
+      "id": "dip-entry",
+      "kind": "entry",
+      "active_days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "when": {
+        "all": [
+          {
+            "id": "eth-drop",
+            "metric": "return_since_day_open",
+            "op": "lte",
+            "value_bps": -300
+          },
+          {
+            "id": "tone-filter",
+            "signal_ref": "fed_tone",
+            "op": "eq",
+            "value": "dovish"
+          }
+        ]
+      },
+      "action": {
+        "type": "increase_long",
+        "order_type": "market",
+        "notional": {
+          "currency": "USD",
+          "amount": "100"
+        }
+      },
+      "frequency": {
+        "max_per_local_day": 1
+      }
+    }
+  ],
+  "limits": {
+    "max_total_entry_notional": {
+      "currency": "USD",
+      "amount": "300"
+    }
+  },
+  "exit": {
+    "mode": "manual"
+  },
+  "validity": {
+    "type": "local_calendar_days",
+    "count": 30
+  },
+  "signals": {
+    "fed_tone": {
+      "definition": "macro.fed_tone",
+      "version": 1,
+      "scope": "US.FOMC",
+      "max_age": "PT24H"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "example_only": true,
+  "applies_to": "research.query",
+  "scope": "current_user",
+  "default_access": "free_only",
+  "premium": {
+    "enabled": true,
+    "allowed_providers": [
+      "bigdata",
+      "perplexity"
+    ],
+    "primary": "bigdata",
+    "fallback": [
+      "perplexity"
+    ],
+    "fallback_when": [
+      "missing_evidence"
+    ],
+    "allow_scheduled": false,
+    "require_explicit_request": true,
+    "max_calls_per_request": 2,
+    "max_calls_per_day": 4,
+    "on_budget_exhausted": "stop",
+    "allow_private_notes": false,
+    "allow_account_data": false
+  },
+  "on_unavailable": "return_partial_with_gaps"
+}

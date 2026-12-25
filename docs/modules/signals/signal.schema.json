@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PingAI Signal DSL 1.0",
+  "type": "object",
+  "properties": {
+    "dsl_version": {"const": "1.0"},
+    "signal_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+    "version": {"type": "integer", "minimum": 1},
+    "scope": {"type": "string", "minLength": 1},
+    "kind": {"type": "string", "minLength": 1},
+    "inputs": {},
+    "calculation": {},
+    "output": {},
+    "refresh": {}
+  },
+  "required": ["dsl_version", "signal_id", "version", "scope", "kind", "inputs", "calculation", "output", "refresh"],
+  "additionalProperties": false,
+  "$defs": {
+    "ref": {
+      "type": "object",
+      "properties": {
+        "signal_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "version": {"type": "integer", "minimum": 1},
+        "scope": {"type": "string", "minLength": 1}
+      },
+      "required": ["signal_id", "version", "scope"],
+      "additionalProperties": false
+    },
+    "duration": {"type": "string", "pattern": "^PT[1-9][0-9]*[HMS]$"},
+    "doc": {
+      "type": "object",
+      "properties": {
+        "document": {
+          "type": "object",
+          "properties": {
+            "capability": {"const": "evidence.fomc"},
+            "policy_version": {"type": "integer", "minimum": 1},
+            "document_type": {"const": "statement"}
+          },
+          "required": ["capability", "policy_version", "document_type"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["document"],
+      "additionalProperties": false
+    },
+    "bp": {
+      "type": "object",
+      "properties": {"type": {"const": "decimal"}, "unit": {"const": "bp"}},
+      "required": ["type", "unit"],
+      "additionalProperties": false
+    },
+    "boolean": {
+      "type": "object",
+      "properties": {"type": {"const": "boolean"}},
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "comparison": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "input": {"type": "string", "minLength": 1},
+            "op": {"enum": ["lt", "lte", "gt", "gte"]},
+            "value_bps": {"type": "integer"}
+          },
+          "required": ["input", "op", "value_bps"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "input": {"type": "string", "minLength": 1},
+            "op": {"const": "eq"},
+            "value": {"type": ["string", "boolean"]}
+          },
+          "required": ["input", "op", "value"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {"const": "price"},
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "bars": {
+              "type": "object",
+              "properties": {
+                "capability": {"const": "history.crypto_perp"},
+                "policy_version": {"type": "integer", "minimum": 1},
+                "interval": {"const": "1h"}
+              },
+              "required": ["capability", "policy_version", "interval"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["bars"],
+          "additionalProperties": false
+        },
+        "calculation": {
+          "type": "object",
+          "properties": {"op": {"const": "return_since_day_open"}, "timezone": {"type": "string", "minLength": 1}},
+          "required": ["op", "timezone"],
+          "additionalProperties": false
+        },
+        "output": {"$ref": "#/$defs/bp"},
+        "refresh": {
+          "type": "object",
+          "properties": {
+            "on": {"const": "bar_close"},
+            "expiry": {"$ref": "#/$defs/duration"},
+            "on_missing": {"const": "unknown"}
+          },
+          "required": ["on", "expiry", "on_missing"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "macro"},
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "curve": {
+              "type": "object",
+              "properties": {
+                "capability": {"const": "macro.yield_curve"},
+                "policy_version": {"type": "integer", "minimum": 1},
+                "unit": {"const": "percent"}
+              },
+              "required": ["capability", "policy_version", "unit"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["curve"],
+          "additionalProperties": false
+        },
+        "calculation": {
+          "type": "object",
+          "properties": {
+            "op": {"const": "spread_bps"},
+            "left": {"type": "string", "minLength": 1},
+            "right": {"type": "string", "minLength": 1},
+            "join": {"const": "same_observation_date"}
+          },
+          "required": ["op", "left", "right", "join"],
+          "additionalProperties": false
+        },
+        "output": {"$ref": "#/$defs/bp"},
+        "refresh": {
+          "type": "object",
+          "properties": {
+            "on": {"const": "new_source_revision"},
+            "expiry": {"const": "next_expected_release"},
+            "on_missing": {"const": "unknown"}
+          },
+          "required": ["on", "expiry", "on_missing"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "event"},
+        "inputs": {"$ref": "#/$defs/doc"},
+        "calculation": {
+          "type": "object",
+          "properties": {"op": {"const": "document_published"}},
+          "required": ["op"],
+          "additionalProperties": false
+        },
+        "output": {"$ref": "#/$defs/boolean"},
+        "refresh": {
+          "type": "object",
+          "properties": {
+            "on": {"const": "new_source_revision"},
+            "expiry": {"$ref": "#/$defs/duration"},
+            "on_missing": {"const": "unknown"}
+          },
+          "required": ["on", "expiry", "on_missing"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "ai"},
+        "inputs": {"$ref": "#/$defs/doc"},
+        "calculation": {
+          "type": "object",
+          "properties": {
+            "op": {"const": "compare_tone"},
+            "baseline": {"const": "previous_statement"},
+            "model_revision": {"type": "string", "minLength": 1},
+            "prompt_revision": {"type": "string", "minLength": 1},
+            "pipeline_revision": {"type": "string", "minLength": 1},
+            "require_evidence": {"const": true}
+          },
+          "required": ["op", "baseline", "model_revision", "prompt_revision", "pipeline_revision", "require_evidence"],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {"type": {"const": "enum"}, "values": {"const": ["dovish", "neutral", "hawkish", "unclear"]}},
+          "required": ["type", "values"],
+          "additionalProperties": false
+        },
+        "refresh": {
+          "type": "object",
+          "properties": {
+            "on": {"const": "new_source_revision"},
+            "expiry": {"$ref": "#/$defs/duration"},
+            "on_missing": {"const": "unknown"}
+          },
+          "required": ["on", "expiry", "on_missing"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {"const": "composite"},
+        "inputs": {
+          "type": "object",
+          "minProperties": 2,
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/ref"}
+        },
+        "calculation": {
+          "type": "object",
+          "properties": {
+            "op": {"const": "all"},
+            "conditions": {"type": "array", "items": {"$ref": "#/$defs/comparison"}, "minItems": 1, "uniqueItems": true}
+          },
+          "required": ["op", "conditions"],
+          "additionalProperties": false
+        },
+        "output": {"$ref": "#/$defs/boolean"},
+        "refresh": {
+          "type": "object",
+          "properties": {
+            "on": {"const": "dependency_change"},
+            "expiry": {"const": "earliest_input_expiry"},
+            "on_missing": {"const": "unknown"}
+          },
+          "required": ["on", "expiry", "on_missing"],
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

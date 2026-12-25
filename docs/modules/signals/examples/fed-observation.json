@@ -1,0 +1,33 @@
+{
+  "fixture": true,
+  "observation_id": "obs-demo-01",
+  "definition": "macro.fed_tone",
+  "version": 1,
+  "scope": "US.FOMC",
+  "value": "dovish",
+  "status": "valid",
+  "event_at": "2026-12-16T09:54:00+08:00",
+  "published_at": "2026-12-16T09:55:00+08:00",
+  "ingested_at": "2026-12-16T10:01:00+08:00",
+  "available_at": "2026-12-16T10:03:00+08:00",
+  "expires_at": "2026-12-17T10:03:00+08:00",
+  "evidence": [
+    {
+      "source_revision": "synthetic-doc-01-r1",
+      "segment": "p2",
+      "text": "合成示例：与上次相比，委员会明确表示倾向放松政策。"
+    },
+    {
+      "source_revision": "synthetic-doc-00-r1",
+      "segment": "p2",
+      "text": "合成基准：上一次声明表示暂时维持政策。"
+    }
+  ],
+  "producer": {
+    "kind": "ai",
+    "model_revision": "demo-model-1",
+    "prompt_revision": "tone-prompt-1",
+    "pipeline_revision": "classifier-1"
+  },
+  "supersedes": null
+}

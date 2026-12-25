@@ -1,0 +1,25 @@
+{
+  "dsl_version": "1.0",
+  "signal_id": "macro.fed_statement",
+  "version": 1,
+  "scope": "US.FOMC",
+  "kind": "event",
+  "inputs": {
+    "document": {
+      "capability": "evidence.fomc",
+      "policy_version": 2,
+      "document_type": "statement"
+    }
+  },
+  "calculation": {
+    "op": "document_published"
+  },
+  "output": {
+    "type": "boolean"
+  },
+  "refresh": {
+    "on": "new_source_revision",
+    "expiry": "PT24H",
+    "on_missing": "unknown"
+  }
+}

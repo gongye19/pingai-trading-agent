@@ -1,0 +1,15 @@
+{
+  "target": {
+    "signal_id": "us.treasury.spread_10y_2y",
+    "version": 1,
+    "scope": "US.TREASURY"
+  },
+  "mode": "standalone",
+  "alert": {
+    "op": "crosses_below",
+    "value_bps": 0,
+    "requires_consecutive_releases": true,
+    "channel": "in_app"
+  },
+  "allow_paid": false
+}

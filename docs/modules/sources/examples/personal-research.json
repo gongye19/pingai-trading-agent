@@ -1,0 +1,26 @@
+{
+  "example_only": true,
+  "profile": "personal_research",
+  "base": "free-default.json",
+  "policy_version": 2,
+  "enable": [
+    "yfinance"
+  ],
+  "route_overrides": {
+    "history.equity": {
+      "primary": "yfinance",
+      "requires": "personal_use_permitted",
+      "usage": "research_and_simulation_only",
+      "fallback": [],
+      "auto_adjust": false
+    }
+  },
+  "redistribute": false,
+  "premium": {
+    "enabled": false,
+    "allowed_providers": [],
+    "allow_scheduled": false,
+    "max_calls_per_day": 0,
+    "on_budget_exhausted": "stop"
+  }
+}

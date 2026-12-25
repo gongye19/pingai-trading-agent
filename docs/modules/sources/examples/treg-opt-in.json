@@ -1,0 +1,26 @@
+{
+  "example_only": true,
+  "scope": "current_user",
+  "applies_to": "evidence.search_interest",
+  "default_access": "free_only",
+  "premium": {
+    "enabled": true,
+    "allowed_providers": [
+      "treg"
+    ],
+    "primary": "treg",
+    "fallback": [],
+    "allow_scheduled": false,
+    "require_explicit_request": true,
+    "require_cost_preview": true,
+    "allowed_endpoint_ids": [
+      "searchapi.google.keywords.trends"
+    ],
+    "max_calls_per_request": 1,
+    "max_calls_per_day": 1,
+    "on_budget_exhausted": "stop",
+    "allow_private_notes": false,
+    "allow_account_data": false
+  },
+  "on_unavailable": "unknown"
+}

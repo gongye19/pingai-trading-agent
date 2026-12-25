@@ -1,0 +1,36 @@
+{
+  "dsl_version": "1.0",
+  "signal_id": "macro.fed_tone",
+  "version": 1,
+  "scope": "US.FOMC",
+  "kind": "ai",
+  "inputs": {
+    "document": {
+      "capability": "evidence.fomc",
+      "policy_version": 2,
+      "document_type": "statement"
+    }
+  },
+  "calculation": {
+    "op": "compare_tone",
+    "baseline": "previous_statement",
+    "model_revision": "demo-model-1",
+    "prompt_revision": "tone-prompt-1",
+    "pipeline_revision": "classifier-1",
+    "require_evidence": true
+  },
+  "output": {
+    "type": "enum",
+    "values": [
+      "dovish",
+      "neutral",
+      "hawkish",
+      "unclear"
+    ]
+  },
+  "refresh": {
+    "on": "new_source_revision",
+    "expiry": "PT24H",
+    "on_missing": "unknown"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "command": "strategy.propose_change",
+  "strategy_id": "eth-dip",
+  "base_version": 1,
+  "expected_draft_revision": 4,
+  "source_note_revision": "note-27-r1",
+  "idempotency_key": "proposal-27-1",
+  "changes": [
+    {
+      "op": "set_active_days",
+      "rule_id": "dip-entry",
+      "expected": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "op": "set_order_notional",
+      "rule_id": "dip-entry",
+      "currency": "USD",
+      "expected_amount": "100",
+      "amount": "50"
+    }
+  ]
+}

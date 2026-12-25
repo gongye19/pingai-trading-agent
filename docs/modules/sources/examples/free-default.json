@@ -1,0 +1,53 @@
+{
+  "policy_version": 2,
+  "profile": "public_demo",
+  "default_access": "free_only",
+  "routes": {
+    "execution.market": {
+      "primary": "hyperliquid_testnet",
+      "fallback": []
+    },
+    "execution.orders": {
+      "primary": "hyperliquid_testnet",
+      "fallback": []
+    },
+    "history.crypto_perp": {
+      "primary": "hyperliquid_testnet",
+      "fallback": []
+    },
+    "history.equity": {
+      "primary": "authorized_import",
+      "fallback": [],
+      "usage": "simulation_only"
+    },
+    "evidence.fomc": {
+      "primary": "fed_statements",
+      "fallback": [],
+      "discovery": "fed_monetary_rss"
+    },
+    "evidence.filing": {
+      "primary": "sec_edgar",
+      "fallback": [],
+      "requires": "operator_contact_configured"
+    },
+    "macro.yield_curve": {
+      "primary": "us_treasury",
+      "fallback": []
+    }
+  },
+  "disabled_by_default": [
+    "yfinance",
+    "fred_alfred",
+    "perplexity",
+    "bigdata",
+    "treg"
+  ],
+  "premium": {
+    "enabled": false,
+    "allowed_providers": [],
+    "allow_scheduled": false,
+    "max_calls_per_day": 0,
+    "on_budget_exhausted": "stop"
+  },
+  "on_missing_required_input": "unknown"
+}

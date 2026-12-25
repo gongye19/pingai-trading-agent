@@ -1,0 +1,42 @@
+{
+  "dsl_version": "1.0",
+  "signal_id": "eth.dip_and_tone",
+  "version": 1,
+  "scope": "hyperliquid_testnet:perpetual:ETH",
+  "kind": "composite",
+  "inputs": {
+    "price": {
+      "signal_id": "eth.day_return",
+      "version": 1,
+      "scope": "hyperliquid_testnet:perpetual:ETH"
+    },
+    "tone": {
+      "signal_id": "macro.fed_tone",
+      "version": 1,
+      "scope": "US.FOMC"
+    }
+  },
+  "calculation": {
+    "op": "all",
+    "conditions": [
+      {
+        "input": "price",
+        "op": "lte",
+        "value_bps": -300
+      },
+      {
+        "input": "tone",
+        "op": "eq",
+        "value": "dovish"
+      }
+    ]
+  },
+  "output": {
+    "type": "boolean"
+  },
+  "refresh": {
+    "on": "dependency_change",
+    "expiry": "earliest_input_expiry",
+    "on_missing": "unknown"
+  }
+}

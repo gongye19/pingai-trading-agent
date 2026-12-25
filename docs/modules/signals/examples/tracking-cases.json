@@ -1,0 +1,37 @@
+[
+  {
+    "at": "2026-12-16T10:00:00+08:00",
+    "return_bps": -320,
+    "signal_result": "UNKNOWN",
+    "decision": "NO_ACTION",
+    "reason": "NOT_AVAILABLE"
+  },
+  {
+    "at": "2026-12-16T10:03:00+08:00",
+    "return_bps": null,
+    "signal_result": "TRUE",
+    "decision": "TRACK_ONLY",
+    "reason": "NOT_EVALUATION_TIME"
+  },
+  {
+    "at": "2026-12-16T11:00:00+08:00",
+    "return_bps": -310,
+    "signal_result": "TRUE",
+    "decision": "PROPOSE",
+    "reason": "CONFIRMATION_REQUIRED"
+  },
+  {
+    "at": "2026-12-16T12:00:00+08:00",
+    "return_bps": -190,
+    "signal_result": "TRUE",
+    "decision": "NO_ACTION",
+    "reason": "PRICE_NOT_MET"
+  },
+  {
+    "at": "2026-12-17T11:00:00+08:00",
+    "return_bps": -350,
+    "signal_result": "UNKNOWN",
+    "decision": "NO_ACTION",
+    "reason": "EXPIRED"
+  }
+]

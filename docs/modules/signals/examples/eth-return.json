@@ -1,0 +1,27 @@
+{
+  "dsl_version": "1.0",
+  "signal_id": "eth.day_return",
+  "version": 1,
+  "scope": "hyperliquid_testnet:perpetual:ETH",
+  "kind": "price",
+  "inputs": {
+    "bars": {
+      "capability": "history.crypto_perp",
+      "policy_version": 2,
+      "interval": "1h"
+    }
+  },
+  "calculation": {
+    "op": "return_since_day_open",
+    "timezone": "Asia/Hong_Kong"
+  },
+  "output": {
+    "type": "decimal",
+    "unit": "bp"
+  },
+  "refresh": {
+    "on": "bar_close",
+    "expiry": "PT1H",
+    "on_missing": "unknown"
+  }
+}
