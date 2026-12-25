@@ -5,7 +5,9 @@ import {
   label,
   makeRule,
   money,
-  symbols,
+  marketOf,
+  isStock,
+  symbolsFor,
   type Asset,
   type Data,
   type Item,
@@ -76,7 +78,7 @@ function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
             set({ ...rule, symbol, name: rule.name.replace(rule.symbol, symbol) });
           }}
         >
-          {symbols.map((s) => (
+          {symbolsFor(marketOf(rule.symbol)).map((s) => (
             <option key={s} value={s}>
               {assets[s].name} · {s}
             </option>
@@ -195,8 +197,10 @@ export function RuleEditor({
               />
             </label>
             <p className="hint">
-              Evaluate at hourly closes, relative to midnight in Hong Kong. At most one buy per day. This
-              preview does not trade.
+              {isStock(rule.symbol)
+                ? "Evaluate hourly in a simulated New York session, relative to the session open."
+                : "Evaluate hourly relative to midnight in Hong Kong."}{" "}
+              At most one buy per day. This preview does not trade.
             </p>
             <button
               className="primary stretch"
@@ -222,7 +226,8 @@ export function RuleEditor({
             </div>
             <Replay rule={rule} asOf={asOf} />
             <p className="hint">
-              Hourly close · Once per Hong Kong day.{" "}
+              Hourly close ·{" "}
+              {isStock(rule.symbol) ? "Once per New York session." : "Once per Hong Kong day."}{" "}
               {old
                 ? "This saves a new version and keeps the existing history and status."
                 : "Saves a local simulation. No live order will be placed."}

@@ -19,13 +19,18 @@ import {
 } from "lucide-react";
 import {
   assets,
-  example,
+  cryptoExample,
+  instrument,
+  markets,
+  parseRoute,
+  marketUrl,
+  type Market,
   id,
   label,
   makeRule,
   money,
   now,
-  symbols,
+  symbolsFor,
   type Asset,
   type Data,
   type Item,
@@ -34,13 +39,13 @@ import {
   type Strategy,
 } from "../lib/demo";
 import { Coin, Mark } from "./art";
-import { SideNav, nav } from "./navigation";
+import { stockExample } from "../lib/stocks";
+import { SideNav, nav, MarketSwitch } from "./navigation";
 import { Performance, Replay } from "./performance";
 import { Heading, Brief, Events, Strategies, Status } from "./overview";
 import { Assistant } from "./assistant";
 import { Confirm, EventDetail, Finder, RuleEditor, Sheet, SignalEditor } from "./panels";
 
-const key = "pingai-demo-1";
 type Api = "ready" | "offline" | "unexpected";
 const formatDate = (date: number) =>
   new Date(date).toLocaleDateString("en-US", {
@@ -51,18 +56,61 @@ const formatDate = (date: number) =>
   });
 
 export function Workspace({ api }: { api: Api }) {
+  const [handoff, transfer] = useState<{ market: Market; text: string }>();
+  const [locationState, setLocationState] = useState(() => parseRoute(""));
+  useEffect(() => {
+    function sync() {
+      const next = parseRoute(location.hash);
+      setLocationState(next);
+      transfer((prev) => (prev?.market === next.market && next.route === "ai" ? prev : undefined));
+    }
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  function moveIdea(market: Market, text: string) {
+    transfer({ market, text });
+    location.hash = marketUrl(market, "ai");
+  }
+  return (
+    <MarketWorkspace
+      key={locationState.market}
+      initialQuery={handoff?.market === locationState.market ? handoff.text : ""}
+      moveIdea={moveIdea}
+      api={api}
+      {...locationState}
+    />
+  );
+}
+
+function MarketWorkspace({
+  api,
+  market,
+  route,
+  initialQuery,
+  moveIdea,
+}: {
+  api: Api;
+  market: Market;
+  route: string;
+  initialQuery: string;
+  moveIdea: (market: Market, text: string) => void;
+}) {
+  const config = markets[market];
+  const key = config.storage;
+  const example = market === "stocks" ? stockExample : cryptoExample;
   const [data, write] = useState<Data>(example);
   const [loaded, load] = useState(false);
   const [asOf, setTime] = useState(Date.UTC(2026, 11, 25));
-  const [route, page] = useState("overview");
+
   const [modal, open] = useState("");
   const [collapsed, collapse] = useState(false);
   const [mobile, menu] = useState(false);
   const [filter, setFilter] = useState("All");
-  const [asset, select] = useState<Asset>("ETH");
-  const [draft, setDraft] = useState<Rule>(makeRule());
+  const [asset, select] = useState<Asset>(config.initial);
+  const [draft, setDraft] = useState<Rule>(makeRule(config.initial));
   const [event, setEvent] = useState<Item>();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [queryStrategy, setQueryStrategy] = useState<string>();
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
@@ -77,12 +125,6 @@ export function Workspace({ api }: { api: Api }) {
     }
     load(true);
     setTime(Date.now());
-    const sync = () => {
-      page(location.hash.slice(1) || "overview");
-      open("");
-      menu(false);
-      window.scrollTo(0, 0);
-    };
     const wide = window.matchMedia("(min-width:1051px)");
     const clearMenu = () => menu(false);
     wide.addEventListener("change", clearMenu);
@@ -97,15 +139,19 @@ export function Workspace({ api }: { api: Api }) {
         open("search");
       }
     };
-    sync();
-    window.addEventListener("hashchange", sync);
+
     window.addEventListener("keydown", keys);
     return () => {
       wide.removeEventListener("change", clearMenu);
-      window.removeEventListener("hashchange", sync);
+
       window.removeEventListener("keydown", keys);
     };
-  }, []);
+  }, [key]);
+  useEffect(() => {
+    open("");
+    menu(false);
+    window.scrollTo(0, 0);
+  }, [route]);
   useEffect(() => {
     if (loaded && !storageError)
       try {
@@ -113,7 +159,7 @@ export function Workspace({ api }: { api: Api }) {
       } catch {
         storageFail(true);
       }
-  }, [data, loaded, storageError]);
+  }, [data, loaded, storageError, key]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => notify(""), 3200);
@@ -127,7 +173,8 @@ export function Workspace({ api }: { api: Api }) {
     close();
     menu(false);
     setFilter("All");
-    if (location.hash !== "#" + to) location.hash = to;
+    const next = marketUrl(market, to);
+    if (location.hash !== next) location.hash = next;
     else window.scrollTo(0, 0);
   }
   function ask(text: string, strategyId?: string) {
@@ -139,13 +186,13 @@ export function Workspace({ api }: { api: Api }) {
     setEvent(e);
     open("event");
   }
-  function newStrategy(rule = makeRule()) {
+  function newStrategy(rule = makeRule(config.initial)) {
     let name = rule.name;
     for (let n = 2; data.strategies.some((s) => s.name === name); n++) name = rule.name + " " + n;
     setDraft({ ...rule, name });
     open("new");
   }
-  function newSignal(symbol: Asset = "ETH", rule = makeRule(symbol)) {
+  function newSignal(symbol: Asset = config.initial, rule = makeRule(symbol)) {
     setDraft(rule);
     open("signal");
   }
@@ -247,6 +294,7 @@ export function Workspace({ api }: { api: Api }) {
               <h1>{currentPage?.[1] ?? "Overview"}</h1>
             )}
           </div>
+          <MarketSwitch market={market} route={route} />
           <div className="top-actions">
             <button className="mode" data-state={api} onClick={() => open("settings")}>
               <i /> Demo mode <ChevronDown size={13} />
@@ -289,8 +337,8 @@ export function Workspace({ api }: { api: Api }) {
           )}
           {view === "overview" && (
             <div className="dashboard">
-              <Performance strategies={data.strategies} asOf={asOf} />
-              <Brief data={data} ask={ask} open={() => open("brief")} />
+              <Performance strategies={data.strategies} seed={market === "stocks" ? 5 : 0} asOf={asOf} />
+              <Brief market={market} data={data} ask={ask} open={() => open("brief")} />
               <section className="card">
                 <Heading title="Strategies" action={() => go("strategies")} />
                 <Strategies strategies={data.strategies.slice(0, 4)} go={go} />
@@ -332,7 +380,7 @@ export function Workspace({ api }: { api: Api }) {
                   <span>
                     <h1>{current.name}</h1>
                     <small>
-                      {current.symbol}-PERP · v{current.version} · Simulation
+                      {instrument(current.symbol)} · v{current.version} · Simulation
                     </small>
                   </span>
                   <Status active={current.active} />
@@ -368,7 +416,8 @@ export function Workspace({ api }: { api: Api }) {
                       <span>Entry limit</span>Once per day
                     </div>
                     <div>
-                      <span>Time zone</span>Hong Kong
+                      <span>Rule time zone</span>
+                      {config.zone}
                     </div>
                     <div>
                       <span>Duration</span>
@@ -394,6 +443,8 @@ export function Workspace({ api }: { api: Api }) {
           )}
           {view === "ai" && (
             <Assistant
+              moveIdea={moveIdea}
+              market={market}
               key={query}
               data={data}
               query={query}
@@ -551,8 +602,8 @@ export function Workspace({ api }: { api: Api }) {
             <h2>{money(totals, true)} total net P&L</h2>
             <p>
               {data.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b)).name} is your top
-              contributor. BTC’s latest signal did not create another entry because its daily limit was
-              already reached.
+              contributor. {config.highlight}’s latest signal did not create another entry because its
+              daily limit was already reached.
             </p>
             <div className="summary">
               {data.strategies.map((s) => (
@@ -562,8 +613,11 @@ export function Workspace({ api }: { api: Api }) {
                 </div>
               ))}
             </div>
-            <button className="primary" onClick={() => ask("Why didn’t BTC buy again?")}>
-              Explore the BTC signal <ArrowRight />
+            <button
+              className="primary"
+              onClick={() => ask("Why didn’t " + config.highlight + " buy again?")}
+            >
+              Explore the {config.highlight} signal <ArrowRight />
             </button>
           </div>
         </Sheet>
@@ -590,7 +644,7 @@ export function Workspace({ api }: { api: Api }) {
         <Sheet title="Edit watchlist" close={close} center>
           <div className="sheet-body stack">
             <p>Select assets to show in the sidebar.</p>
-            {symbols.map((s) => (
+            {symbolsFor(market).map((s) => (
               <button
                 className="line pick"
                 key={s}
@@ -694,7 +748,8 @@ export function Workspace({ api }: { api: Api }) {
                 <span>Display currency</span>USD
               </div>
               <div>
-                <span>Time zone</span>Hong Kong
+                <span>Rule time zone</span>
+                {config.zone}
               </div>
             </div>
             <p>Changes are stored in this browser. Avoid saving sensitive information here.</p>
@@ -712,7 +767,8 @@ export function Workspace({ api }: { api: Api }) {
         <Sheet title="Reset demo data?" close={close} center>
           <div className="sheet-body stack">
             <p>
-              This removes your local changes, including saved notes, and restores the original samples.
+              This resets only {config.title}, including its saved notes. The other market stays
+              unchanged.
             </p>
             <div className="actions">
               <button className="secondary" onClick={close}>

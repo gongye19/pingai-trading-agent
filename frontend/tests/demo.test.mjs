@@ -49,3 +49,52 @@ test("each period ends at the disclosed net result including losses", () => {
       assert(points.every(Number.isFinite));
     }
 });
+
+import {
+  cryptoExample,
+  marketOf,
+  markets,
+  parseRoute,
+  marketUrl,
+  symbolsFor,
+  instrument,
+} from "../lib/demo.ts";
+import { stockExample } from "../lib/stocks.ts";
+
+test("stocks are the default. Both tabs have independent instruments and saved examples", () => {
+  assert.equal(parseRoute("").market, "stocks");
+  assert.notEqual(markets.stocks.storage, markets.crypto.storage);
+  assert.equal(markets.crypto.storage, "pingai-demo-1");
+  for (const [market, data] of [
+    ["stocks", stockExample],
+    ["crypto", cryptoExample],
+  ]) {
+    const assets = symbolsFor(market);
+    assert(assets.includes(markets[market].initial));
+    for (const symbol of [
+      ...data.watch,
+      ...data.strategies.map((s) => s.symbol),
+      ...data.signals.map((s) => s.symbol),
+    ]) {
+      assert(assets.includes(symbol));
+      assert.equal(marketOf(symbol), market);
+      assert.equal(instrument(symbol).includes("PERP"), market === "crypto");
+    }
+    for (const event of data.events)
+      if (event.strategy) assert(data.strategies.some((s) => s.id === event.strategy));
+  }
+});
+test("detail links preserve the market and support previous local crypto links", () => {
+  const oldRoute = "strategy/4115c7c5-7566-48d5-a2ac-34bfa4ab8340";
+  assert.equal(parseRoute("#" + oldRoute).market, "crypto");
+  assert.equal(parseRoute("#strategy/eth").market, "crypto");
+  for (const market of ["stocks", "crypto"])
+    for (const route of ["overview", "signals", "ai", oldRoute]) {
+      assert.deepEqual(parseRoute(marketUrl(market, route)), { market, route });
+    }
+});
+test("stock ideas use stock symbols. Mixed-market instructions cannot create an entry", () => {
+  assert.equal(interpret("今天英伟达跌 3%，买入 100 美元").rule.symbol, "NVDA");
+  assert.equal(interpret("If Apple drops 2%, buy $100").rule.symbol, "AAPL");
+  assert.equal(interpret("If AAPL drops 2%, buy $100 of ETH").rule, null);
+});

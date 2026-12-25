@@ -1,6 +1,16 @@
 import { useId, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
-import { days, money, ranges, replay, series, type Period, type Rule, type Strategy } from "../lib/demo";
+import {
+  isStock,
+  days,
+  money,
+  ranges,
+  replay,
+  series,
+  type Period,
+  type Rule,
+  type Strategy,
+} from "../lib/demo";
 
 export function Sparkline({ value, seed }: { value: number; seed: number }) {
   const pts = series(value, "30D", seed, 46);
@@ -228,7 +238,8 @@ export function Performance({
           Unrealized P&L<strong>{value(net - realized + costs)}</strong>
         </div>
         <div>
-          Fees & funding<strong>{value(-costs)}</strong>
+          {isStock(strategies[0].symbol) ? "Fees" : "Fees & funding"}
+          <strong>{value(-costs)}</strong>
         </div>
       </div>
     </section>
@@ -251,7 +262,10 @@ export function Replay({ rule, asOf }: { rule: Rule; asOf: number }) {
       </div>
       <Plot points={points} period="30D" asOf={asOf} compact />
       <small>
-        Illustration only. First qualifying hourly close each day, held to the end. No fees or slippage.{" "}
+        {isStock(rule.symbol)
+          ? "30 synthetic sessions without a market calendar."
+          : "Illustration only."}{" "}
+        First qualifying hourly close each day, held to the end. No fees or slippage.{" "}
         {rule.today ? "The replay repeats today’s rule across 30 days." : ""}
       </small>
     </div>

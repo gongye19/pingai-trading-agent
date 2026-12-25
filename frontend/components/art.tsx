@@ -1,4 +1,4 @@
-import type { Asset } from "../lib/demo";
+import { isStock, type Asset } from "../lib/demo";
 
 export function Mark({ size = 34 }: { size?: number }) {
   return (
@@ -21,7 +21,76 @@ export function Mark({ size = 34 }: { size?: number }) {
   );
 }
 
+const companyMarks = {
+  NVDA: (
+    <g fill="#76b900">
+      <path d="M16 6h16v24H16z" />
+      <path d="M16 10C9 11 5 15 3 18c3 5 8 8 13 8v-3q-6-1-10-5 4-5 10-5zm0 5q-4 0-7 3 3 3 7 4z" />
+      <path
+        fill="white"
+        d="M16 10q9-1 15 7-6 8-15 9v-3q7-1 11-6-5-5-11-4zm0 5q4-1 9 3-4 4-9 4v-5l3 3 3-2q-3-2-6-2z"
+      />
+    </g>
+  ),
+  AAPL: (
+    <path
+      fill="#171719"
+      d="M18 10c0-3 2-5 6-6 0 3-2 6-6 6ZM26 18c0 3 2 5 4 6-2 5-4 8-7 8-2 0-3-2-5-2-2 0-3 2-5 2-3 0-7-7-7-13 0-5 3-9 7-9 2 0 4 2 5 2s3-2 6-2c2 0 5 2 6 4-2 1-4 2-4 4Z"
+    />
+  ),
+  MSFT: (
+    <g>
+      <path fill="#f35325" d="M7 7h10.3v10.3H7z" />
+      <path fill="#81bc06" d="M18.7 7H29v10.3H18.7z" />
+      <path fill="#05a6f0" d="M7 18.7h10.3V29H7z" />
+      <path fill="#ffba08" d="M18.7 18.7H29V29H18.7z" />
+    </g>
+  ),
+  TSLA: (
+    <path
+      fill="#df1728"
+      d="M4 8q14-5 28 0l-.6 2q-13.4-4-26.8 0zM5 11q6-2 11-1l2 3 2-3q6-1 11 1l-3 4q-3-3-7-2l-3 19-3-19q-4-1-7 2Z"
+    />
+  ),
+  AMZN: (
+    <g>
+      <text x="18" y="23" fontSize="26" fontWeight="750" textAnchor="middle" fill="#202b39">
+        a
+      </text>
+      <path
+        d="M7 25q11 7 22-1m-4 0h4l-1 4"
+        fill="none"
+        stroke="#f89510"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </g>
+  ),
+  GOOGL: (
+    <g fill="none" strokeWidth="5">
+      <path d="M10 13A10 10 0 0 1 25 11" stroke="#e94235" />
+      <path d="M10 13q-3 5 0 10" stroke="#fbbb04" />
+      <path d="M10 23a10 10 0 0 0 15 2" stroke="#34a853" />
+      <path d="M25 25q3-3 3-7H18" stroke="#4385f5" />
+    </g>
+  ),
+  META: (
+    <path
+      d="M18 18c-4-7-9-12-12 0s6 11 12 0 10-9 12 0-4 12-12 0"
+      fill="none"
+      stroke="#1271eb"
+      strokeWidth="3.3"
+    />
+  ),
+};
 export function Coin({ asset, size = 34 }: { asset: Asset; size?: number }) {
+  if (isStock(asset))
+    return (
+      <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="17.5" stroke="#e7e7e5" fill="white" />
+        <g transform="translate(3.6 3.6) scale(.8)">{companyMarks[asset]}</g>
+      </svg>
+    );
   return (
     <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
       <circle

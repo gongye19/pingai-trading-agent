@@ -1,6 +1,8 @@
 import {
   Activity,
   BookOpen,
+  Bitcoin,
+  ChartCandlestick,
   ChartNoAxesCombined,
   ChevronsUpDown,
   Command,
@@ -12,7 +14,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { assets, type Data, type Asset } from "../lib/demo";
+import { markets, marketUrl, type Market, assets, type Data, type Asset } from "../lib/demo";
 import { Mark, Coin } from "./art";
 
 export const nav = [
@@ -110,5 +112,26 @@ export function SideNav({
         </div>
       </aside>
     </>
+  );
+}
+
+export function MarketSwitch({ market, route }: { market: Market; route: string }) {
+  const next = route.startsWith("strategy/") ? "strategies" : route;
+  return (
+    <div className="market-switch" role="group" aria-label="Market">
+      {(["stocks", "crypto"] as const).map((key) => {
+        const Icon = key === "stocks" ? ChartCandlestick : Bitcoin;
+        return (
+          <a
+            key={key}
+            href={marketUrl(key, key === market ? route : next)}
+            aria-current={key === market ? "page" : undefined}
+          >
+            <Icon size={16} />
+            {markets[key].title}
+          </a>
+        );
+      })}
+    </div>
   );
 }

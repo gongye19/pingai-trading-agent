@@ -10,7 +10,15 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { type Data, type Item, type Strategy, money } from "../lib/demo";
+import {
+  markets,
+  instrument,
+  type Market,
+  type Data,
+  type Item,
+  type Strategy,
+  money,
+} from "../lib/demo";
 import { Coin, Landscape } from "./art";
 import { Sparkline } from "./performance";
 
@@ -68,7 +76,7 @@ export function Strategies({
             <Coin asset={s.symbol} size={35} />
             <span>
               <b>{s.name}</b>
-              <small>{s.symbol}-PERP</small>
+              <small>{instrument(s.symbol)}</small>
             </span>
           </span>
           <span>
@@ -174,7 +182,17 @@ export function Composer({
   );
 }
 
-export function Brief({ data, ask, open }: { data: Data; ask: (q: string) => void; open: () => void }) {
+export function Brief({
+  market,
+  data,
+  ask,
+  open,
+}: {
+  market: Market;
+  data: Data;
+  ask: (q: string) => void;
+  open: () => void;
+}) {
   const active = data.strategies.filter((s) => s.active).length;
   const best = data.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b));
   return (
@@ -194,7 +212,10 @@ export function Brief({ data, ask, open }: { data: Data; ask: (q: string) => voi
           {active} of {data.strategies.length} strategies are running.{" "}
           {data.signals.filter((s) => s.active).length} signals tracked.
         </p>
-        <p>BTC hit its daily buy limit, so the latest signal didn’t open a new position.</p>
+        <p>
+          {markets[market].highlight} hit its daily buy limit, so the latest signal didn’t open a new
+          position.
+        </p>
         <button className="brief-link" onClick={open}>
           Read full brief <ArrowRight size={15} />
         </button>

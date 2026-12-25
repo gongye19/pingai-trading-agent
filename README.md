@@ -22,9 +22,11 @@ make install
 
 ## 体验工作区
 
-1. 在 AI Workspace 选择 ETH 下跌示例，或输入「今天 ETH 跌 3%，买入 100 美元」。展开步骤，查看规则和合成数据回测。模糊想法可用 Save note 存入 Notebook。
+默认打开 US Stocks（美股），顶部可切换至 Digital Assets（数字资产）。两栏分别保存策略、信号、笔记和关注列表。数字资产沿用原有本地记录。
+
+1. 在 AI Workspace 选择 NVDA 下跌示例，或输入「今天英伟达跌 3%，买入 100 美元」。展开步骤，查看规则和合成数据回测。模糊想法可用 Save note 存入 Notebook。
 2. 选择 Review strategy，调整金额，复核后保存。新策略显示 No fills yet。打开已有策略可查看样例曲线、修改版本、暂停并回看 Activity。
-3. 在 Signals 独立跟踪价格条件。用 ⌘K 或 Ctrl+K 查找策略和笔记。Demo mode → Reset demo data 可清除本浏览器的本地修改，请勿输入真实密钥或私密信息。
+3. 在 Signals 独立跟踪价格条件。用 ⌘K 或 Ctrl+K 查找策略和笔记。Demo mode → Reset demo data 仅清除当前市场的本地修改，请勿输入真实密钥或私密信息。
 
 ## 检查
 

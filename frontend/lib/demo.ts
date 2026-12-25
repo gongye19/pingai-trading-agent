@@ -1,12 +1,59 @@
 // Local fixtures only. No exchange, model or market connection.
-export const assets = {
+const cryptoAssets = {
   BTC: { name: "Bitcoin", price: 97428.5, move: 2.34 },
   ETH: { name: "Ethereum", price: 3421.86, move: 1.68 },
   SOL: { name: "Solana", price: 186.24, move: -1.12 },
   HYPE: { name: "Hyperliquid", price: 26.83, move: 3.46 },
   AVAX: { name: "Avalanche", price: 38.64, move: -0.87 },
 };
+const equities = {
+  NVDA: { name: "NVIDIA", price: 184.62, move: 2.84 },
+  AAPL: { name: "Apple", price: 258.31, move: 1.05 },
+  MSFT: { name: "Microsoft", price: 485.26, move: -0.73 },
+  TSLA: { name: "Tesla", price: 412.38, move: 3.16 },
+  AMZN: { name: "Amazon", price: 225.8, move: 0.87 },
+  GOOGL: { name: "Alphabet", price: 286.32, move: 1.28 },
+  META: { name: "Meta", price: 637.44, move: -1.09 },
+};
+export const assets = { ...cryptoAssets, ...equities };
 export type Asset = keyof typeof assets;
+export type Market = "stocks" | "crypto";
+export const markets = {
+  stocks: {
+    title: "US Stocks",
+    initial: "NVDA",
+    highlight: "NVDA",
+    storage: "pingai-demo-stocks-1",
+    zone: "New York",
+  },
+  crypto: {
+    title: "Digital Assets",
+    initial: "ETH",
+    highlight: "BTC",
+    storage: "pingai-demo-1",
+    zone: "Hong Kong",
+  },
+} as const;
+export function isStock(symbol: Asset): symbol is keyof typeof equities {
+  return Object.hasOwn(equities, symbol);
+}
+export const marketOf = (asset: Asset): Market => (isStock(asset) ? "stocks" : "crypto");
+export const instrument = (asset: Asset) => (isStock(asset) ? asset + " · US" : asset + "-PERP");
+export const symbolsFor = (market: Market) => symbols.filter((symbol) => marketOf(symbol) === market);
+export function parseRoute(hash: string) {
+  const path = hash.replace(/^#/, "");
+  if (path.startsWith("crypto/"))
+    return { market: "crypto" as const, route: path.slice(7) || "overview" };
+  if (path.startsWith("stocks/"))
+    return { market: "stocks" as const, route: path.slice(7) || "overview" };
+  // Old detail URLs predate the stock tab, including locally generated IDs.
+  if (/^strategy\/(btc|eth|sol|hype|[a-f0-9-]{36})$/.test(path))
+    return { market: "crypto" as const, route: path };
+  return { market: "stocks" as const, route: path || "overview" };
+}
+export const marketUrl = (market: Market, route: string) =>
+  "#" + (market === "crypto" ? "crypto/" : route.startsWith("strategy/") ? "stocks/" : "") + route;
+
 export const symbols = Object.keys(assets) as Asset[];
 export type Rule = {
   symbol: Asset;
@@ -43,7 +90,7 @@ export type Data = {
   watch: Asset[];
   read: boolean;
 };
-export const example: Data = {
+export const cryptoExample: Data = {
   strategies: [
     {
       id: "eth",
@@ -193,7 +240,23 @@ export function makeRule(
   };
 }
 export function interpret(text: string) {
-  const matches = symbols.filter((s) => new RegExp("\\b" + s + "\\b|" + assets[s].name, "i").test(text));
+  const aliases: Partial<Record<Asset, string>> = {
+    NVDA: "英伟达|輝達",
+    AAPL: "苹果|蘋果",
+    MSFT: "微软|微軟",
+    TSLA: "特斯拉",
+    AMZN: "亚马逊|亞馬遜",
+    GOOGL: "谷歌|Google",
+    META: "脸书",
+    BTC: "比特币|比特幣",
+    ETH: "以太坊",
+  };
+  const matches = symbols.filter((s) =>
+    new RegExp(
+      "\\b(?:" + s + "|" + assets[s].name + ")\\b" + (aliases[s] ? "|" + aliases[s] : ""),
+      "i",
+    ).test(text),
+  );
   const asset = matches.length === 1 ? matches[0] : undefined;
   const percentages = Array.from(text.matchAll(/([\d.,]+)\s*[%％]/g));
   const amounts = Array.from(
@@ -258,6 +321,8 @@ export function series(end: number, period: Period, seed = 0, count = 190) {
 // Chart points represent end-of-day P&L, not the number of evaluations.
 export function replay(rule: Rule) {
   const seed = symbols.indexOf(rule.symbol) + 1;
+  // One synthetic session per sample day, without a holiday calendar.
+  const steps = isStock(rule.symbol) ? 6 : 24;
   let cost = 0,
     qty = 0,
     fills = 0,
@@ -267,8 +332,8 @@ export function replay(rule: Rule) {
     const open = price;
     const dailyMove = (noise(day, seed) - 0.48) * 10;
     let bought = false;
-    for (let hour = 1; hour <= 24; hour++) {
-      const t = hour / 24;
+    for (let hour = 1; hour <= steps; hour++) {
+      const t = hour / steps;
       const intraday = (noise(day * 24 + hour, seed) - 0.5) * 3 * Math.sin(Math.PI * t);
       const move = dailyMove * t + intraday;
       price = open * (1 + move / 100);
