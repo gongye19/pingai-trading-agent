@@ -4,7 +4,9 @@
 
 [架构总览](design/architecture.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
 
-**当前为设计阶段。** 示例均不含交易授权。执行范围仅限 Hyperliquid 测试网，模拟结果单独标识。
+[本地启动](../README.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
+
+**当前已完成前后端启动骨架，以下业务功能为设计方案。** 示例均不含交易授权。执行范围仅限 Hyperliquid 测试网，模拟结果单独标识。
 
 | 想了解什么 | 阅读入口 |
 | --- | --- |
