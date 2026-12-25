@@ -30,3 +30,5 @@ wallets/
 session-logs/
 docs/reference/Full-stack_engineering_take-home.pdf
 frontend/next-env.d.ts
+# Generated locally by Next.js dev. Project rules live at the repository root.
+/frontend/AGENTS.md
