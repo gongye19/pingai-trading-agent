@@ -704,8 +704,7 @@ input::placeholder {
 .event:hover,
 button.s-row:hover,
 .pick:hover,
-.search-results button:hover,
-.examples button:hover {
+.search-results button:hover {
   background: #fafaf9;
 }
 .s-row:last-child,

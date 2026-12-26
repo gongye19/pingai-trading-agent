@@ -27,12 +27,14 @@ import { Sheet } from "./panels";
 import { useText } from "./language";
 
 export function Account({
+  initialTab,
   api,
   reset,
   value,
   save,
   close,
 }: {
+  initialTab: "profile" | "settings";
   api: "ready" | "offline" | "unexpected";
   reset: () => void;
   value: Preferences;
@@ -43,7 +45,7 @@ export function Account({
   const [checking, refresh] = useTransition();
   const [draft, set] = useState(value);
   const tr = useText();
-  const [tab, switchTo] = useState<"profile" | "settings">("profile");
+  const [tab, switchTo] = useState(initialTab);
   const [links, configure] = useState(value.connections ?? emptyConnections);
   const [expanded, expand] = useState("");
   const [error, warn] = useState("");

@@ -1,0 +1,269 @@
+main[data-view="ai"] .content,
+main[data-view="notebook"] .content {
+  max-width: none;
+  padding: 0;
+}
+.chat-room {
+  height: calc(100dvh - 74px);
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 0 28px 24px;
+  position: relative;
+}
+.chat-tools,
+.chat-control,
+.chat-actions,
+.chat-welcome,
+.chat-actions button,
+.chat-tools button,
+.chat-row,
+.chat-foot,
+.attach-note,
+.memory-control,
+.prompt-list,
+.prompt-list button,
+.source-link,
+.attached,
+.chat-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-tools {
+  min-height: 68px;
+  flex: none;
+  gap: 4px;
+}
+.chat-tools b,
+.chat-row span,
+.attached span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-tools b {
+  margin-right: 5px;
+}
+.chat-control {
+  margin-left: auto;
+  flex: none;
+}
+.chat-control button,
+.chat-actions button,
+.prompt-list button,
+.source-link,
+.attached,
+.attach-note,
+.memory-control {
+  font-size: 13px;
+  font-weight: 480;
+  color: #54555b;
+  border-radius: 9px;
+  padding: 8px 11px;
+}
+.chat-control button:last-child,
+.prompt-list button,
+.attach-note {
+  border: 1px solid var(--hair);
+  box-shadow: 0 1px 2px #00000005;
+}
+.chat-control svg,
+.chat-actions svg,
+.prompt-list svg {
+  width: 16px;
+  height: 16px;
+}
+.chat-room button:hover:enabled:not(.chat-send),
+.chat-row:hover,
+.chat-row[aria-current],
+.attached {
+  background: #f5f5f3;
+  color: var(--ink);
+}
+.chat-welcome {
+  justify-content: center;
+  gap: 14px;
+  margin: 0 0 28px;
+}
+.chat-welcome h1 {
+  font-size: clamp(30px, 2.6vw, 40px);
+  font-weight: 520;
+  letter-spacing: -0.05em;
+}
+.chat-scroll,
+.write-area {
+  width: min(100%, 750px);
+  margin-inline: auto;
+}
+.new-chat .chat-scroll {
+  margin-top: clamp(60px, 16vh, 200px);
+}
+.new-chat:has(.recent-chats) .chat-scroll {
+  margin-top: clamp(25px, 9vh, 128px);
+}
+.write-area {
+  position: relative;
+  flex: none;
+}
+.chat-box {
+  padding: 18px 16px 14px;
+  border: 1px solid #dededc;
+  box-shadow:
+    0 4px 18px #241d1308,
+    0 2px 3px #241d1305;
+  border-radius: 21px;
+  background: white;
+}
+.chat-box:focus-within {
+  border-color: #bbbcb9;
+}
+.chat-box textarea {
+  width: 100%;
+  resize: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.6;
+  outline: 0;
+  border: 0;
+  display: block;
+  min-height: 68px;
+  max-height: 180px;
+  field-sizing: content;
+  padding: 0 4px;
+}
+.attached {
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+.chat-foot {
+  margin-top: 10px;
+  gap: 12px;
+}
+.attach-note,
+.memory-control {
+  padding: 6px 10px;
+  border-radius: 18px;
+  font-size: 12.5px;
+}
+.chat-model {
+  margin-left: auto;
+}
+.chat-send {
+  background: var(--ink);
+  color: white;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.chat-send:disabled {
+  opacity: 1;
+  background: #e6e6e3;
+  color: #999;
+}
+.prompt-list {
+  margin: 18px 0 40px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.prompt-list button {
+  border-radius: 20px;
+  font-weight: 430;
+  padding-inline: 14px;
+}
+.recent-chats {
+  padding: 0 12px;
+}
+.recent-chats .line {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 8px;
+  padding: 0 10px;
+}
+.chat-row {
+  width: 100%;
+  text-align: left;
+  padding: 12px 10px;
+  border-radius: 9px;
+  gap: 12px;
+}
+.chat-row span {
+  flex: 1;
+}
+.chat-row svg,
+.chat-actions svg {
+  color: var(--muted);
+}
+.chat-search {
+  padding: 8px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+.chat-search input {
+  border: none;
+  outline: 0;
+  width: 100%;
+}
+.chat-options {
+  max-height: 50vh;
+  overflow: auto;
+}
+.chat-options:not(:empty) + .no-chats {
+  display: none;
+}
+.no-chats {
+  color: var(--muted);
+  padding: 20px 0;
+  text-align: center;
+}
+.in-thread .chat-scroll {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 0 10px;
+}
+.thread-content {
+  padding-bottom: 28px;
+}
+.thread-content .reply p,
+.thread-content details small {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 8px;
+}
+.chat-actions {
+  margin-top: 11px;
+  flex-wrap: wrap;
+}
+.chat-actions button {
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+.in-thread .chat-box textarea {
+  min-height: 52px;
+  font-size: 15px;
+}
+.in-thread .write-area {
+  margin-top: 16px;
+}
+.memory-peek {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: 360px;
+  background: white;
+  box-shadow: 0 5px 20px #0001;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  max-height: 250px;
+  overflow: auto;
+}
+.new-chat .memory-peek {
+  top: calc(100% + 8px);
+  bottom: auto;
+}

@@ -6,7 +6,7 @@
 
 ## 个人偏好 · 2026-12-26
 
-桌面 Web 点击左下角账户。Profile 提供美股、虚拟资产、两者都关注三种选择，界面语言可选简体中文或英文。初始值为美股和英文，确认保存后立即生效。Settings 集中管理模型、钱包、Hyperliquid 测试网配置和工作区状态。模型与账户仅保存非凭据配置草稿，API 状态只反映工作区后端。
+桌面 Web 点击左下角账户，菜单向上弹出。市场和语言可直接切换，头像区与齿轮分别打开资料和设置。Profile 提供美股、虚拟资产、两者都关注三种选择，界面语言可选简体中文或英文。初始值为美股和英文，确认保存后立即生效。Settings 集中管理模型、钱包、Hyperliquid 测试网配置和工作区状态。模型与账户仅保存非凭据配置草稿，API 状态只反映工作区后端。
 
 首页的自选、资讯、策略和信号按关注范围展示，同时关注时汇总两个市场。其余模块与搜索共享一套记录。实验按标的选择交易时段，看板按每张卡片的标的判断测试网资格。语言选择不改写用户内容。
 
@@ -25,16 +25,26 @@ Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换�
 
 ## 桌面 Web 参考补充 · 2026-12-26
 
-继续沿用浅色双栏。去掉每日简报后，两组卡片直接相接。左侧导航下方按最近对话顺序列出会话。搜索仍可通过 ⌘K 或 Ctrl+K 打开。右下角助手展开后停靠在右侧，页面同步缩窄，保留当前任务、执行步骤和停止操作。敏感操作在原页面复核。
+继续沿用浅色双栏。去掉每日简报后，两组卡片直接相接。全局侧栏只列产品模块，最近对话和搜索历史移入 AI Workspace。搜索仍可通过 ⌘K 或 Ctrl+K 打开。全局助手位于左下角账户上方，展开为可拖动的浮窗，保持页面原宽，保留当前任务、执行步骤和停止操作。敏感操作在原页面复核。
 
 | Mobbin 公开页面 | 可借鉴的细节 |
 | --- | --- |
-| [Zendesk 助手](https://mobbin.com/explore/screens/6aa2b7a2-7ce5-4720-8303-a35aa61514c7) · [Midday](https://mobbin.com/explore/screens/cceb07e3-fe40-42ad-a910-65c2ca0ec054) · [Notion AI 流程](https://mobbin.com/explore/flows/98e69d00-b9be-4e8c-a6b2-4a4ef85d9f76) | 用户选定右侧停靠。收起时保留小入口，展开后提供与当前页面有关的提问、输入区和结果 |
+| [Zendesk 助手](https://mobbin.com/explore/screens/6aa2b7a2-7ce5-4720-8303-a35aa61514c7) · [Midday](https://mobbin.com/explore/screens/cceb07e3-fe40-42ad-a910-65c2ca0ec054) · [Notion AI 流程](https://mobbin.com/explore/flows/98e69d00-b9be-4e8c-a6b2-4a4ef85d9f76) | 早期参考右侧停靠，现改为左侧浮窗。收起时保留小入口，展开后提供与当前页面有关的提问、输入区和结果 |
 | [Plane 看板](https://mobbin.com/explore/screens/69990ffa-9153-4bf1-bb53-87317f9e040f) · [Attio](https://mobbin.com/explore/screens/143b6fb5-837a-482a-bccc-1ea155e68603) · [Height](https://mobbin.com/explore/screens/5bfac39b-f0eb-4f40-9b6e-486f2d018979) | 列头提供状态和数量，整卡进入详情。实验报告用完整页面容纳 K 线、交易明细与假设 |
 | [Vercel 账户](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 参考左上角紧凑的头像和名称组合，按用户要求放到侧栏左下角 |
 | [Fey 行情](https://mobbin.com/explore/screens/dc5328bd-98d9-46b1-9b18-7ee5805fb878) | 左侧给曲线和持仓类信息更多宽度，右侧保留可快速浏览的资讯 |
 | [Oyster 通知](https://mobbin.com/explore/screens/4139caa6-a5f2-4cff-a6c4-72253aa16a85) | 在同一列表突出未读，时间右对齐，详情按需展开 |
-| [ChatGPT 会话导航](https://mobbin.com/explore/flows/c791f834-55e9-4653-ae62-47a752b9b8db) 与 [OpenAI Platform 历史](https://mobbin.com/explore/screens/a25d8e16-1861-48c6-bf09-618378fc42f0) | 参考会话恢复路径。桌面采用用户指定的 Codex 式侧栏，历史与当前对话同时可见 |
+| [ChatGPT 会话导航](https://mobbin.com/explore/flows/c791f834-55e9-4653-ae62-47a752b9b8db) 与 [OpenAI Platform 历史](https://mobbin.com/explore/screens/a25d8e16-1861-48c6-bf09-618378fc42f0) | 参考会话恢复路径。历史只在 AI 工作区展示，当前对话可直接打开历史搜索 |
+
+## 账户、笔记与会话
+
+| 参考与证据 | 当前交互 |
+| --- | --- |
+| [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 身份与齿轮在顶端，菜单行文字靠左、操作靠右，底部显示连接状态。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
+| [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 用户选定左侧资料、中间写观点、右侧整理与关联。选中文本缩小本次处理范围，关联可返回来源 |
+| [Codex 的会话组织](https://openai.com/index/introducing-the-codex-app/) · [Claude Desktop 的新对话与最近记录](https://support.claude.com/en/articles/18694317-get-started-with-the-new-look-in-claude) | 新对话用居中输入区，示例只填入草稿。进入会话后输入区放在底部。历史支持搜索、继续、重命名与删除。全局助手单独处理直接指令 |
+
+Vercel 菜单依据公开截图，其他流程参考产品说明和公开示例。未登录上述产品验证私有工作区。键盘、拖动、提交和返回流程以 PingAI 本地浏览器测试为准。
 
 ## 工作区和操作流程
 

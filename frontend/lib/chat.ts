@@ -20,6 +20,7 @@ export function respond(
   question: string,
   data: Pick<Data, "strategies" | "events">,
   tr: Translate,
+  context: { note?: string; preferences?: string[] } = {},
 ): Turn {
   const { scope, turns } = session;
   const { asset, rule } = interpret(question);
@@ -30,6 +31,41 @@ export function respond(
     evidence,
     symbol,
   });
+  if (
+    scope.entry === "workspace" &&
+    /我的偏好|记得我|我的投资风格|my preferences|remember about me|my investing style/i.test(question)
+  )
+    return answer(
+      context.preferences?.length
+        ? context.preferences.map((p) => "• " + p).join("\n")
+        : tr(
+            "No preferences confirmed yet. Save one from Notebook.",
+            "还没有确认过的偏好，可以在笔记里添加。",
+          ),
+      tr("Confirmed in Notebook", "已在笔记中确认"),
+    );
+  if (scope.entry === "notebook" && context.note) {
+    const excerpt = context.note.trim().split(/\n+/)[0].slice(0, 180);
+    const tickers = mentionedAssets(context.note);
+    const clarify = /跌|drop|fall|dip/i.test(context.note)
+      ? tr(
+          "Which price should we compare against, and how far back should we test?",
+          "跌幅相对哪一天的价格计算？打算回测多久？",
+        )
+      : tr(
+          "What would confirm this view, and what would change your mind?",
+          "哪些证据能支持这个观点？什么情况会让你改变判断？",
+        );
+    return answer(
+      (tickers.length ? tickers.join(" · ") + "\n" : "") +
+        tr("From your note", "笔记摘录") +
+        "\n“" +
+        excerpt +
+        "”\n\n" +
+        clarify,
+      tr("Selected note only · Local excerpt", "仅当前笔记 · 本地摘录"),
+    );
+  }
   if (scope.entry === "strategy") {
     const strategy = data.strategies.find((s) => s.id === scope.strategy);
     const event = data.events.find((e) => e.strategy === scope.strategy);

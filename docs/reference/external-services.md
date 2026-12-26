@@ -12,10 +12,11 @@
 | --- | --- |
 | [Mobbin](https://mobbin.com/) | 查找桌面 Web 的截图和连续操作。Origin、Fey 用于行情和自选，Oyster 用于统一动态，Coinbase 用于确认流程 |
 | Jira、Plane、Attio、Height | Jira 提供拖拽看板的思路，另三项用于比较列、卡片和详情布局。四列及先模拟再申请实盘的规则由 PingAI 定义 |
-| [Vercel](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 紧凑的头像、名称与切换入口。按用户偏好放在左下角。未采用 Vercel 托管 |
-| Codex、ChatGPT、OpenAI Platform、Zendesk、Midday、Notion AI | 左侧会话历史、右侧停靠助手、带上下文提问和保存结果 |
+| [Vercel](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 结合[官方菜单截图](https://community.vercel.com/t/how-to-log-out/1069)设计左下角账户快捷菜单。未采用 Vercel 托管 |
+| Codex、Claude Desktop、ChatGPT、OpenAI Platform、Zendesk、Midday、Notion AI | 工作区内的会话历史、基于上下文提问、保存结果。助手由右侧停靠改为左侧浮窗 |
 | [Affect UI](https://www.affectui.com/) | Agent Trail、Approval Gates、Activity Log 的步骤、确认与回执。只看过预览，未引入组件 |
-| Obsidian、Hermes Agent、用户提到的「OpenAI Dots」 | 持续补充想法、按计划执行复杂研究。Dots 只记录用户给出的交互类比，未核实具体产品或接口 |
+| NotebookLM、Obsidian | 资料与观点分开，明确选区和来源，笔记双向关联，参考[三栏工作区](../design/ui-references.md) |
+| Hermes Agent、用户提到的「OpenAI Dots」 | 按计划执行复杂研究。Dots 只记录用户给出的交互类比，未核实具体产品或接口 |
 
 ## 数据、研究与执行
 

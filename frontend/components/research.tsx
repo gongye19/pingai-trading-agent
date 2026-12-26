@@ -112,6 +112,7 @@ function ResearchReport({ report }: { report: Report }) {
 }
 
 export function Signals({
+  go,
   data,
   market,
   start,
@@ -120,6 +121,7 @@ export function Signals({
   focus,
   price,
 }: {
+  go: (path: string) => void;
   focus: string;
   price: () => void;
   data: Studio;
@@ -301,6 +303,11 @@ export function Signals({
                 </small>
               </div>
             </div>
+            {job.noteId && data.notes.some((n) => n.id === job.noteId) && (
+              <button className="subtle" onClick={() => go("notebook/" + job.noteId)}>
+                {tr("Source note", "来源笔记")}
+              </button>
+            )}
             {history ? (
               <div className="run-list">
                 {job.reports.map((r, i) => (

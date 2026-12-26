@@ -4,7 +4,7 @@ export type Scope =
   | { entry: "workspace" }
   | { entry: "market"; markets: Market[] }
   | { entry: "strategy"; strategy: string }
-  | { entry: "notebook"; note: string };
+  | { entry: "notebook"; note: string; excerpt?: string };
 
 export type Turn = { question: string; answer: string; symbol?: Asset; evidence: string };
 export type Session = {

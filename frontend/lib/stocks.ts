@@ -68,8 +68,19 @@ export const stockExample: Data = {
   notes: [
     {
       id: "idea",
-      text: "How does NVIDIA perform after an earnings surprise? Compare the first session with the following week.",
+      title: "NVIDIA after earnings",
+      text: "A strong earnings report may already be priced in by the next morning. I want to separate the overnight move from what happens after the open.\n\nHow does NVDA perform after an earnings surprise? Compare the first session with the following week.\n\nBefore testing, check when the release became public and whether the broader market moved in the same direction.\n\n#earnings  #semiconductors",
+      links: ["sample-earnings-checklist"],
       date: "Dec 23",
+    },
+    {
+      id: "sample-earnings-checklist",
+      kind: "clip",
+      title: "Earnings checklist · Sample",
+      date: "Dec 22",
+      text: "",
+      excerpt:
+        "Record the release time, the first tradable price after publication, and the benchmark return over the same window. Keep guidance separate from the reported quarter.",
     },
   ],
   watch: ["NVDA", "AAPL", "MSFT", "TSLA", "AMZN"],

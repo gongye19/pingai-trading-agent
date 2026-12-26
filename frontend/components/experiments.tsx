@@ -429,6 +429,11 @@ export function ExperimentPage({
                 )}
           </h1>
         </div>
+        {t.noteId && data.notes.some((n) => n.id === t.noteId) && (
+          <button className="subtle" onClick={() => go("notebook/" + t.noteId)}>
+            {tr("Source note", "来源笔记")}
+          </button>
+        )}
       </div>
       {result && (
         <div className="card primary-report">
@@ -482,7 +487,13 @@ export function ExperimentPage({
               onClick={() => {
                 const next = propose(t.idea.trim(), market);
                 if (t.idea !== parsedIdea || (!t.rule && next.rule)) {
-                  set({ ...next, id: t.id, parent: t.parent, assumptions: t.assumptions });
+                  set({
+                    ...next,
+                    noteId: t.noteId,
+                    id: t.id,
+                    parent: t.parent,
+                    assumptions: t.assumptions,
+                  });
                   remember(t.idea);
                 }
                 move(1);

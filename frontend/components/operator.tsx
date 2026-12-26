@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import {
   ArrowUp,
   Check,
-  PanelRightClose,
+  Minus,
   MousePointer2,
   SquarePen,
   ChartLine,
@@ -41,6 +41,13 @@ export function Operator({
   const tr = useText();
   const [host, mount] = useState<Element | null>(null);
   const [open, show] = useState(false);
+  const [pos, move] = useState<{ left: number; top: number }>();
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const reset = () => move(undefined);
+    window.addEventListener("resize", reset);
+    return () => window.removeEventListener("resize", reset);
+  }, []);
   const [input, set] = useState("");
   const [pending, confirm] = useState<Request>();
   const [history, update] = useState<Reply[]>([]);
@@ -146,7 +153,8 @@ export function Operator({
   ];
   return createPortal(
     <div
-      className={"operator" + (modal ? " in-dialog" : "") + (open ? " docked" : "")}
+      className={"operator" + (modal ? " in-dialog" : "") + (open ? " floating" : "")}
+      style={open && pos && !modal ? { ...pos, bottom: "auto" } : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           e.preventDefault();
@@ -157,7 +165,24 @@ export function Operator({
     >
       {open ? (
         <section className="operator-panel" aria-label={tr("Workspace controls", "工作区操作")}>
-          <div className="line operator-head">
+          <div
+            className="line operator-head"
+            onPointerDown={(e) => {
+              if (modal || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              drag.current = { x: e.clientX - r.left, y: e.clientY - r.top };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onLostPointerCapture={() => (drag.current = null)}
+            onPointerMove={(e) => {
+              if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const r = e.currentTarget.parentElement!.getBoundingClientRect();
+              move({
+                left: Math.min(innerWidth - r.width - 12, Math.max(12, e.clientX - drag.current.x)),
+                top: Math.min(innerHeight - r.height - 12, Math.max(12, e.clientY - drag.current.y)),
+              });
+            }}
+          >
             <Mark size={23} />
             <b>PingAI</b>
             <small>{tr("Assistant", "助手")}</small>
@@ -179,7 +204,7 @@ export function Operator({
               aria-label={tr("Minimize", "收起")}
               onClick={() => show(false)}
             >
-              <PanelRightClose size={18} />
+              <Minus size={18} />
             </button>
           </div>
           <div className="operator-history" aria-live="polite">
@@ -319,7 +344,10 @@ export function Operator({
           className={"ai-launcher" + (busy ? " running-task" : "")}
           title={tr("Open PingAI", "打开 PingAI")}
           aria-label={tr("Workspace assistant", "全局助手")}
-          onClick={() => show(true)}
+          onClick={() => {
+            move(undefined);
+            show(true);
+          }}
         >
           <Mark size={27} />
         </button>

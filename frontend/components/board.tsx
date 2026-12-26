@@ -252,6 +252,7 @@ export function StrategyBoard({ data, go, commit }: BoardProps) {
           state: "Draft",
           id: id(),
           parent: source?.id,
+          noteId: source?.noteId,
           date: now(),
           result: undefined,
           recent: undefined,

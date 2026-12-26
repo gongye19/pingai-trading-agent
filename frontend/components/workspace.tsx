@@ -13,7 +13,6 @@ import {
   Pencil,
   Play,
   Plus,
-  Trash2,
 } from "lucide-react";
 import {
   assets,
@@ -48,6 +47,8 @@ import {
   type Preferences,
 } from "../lib/preferences";
 import { Language, useText } from "./language";
+import { Notebook } from "./notebook";
+import { approvedContext, attachment, removeNote } from "../lib/notebook";
 import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
@@ -206,7 +207,7 @@ function WorkspaceView({
   }, [notice]);
   const current = data.strategies.find((s) => "strategy/" + s.id === route);
   const source = data.trials.find((t) => t.id === current?.trialId);
-  const currentPage = nav.find(([k]) => k === route);
+  const currentPage = nav.find(([k]) => k === (route.startsWith("notebook/") ? "notebook" : route));
   const [section, ref, action] = route.split("/");
   const deployment =
     section === "deployment"
@@ -270,6 +271,23 @@ function WorkspaceView({
     };
     write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
   }
+  function savePreferences(next: Preferences) {
+    log(
+      tr("Preferences saved", "偏好设置已保存"),
+      [
+        prefs.language !== next.language ? next.language : "",
+        prefs.interest !== next.interest ? next.interest : "",
+        JSON.stringify(prefs.connections) !== JSON.stringify(next.connections)
+          ? tr("Connection preferences", "连接偏好")
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ") || tr("Profile", "个人资料"),
+      tr("Settings", "设置"),
+    );
+    update(next);
+    close();
+  }
   function choose(activeSession?: string) {
     write((prev) => ({ ...prev, activeSession }));
     go("ai");
@@ -285,7 +303,16 @@ function WorkspaceView({
       turns: [],
       scope: scope ?? { entry: "workspace" },
     };
-    const next = appendTurn(base, respond(base, question, sessionFacts(base.scope, data), tr));
+    const next = appendTurn(
+      base,
+      respond(
+        base,
+        question,
+        sessionFacts(base.scope, data),
+        tr,
+        approvedContext(data.notes, base.scope),
+      ),
+    );
     log(
       base.turns.length ? tr("Follow-up answered", "已回复追问") : tr("Session started", "已创建会话"),
       scopeName(base.scope, tr),
@@ -369,17 +396,52 @@ function WorkspaceView({
     const symbol = interpret(text).asset;
     return symbol ? marketOf(symbol) : undefined;
   }
-  function saveNote(text: string, prev?: Note) {
-    const next = { id: prev?.id ?? id(), text, date: now() };
+  function saveNote(text: string, title?: string) {
+    const item = { id: id(), text, title, date: now() };
     save(
-      { notes: [next, ...data.notes.filter((n) => n.id !== prev?.id)] },
+      { notes: [item, ...data.notes] },
       "note",
-      prev ? "Note updated" : "Note saved",
+      "Note saved",
       "Saved in this browser’s notebook. No trading rules changed.",
       undefined,
       marketForText(text),
     );
+    if (view === "notebook") go("notebook/" + item.id);
   }
+  function updateNote(item: Note, label?: string) {
+    write((prev) => {
+      const notes = prev.notes.some((x) => x.id === item.id)
+        ? prev.notes.map((x) => (x.id === item.id ? item : x))
+        : [item, ...prev.notes];
+      if (!label) return { ...prev, notes };
+      const entry: Item = {
+        id: id(),
+        time: now(),
+        kind: "note",
+        title: label,
+        detail: tr("Notebook updated locally.", "笔记已在本地更新。"),
+        area: "Notebook",
+        actor: "user",
+        seen: true,
+      };
+      return { ...prev, notes, events: [entry, ...prev.events] };
+    });
+  }
+  function handoff(action: "chat" | "experiment" | "signal", text: string, n: Note) {
+    if (action === "chat") ask(text, { entry: "notebook", note: n.id, excerpt: text });
+    else if (action === "signal") startJob({ ...jobFrom(text), noteId: n.id });
+    else experiment({ ...propose(text, market), noteId: n.id });
+  }
+  function bookNavigate(path: string) {
+    const [kind, target] = path.split("/");
+    if (kind === "chat") choose(target);
+    else if (kind === "job") {
+      focusJob(target);
+      go("signals");
+    } else go(path);
+  }
+  const linkedId = session?.scope.entry === "notebook" ? session.scope.note : undefined;
+  const linkedNote = data.notes.find((n) => n.id === linkedId);
   function showItem(a: Asset) {
     log(tr("Price details opened", "查看行情详情"), a, "Watchlist");
     select(a);
@@ -390,15 +452,15 @@ function WorkspaceView({
   return (
     <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
       <SideNav
-        account={() => {
+        account={(tab) => {
           menu(false);
-          open("account");
+          open(tab);
         }}
         route={route}
         go={go}
-        sessions={sessions}
-        active={session?.id}
-        choose={choose}
+        prefs={prefs}
+        change={savePreferences}
+        api={api}
         unread={data.events.filter((e) => !e.seen).length}
         mobile={mobile}
         hide={() => menu(false)}
@@ -600,6 +662,11 @@ function WorkspaceView({
                   <Coin asset={current.symbol} size={42} />
                   <span>
                     <h1>{current.name}</h1>
+                    {source?.noteId && data.notes.some((n) => n.id === source.noteId) && (
+                      <button className="subtle" onClick={() => go("notebook/" + source.noteId)}>
+                        {tr("Source note", "来源笔记")}
+                      </button>
+                    )}
                     <small>
                       {instrument(current.symbol)} · v{current.version} {tr("· Simulation")}
                     </small>
@@ -717,6 +784,7 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
+              openNote={(id) => go("notebook/" + id)}
               key={session?.id ?? "new"}
               session={session}
               sessions={sessions}
@@ -725,12 +793,13 @@ function WorkspaceView({
               send={ask}
               notes={data.notes}
               note={saveNote}
-              explore={explore}
-              signal={(q) => startJob(jobFrom(q))}
+              explore={(q) => (linkedNote ? handoff("experiment", q, linkedNote) : explore(q))}
+              signal={(q) => (linkedNote ? handoff("signal", q, linkedNote) : startJob(jobFrom(q)))}
             />
           )}
           {view === "signals" && (
             <Signals
+              go={go}
               key={chosenJob + "-" + data.jobs.find((j) => j.id === chosenJob)?.version}
               focus={chosenJob}
               market={market}
@@ -755,50 +824,21 @@ function WorkspaceView({
             />
           )}
           {view === "notebook" && (
-            <>
-              <div className="notebook-actions">
-                <button
-                  className="primary"
-                  onClick={() => {
-                    setNote(undefined);
-                    open("note");
-                  }}
-                >
-                  <Plus />
-                  {tr("New note")}
-                </button>
-              </div>
-              <div className="notes">
-                {data.notes.map((n) => (
-                  <section className="card padded stack" key={n.id}>
-                    <div className="line">
-                      <small>{n.date}</small>
-                      <button
-                        className="icon-btn"
-                        aria-label={tr("Edit note")}
-                        onClick={() => {
-                          setNote(n);
-                          open("note");
-                        }}
-                      >
-                        <Pencil />
-                      </button>
-                    </div>
-                    <p>{n.text}</p>
-                    <button className="subtle" onClick={() => explore(n.text)}>
-                      {tr("Start experiment")} <ArrowRight />
-                    </button>
-                    <button
-                      className="subtle"
-                      onClick={() => ask(n.text, { entry: "notebook", note: n.id })}
-                    >
-                      {tr("Explore with PingAI")} <ArrowRight />
-                    </button>
-                  </section>
-                ))}
-                {!data.notes.length && <p>{tr("Save your first idea with New note.")}</p>}
-              </div>
-            </>
+            <Notebook
+              data={data}
+              selected={ref}
+              go={bookNavigate}
+              newNote={() => {
+                setNote(undefined);
+                open("note");
+              }}
+              remove={(n) => {
+                setNote(n);
+                open("delete");
+              }}
+              save={updateNote}
+              handoff={handoff}
+            />
           )}
         </div>
       </main>
@@ -961,31 +1001,32 @@ function WorkspaceView({
         </Sheet>
       )}
       {modal === "note" && (
-        <Sheet title={note ? tr("Edit note") : tr("New note")} close={close} center>
+        <Sheet title={tr("New note")} close={close} center>
           <form
             className="sheet-body stack"
             onSubmit={(e) => {
               e.preventDefault();
-              const text = String(new FormData(e.currentTarget).get("body")).trim();
-              if (text) saveNote(text, note);
+              const fields = new FormData(e.currentTarget);
+              const text = String(fields.get("body")).trim();
+              if (text) saveNote(text, String(fields.get("title")).trim() || undefined);
             }}
           >
+            <input
+              name="title"
+              maxLength={100}
+              aria-label={tr("Title", "标题")}
+              placeholder={tr("Title (optional)", "标题（选填）")}
+            />
             <textarea
               name="body"
               aria-label={tr("Note text")}
-              rows={6}
+              rows={7}
+              autoFocus
               required
-              maxLength={1500}
-              defaultValue={note?.text}
+              maxLength={50000}
               placeholder={tr("Capture a thought or an assumption…")}
             />
             <div className="actions">
-              {note && (
-                <button className="secondary" type="button" onClick={() => open("delete")}>
-                  <Trash2 />
-                  {tr("Delete")}
-                </button>
-              )}
               <button className="primary">{tr("Save note")}</button>
             </div>
           </form>
@@ -999,43 +1040,36 @@ function WorkspaceView({
             </button>
             <button
               className="primary"
-              onClick={() =>
+              onClick={async () => {
+                if (note.file)
+                  try {
+                    await attachment(note.id, null);
+                  } catch {
+                    notify(tr("Could not delete attachment.", "无法删除附件。"));
+                    return;
+                  }
                 save(
-                  { notes: data.notes.filter((n) => n.id !== note.id) },
+                  { notes: removeNote(data.notes, note.id) },
                   "note",
                   "Note deleted",
                   "Removed a local notebook entry.",
-                )
-              }
+                );
+                go("notebook");
+              }}
             >
               {tr("Delete note")}
             </button>
           </div>
         </Sheet>
       )}
-      {modal === "account" && (
+      {(modal === "profile" || modal === "settings") && (
         <Account
+          initialTab={modal}
           value={prefs}
           api={api}
           reset={() => open("reset")}
           close={close}
-          save={(next) => {
-            log(
-              tr("Preferences saved", "偏好设置已保存"),
-              [
-                prefs.language !== next.language ? next.language : "",
-                prefs.interest !== next.interest ? next.interest : "",
-                JSON.stringify(prefs.connections) !== JSON.stringify(next.connections)
-                  ? tr("Connection preferences", "连接偏好")
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" · ") || tr("Profile", "个人资料"),
-              tr("Settings", "设置"),
-            );
-            update(next);
-            close();
-          }}
+          save={savePreferences}
         />
       )}
       {modal === "reset" && (
@@ -1052,7 +1086,15 @@ function WorkspaceView({
               </button>
               <button
                 className="primary"
-                onClick={() => {
+                onClick={async () => {
+                  try {
+                    await Promise.all(
+                      data.notes.filter((n) => n.file).map((n) => attachment(n.id, null)),
+                    );
+                  } catch {
+                    notify(tr("Could not clear attachments.", "无法清除附件。"));
+                    return;
+                  }
                   write({
                     ...example,
                     events: [

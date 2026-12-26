@@ -3,6 +3,7 @@ import type { Asset, Data, Market, Rule, Strategy } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
 export type Trial = {
+  noteId?: string;
   archived?: boolean;
   id: string;
   parent?: string;
@@ -34,6 +35,7 @@ export type Report = {
   prompt: string;
 };
 export type Job = {
+  noteId?: string;
   market?: Market;
   id: string;
   title: string;

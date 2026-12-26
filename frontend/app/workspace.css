@@ -53,37 +53,19 @@
   line-height: 1.6;
   letter-spacing: -0.025em;
 }
-.notes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
-  gap: 18px;
-}
-.notes p {
-  white-space: pre-wrap;
-  font-size: 16px;
-  line-height: 1.7;
-  max-width: 58ch;
-}
-.notes .subtle {
-  margin-top: auto;
-  align-self: flex-start;
-}
 .summary > div,
 .results,
 .search-results button,
-.examples button,
 .search-field,
 .reply,
-.trail-toggle,
-.disclosure {
+.trail-toggle {
   display: flex;
   align-items: center;
   gap: 12px;
 }
 .summary > div,
 .results,
-.search-results button,
-.examples button {
+.search-results button {
   justify-content: space-between;
 }
 .summary > div {
@@ -283,55 +265,8 @@ select {
   white-space: nowrap;
   font-size: 13px;
 }
-.assistant {
-  max-width: 716px;
-  margin: auto;
-  padding: 20px 0 48px;
-}
-.welcome {
-  text-align: center;
-  margin: clamp(36px, 10vh, 150px) 0 30px;
-}
-.welcome .mark {
-  margin: auto;
-}
-.welcome h1 {
-  margin: 16px 0 4px;
-  font-size: clamp(25px, 3vw, 34px);
-}
-.welcome p,
-.disclosure,
-.examples button,
 .trail-toggle {
   color: #707178;
-}
-.composer.large {
-  margin-top: 30px;
-  align-items: flex-end;
-  box-shadow: 0 3px 17px #1c190c09;
-  border-radius: 18px;
-  padding: 17px;
-}
-.composer.large textarea {
-  font-size: 15px;
-  line-height: 1.6;
-}
-.disclosure {
-  justify-content: center;
-  gap: 6px;
-  text-align: center;
-  margin: 13px 0 26px;
-}
-.examples {
-  max-width: 490px;
-  margin: auto;
-}
-.examples button {
-  width: 100%;
-  border-bottom: 1px solid #f0f0ed;
-  padding: 14px 12px;
-  text-align: left;
-  font-size: 13.5px;
 }
 .question {
   margin: 22px 0 28px auto;

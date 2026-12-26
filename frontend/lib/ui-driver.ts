@@ -65,9 +65,9 @@ export async function drive(
   async function page(key: Page) {
     if (
       document.querySelector("main")?.dataset.view !== key &&
-      Array.from(document.querySelectorAll<HTMLTextAreaElement>("main textarea")).some((el) =>
-        el.value.trim(),
-      )
+      Array.from(
+        document.querySelectorAll<HTMLTextAreaElement>("main textarea:not([data-saved-editor])"),
+      ).some((el) => el.value.trim())
     )
       throw Error(tr("Keep or clear your unsent draft first.", "请先保存或清除未发送的草稿。"));
     if (key === "experiments") {
@@ -92,11 +92,12 @@ export async function drive(
       await page(command.page);
       break;
     case "profile": {
-      await act(".account-trigger", tr("Opening profile", "打开个人资料"));
+      if (!document.querySelector(".user-pop"))
+        await act(".account-trigger", tr("Opening account", "打开账户菜单"));
       const field = command.field;
-      if (field === "settings")
-        await act(".account-tabs button:last-child", tr("Opening settings", "打开设置"));
-      else if (field) {
+      if (field === "settings") await act('[data-user="settings"]', tr("Opening settings", "打开设置"));
+      else await act('[data-user="profile"]', tr("Opening profile", "打开个人资料"));
+      if (field && field !== "settings") {
         if (field === "en" || field === "zh-CN")
           await act(".language-field select", tr("Selecting language", "选择语言"), field);
         else
@@ -125,7 +126,7 @@ export async function drive(
     }
     case "note": {
       await page("notebook");
-      await act(".notebook-actions button", tr("Creating note", "新建笔记"));
+      await act("[data-new-note]", tr("Creating note", "新建笔记"));
       await act('dialog textarea[name="body"]', tr("Writing note", "填写笔记"), command.body);
       await act(
         "dialog form .actions .primary",
@@ -135,9 +136,7 @@ export async function drive(
           document.querySelector<HTMLTextAreaElement>('dialog textarea[name="body"]')?.value ===
           command.body,
       );
-      if (
-        !Array.from(document.querySelectorAll(".notes p")).some((el) => el.textContent === command.body)
-      )
+      if (document.querySelector<HTMLTextAreaElement>(".note-text")?.value !== command.body)
         throw Error(blocked);
       break;
     }

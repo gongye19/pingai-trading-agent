@@ -217,7 +217,11 @@ export function Finder({
     ...data.jobs.map((j) => [j.title, "Signal", "job/" + j.id]),
     ...data.trials.map((t) => [trialTitle(t), "Experiment", "experiment/" + t.id]),
     ...data.signals.map((s) => [label(s), "Signal", "signals"]),
-    ...data.notes.map((n) => [n.text, "Note", "notebook"]),
+    ...data.notes.map((n) => [
+      [n.title, n.text, n.url].filter(Boolean).join(" · "),
+      "Note",
+      "notebook/" + n.id,
+    ]),
     ...data.events.map((e) => [e.title, "Activity", "activity"]),
   ].filter(([text, type]) =>
     (text + " " + type + " " + tr(type) + " " + tr(text)).toLowerCase().includes(q.toLowerCase().trim()),

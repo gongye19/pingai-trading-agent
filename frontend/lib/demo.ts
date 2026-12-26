@@ -90,7 +90,18 @@ export type Item = {
   detail: string;
   strategy?: string;
 };
-export type Note = { id: string; text: string; date: string };
+export type Note = {
+  id: string;
+  text: string;
+  date: string;
+  title?: string;
+  memory?: string;
+  links?: string[];
+  url?: string;
+  kind?: "clip" | "file" | "link";
+  file?: { name: string; size: number; type: string };
+  excerpt?: string;
+};
 export type Data = {
   strategies: Strategy[];
   signals: Signal[];
@@ -166,6 +177,7 @@ export const cryptoExample: Data = {
   notes: [
     {
       id: "n",
+      title: "ETH weekend liquidity",
       text: "Compare ETH dip entries on weekdays with weekend entries. Does lower liquidity change the outcome?",
       date: "Dec 23",
     },
