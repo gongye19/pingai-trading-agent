@@ -174,3 +174,27 @@ export const accounts: Account[] = [
     ],
   },
 ];
+
+// Local paper capital and explicitly simulated executions never enter the testnet fixture.
+export function localAccount(strategies: import("./studio").Paper[], orders: Order[]): Account {
+  const capital = strategies.reduce((sum, s) => sum + (s.trialId ? (s.capital ?? 0) : 0), 0);
+  const positions = orders.map((entry) => ({ entry, mark: average(entry)!, leverage: 1 }));
+  return {
+    venue: "paper",
+    currency: "USD",
+    equity: capital,
+    margin: 0,
+    available: capital - orders.reduce((sum, o) => sum + o.size * o.price, 0),
+    positions,
+    orders,
+    closed: [],
+    history: [],
+  };
+}
+export function demoFill(s: import("./studio").Paper, price: number, time: string): Order {
+  const size = s.amount / price;
+  return order("P-" + s.id, s.symbol, "buy", time, size, price, "filled", {
+    strategy: s.id,
+    fills: [fill(time, size, price, 0)],
+  });
+}

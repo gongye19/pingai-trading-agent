@@ -79,6 +79,7 @@ export type Signal = Pick<Rule, "symbol" | "direction" | "pct"> & {
   createdAt?: number;
 };
 export type Item = {
+  signalRef?: string;
   actor?: "user" | "ai" | "system";
   area?: string;
   seen?: boolean;

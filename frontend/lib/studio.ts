@@ -1,5 +1,5 @@
 import type { Candle, Fill } from "./candles";
-import type { Asset, Data, Market, Rule, Strategy } from "./demo";
+import type { Asset, Data, Market, Rule, Strategy, Item } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
 export type Trial = {
@@ -11,7 +11,8 @@ export type Trial = {
   parent?: string;
   idea: string;
   date: string;
-  state: "Draft" | "Completed" | "Cancelled" | "Needs data";
+  started?: number;
+  state: "Running" | "Failed" | "Draft" | "Completed" | "Cancelled" | "Needs data";
   replies?: string[];
   evidence?: string;
   outcome?: string;
@@ -69,6 +70,7 @@ export type Deployment = {
 };
 export type Paper = Strategy & { archived?: boolean; trialId?: string; capital?: number };
 export type Studio = Omit<Data, "strategies"> & {
+  paperOrders?: import("./accounts").Order[];
   watchSymbol?: Asset;
   sessions?: import("./sessions").Session[];
   activeSession?: string;
@@ -385,5 +387,60 @@ export function outcomeStats(input: string) {
     count: values.length,
     mean: values.reduce((a, b) => a + b, 0) / values.length,
     positive: (100 * values.filter((x) => x > 0).length) / values.length,
+  };
+}
+
+// Only the demo clock is simulated. Results always come from replaying the confirmed inputs.
+export const duration = 6500;
+export function changeRun(data: Studio, trial: Trial, stamp: string): Studio {
+  const old = data.trials.find((t) => t.id === trial.id);
+  if (old && old.state !== "Running" && old.state !== "Draft" && old.state !== "Needs data") return data;
+  const event: Item = {
+    id: "run-" + trial.id + "-" + trial.state,
+    time: stamp,
+    kind: "update",
+    area: "Experiments",
+    actor: trial.state === "Running" || trial.state === "Cancelled" ? "user" : "system",
+    seen: true,
+    title: "Experiment · " + trial.state,
+    detail: trial.idea,
+  };
+  return {
+    ...data,
+    trials: [trial, ...data.trials.filter((t) => t.id !== trial.id)],
+    events: [event, ...data.events],
+  };
+}
+export function settle(data: Studio, at: number, stamp: string) {
+  let next = data;
+  for (const t of data.trials) {
+    if (t.state !== "Running" || at < (t.started ?? 0) + duration) continue;
+    try {
+      if (!t.rule) throw new Error("Missing rule");
+      next = changeRun(
+        next,
+        {
+          ...t,
+          state: "Completed",
+          date: stamp,
+          result: simulate(t),
+          recent: t.window !== 30 ? simulate(t, 30) : undefined,
+        },
+        stamp,
+      );
+    } catch {
+      next = changeRun(next, { ...t, state: "Failed", date: stamp }, stamp);
+    }
+  }
+  return next;
+}
+export function paperLimits(text: string) {
+  const read = (re: RegExp) => {
+    const v = text.match(re)?.[1];
+    return v ? Number(v.replaceAll(",", "")) : undefined;
+  };
+  return {
+    capital: read(/(?:本金|资金|capital|budget)\s*(?:of|为|是)?\s*[$￥]?([\d,.]+)/i),
+    amount: read(/(?:每次(?:买入|买)?|每笔|per trade|buy|order size)\s*[$￥]?([\d,.]+)/i),
   };
 }

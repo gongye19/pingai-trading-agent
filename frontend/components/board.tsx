@@ -47,7 +47,12 @@ const path = (c: Card) =>
     : c.kind === "paper"
       ? "strategy/" + c.value.id
       : "deployment/" + (c.value.previewId ?? c.value.paperId);
-type BoardProps = { data: Studio; go: (path: string) => void; commit: Commit };
+type BoardProps = {
+  publish: (t: import("../lib/studio").Trial) => void;
+  data: Studio;
+  go: (path: string) => void;
+  commit: Commit;
+};
 
 function Ticket({ card, open, options }: { card: Card; open: () => void; options: () => void }) {
   const tr = useText();
@@ -128,7 +133,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   );
 }
 
-export function StrategyBoard({ data, go, commit }: BoardProps) {
+export function StrategyBoard({ data, go, commit, publish }: BoardProps) {
   const tr = useText();
   const [dragging, drag] = useState("");
   const [over, hover] = useState<Lane>();
@@ -181,6 +186,10 @@ export function StrategyBoard({ data, go, commit }: BoardProps) {
   function move(card: Card, to: Lane) {
     options(undefined);
     say("");
+    if (card.kind === "experiment" && card.value.state === "Running") {
+      say(tr("Cancel the running experiment first.", "请先取消正在运行的实验。"));
+      return;
+    }
     const action = transition(data, card, to, card.kind === "paper" && isStock(card.value.symbol));
     if (action === "none") return;
     if (action === "openPaper" && card.kind === "live") {
@@ -192,7 +201,7 @@ export function StrategyBoard({ data, go, commit }: BoardProps) {
         say(blocked.finish);
         return;
       }
-      go("experiment/" + card.value.id + "/publish");
+      publish(card.value);
       return;
     }
     if (action === "review" && card.kind === "paper") {
@@ -430,7 +439,7 @@ export function LiveDetail({
   data,
   go,
   commit,
-}: BoardProps & { deployment: Deployment }) {
+}: Omit<BoardProps, "publish"> & { deployment: Deployment }) {
   const tr = useText();
   return (
     <section className="card padded stack live-detail">

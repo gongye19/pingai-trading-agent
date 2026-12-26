@@ -118,8 +118,8 @@ export function respond(
   if (scope.entry !== "market" && (rule || /backtest|回测|买入|\bbuy\b/i.test(question))) {
     return answer(
       tr(
-        "Which reference price should we use? Choose a lookback and holding period in Experiments before testing.",
-        "用哪个价格做比较？可以在实验里确认回测区间和持有期限，再进行测试。",
+        "Which reference price should we use? Choose Start experiment to confirm the lookback, holding period and amount here.",
+        "要相对哪天的价格计算涨跌？点「开始实验」即可在这里确认回测区间、持有期和金额。",
       ),
       rule ? tr(label(rule)) : tr("Experiment idea"),
     );

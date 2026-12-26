@@ -16,7 +16,17 @@ import {
   Sparkles,
   Bell,
 } from "lucide-react";
-import { assets, interpret, marketOf, id, label, now, type Market, type Signal } from "../lib/demo";
+import {
+  assets,
+  interpret,
+  marketOf,
+  id,
+  label,
+  now,
+  type Item,
+  type Market,
+  type Signal,
+} from "../lib/demo";
 import {
   sampleReport,
   type Job,
@@ -121,11 +131,15 @@ export function Signals({
   experiment,
   focus,
   focusRun,
+  unread,
+  markRead,
   price,
 }: {
   go: (path: string) => void;
   focus: string;
   focusRun?: number;
+  unread: Item[];
+  markRead: (e?: Item) => void;
   price: () => void;
   data: Studio;
   market: Market;
@@ -201,6 +215,35 @@ export function Signals({
           "Watch for a change in sentiment",
         ]}
       />
+      {!!unread.length && (
+        <details className="signal-inbox card">
+          <summary>
+            <Bell size={16} />
+            {tr("Unread updates", "未读信号")} · {unread.length}
+          </summary>
+          <button className="subtle" onClick={() => markRead()}>
+            {tr("Mark all as read", "全部标为已读")}
+          </button>
+          {unread.map((e) => (
+            <button
+              className="line"
+              key={e.id}
+              onClick={() => {
+                if (e.signalRef) {
+                  change("All");
+                  select(e.signalRef);
+                  setIndex(0);
+                  setHistory(false);
+                }
+                markRead(e);
+              }}
+            >
+              <span>{tr(e.title)}</span>
+              <small>{tr(e.time)}</small>
+            </button>
+          ))}
+        </details>
+      )}
       <div className="research-grid">
         <section className="card task-list">
           <div className="line section-title">

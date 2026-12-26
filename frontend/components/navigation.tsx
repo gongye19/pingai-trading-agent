@@ -120,7 +120,7 @@ export function SideNav({
             >
               <Icon />
               {tr(name)}
-              {key === "activity" && unread > 0 && <span className="inbox-count">{unread}</span>}
+              {key === "signals" && unread > 0 && <span className="inbox-count">{unread}</span>}
             </button>
           ))}
         </nav>

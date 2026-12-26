@@ -1,16 +1,8 @@
+import { Progress } from "./run-tools";
 import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
 import { useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  FlaskConical,
-  GitBranch,
-  Play,
-  Search,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, FlaskConical, GitBranch, Play, Search, Sparkles } from "lucide-react";
 import {
   id,
   interpret,
@@ -35,7 +27,6 @@ import {
   windows,
   type Trial,
   type Studio,
-  type Paper,
 } from "../lib/studio";
 import { Mark, Coin } from "./art";
 import { IdeaBox, Steps } from "./studio-ui";
@@ -119,6 +110,8 @@ function ExperimentCard({
               />
             </svg>
           </>
+        ) : t.state === "Running" ? (
+          <Progress trial={t} />
         ) : (
           <small>
             {t.outcome
@@ -189,7 +182,7 @@ export function Experiments({
           </label>
         </div>
         <div className="filter-row">
-          {["All", "Completed", "Draft", "Published"].map((f) => (
+          {["All", "Running", "Completed", "Draft", "Published"].map((f) => (
             <button key={f} aria-pressed={filter === f} onClick={() => set(f)}>
               {tr(f)}
             </button>
@@ -306,7 +299,7 @@ export function TrialReport({ t }: { t: Trial }) {
 }
 
 export function ExperimentPage({
-  requestPublish = false,
+  start,
   initial,
   market,
   data,
@@ -314,17 +307,19 @@ export function ExperimentPage({
   publish,
   go,
 }: {
-  requestPublish?: boolean;
+  start: (t: Trial) => void;
   initial: Trial;
   market: Market;
   data: Studio;
   record: (t: Trial) => void;
-  publish: (s: Paper) => void;
+  publish: (s: Trial) => void;
   go: (s: string) => void;
 }) {
   const tr = useText();
   const [t, set] = useState<Trial>(() =>
-    initial.state === "Cancelled" ? { ...initial, parent: initial.id, id: "", state: "Draft" } : initial,
+    initial.state === "Cancelled" || initial.state === "Failed"
+      ? { ...initial, parent: initial.id, id: "", state: "Draft" }
+      : initial,
   );
   const canPublish =
     t.state === "Completed" &&
@@ -332,19 +327,11 @@ export function ExperimentPage({
     !t.archived &&
     !data.strategies.some((s) => s.trialId === t.id) &&
     (t.result ?? simulate(t)).fills.length > 0;
-  const [step, move] = useState(
-    requestPublish && canPublish ? 5 : t.state === "Completed" ? 4 : t.idea ? 1 : 0,
-  );
-  const [name, rename] = useState(() => {
-    let candidate = t.rule?.name ?? "";
-    for (let n = 2; data.strategies.some((s) => s.name === candidate); n++)
-      candidate = t.rule?.name + " " + n;
-    return candidate;
-  });
+  const [step, move] = useState(t.state === "Completed" ? 4 : t.idea ? 1 : 0);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
-  const [approved, approve] = useState(false);
+
   const [clarify, update] = useState("");
   const [warning, warn] = useState("");
   const [parsedIdea, remember] = useState(initial.idea);
@@ -380,18 +367,9 @@ export function ExperimentPage({
     });
     update("");
     warn("");
-    approve(false);
+
     move(0);
   }
-  useEffect(() => {
-    if (step !== 3) return;
-    const timer = setTimeout(() => {
-      store("Completed");
-      move(4);
-    }, 950);
-    return () => clearTimeout(timer);
-  }, [step]);
-
   const r = t.rule;
 
   const result = step === 4 && !!r;
@@ -520,7 +498,7 @@ export function ExperimentPage({
             </button>
           </>
         )}
-        {step > 0 && step !== 5 && <div className="idea-quote">{t.idea}</div>}
+        {step > 0 && <div className="idea-quote">{t.idea}</div>}
         {t.replies?.map((reply, i) => (
           <div className="idea-quote" key={i}>
             {reply}
@@ -852,7 +830,7 @@ export function ExperimentPage({
                 <ArrowLeft />
                 {tr("Edit")}
               </button>
-              <button className="primary" onClick={() => move(3)}>
+              <button className="primary" onClick={() => start(t)}>
                 <Play />
                 {tr("Confirm & run")}
               </button>
@@ -870,24 +848,6 @@ export function ExperimentPage({
           >
             {tr("Save draft")}
           </button>
-        )}
-        {step === 3 && (
-          <>
-            <div className="agent-ask" role="status">
-              <Mark size={28} />
-              <p>{tr("Replaying the sample and checking simulated fills…")}</p>
-            </div>
-            <progress className="stretch" />
-            <button
-              className="secondary"
-              onClick={() => {
-                store("Cancelled");
-                go("experiments");
-              }}
-            >
-              {tr("Cancel run")}
-            </button>
-          </>
         )}
         {step === 4 && r && (
           <>
@@ -910,66 +870,10 @@ export function ExperimentPage({
                   {existing.name} <ArrowRight />
                 </button>
               ) : (
-                <button
-                  className="primary"
-                  disabled={!canPublish}
-                  onClick={() => {
-                    let candidate = r.name;
-                    for (let n = 2; data.strategies.some((s) => s.name === candidate); n++)
-                      candidate = r.name + " " + n;
-                    rename(candidate);
-                    move(5);
-                  }}
-                >
+                <button className="primary" disabled={!canPublish} onClick={() => publish(t)}>
                   {tr("Publish to paper")} <ArrowRight />
                 </button>
               )}
-            </div>
-          </>
-        )}
-        {step === 5 && r && (
-          <>
-            <label>
-              {tr("Strategy name")}{" "}
-              <input value={name} maxLength={55} onChange={(e) => rename(e.target.value)} />
-            </label>
-            <Plan t={t} />
-            <p className="hint">
-              {tr("A new local paper card starts with")} {money(t.capital)}{" "}
-              {tr(
-                "and no positions. Backtest returns stay in Experiments. No feed or background trading is connected.",
-              )}
-            </p>
-            <label className="checkline">
-              <input type="checkbox" checked={approved} onChange={(e) => approve(e.target.checked)} />
-              {tr("I reviewed this version and its simulated capital limit.")}
-            </label>
-            <div className="actions">
-              <button className="secondary" onClick={() => move(4)}>
-                {tr("Back")}
-              </button>
-              <button
-                className="primary"
-                disabled={!approved || !name.trim() || !canPublish}
-                onClick={() =>
-                  publish({
-                    ...r,
-                    name: name.trim(),
-                    id: id(),
-                    version: 1,
-                    trialId: t.id,
-                    capital: t.capital,
-                    pnl: null,
-                    active: true,
-                    realized: 0,
-                    costs: 0,
-                    seed: 4,
-                  })
-                }
-              >
-                <Check />
-                {tr("Confirm publication")}
-              </button>
             </div>
           </>
         )}

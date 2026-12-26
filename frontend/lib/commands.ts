@@ -97,3 +97,23 @@ export function parseCommand(input: string, symbol?: Asset): Command | undefined
   )
     return { kind: "chart", symbol, range: period ? ((period[1] + "D") as Period) : undefined };
 }
+
+// A workspace chat can suggest an internal destination, never execute a page command.
+export function workspacePage(text: string) {
+  const target = text
+    .trim()
+    .replace(
+      /^(请|帮我|请帮我|please )?\s*(打开|去|查看|看看|看一下|显示|切换到|返回|open |go to |show |view )\s*(我的|my )?/i,
+      "",
+    )
+    .replace(/[。！.!]$/, "")
+    .trim();
+  if (
+    /^(?:交易账户|账户|持仓|订单|hyperliquid(?:\s*账户)?|trading accounts?|positions|orders)$/i.test(
+      target,
+    )
+  )
+    return "accounts";
+  if (/^(?:market updates|市场资讯)$/i.test(target)) return "overview";
+  return (Object.keys(pages) as Page[]).find((k) => k !== "ai" && pages[k].test(target));
+}

@@ -117,7 +117,7 @@ export function Events({
       {events.map((e) => {
         const Icon = eventIcons[e.kind];
         return (
-          <button key={e.id} onClick={() => select(e)} className="event" data-unread={!e.seen}>
+          <button key={e.id} onClick={() => select(e)} className="event">
             <span className={"event-icon " + e.kind}>
               <Icon size={17} />
             </span>

@@ -22,6 +22,8 @@ import type { Data, Note } from "../lib/demo";
 import type { Session, Scope } from "../lib/sessions";
 import { scopeName } from "../lib/chat";
 import { Mark } from "./art";
+import { workspacePage } from "../lib/commands";
+import { nav } from "./navigation";
 import { Sheet } from "./panels";
 import { useText } from "./language";
 
@@ -36,7 +38,13 @@ export function Assistant({
   signal,
   notes,
   openNote,
+  go,
+  linked,
+  taskUpdate,
 }: {
+  go: (path: string) => void;
+  taskUpdate?: string;
+  linked?: import("react").ReactNode;
   session?: Session;
   sessions: Session[];
   choose: (id?: string) => void;
@@ -75,7 +83,7 @@ export function Assistant({
   }
   useEffect(() => {
     if (turns.length) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [turns.length]);
+  }, [turns.length, taskUpdate]);
   const prompts = [
     [
       ChartNoAxesCombined,
@@ -261,6 +269,7 @@ export function Assistant({
                   <Mark size={25} />
                   <div>
                     <p>{answer}</p>
+                    {session.scope.entry === "workspace" && <PageLink text={question} go={go} />}
                     <details>
                       <summary>
                         <Check size={14} />
@@ -300,6 +309,7 @@ export function Assistant({
                 </div>
               </article>
             ))}
+            {linked}
             <div ref={bottom} />
           </div>
         )}
@@ -371,7 +381,10 @@ export function Assistant({
             )}
             {session && (
               <small>
-                {scopeName(session.scope, tr)} · {tr("Read only", "只读")}
+                {scopeName(session.scope, tr)} ·{" "}
+                {session.scope.entry === "workspace"
+                  ? tr("Local actions", "本地操作")
+                  : tr("Read only", "只读")}
               </small>
             )}
             {!attached && (!session || session.scope.entry === "workspace") && !!remembered.length && (
@@ -415,5 +428,17 @@ export function Assistant({
         )}
       </div>
     </section>
+  );
+}
+
+function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
+  const tr = useText(),
+    path = workspacePage(text);
+  if (!path) return null;
+  return (
+    <button className="secondary" onClick={() => go(path)}>
+      {tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
+      <ArrowUpRight size={15} />
+    </button>
   );
 }

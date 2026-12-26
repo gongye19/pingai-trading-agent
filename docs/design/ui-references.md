@@ -41,7 +41,7 @@ Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换�
 | 参考与证据 | 当前交互 |
 | --- | --- |
 | [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 身份与齿轮在顶端，菜单行文字靠左、操作靠右，底部显示连接状态。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
-| [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 用户选定左侧资料、中间写观点、右侧整理与关联。选中文本缩小本次处理范围，关联可返回来源 |
+| [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 按用户补充的两张截图，左侧勾选资料，中间保留对话，写作时右侧展开文档。居中弹窗提供上传、链接和粘贴入口，保留反向链接 |
 | [Codex 的会话组织](https://openai.com/index/introducing-the-codex-app/) · [Claude Desktop 的新对话与最近记录](https://support.claude.com/en/articles/18694317-get-started-with-the-new-look-in-claude) | 新对话用居中输入区，示例只填入草稿。进入会话后输入区放在底部。历史支持搜索、继续、重命名与删除。全局助手单独处理直接指令 |
 
 Vercel 菜单依据公开截图，其他流程参考产品说明和公开示例。未登录上述产品验证私有工作区。键盘、拖动、提交和返回流程以 PingAI 本地浏览器测试为准。

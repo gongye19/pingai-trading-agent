@@ -26,23 +26,6 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.inbox .event[data-unread="true"] .event-icon {
-  position: relative;
-}
-.inbox .event[data-unread="true"] .event-icon:after {
-  content: "";
-  position: absolute;
-  background: var(--orange);
-  height: 8px;
-  width: 8px;
-  right: -2px;
-  top: 0;
-  border: 2px solid white;
-  border-radius: 50%;
-}
-.inbox .event[data-unread="true"] b {
-  font-weight: 660;
-}
 .edit-session {
   margin: 16px 0;
   gap: 8px;

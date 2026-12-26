@@ -1,5 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import {
+  Bold,
+  Italic,
+  Heading2,
+  List,
+  Code,
   ArrowUpRight,
   Bookmark,
   Check,
@@ -21,14 +26,14 @@ import {
   Quote,
   BookOpen,
   ExternalLink,
-  Lightbulb,
 } from "lucide-react";
-import { type Note, now, mentionedAssets } from "../lib/demo";
+import { type Note, now, id, mentionedAssets } from "../lib/demo";
 import { type Studio, trialTitle } from "../lib/studio";
 import { attachment, heading, references, webLink } from "../lib/notebook";
 import { useText } from "./language";
 import { Sheet } from "./panels";
 import { ImportSource } from "./import-source";
+import { NotebookChat } from "./notebook-chat";
 import { Mark } from "./art";
 
 type Props = {
@@ -36,6 +41,7 @@ type Props = {
   selected?: string;
   go: (path: string) => void;
   newNote: () => void;
+
   remove: (note: Note) => void;
   save: (note: Note, label?: string) => void;
   handoff: (action: "signal" | "experiment" | "chat", text: string, note: Note) => void;
@@ -48,7 +54,27 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
   const [query, filter] = useState("");
   const [selection, select] = useState("");
   const [preview, view] = useState("");
-  const n = (selected ? data.notes.find((x) => x.id === selected) : data.notes[0])!;
+  const n = data.notes.find((x) => x.id === selected)!;
+  const [excluded, exclude] = useState<string[]>([]);
+  const chosen = data.notes.filter((x) => !excluded.includes(x.id));
+  function create(text = "") {
+    const item = { id: id(), text, date: now() };
+    save(item, tr("Note created", "已新建笔记"));
+    open(item);
+  }
+  const editor = useRef<HTMLTextAreaElement>(null);
+  function format(prefix: string, suffix = "") {
+    const field = editor.current;
+    if (!field || !n) return;
+    const { selectionStart: a, selectionEnd: b } = field;
+    const text = n.text.slice(0, a) + prefix + n.text.slice(a, b) + suffix + n.text.slice(b);
+    if (text.length > 50000) return;
+    update({ text });
+    requestAnimationFrame(() => {
+      field.focus();
+      field.setSelectionRange(a + prefix.length, b + prefix.length);
+    });
+  }
   const dirty = useRef(false);
 
   const [drag, dragging] = useState(false);
@@ -132,25 +158,34 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
       const Icon =
         x.kind === "link" ? Link2 : x.kind === "file" ? File : x.kind === "clip" ? Quote : FileText;
       return (
-        <button
-          className="book-item"
-          key={x.id}
-          aria-current={x === n ? "page" : undefined}
-          onClick={() => open(x)}
-        >
-          <Icon />
-          <span>
-            <b>{heading(x) || tr("Untitled", "未命名")}</b>
-            <small>{tr(x.date)}</small>
-          </span>
-          {x.memory && <Bookmark size={13} />}
-        </button>
+        <div className="source-row" key={x.id}>
+          <button
+            className="book-item"
+            aria-current={x === n ? "page" : undefined}
+            onClick={() => open(x)}
+          >
+            <Icon />
+            <span>
+              <b>{heading(x) || tr("Untitled", "未命名")}</b>
+              <small>{tr(x.date)}</small>
+            </span>
+            {x.memory && <Bookmark size={13} />}
+          </button>
+          <input
+            type="checkbox"
+            aria-label={tr("Include ", "引用 ") + heading(x)}
+            checked={!excluded.includes(x.id)}
+            onChange={() =>
+              exclude(excluded.includes(x.id) ? excluded.filter((k) => k !== x.id) : [...excluded, x.id])
+            }
+          />
+        </div>
       );
     });
   }
   return (
     <div
-      className={"notebook-grid" + (drag ? " dropping" : "")}
+      className={"notebook-grid" + (n ? " writing" : "") + (drag ? " dropping" : "")}
       onDragOver={(e) => {
         if (!panel && e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -175,15 +210,24 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
     >
       <div className="library">
         <div className="book-heading">
-          <h2>{tr("Library", "资料库")}</h2>
-          <button
-            className="icon-btn"
-            data-new-note
-            aria-label={tr("New note")}
-            title={tr("New note")}
-            onClick={newNote}
-          >
+          <h2>{tr("Sources", "来源")}</h2>
+          <label className="entity">
+            {tr("All", "全选")}
+            <input
+              type="checkbox"
+              checked={!!chosen.length && chosen.length === data.notes.length}
+              onChange={(e) => exclude(e.target.checked ? [] : data.notes.map((x) => x.id))}
+            />
+          </label>
+        </div>
+        <div className="book-buttons">
+          <button className="add-source" onClick={() => add()}>
+            <Plus />
+            {tr("Source", "来源")}
+          </button>
+          <button className="add-source" data-new-note onClick={newNote}>
             <SquarePen />
+            {tr("Note", "笔记")}
           </button>
         </div>
         <label className="chat-search">
@@ -195,10 +239,6 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
             placeholder={tr("Search notebook", "搜索笔记和资料")}
           />
         </label>
-        <button className="add-source" onClick={() => add()}>
-          <Plus />
-          {tr("Add source", "添加资料")}
-        </button>
         <div className="group-name">
           {tr("Notes", "观点笔记")}
           <small>{notes.length}</small>
@@ -224,8 +264,9 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
           </button>
         )}
       </div>
+      <NotebookChat sources={chosen} open={open} add={() => add()} write={create} />
       {n ? (
-        <>
+        <aside className="book-writing">
           <div className="note-page" key={n.id}>
             <div className="line note-tools">
               <small>
@@ -241,6 +282,13 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
                     {tr("Saved locally", "已在本地保存")}
                   </small>
                 )}
+                <button
+                  className="icon-btn"
+                  aria-label={tr("Close editor", "收起编辑器")}
+                  onClick={() => go("notebook")}
+                >
+                  <X />
+                </button>
                 <button className="icon-btn" aria-label={tr("Delete note")} onClick={() => remove(n)}>
                   <Trash2 />
                 </button>
@@ -298,7 +346,39 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
               </details>
             )}
             {n.kind && <div className="group-name">{tr("My thoughts", "我的观点")}</div>}
+            <div className="book-format">
+              {(
+                [
+                  [Heading2, "## ", "", tr("Heading", "标题")],
+                  [Bold, "**", "**", tr("Bold", "加粗")],
+                  [Italic, "*", "*", tr("Italic", "斜体")],
+                  [List, "- ", "", tr("List", "列表")],
+                  [Code, "`", "`", tr("Code", "行内代码")],
+                ] as const
+              ).map(([Icon, before, after, label]) => (
+                <button
+                  className="icon-btn"
+                  key={label}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  onClick={() => format(before, after)}
+                >
+                  <Icon />
+                </button>
+              ))}
+              <button
+                className="icon-btn"
+                onClick={() => show("link")}
+                title={tr("Link", "关联")}
+                aria-label={tr("Link", "关联")}
+              >
+                <Link2 />
+              </button>
+              <small>Markdown</small>
+            </div>
             <textarea
+              ref={editor}
               className="note-text"
               data-saved-editor
               aria-label={tr("Note text")}
@@ -327,7 +407,8 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
               </button>
             </div>
           </div>
-          <div className="insights">
+          <details className="insights">
+            <summary>{tr("Insights & connections", "整理与关联")}</summary>
             <div className="book-heading">
               <h2>
                 <Mark size={20} />
@@ -467,21 +548,11 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
               </button>
               {n.memory && <p>{n.memory}</p>}
             </div>
-          </div>
-        </>
-      ) : (
-        <div className="empty-book">
-          <Lightbulb />
-          <h2>
-            {selected
-              ? tr("Note unavailable", "找不到这条笔记")
-              : tr("Capture your first idea", "记录第一个想法")}
-          </h2>
-          <button className="primary" onClick={newNote}>
-            {tr("New note")}
-          </button>
-        </div>
-      )}
+          </details>
+        </aside>
+      ) : selected ? (
+        <p className="empty">{tr("Note unavailable", "找不到这条笔记")}</p>
+      ) : null}
       {panel === "add" && (
         <ImportSource
           initial={file}

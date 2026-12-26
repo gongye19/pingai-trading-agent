@@ -66,7 +66,7 @@ function Trend({ a }: { a: Account }) {
 }
 function Summary({ a, inspect }: { a: Account; inspect: () => void }) {
   const tr = useText(),
-    delta = a.equity - a.history[0],
+    delta = a.equity - (a.history[0] ?? a.equity),
     floating = a.positions.reduce((s, p) => s + pnl(p), 0);
   return (
     <section className="card ledger-summary" data-account={a.venue}>
@@ -87,15 +87,19 @@ function Summary({ a, inspect }: { a: Account; inspect: () => void }) {
             {tr("Account equity", "账户权益")} · {a.currency}
           </small>
           <strong>{money(a.equity)}</strong>
-          <div className="equity-change">
-            <span className={tone(delta)}>
-              {money(delta, true)} ({delta >= 0 ? "+" : ""}
-              {((100 * delta) / a.history[0]).toFixed(2)}%)
-            </span>
-            <small>{tr("7 days", "近 7 天")}</small>
-          </div>
+          {!!a.history.length ? (
+            <div className="equity-change">
+              <span className={tone(delta)}>
+                {money(delta, true)} ({delta >= 0 ? "+" : ""}
+                {((100 * delta) / a.history[0]).toFixed(2)}%)
+              </span>
+              <small>{tr("7 days", "近 7 天")}</small>
+            </div>
+          ) : (
+            <small>{tr("Local paper ledger", "本地模拟账本")}</small>
+          )}
         </div>
-        <Trend a={a} />
+        {!!a.history.length && <Trend a={a} />}
       </div>
       <div className="ledger-metrics">
         <div>
@@ -321,7 +325,10 @@ function Details({
       <div className="sheet-body ledger-sheet">
         <AccountTitle a={a} />
         <small>
-          {tr("Sample data", "示例数据")} · {a.currency} · {demoDate}
+          {a.history.length
+            ? tr("Sample data", "示例数据") + " · " + demoDate
+            : tr("Local simulation", "本地模拟")}{" "}
+          · {a.currency}
         </small>
         {linked && (
           <div className="ledger-asset">
@@ -452,14 +459,16 @@ export function TradingAccounts({
   go,
   settings,
   configured,
+  local,
 }: {
   go: (s: string) => void;
   settings: () => void;
   configured: boolean;
+  local: Account;
 }) {
   const tr = useText(),
     t = useLabels();
-  const [demo, sample] = useState(true),
+  const [demo, sample] = useState(!local.equity),
     [view, select] = useState<View>("positions"),
     [term, find] = useState(""),
     [detail, inspect] = useState<Detail>();
@@ -488,7 +497,7 @@ export function TradingAccounts({
           <Settings2 />
         </button>
       </div>
-      {!demo ? (
+      {!demo && !local.equity ? (
         <div className="ledger-pair">
           {accounts.map((a) => (
             <section key={a.venue} className="card ledger-summary">
@@ -530,9 +539,25 @@ export function TradingAccounts({
       ) : (
         <>
           <div className="ledger-pair">
-            {accounts.map((a) => (
-              <Summary key={a.venue} a={a} inspect={() => inspect({ account: a })} />
-            ))}
+            {!demo && (
+              <>
+                <Summary a={local} inspect={() => inspect({ account: local })} />
+                <section className="card ledger-summary">
+                  <AccountTitle a={accounts[1]} />
+                  <div className="ledger-empty">
+                    <Unplug />
+                    {tr("Testnet not connected", "测试网未连接")}
+                    <button className="secondary" onClick={settings}>
+                      {tr("Connection settings", "连接设置")}
+                    </button>
+                  </div>
+                </section>
+              </>
+            )}
+            {demo &&
+              accounts.map((a) => (
+                <Summary key={a.venue} a={a} inspect={() => inspect({ account: a })} />
+              ))}
           </div>
           <div className="line ledger-switch">
             <div>
@@ -559,7 +584,7 @@ export function TradingAccounts({
             </label>
           </div>
           <div className="ledger-pair">
-            {accounts.map((a) => (
+            {(demo ? accounts : [local]).map((a) => (
               <AccountRows key={a.venue} a={a} view={view} inspect={inspect} term={term} />
             ))}
           </div>

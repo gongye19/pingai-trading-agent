@@ -56,22 +56,31 @@ import { Heading, Events, Strategies, Status } from "./overview";
 import { MarketUpdates } from "./home";
 import { Watchlist } from "./watchlist";
 import { SignalFeed } from "./signal-feed";
+import { demoFill, localAccount } from "../lib/accounts";
 import { TradingAccounts } from "./accounts";
 import { Activity } from "./activity";
+import { workspacePage } from "../lib/commands";
 import { Operator } from "./operator";
 import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
+
+import { ClarifyRun, PublishPaper, RunCard, Progress } from "./run-tools";
 import { Assistant } from "./assistant";
 import { respond, scopeName } from "../lib/chat";
 import { StrategyBoard, LiveDetail } from "./board";
 import { ExperimentPage, Experiments, TrialReport, propose } from "./experiments";
 import { Signals, JobEditor, jobFrom } from "./research";
 import {
+  changeRun,
+  settle,
+  duration,
+  refine,
   prepare,
   describe,
   newTrial,
   trialTitle,
   type Trial,
   type Job,
+  type Paper,
   type Studio,
 } from "../lib/studio";
 import { Confirm, EventDetail, Finder, Sheet, SignalEditor } from "./panels";
@@ -131,6 +140,8 @@ function WorkspaceView({
   const [loaded, load] = useState(false);
   const [asOf, setTime] = useState(Date.UTC(2026, 11, 25));
 
+  const [clarifying, clarifyTrial] = useState<Trial>();
+  const [publishing, preparePaper] = useState<{ trial: Trial; text?: string }>();
   const [modal, open] = useState("");
   const [collapsed, collapse] = useState(false);
   const [mobile, menu] = useState(false);
@@ -210,7 +221,86 @@ function WorkspaceView({
     const t = setTimeout(() => notify(""), 3200);
     return () => clearTimeout(t);
   }, [notice]);
+  const running = data.trials.filter((t) => t.state === "Running");
+  const due = Math.min(...running.map((t) => (t.started ?? 0) + duration));
+  useEffect(() => {
+    if (!loaded || !Number.isFinite(due)) return;
+    const timer = setTimeout(
+      () => {
+        const at = Date.now(),
+          stamp = now();
+        write((prev) => settle(prev, at, stamp));
+      },
+      Math.max(0, due - Date.now()) + 10,
+    );
+    return () => clearTimeout(timer);
+  }, [due, loaded]);
+  const linkedTrials = session ? data.trials.filter((t) => t.sessionId === session.id) : [];
+  function startRun(t: Trial) {
+    if (!t.rule) return;
+    const next: Trial = {
+      ...t,
+      id: t.id && t.state === "Draft" ? t.id : id(),
+      state: "Running",
+      started: Date.now(),
+      date: now(),
+      result: undefined,
+      recent: undefined,
+    };
+    write((prev) => changeRun(prev, next, next.date));
+    clarifyTrial(undefined);
+    if (view !== "ai") go("experiment/" + next.id);
+  }
+  function stopRun(t: Trial) {
+    const stamp = now();
+    write((prev) => changeRun(prev, { ...t, state: "Cancelled", date: stamp }, stamp));
+  }
+  function publishPaper(s: Paper) {
+    if (data.strategies.some((p) => p.trialId === s.trialId)) return;
+    save(
+      { strategies: [s, ...data.strategies] },
+      "update",
+      "Paper strategy published",
+      s.name + " · " + money(s.capital!) + " · " + money(s.amount),
+      s.id,
+    );
+    preparePaper(undefined);
+    if (view !== "ai") go("strategies");
+  }
   const current = data.strategies.find((s) => "strategy/" + s.id === route);
+  const orders = data.paperOrders ?? [];
+  const paperFill = orders.find((o) => o.strategy === current?.id);
+  function previewFill(s: Paper) {
+    if (
+      !s.active ||
+      s.archived ||
+      !s.trialId ||
+      s.amount > (s.capital ?? 0) ||
+      orders.some((o) => o.strategy === s.id)
+    )
+      return;
+    const time = new Intl.DateTimeFormat("en-US", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: "Asia/Hong_Kong",
+    })
+      .format(new Date())
+      .replace(",", "");
+    const order = demoFill(s, assets[s.symbol].price, time);
+    save(
+      {
+        paperOrders: [order, ...orders],
+        strategies: data.strategies.map((p) => (p.id === s.id ? { ...p, pnl: 0 } : p)),
+      },
+      "trade",
+      tr("Sample fill recorded", "已记录示例成交"),
+      order.id + " · " + money(s.amount),
+      s.id,
+    );
+  }
   const source = data.trials.find((t) => t.id === current?.trialId);
   const currentPage = nav.find(([k]) => k === (route.startsWith("notebook/") ? "notebook" : route));
   const [section, ref, action] = route.split("/");
@@ -308,15 +398,77 @@ function WorkspaceView({
       turns: [],
       scope: scope ?? { entry: "workspace" },
     };
+    const destination = base.scope.entry === "workspace" ? workspacePage(question) : undefined;
+    const tracking =
+      base.scope.entry === "workspace" &&
+      /帮我.{0,8}(关注|跟踪|监控)|每天.{0,10}(整理|收集|搜集|关注)|^(?:please )?(?:track|monitor|watch) /i.test(
+        question,
+      ) &&
+      !/不要|别|取消|停止|不再|买入|卖出|回测|停止|暂停|don't|stop|cancel/i.test(question);
+    if (tracking) startJob({ ...jobFrom(question), sessionId: base.id });
+    const wantsPaper =
+      base.scope.entry === "workspace" &&
+      /发布.{0,12}模拟|上模拟盘|publish.{0,12}paper/i.test(question) &&
+      !/不要|取消|别|don't|do not|实盘|live/i.test(question);
+    const requestRun =
+      base.scope.entry === "workspace" &&
+      !tracking &&
+      !wantsPaper &&
+      /回测|测试一下|跑实验|backtest/i.test(question) &&
+      !/不买|别买|不要|取消|停止|暂停|don't|cancel/i.test(question);
+    const requested = requestRun ? draftFromChat(question, base.turns) : undefined;
+    if (requested?.rule) clarifyTrial({ ...requested, sessionId: base.id });
+    const candidates = linkedTrials.filter(
+      (t) =>
+        t.state === "Completed" &&
+        t.rule &&
+        t.result?.fills.length &&
+        !t.archived &&
+        !data.strategies.some((s) => s.trialId === t.id),
+    );
+    if (wantsPaper && candidates.length === 1) preparePaper({ trial: candidates[0], text: question });
     const next = appendTurn(
       base,
-      respond(
-        base,
-        question,
-        sessionFacts(base.scope, data),
-        tr,
-        approvedContext(data.notes, base.scope),
-      ),
+      destination
+        ? {
+            question,
+            answer: tr(
+              "Open the linked page to review its current records.",
+              "可以打开下方页面查看当前记录。",
+            ),
+            evidence: tr("Workspace", "工作区"),
+          }
+        : tracking
+          ? {
+              question,
+              answer: tr(
+                "I prepared a signal. Review its schedule and delivery preferences before saving.",
+                "已整理成信号草稿，请核对执行频率和提醒条件后保存。",
+              ),
+              evidence: tr("Signals"),
+            }
+          : wantsPaper
+            ? {
+                question,
+                answer:
+                  candidates.length === 1
+                    ? tr(
+                        "Review the paper settings before publishing.",
+                        "已预填模拟盘参数，请核对后发布。",
+                      )
+                    : tr(
+                        "Choose a completed experiment with fills to publish.",
+                        "请从有成交的已完成实验中选择要发布的版本。",
+                      ),
+                evidence: tr("Experiments"),
+              }
+            : respond(
+                base,
+                question,
+                sessionFacts(base.scope, data),
+                tr,
+                approvedContext(data.notes, base.scope),
+              ),
     );
     log(
       base.turns.length ? tr("Follow-up answered", "已回复追问") : tr("Session started", "已创建会话"),
@@ -346,11 +498,6 @@ function WorkspaceView({
     );
   }
   function details(e: Item) {
-    if (!e.seen)
-      write((prev) => ({
-        ...prev,
-        events: prev.events.map((item) => (item.id === e.id ? { ...item, seen: true } : item)),
-      }));
     setEvent(e);
     open("event");
   }
@@ -392,8 +539,29 @@ function WorkspaceView({
       actor: "user",
       seen: true,
     };
+    const deliveries: Item[] = [];
+    for (const j of values.jobs ?? []) {
+      const report = j.reports[0];
+      if (
+        !report?.createdAt ||
+        j.delivery === "Keep in history only" ||
+        data.jobs.find((old) => old.id === j.id)?.reports[0]?.createdAt === report.createdAt
+      )
+        continue;
+      deliveries.push({
+        id: "feed:" + j.id + "-run-" + report.createdAt,
+        signalRef: j.id,
+        kind: "signal",
+        area: "Signals",
+        title: report.headline,
+        detail: report.text,
+        time: now(),
+        actor: "system",
+        seen: false,
+      });
+    }
     if (fromOperator.current) write((prev) => ({ ...prev, ...values }));
-    else write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
+    else write((prev) => ({ ...prev, ...values, events: [...deliveries, entry, ...prev.events] }));
     notify(title);
     close();
   }
@@ -445,6 +613,21 @@ function WorkspaceView({
       go("signals");
     } else go(path);
   }
+  function draftFromChat(q: string, turns: Session["turns"]) {
+    const draft = propose(q, market);
+    if (draft.rule || !turns.length || !refine(draft, q) || /不要|停止|取消|暂停|cancel|stop/i.test(q))
+      return draft;
+    for (let i = turns.length - 1; i >= 0; i--) {
+      let prior = propose(turns[i].question, market);
+      if (prior.rule) {
+        if (interpret(q).asset && interpret(q).asset !== prior.rule.symbol) return draft;
+        for (const turn of turns.slice(i + 1)) prior = refine(prior, turn.question) ?? prior;
+        return refine(prior, q) ?? draft;
+      }
+      if (!refine(prior, turns[i].question)) break;
+    }
+    return draft;
+  }
   const linkedId = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const linkedNote = data.notes.find((n) => n.id === linkedId);
   function showItem(a: Asset) {
@@ -452,6 +635,7 @@ function WorkspaceView({
     select(a);
     open("asset");
   }
+  const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
   const assetData = assets[asset];
   return (
@@ -466,7 +650,7 @@ function WorkspaceView({
         prefs={prefs}
         change={savePreferences}
         api={api}
-        unread={data.events.filter((e) => !e.seen).length}
+        unread={unreadSignals.length}
         mobile={mobile}
         hide={() => menu(false)}
       />
@@ -576,6 +760,7 @@ function WorkspaceView({
                   onArrival={(items) => {
                     const entries = items.map((m): Item => ({
                       id: "feed:" + m.key,
+                      signalRef: m.ref,
                       title: m.title,
                       detail: m.detail,
                       area: "Signals",
@@ -607,12 +792,33 @@ function WorkspaceView({
               </div>
             </>
           )}
-          {view === "strategies" && <StrategyBoard data={data} go={go} commit={save} />}
+          {view === "strategies" && (
+            <StrategyBoard
+              publish={(trial) => preparePaper({ trial })}
+              data={data}
+              go={go}
+              commit={save}
+            />
+          )}
           {view === "experiments" && <Experiments data={data} market={market} open={experiment} />}
-          {view === "experiment" && loaded && selectedTrial && (
+          {view === "experiment" && loaded && selectedTrial?.state === "Running" && (
+            <section className="card padded stack">
+              <h2>{trialTitle(selectedTrial)}</h2>
+              <Progress trial={selectedTrial} />
+              <div className="actions start">
+                <button className="secondary" onClick={() => stopRun(selectedTrial)}>
+                  {tr("Cancel run")}
+                </button>
+                <button className="primary" onClick={() => choose(selectedTrial.sessionId)}>
+                  {tr("Continue in AI Workspace", "返回 AI 工作区")}
+                </button>
+              </div>
+            </section>
+          )}
+          {view === "experiment" && loaded && selectedTrial && selectedTrial.state !== "Running" && (
             <ExperimentPage
               key={route}
-              requestPublish={action === "publish"}
+              start={startRun}
               initial={selectedTrial}
               market={selectedTrial.stock ? "stocks" : "crypto"}
               data={data}
@@ -643,16 +849,7 @@ function WorkspaceView({
                 }
                 if (t.state !== "Completed") notify("Experiment · " + t.state);
               }}
-              publish={(s) => {
-                save(
-                  { strategies: [s, ...data.strategies] },
-                  "update",
-                  "Paper strategy published",
-                  s.name + " · No positions transferred.",
-                  s.id,
-                );
-                go("strategies");
-              }}
+              publish={(trial) => preparePaper({ trial })}
             />
           )}
           {view === "experiment" && loaded && !selectedTrial && (
@@ -768,11 +965,24 @@ function WorkspaceView({
                         {tr("View source experiment")} <ArrowRight />
                       </button>
                       <p className="hint">
-                        {tr(
-                          "Source backtest · No paper trades recorded yet.",
-                          "来源实验回测 · 暂无发布后的模拟成交。",
-                        )}
+                        {tr("Local paper capital", "本地模拟本金")} ·{" "}
+                        {money(current.capital ?? source.capital)} ·{" "}
+                        {paperFill
+                          ? tr("Sample fill", "示例成交") + " " + paperFill.id
+                          : tr("No paper fills yet", "暂无模拟成交")}
                       </p>
+                      <div className="actions start">
+                        {!paperFill && current.active && !current.archived && (
+                          <button className="secondary" onClick={() => previewFill(current)}>
+                            {tr("Simulate one fill", "模拟一次成交")}
+                          </button>
+                        )}
+                        <button className="subtle" onClick={() => go("accounts")}>
+                          {tr("Trading accounts")}
+                          <ArrowRight size={14} />
+                        </button>
+                      </div>
+                      <h2>{tr("Source backtest", "原始回测")}</h2>
                       <TrialReport key={source.id} t={source} />
                     </>
                   ) : (
@@ -788,6 +998,35 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
+              go={go}
+              taskUpdate={linkedTrials.map((t) => t.id + t.state).join(",") + data.jobs.length}
+              linked={
+                session && (
+                  <>
+                    {data.jobs
+                      .filter((j) => j.sessionId === session.id)
+                      .map((j) => (
+                        <button
+                          key={j.id}
+                          className="subtle"
+                          onClick={() => bookNavigate("job/" + j.id)}
+                        >
+                          {tr("Signals")} · {j.title} <ArrowRight size={14} />
+                        </button>
+                      ))}
+                    {linkedTrials.map((t) => (
+                      <RunCard
+                        key={t.id}
+                        trial={t}
+                        stop={() => stopRun(t)}
+                        go={go}
+                        paper={data.strategies.find((s) => s.trialId === t.id)}
+                        publish={() => preparePaper({ trial: t })}
+                      />
+                    ))}
+                  </>
+                )
+              }
               openNote={(id) => go("notebook/" + id)}
               key={session?.id ?? "new"}
               session={session}
@@ -800,7 +1039,14 @@ function WorkspaceView({
               explore={(q) =>
                 linkedNote
                   ? handoff("experiment", q, linkedNote)
-                  : experiment({ ...propose(q, market), sessionId: session?.id })
+                  : (() => {
+                      const draft = {
+                        ...draftFromChat(q, session?.turns.slice(0, -1) ?? []),
+                        sessionId: session?.id,
+                      };
+                      if (draft.rule) clarifyTrial(draft);
+                      else experiment(draft);
+                    })()
               }
               signal={(q) =>
                 linkedNote
@@ -815,6 +1061,16 @@ function WorkspaceView({
               key={chosenJob + "-" + data.jobs.find((j) => j.id === chosenJob)?.version}
               focus={chosenJob}
               focusRun={jobTarget.run}
+              unread={unreadSignals}
+              markRead={(item) => {
+                write((prev) => ({
+                  ...prev,
+                  events: prev.events.map((e) =>
+                    e.id.startsWith("feed:") && (!item || item.id === e.id) ? { ...e, seen: true } : e,
+                  ),
+                }));
+                if (item) details(item);
+              }}
               market={market}
               data={data}
               start={startJob}
@@ -832,33 +1088,22 @@ function WorkspaceView({
           )}
           {view === "accounts" && (
             <TradingAccounts
+              local={localAccount(data.strategies, orders)}
               go={go}
               configured={!!prefs.connections?.address}
               settings={() => open("settings")}
             />
           )}
-          {view === "activity" && (
-            <Activity
-              data={data}
-              select={details}
-              markAll={() =>
-                write((prev) => ({
-                  ...prev,
-                  read: true,
-                  events: prev.events.map((e) => ({ ...e, seen: true })),
-                }))
-              }
-            />
-          )}
+          {view === "activity" && <Activity data={data} select={details} />}
           {view === "notebook" && (
             <Notebook
               data={data}
               selected={ref}
-              go={bookNavigate}
               newNote={() => {
-                setNote(undefined);
-                open("note");
+                if (fromOperator.current) open("note");
+                else saveNote("");
               }}
+              go={bookNavigate}
               remove={(n) => {
                 setNote(n);
                 open("delete");
@@ -869,6 +1114,17 @@ function WorkspaceView({
           )}
         </div>
       </main>
+      {clarifying && (
+        <ClarifyRun initial={clarifying} close={() => clarifyTrial(undefined)} start={startRun} />
+      )}
+      {publishing && (
+        <PublishPaper
+          {...publishing}
+          data={data}
+          close={() => preparePaper(undefined)}
+          publish={publishPaper}
+        />
+      )}
       {modal === "search" && (
         <Finder
           data={data}
@@ -906,7 +1162,7 @@ function WorkspaceView({
               undefined,
               j.market,
             );
-            go("signals");
+            if (view !== "ai") go("signals");
           }}
         />
       )}

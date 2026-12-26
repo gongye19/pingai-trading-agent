@@ -79,12 +79,23 @@ export function ImportSource({
           void importSource(e.currentTarget);
         }}
       >
+        <div className="discover-source">
+          <input
+            aria-label={tr("Web search", "网络搜索")}
+            placeholder={tr("Find new sources on the web", "在网络中搜索新来源")}
+            disabled
+          />
+          <div className="line">
+            <span>Web · {tr("Fast research", "快速研究")}</span>
+            <small>{tr("Preview only · Offline", "仅预览 · 未联网")}</small>
+          </div>
+        </div>
         <div className="studio-tabs">
           {(
             [
-              ["file", FileIcon, tr("File", "文件")],
-              ["link", Link2, tr("Link", "链接")],
-              ["clip", Quote, tr("Text", "摘录")],
+              ["file", FileIcon, tr("Upload file", "上传文件")],
+              ["link", Link2, tr("Website or article", "网站或文章")],
+              ["clip", Quote, tr("Paste text", "粘贴文字")],
             ] as const
           ).map(([k, I, t]) => (
             <button

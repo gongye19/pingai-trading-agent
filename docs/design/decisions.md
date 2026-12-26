@@ -49,6 +49,8 @@
 27. Notebook 采用资料、观点和关联三栏。外部原文与用户观点分开，只有确认过的偏好可跨普通会话使用。保留单主 Agent 和按入口授权。已验证本地交接、反向链接与撤回，尚未验证模型如何识别互相冲突的观点。下一轮先讨论[跨入口续聊和权限](../modules/agent/README.md#下一轮要确认的边界)。
 28. 先验收 AI Workspace、Signals、Experiments、Strategies 的桌面交互，再复盘后端。Notebook、Market Updates 和悬浮 AI 仅保留 UI。新增独立只读交易账户页，模拟与测试网并列，便于核对跨策略的资金、委托和成交。[确认范围与待验收项](../development/delivery-scope.md)
 
+29. AI Workspace 贯通各模块，异步实验绑定原会话。拖放和对话共用模拟发布确认。只有成交回执改变仓位。未读归 Signals，Activity 只记日志。Notebook 的新布局取代第 27 条的固定三栏，改为左侧目录、中间对话、按需展开右侧文档。详见[交互与验收](../development/delivery-scope.md#从对话到交易账户)。
+
 ## 开发入口
 
 以 Google 跌幅实验验证美股主入口、澄清与前向模拟。用 X 热点研究验证无标的的周期任务。用 ETH 验证登录、实验、模拟盘、拖动复核、测试网成交和回看盈亏，用第二个用户验证隔离。三条路径共用任务与审批记录。
