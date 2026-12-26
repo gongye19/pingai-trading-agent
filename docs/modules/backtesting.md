@@ -64,14 +64,24 @@
 - 每次运行冻结原话和确认摘要、信号版本、数据快照、截止时点、逻辑或代码摘要、环境版本、随机种子与成交假设。重跑保留原报告。比较版本时标明改变的变量，避免把行情区间变化当成策略改善。
 - 结果区分零次触发、证据不足、执行失败与亏损。用户可继续追问「改成连续五天呢」，由 Agent 先说明理解和差异，再确认新实验。不会改动已运行的实例。
 
-## 云沙箱选型（候选，尚未接入）
+## 私有沙箱选型（待验证）
 
-优先试 [E2B Code Interpreter](https://e2b.dev/docs/quickstart)。现有 Python 后端能用一个服务端 API Key 调用，SDK 可[流式接收](https://e2b.dev/docs/code-interpreting/streaming)输出、结果和错误，适合在实验页展示进度。[Vercel Sandbox](https://vercel.com/docs/sandbox/sdk/python) 也支持 Python、临时文件和断网执行，在 Railway 上可用[团队、项目和访问令牌](https://vercel.com/docs/sandbox/concepts/authentication)认证。两者都不要求迁移 Web 或主 Agent。
+**当前**　DSL 与 Monty 在本机执行。隐私优先时保留这两条路径。需要第三方依赖时优先验证自托管，不默认把脚本和数据发给托管沙箱。服务不可用时提示用户，不自动切换到公有云或在宿主机直接执行。
 
-- **成本**　按 [E2B 费率](https://e2b.dev/pricing)，2 vCPU、2 GiB 运行 60 秒约 0.00222 美元，1,000 次约 2.22 美元，仅计沙箱计算。Hobby 赠金为一次性。[Vercel 费率](https://vercel.com/docs/sandbox/pricing)按活跃 CPU、配置内存、创建次数等计费，Hobby 每月重置。实测时分别记录创建、计算、传输与销毁时间。
-- **接入**　DSL 和简单 Python 仍走本地。需要 Pandas、NumPy 的单标的研究才按次创建临时沙箱。先用固定依赖模板，创建时[关闭外网](https://e2b.dev/docs/sandbox/internet-access)和公开入口，限制时间与输出大小。仅提供获准外发的行情和脚本，不传聊天、账号、密钥或钱包。失败或取消时销毁，不在宿主机执行生成代码。
+| 场景 | 候选及条件 |
+| --- | --- |
+| 本机开发 | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) 支持 Docker 和 Python SDK。先在独立环境用合成数据验证。默认 runc 共享内核，多用户运行不可信代码需更强的[隔离运行时](https://open-sandbox.ai/guides/secure-container)与独立网络策略。 |
+| 多用户实验 | [E2B Embed](https://github.com/e2b-dev/runtime/blob/main/self-host.md) 自管控制面和 Firecracker 微虚机。优先使用独立 Linux/KVM 主机。[Compose 要求](https://github.com/e2b-dev/runtime/blob/main/embed/compose/README.md)包括 KVM、TUN，arm64 内核至少 6.10，建议 12 GiB 内存、20 GiB 空闲磁盘。当前开发机的 Colima 未暴露 KVM，内核 6.8。 |
+| 托管备选 | [E2B BYOC](https://e2b.dev/byoc) 由厂商运维，保留外部控制面。[Vercel Sandbox](https://vercel.com/docs/sandbox) 是托管云微虚机。默认不用于需自托管的用户数据。 |
+
+**上线前验证**
+
+- **边界**　单独定义允许处理明文的环境。当前 GLM 会接收问题、部分历史、相关记忆和方案摘要，行情请求也会透露标的。严格私有模式应使用边界内的模型和行情缓存，外部模型、行情、日志和备份默认关闭。若边界仅限用户设备，Railway 不能接收明文。此模式尚未实现。
+- **网络**　控制接口限内网，Embed 原生 HTTP 需加密认证通道。预置锁定依赖的镜像。执行时默认拒绝外网、DNS、宿主、内网服务和云元数据访问。分开验证执行环境与控制面流量，关闭外部日志、追踪和[用量上报](https://github.com/e2b-dev/runtime/blob/main/embed/docs/REFERENCE.md#usage-report)（Compose 在首次启动前设 `E2B_USAGE_REPORT=off`）。
+- **数据与销毁**　每次实验独立实例和临时文件。仅传获准的脚本及必要数据，不注入聊天、记忆、数据库口令、交易签名或宿主 Docker 套接字。限制时间、资源和输出。验证异常退出与取消后的销毁、快照清理、日志脱敏和跨账号隔离。
+- **执行方式**　复杂研究按实验批量计算，返回时序信号，交给本地统一记账。不要将逐交易日的本地函数直接改成远程调用。
 - **回测可信度**　一个实验一次批处理，避免逐交易日远程调用。返回按时间排列的信号，由本地校验并统一计算成交和盈亏。能看见完整区间的脚本可能偷看未来，先标为仅研究。用历史前缀重跑检查信号稳定性，不能据此保证无未来数据。发布前仍须在严格逐时点可见的执行环境中复验。
-- **验证进度**　已在独立 Python 3.13 环境检查 e2b-code-interpreter 2.11.16 和 vercel 0.13.8 的接口。未创建云实例。下一步用合成行情验证均线信号与本地逐日结果一致，另测未来数据、断网、超时、取消及资源回收。
+- **验证进度**　已在独立 Python 3.13 环境检查 e2b-code-interpreter 2.11.16 和 vercel 0.13.8 的接口。未部署私有沙箱，也未创建云实例。下一步用合成行情验证均线信号与本地逐日结果一致，另测未来数据、断网、超时、取消及资源回收。
 
 ## 沙箱与可发布性
 
