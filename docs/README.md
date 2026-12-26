@@ -1,12 +1,12 @@
 # PingAI 投资策略工作空间
 
-记录想法，委托持续研究，或先在沙箱验证假设。用户确认后把选定版本发布到 Hyperliquid Testnet 模拟盘。Mainnet 实盘仅保留草稿。
+**[实现状态与待办](development/todo.md)**　从 AI Workspace 澄清想法，确认后运行历史实验，回到原会话查看结果。持续研究、策略发布和 Testnet 成交仍是交付目标。
 
 [产品流程与架构](design/architecture.md) · [暂缓范围](design/deferred.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
 
 [本地启动](../README.md) · [周二交付范围](development/delivery-scope.md) · [开发待办](development/todo.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
 
-本机已接通 [GLM 与历史回测](modules/backtesting.md#本机实现)，其余业务以各模块的实现说明为准。没有交易授权，测试网与实盘均未发单。
+[本机回测](modules/backtesting.md#本机实现)使用 DSL 和 Monty。文档中的工具、调度、审批与交易流程包含目标设计，已实现部分以状态表为准。
 
 | 想了解什么 | 阅读入口 |
 | --- | --- |

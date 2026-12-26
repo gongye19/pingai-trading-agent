@@ -1,4 +1,4 @@
-"""Local workspace API. Plans are immutable server snapshots scoped to one browser."""
+"""Local workspace API. Plans belong to an account or, without a DB, one browser."""
 
 import asyncio
 import secrets
@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from . import accounts, agent, database, memory
 from .context import assemble
 from .contracts import Chat, Plan
-from .replay import MissingData, history, replay
+from .market_data import MissingData, history
+from .replay import replay
 from .sandbox import InvalidSignal
 
 

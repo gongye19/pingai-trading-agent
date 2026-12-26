@@ -2,6 +2,8 @@
 
 [首页](../../README.md) · [核查记录](../../reference/source-notes.md) · [外部服务与 OpenBB 评估](../../reference/external-services.md#openbb)
 
+**本机现状**　历史实验由[行情模块](../../../backend/app/market_data.py)获取 Yahoo Finance 日线。下文列出数据网关的设计与候选来源，尚未接入实时交易所或付费研究服务。
+
 网关按能力返回带来源、时间、修订和使用许可的数据。调用方不能读取密钥。每次请求都限定用户与用途，默认不调用收费服务。模型推理和托管成本另计。
 
 ## 免费数据

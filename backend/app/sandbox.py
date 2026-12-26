@@ -1,6 +1,7 @@
 """Each daily decision runs in a fresh, bounded Monty interpreter without host tools."""
 
 import ast
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from pydantic_monty import Monty
@@ -41,7 +42,13 @@ def validate(code: str):
     if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
         raise InvalidSignal("Only define signal(closes)")
     fn = body[0]
-    if fn.name != "signal" or fn.decorator_list or ast.unparse(fn.args) != "closes":
+    if (
+        fn.name != "signal"
+        or fn.decorator_list
+        or fn.returns is not None
+        or fn.type_params
+        or ast.unparse(fn.args) != "closes"
+    ):
         raise InvalidSignal("Use def signal(closes): without decorators or annotations")
     for node in ast.walk(fn):
         if isinstance(
@@ -68,13 +75,19 @@ def validate(code: str):
 
 
 @contextmanager
-def evaluator(plan: Plan):
-    if plan.mode == "dsl":
-        yield None
-        return
+def monty_signal(plan: Plan) -> Iterator[Callable[[list[float]], bool]]:
+    """Preflight and run a single Python plan. Never execute it on the host."""
+    if plan.mode != "python":
+        raise InvalidSignal("Monty requires a Python plan")
     validate(plan.code)
 
-    def evaluate(prices):
+    program = (
+        plan.code
+        + "\nvalue=signal(prices)"
+        + "\nvalue if value is True or value is False else None"
+    )
+
+    def evaluate(prices: list[float]) -> bool:
         try:
             with pool.checkout(
                 limits={
@@ -84,12 +97,7 @@ def evaluator(plan: Plan):
                     "max_suspensions": 0,
                 }
             ) as vm:
-                result = vm.feed_run(
-                    plan.code
-                    + "\nvalue=signal(prices)"
-                    + "\nvalue if value is True or value is False else None",
-                    inputs={"prices": prices},
-                )
+                result = vm.feed_run(program, inputs={"prices": prices})
         except Exception as exc:
             raise InvalidSignal("Signal failed: " + type(exc).__name__) from exc
         if type(result) is not bool:

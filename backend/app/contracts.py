@@ -16,6 +16,7 @@ Symbol = Literal[
     "AVAX",
     "SOL",
 ]
+MAX_CLOSES = 100
 CRYPTO = frozenset({"BTC", "ETH", "HYPE", "AVAX", "SOL"})
 
 
@@ -26,7 +27,7 @@ class Strict(BaseModel):
 
 
 class Check(Strict):
-    closes: list[float] = Field(min_length=2, max_length=100)
+    closes: list[float] = Field(min_length=2, max_length=MAX_CLOSES)
     expected: bool
 
 

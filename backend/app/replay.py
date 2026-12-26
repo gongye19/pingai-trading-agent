@@ -3,82 +3,22 @@
 import hashlib
 import json
 import time
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from contextlib import nullcontext
+from datetime import timedelta
 from decimal import Decimal
 from itertools import pairwise
 from threading import Event
-from zoneinfo import ZoneInfo
 
-import httpx
-
-from .contracts import CRYPTO, Plan
-from .sandbox import evaluator
-
-
-class MissingData(ValueError):
-    pass
-
-
-@dataclass(frozen=True)
-class Bar:
-    day: date
-    opening: Decimal
-    high: Decimal
-    low: Decimal
-    close: Decimal
-
-
-def history(symbol: str) -> list[Bar]:
-    coin = symbol in CRYPTO
-    ticker = symbol + "-USD" if coin else symbol
-    zone = ZoneInfo("UTC" if coin else "America/New_York")
-    today = datetime.now(zone).date()
-    try:
-        response = httpx.get(
-            "https://query1.finance.yahoo.com/v8/finance/chart/" + ticker,
-            params={"range": "5y", "interval": "1d"},
-            headers={"User-Agent": "Mozilla/5.0"},
-            timeout=12,
-        )
-        response.raise_for_status()
-        data = response.json()["chart"]["result"][0]
-        if (
-            data["meta"]["symbol"].upper() != ticker
-            or data["meta"]["currency"] != "USD"
-        ):
-            raise MissingData()
-        values = data["indicators"]["quote"][0]
-        bars = []
-        for i, ts in enumerate(data["timestamp"]):
-            day = datetime.fromtimestamp(ts, zone).date()
-            if day >= today or day < today - timedelta(days=1300):
-                continue
-            row = [values[k][i] for k in ("open", "high", "low", "close")]
-            if None in row:
-                raise MissingData()
-            o, h, low, c = map(lambda x: Decimal(str(x)), row)
-            if not (0 < low <= min(o, c) <= max(o, c) <= h) or (
-                bars and day <= bars[-1].day
-            ):
-                raise MissingData()
-            bars.append(Bar(day, o, h, low, c))
-        if not bars or (today - bars[-1].day).days > (2 if coin else 6):
-            raise MissingData()
-        return bars
-    except (
-        httpx.HTTPError,
-        LookupError,
-        TypeError,
-        ArithmeticError,
-        ValueError,
-    ) as exc:
-        raise MissingData("Historical data unavailable or incomplete") from exc
+from .contracts import CRYPTO, MAX_CLOSES, Plan
+from .market_data import Bar, MissingData
+from .sandbox import monty_signal
 
 
 def decision(plan, bars, i, custom):
     if custom is not None:
-        return custom([float(b.close) for b in bars[max(0, i - 99) : i + 1]])
+        return custom(
+            [float(b.close) for b in bars[max(0, i + 1 - MAX_CLOSES) : i + 1]]
+        )
     if plan.basis == "Previous close":
         ref = bars[i - 1].close
     elif plan.basis == "Session open":
@@ -172,16 +112,19 @@ def replay(plan: Plan, bars: list[Bar], stop: Event):
         raise MissingData()
     start = bars[-1].day - timedelta(days=plan.days - 1)
     first = next(i for i, b in enumerate(bars) if b.day >= start)
-    if first < (100 if plan.mode == "python" else 21):
+    # Include the previous day's signal for crossing-only entries.
+    warmup = MAX_CLOSES if plan.mode == "python" else 21
+    if first < warmup:
         raise MissingData("Insufficient warmup")
     if any(
         (b.day - a.day).days > (1 if plan.symbol in CRYPTO else 6)
-        for a, b in pairwise(bars[max(0, first - 100) :])
+        for a, b in pairwise(bars[max(0, first - MAX_CLOSES) :])
     ):
         raise MissingData("Gaps in price series")
     hits = {}
     deadline = time.monotonic() + 20
-    with evaluator(plan) as custom:
+    runtime = monty_signal(plan) if plan.mode == "python" else nullcontext()
+    with runtime as custom:
         for i in range(first - 1, len(bars)):
             if stop.is_set() or time.monotonic() > deadline:
                 raise TimeoutError()

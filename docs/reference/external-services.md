@@ -45,7 +45,7 @@
 | [Pydantic AI](https://ai.pydantic.dev/) | 后端已接入，负责对话、结构化方案及校验重试 |
 | [智谱 GLM](https://docs.bigmodel.cn/) | 标准 API 验证了 glm-4.7-flash。本机另行直连 Coding Plan 接口验证了 glm-5.4 的 DSL 与 Python 回测流程。服务端分开读取凭据。自建应用部署遵循[套餐使用范围](https://docs.bigmodel.cn/cn/coding-plan/faq) |
 | [Pydantic Monty](https://github.com/pydantic/monty) | 已用于隔离执行自定义 Python 信号函数，独立于行情下载、记账和策略发布 |
-| [E2B Embed](https://github.com/e2b-dev/runtime/blob/main/self-host.md)、[OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | [私有沙箱选型](../modules/backtesting.md#私有沙箱选型待验证)。已核对自托管条件，尚未部署 |
+| [E2B Embed](https://github.com/e2b-dev/runtime/blob/main/self-host.md)、[OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) | [私有沙箱选型](#私有沙箱选型已暂缓)。已核对自托管条件，尚未部署 |
 | [E2B Cloud](https://e2b.dev/docs/quickstart)、[Vercel Sandbox](https://vercel.com/docs/sandbox/sdk/python) | 已检查 Python SDK，均未接入。隐私优先时不默认外发实验数据 |
 | LangGraph、OpenAI Agents SDK | 与 Pydantic AI 做过[离线对照](../../experiments/agent-selection/README.md)。重放时都需要业务层去重 |
 | LangChain、Google ADK、Vercel AI SDK、Temporal、pydantic-graph | [编排方案对比](../design/agent-selection.md)，未选为首版独立依赖 |
@@ -82,3 +82,21 @@
 | ir-intelligence | `docs/DATA_SOURCES.md`、`backend/src/{index.ts,planning/source-policy.ts,gateway/source-gateway.ts,gateway/mock-research-adapter.ts}` | 借鉴来源授权、交叉核验、缓存隔离和请求合并。所查入口使用模拟适配器，不能据此判断付费服务已连通 |
 
 **维护方式**　新增、替换或停用服务时更新用途、状态、核对日期和证据链接。涉及费用、数据外发或交易权限时同步更新对应模块。依赖精确版本以各自锁文件为准。
+
+## 私有沙箱选型（已暂缓）
+
+服务器就绪后再评估。当前[回测实现](../modules/backtesting.md#本机实现)仅使用本地 Monty 执行自定义 Python，以下服务均未接入。
+
+| 场景 | 候选及条件 |
+| --- | --- |
+| 本机开发 | [OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) 支持 Docker 和 Python SDK。先在独立环境用合成数据验证。默认 runc 共享内核，多用户运行不可信代码需更强的[隔离运行时](https://open-sandbox.ai/guides/secure-container)与独立网络策略。 |
+| 多用户实验 | [E2B Embed](https://github.com/e2b-dev/runtime/blob/main/self-host.md) 自管控制面和 Firecracker 微虚机。优先使用独立 Linux/KVM 主机。[Compose 要求](https://github.com/e2b-dev/runtime/blob/main/embed/compose/README.md)包括 KVM、TUN，arm64 内核至少 6.10，建议 12 GiB 内存、20 GiB 空闲磁盘。当前开发机的 Colima 未暴露 KVM，内核 6.8。 |
+| 托管备选 | [E2B BYOC](https://e2b.dev/byoc) 由厂商运维，保留外部控制面。[Vercel Sandbox](https://vercel.com/docs/sandbox) 是托管云微虚机。默认不用于需自托管的用户数据。 |
+
+**上线前验证**
+
+- **边界**　单独定义允许处理明文的环境。当前 GLM 会接收问题、部分历史、相关记忆和方案摘要，行情请求也会透露标的。严格私有模式应使用边界内的模型和行情缓存，外部模型、行情、日志和备份默认关闭。若边界仅限用户设备，Railway 不能接收明文。此模式尚未实现。
+- **网络**　控制接口限内网，Embed 原生 HTTP 需加密认证通道。预置锁定依赖的镜像。执行时默认拒绝外网、DNS、宿主、内网服务和云元数据访问。分开验证执行环境与控制面流量，关闭外部日志、追踪和[用量上报](https://github.com/e2b-dev/runtime/blob/main/embed/docs/REFERENCE.md#usage-report)（Compose 在首次启动前设 `E2B_USAGE_REPORT=off`）。
+- **数据与销毁**　每次实验独立实例和临时文件。仅传获准的脚本及必要数据，不注入聊天、记忆、数据库口令、交易签名或宿主 Docker 套接字。限制时间、资源和输出。验证异常退出与取消后的销毁、快照清理、日志脱敏和跨账号隔离。
+- **回测可信度**　一个实验一次批处理，避免逐交易日远程调用。返回按时间排列的信号，由本地校验并统一计算成交和盈亏。能看见完整区间的脚本可能偷看未来，先标为仅研究。用历史前缀重跑检查信号稳定性，不能据此保证无未来数据。发布前仍须在严格逐时点可见的执行环境中复验。
+- **验证进度**　已在独立 Python 3.13 环境检查 e2b-code-interpreter 2.11.16 和 vercel 0.13.8 的接口。未部署私有沙箱，也未创建云实例。恢复评估后用合成行情验证均线信号与本地逐日结果一致，另测未来数据、断网、超时、取消及资源回收。

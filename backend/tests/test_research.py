@@ -11,7 +11,8 @@ from pydantic import ValidationError
 from app import agent, research
 from app.contracts import Plan, Reply
 from app.main import app
-from app.replay import Bar, MissingData, decision, replay
+from app.market_data import Bar, MissingData
+from app.replay import decision, replay
 from app.sandbox import InvalidSignal
 
 
@@ -211,3 +212,20 @@ def test_incomplete_history_has_no_returns(client, monkeypatch):
         time.sleep(0.01)
     assert result["status"] == "Needs data"
     assert "result" not in result
+
+
+def test_dsl_skips_monty_and_python_never_falls_back(monkeypatch):
+    def unavailable(**kwargs):
+        raise RuntimeError("Monty unavailable")
+
+    monkeypatch.setattr("app.sandbox.Monty", unavailable)
+    assert replay(plan(), bars(), Event())["result"]["fills"]
+    with pytest.raises(RuntimeError, match="Monty unavailable"):
+        replay(python_plan(), bars(), Event())
+
+
+def test_signal_signature_rejects_annotations():
+    python = python_plan()
+    python.code = python.code.replace("signal(closes):", "signal(closes) -> bool:")
+    with pytest.raises(InvalidSignal, match="annotations"):
+        agent.verify(Reply(answer="test", plan=python))

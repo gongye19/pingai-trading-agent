@@ -11,7 +11,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from .contracts import Chat, Reply
-from .sandbox import InvalidSignal, evaluator
+from .sandbox import InvalidSignal, monty_signal
 
 PROMPT = """
 You are PingAI, an investment research assistant. Reply in the user's language. For
@@ -110,7 +110,7 @@ def verify(reply: Reply):
                 "days or other custom logic use python with code and two tests"
             )
     if reply.plan and reply.plan.mode == "python":
-        with evaluator(reply.plan):
+        with monty_signal(reply.plan):
             pass
 
 
