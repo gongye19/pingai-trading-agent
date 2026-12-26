@@ -118,10 +118,13 @@ def prepare(owner, action, session=None):
     with connect() as db:
         key = uuid4()
         if strategy:
+            # Expired reviews and refused requests sent nothing, so the same
+            # signal may be reviewed again. Anything submitted keeps its trigger.
             db.execute(
-                """UPDATE trade_requests SET state='expired',trigger_id=NULL
-                WHERE strategy_id=%s AND owner=%s AND trigger_id=%s AND state='review'
-                AND expires<=now()""",
+                """UPDATE trade_requests SET trigger_id=NULL,
+                state=CASE WHEN state='review' THEN 'expired' ELSE state END
+                WHERE strategy_id=%s AND owner=%s AND trigger_id=%s AND
+                (state='rejected' OR (state='review' AND expires<=now()))""",
                 (strategy, owner, trigger),
             )
         row = db.execute(
@@ -201,10 +204,11 @@ def process(owner, key, confirm):
             or (current["state"] == status and current["receipt"] == receipt)
         ):
             return public(current)
+        # Rows saved before reconcile normalised the spelling may still say canceled.
         if status == "unknown" and current["state"] in (
             "filled",
-            "canceled",
             "cancelled",
+            "canceled",
         ):
             return public(current)
         fresh = db.execute(

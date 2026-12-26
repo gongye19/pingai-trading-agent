@@ -1,6 +1,7 @@
 """Forward observations, distinct from both backtests and Testnet fills."""
 
 from contextlib import nullcontext
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
@@ -12,6 +13,8 @@ from .contracts import CRYPTO, MAX_CLOSES, Plan
 from .database import connect
 from .replay import decision
 from .sandbox import monty_signal
+
+SPACING = timedelta(minutes=15)
 
 
 def prepare(owner, key, capital, amount, session=None):
@@ -31,7 +34,8 @@ def prepare(owner, key, capital, amount, session=None):
 
 def evaluate(job):
     p = Plan.model_validate(job["spec"])
-    r = job["result"].copy()
+    # A failed run keeps the stored ledger. Never age lots or log fills in place.
+    r = deepcopy(job["result"])
     zone = ZoneInfo("UTC" if p.symbol in CRYPTO else "America/New_York")
     since = datetime.fromisoformat(r["activeSince"]).astimezone(zone).date()
     last = r.get("last", "")
@@ -98,7 +102,12 @@ def evaluate(job):
     qty = sum((D(x["quantity"]) for x in lots), D(0))
     net = cash + qty * D(price) - D(str(p.capital))
     points = r.get("points", [])
-    points.append([datetime.now(UTC).isoformat(), float(net)])
+    now = datetime.now(UTC)
+    # Crypto marks refresh every 15 seconds. Keep one point per 15 minutes plus
+    # the live mark so 500 points span days rather than two hours.
+    if len(points) > 1 and now - datetime.fromisoformat(points[-2][0]) < SPACING:
+        points.pop()
+    points.append([now.isoformat(), float(net)])
     r.update(
         cash=str(cash),
         lots=lots,

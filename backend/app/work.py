@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
@@ -61,6 +62,11 @@ def add(owner, kind, spec, session=None, source=None):
         return row
 
 
+def leased(row):
+    # A crashed worker leaves an expired lease. Only a live lease blocks a rerun.
+    return row["lease"] and row["lease_until"] > datetime.now(UTC)
+
+
 def change(owner, key, action, revision=None):
     with connect() as db:
         row = item(db, owner, key, True)
@@ -80,7 +86,7 @@ def change(owner, key, action, revision=None):
             target = "paused"
         elif action == "resume" and state == "paused":
             target = "active"
-        elif action == "run" and state == "active" and not row["lease"]:
+        elif action == "run" and state == "active" and not leased(row):
             target = "active"
         else:
             raise HTTPException(409, "Invalid transition")
@@ -141,9 +147,7 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
             delay = 15
     now = datetime.now(UTC)
     due = now + timedelta(seconds=delay)
-    if not error and "dailyAt" in job["spec"] and job["spec"]["dailyAt"]:
-        from zoneinfo import ZoneInfo
-
+    if not error and job["spec"].get("dailyAt"):
         local = now.astimezone(ZoneInfo(job["spec"]["zone"]))
         hour, minute = map(int, job["spec"]["dailyAt"].split(":"))
         due = local.replace(hour=hour, minute=minute, second=0, microsecond=0)

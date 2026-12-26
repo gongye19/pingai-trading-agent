@@ -225,7 +225,8 @@ def reconcile(row):
     if quantity < D(row["receipt"].get("totalSz", "0")):
         # A bounded userFills window must never erase previously verified fills.
         return row["state"], row["receipt"]
-    state = record["status"]
+    # One spelling for both the submit receipt and the exchange status.
+    state = "cancelled" if record["status"] == "canceled" else record["status"]
     if state == "filled" and not quantity:
         # Exchange status can change before the fills feed catches up.
         return "unknown", row["receipt"]

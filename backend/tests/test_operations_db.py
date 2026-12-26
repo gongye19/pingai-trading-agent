@@ -98,6 +98,10 @@ def test_report_and_x_policy(clients, monkeypatch):
         assert not work.claim()
         active = command(a, active, "run")
     assert op(a)["unread"] == 2
+    rerun = dict(id=active["id"], revision=active["revision"], action="run")
+    assert work.claim() and a.post(P + "command", json=rerun).status_code == 409
+    force_due()  # The worker crashed and its lease expired.
+    assert command(a, active, "run")["state"] == "active"
 
 
 def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
@@ -282,6 +286,15 @@ def test_strategy_order_attribution_exit_and_pause(clients, exchange, monkeypatc
     assert b.post(P + "prepare", json=buy).status_code == 409
     buy_order = post(a, "prepare", **buy)
     assert a.post(P + "prepare", json=buy).status_code == 409
+
+    def refuse(row):
+        raise testnet.Refused("Quote changed. Review again")
+
+    monkeypatch.setattr(testnet, "submit", refuse)
+    refused = post(a, "trade", operation="confirm", id=buy_order["id"])
+    assert refused["state"] == "rejected"
+    # Nothing reached the exchange, so the same signal can be reviewed again.
+    buy_order = post(a, "prepare", **buy)
 
     def fill(row):
         return "filled", dict(totalSz=row["draft"]["quantity"], avgPx="1990", oid=12)
