@@ -474,7 +474,13 @@ function WorkspaceView({
                       <button className="subtle source-btn" onClick={() => experiment(source)}>
                         {tr("View source experiment")} <ArrowRight />
                       </button>
-                      <TrialReport t={source} />
+                      <p className="hint">
+                        {tr(
+                          "Source backtest · No paper trades recorded yet.",
+                          "来源实验回测 · 暂无发布后的模拟成交。",
+                        )}
+                      </p>
+                      <TrialReport key={source.id} t={source} />
                     </>
                   ) : (
                     <Replay rule={current} asOf={asOf} />

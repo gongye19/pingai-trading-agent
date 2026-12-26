@@ -1,3 +1,4 @@
+import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
 import { useId, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
@@ -278,7 +279,7 @@ export function Performance({
 
 export function Replay({ rule, asOf }: { rule: Rule; asOf: number }) {
   const tr = useText();
-  const { net, cost, fills, points } = replay(rule);
+  const { net, cost, fills, points, candles } = replay(rule);
   return (
     <div className="replay">
       <div className="line">
@@ -291,7 +292,11 @@ export function Replay({ rule, asOf }: { rule: Rule; asOf: number }) {
           {fills} {tr("buys ·")} {money(cost)} {tr("invested")}
         </span>
       </div>
-      <Plot points={points} period="30D" asOf={asOf} compact />
+      <TradeChart key={rule.symbol} symbol={rule.symbol} candles={candles} />
+      <details className="evidence">
+        <summary>{tr("Backtest P&L")}</summary>
+        <Plot points={points} period="30D" asOf={asOf} compact />
+      </details>
       <small>
         {isStock(rule.symbol)
           ? tr("30 synthetic sessions without a market calendar.")

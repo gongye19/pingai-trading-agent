@@ -1,3 +1,4 @@
+import type { Candle, Fill } from "./candles";
 import type { Asset, Data, Market, Rule, Strategy } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
@@ -95,6 +96,22 @@ export function describe(t: Trial) {
     (t.crossing ? "First crossing" : "Every qualifying close")
   );
 }
+// Rebuild only the chart from the same deterministic inputs. Old reports lack an exit ledger.
+export function trialTape(t: Trial, short = false) {
+  const candles: Candle[] = [];
+  const replay = simulate(t, short ? 30 : t.window, candles);
+  const saved = short ? t.recent : t.result;
+  if (
+    saved &&
+    (saved.exits !== replay.exits ||
+      JSON.stringify(saved.fills) !== JSON.stringify(replay.fills) ||
+      JSON.stringify(saved.points) !== JSON.stringify(replay.points) ||
+      (saved.sales && JSON.stringify(saved.sales) !== JSON.stringify(replay.sales)))
+  )
+    return { run: saved, candles: [] };
+  return { run: replay, candles };
+}
+
 export function newTrial(idea: string, stock: boolean): Trial {
   return {
     id: "",
@@ -113,7 +130,7 @@ export function newTrial(idea: string, stock: boolean): Trial {
 
 // Deterministic sample tape. Each horizon ends at the same point in the fixture.
 // A decision at a close can only create a fill at a subsequent open.
-export function simulate(t: Trial, window = t.window) {
+export function simulate(t: Trial, window = t.window, candles?: Candle[]) {
   const r = t.rule;
   if (!r) throw Error("This research idea needs a price rule");
   const seed = Array.from(r.symbol).reduce((a, c) => a * 3 + c.charCodeAt(0), 0);
@@ -130,7 +147,8 @@ export function simulate(t: Trial, window = t.window) {
   const prices = [price],
     points = [0],
     fills: { day: number; price: number; amount: number }[] = [];
-  const lots: { qty: number; day: number }[] = [];
+  const lots: { qty: number; day: number; entryDay: number }[] = [];
+  const sales: { day: number; entryDay: number; price: number; quantity: number; amount: number }[] = [];
   let skipped = 0,
     exits = 0;
   for (let n = 0; n < 1120; n++) {
@@ -141,14 +159,32 @@ export function simulate(t: Trial, window = t.window) {
     }
     const session = prices.length;
     const open = price * (1 + (noise(n * 2) - 0.5) * 0.012);
+    const trades: Fill[] = [];
     while (t.hold && lots.length && session - lots[0].day >= t.hold) {
-      cash += lots.shift()!.qty * open;
+      const lot = lots.shift()!;
+      const sale = {
+        day,
+        entryDay: lot.entryDay,
+        price: open,
+        quantity: lot.qty,
+        amount: lot.qty * open,
+      };
+      cash += sale.amount;
+      sales.push(sale);
+      trades.push({ side: "sell", ...sale });
       exits++;
     }
     if (pending && day > 0) {
       if (cash >= r.amount) {
         cash -= r.amount;
-        lots.push({ qty: r.amount / open, day: session });
+        lots.push({ qty: r.amount / open, day: session, entryDay: day });
+        trades.push({
+          side: "buy",
+          price: open,
+          quantity: r.amount / open,
+          amount: r.amount,
+          entryDay: day,
+        });
         fills.push({ day, price: open, amount: r.amount });
       } else skipped++;
     }
@@ -167,12 +203,32 @@ export function simulate(t: Trial, window = t.window) {
     priorHit = hit;
     prices.push(price);
     if (day <= 0) continue;
+    // Synthetic intraday extremes are visual only. Fills still use the next open.
+    if (candles)
+      candles.push({
+        day,
+        open,
+        close: price,
+        trades,
+        high: Math.max(open, price) * (1 + noise(3000 + n * 2) * 0.014),
+        low: Math.min(open, price) * (1 - noise(3001 + n * 2) * 0.014),
+      });
     const equity = cash + lots.reduce((v, l) => v + l.qty * price, 0);
     peak = Math.max(peak, equity);
     drawdown = Math.max(drawdown, 100 * (1 - equity / peak));
     points.push(equity - t.capital);
   }
-  return { net: points.at(-1)!, points, fills, drawdown, skipped, exits, open: lots.length, pending };
+  return {
+    net: points.at(-1)!,
+    points,
+    fills,
+    sales,
+    drawdown,
+    skipped,
+    exits,
+    open: lots.length,
+    pending,
+  };
 }
 
 export function exampleJobs(stock: boolean): Job[] {

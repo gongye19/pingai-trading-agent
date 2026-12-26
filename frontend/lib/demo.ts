@@ -1,3 +1,4 @@
+import type { Candle, Fill } from "./candles";
 // Local fixtures only. No exchange, model or market connection.
 const cryptoAssets = {
   BTC: { name: "Bitcoin", price: 97428.5, move: 2.34 },
@@ -337,26 +338,39 @@ export function replay(rule: Rule) {
     fills = 0,
     price = 100;
   const points = [0];
+  const candles: Candle[] = [];
   for (let day = 1; day <= 30; day++) {
     const open = price;
     const dailyMove = (noise(day, seed) - 0.48) * 10;
-    let bought = false;
+    const trades: Fill[] = [];
+    let high = open,
+      low = open;
     for (let hour = 1; hour <= steps; hour++) {
       const t = hour / steps;
       const intraday = (noise(day * 24 + hour, seed) - 0.5) * 3 * Math.sin(Math.PI * t);
       const move = dailyMove * t + intraday;
       price = open * (1 + move / 100);
+      high = Math.max(high, price);
+      low = Math.min(low, price);
       const hit = rule.direction === "drops" ? move <= -rule.pct : move >= rule.pct;
-      if (hit && !bought) {
+      if (hit && !trades.length) {
         qty += rule.amount / price;
         cost += rule.amount;
         fills++;
-        bought = true;
+        trades.push({
+          side: "buy",
+          price,
+          quantity: rule.amount / price,
+          amount: rule.amount,
+          entryDay: day,
+          hour,
+        });
       }
     }
+    candles.push({ day, open, high, low, close: price, trades });
     points.push(qty * price - cost);
   }
-  return { points, cost, fills, net: points[30] };
+  return { points, cost, fills, net: points[30], candles };
 }
 
 export function homeData<J extends { market?: Market; active: boolean }>(

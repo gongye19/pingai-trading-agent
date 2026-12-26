@@ -1,3 +1,4 @@
+import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
 import { useEffect, useState } from "react";
 import {
@@ -30,6 +31,7 @@ import {
   newTrial,
   periodName,
   simulate,
+  trialTape,
   trialTitle,
   windows,
   type Trial,
@@ -227,7 +229,7 @@ export function TrialReport({ t }: { t: Trial }) {
   const tr = useText();
   const [short, set] = useState(false);
   const window = short ? 30 : t.window;
-  const run = (short ? t.recent : t.result) ?? simulate(t, window);
+  const { run, candles } = trialTape(t, short);
   return (
     <div className="trial-report">
       <div className="line">
@@ -249,7 +251,11 @@ export function TrialReport({ t }: { t: Trial }) {
           {tr("% return")}
         </span>
       </div>
-      <Plot key={window} points={run.points} period="30D" asOf={0} compact sampleDays={window} />
+      <TradeChart key={t.id + window} symbol={t.rule!.symbol} candles={candles} />
+      <details className="evidence">
+        <summary>{tr("Backtest P&L")}</summary>
+        <Plot key={window} points={run.points} period="30D" asOf={0} compact sampleDays={window} />
+      </details>
       <div className="stats">
         <div>
           <small>{tr("Buys")}</small>
@@ -267,27 +273,10 @@ export function TrialReport({ t }: { t: Trial }) {
       {run.fills.length === 0 && (
         <p className="hint">{tr("No fills in this window. Check the trigger and available cash.")}</p>
       )}
-      <details className="evidence">
-        <summary>
-          {tr("Simulated trade log ·")} {run.fills.length} {tr("entries")}
-        </summary>
-        <div className="ledger">
-          {run.fills.map((f) => (
-            <div key={f.day} className="line">
-              <span>
-                {tr("Day")} {f.day}
-              </span>
-              <span>
-                {tr("Buy")} {money(f.amount)} {tr("at")} {money(f.price)}
-              </span>
-            </div>
-          ))}
-          <p>
-            {run.exits} {tr("exits ·")} {run.skipped} {tr("skipped for cash")}{" "}
-            {run.pending ? tr(" · Last entry pending") : ""}
-          </p>
-        </div>
-      </details>
+      <small>
+        {run.exits} {tr("exits ·")} {run.skipped} {tr("skipped for cash")}{" "}
+        {run.pending ? tr(" · Last entry pending") : ""}
+      </small>
       <small>
         {tr(
           "Synthetic daily prices · No fees, slippage or exchange calendar. Open positions marked at the final close.",

@@ -263,6 +263,12 @@ export function StrategyBoard({
         <Sheet title={tr("Testnet preview")} close={() => inspect(undefined)}>
           <div className="sheet-body stack">
             <h2>{inspecting.name}</h2>
+            <small>
+              {tr(
+                "No testnet fills. Open the paper strategy for its backtest chart.",
+                "暂无测试网成交，可在原模拟策略中查看回测 K 线。",
+              )}
+            </small>
             <div className="summary">
               <div>
                 <span>{tr("Version")}</span>v{inspecting.version}

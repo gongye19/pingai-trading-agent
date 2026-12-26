@@ -846,3 +846,86 @@
     min-width: 38px;
   }
 }
+dialog:has(.trial-report) {
+  width: min(780px, 95vw);
+}
+.trade-chart {
+  margin: 18px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+  font-variant-numeric: tabular-nums;
+}
+.trade-heading {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.trade-heading > div,
+.ohlc {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.trade-heading span {
+  font-weight: 600;
+}
+.ohlc {
+  margin: 10px 0 2px;
+  color: #686b72;
+  gap: 10px;
+}
+.ohlc b {
+  color: var(--ink);
+}
+.tape {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  cursor: crosshair;
+}
+.tape text {
+  fill: #75777f;
+  font-size: 12px;
+}
+.tape text.trade-letter {
+  fill: white;
+  font-weight: 700;
+  font-size: 11px;
+}
+.tape:focus-visible {
+  outline: 2px solid #ea9569;
+  outline-offset: 4px;
+}
+.pan-chart {
+  width: 100%;
+  height: 5px;
+  accent-color: #84868b;
+  cursor: ew-resize;
+  margin: 14px 0;
+}
+.trade-selection {
+  font-size: 12px;
+  min-height: 55px;
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: #f8f8f7;
+  margin: 8px 0;
+}
+.trade-selection .actions {
+  gap: 0;
+  flex: none;
+}
+.trade-selection .icon-btn:disabled {
+  opacity: 0.32;
+}
+.trade-chart .ledger button {
+  width: 100%;
+  font-size: 12px;
+  padding: 7px 5px;
+  gap: 12px;
+  text-align: right;
+}
+.trade-chart .ledger button:hover,
+.trade-chart .ledger button[aria-pressed="true"] {
+  background: var(--faint);
+}
