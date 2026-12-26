@@ -19,7 +19,7 @@ export function webLink(value: string) {
     if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch {}
 }
-export function linkedNotes(n: Note, notes: Note[]) {
+function linkedNotes(n: Note, notes: Note[]) {
   const titles = Array.from(n.text.matchAll(/\[\[([^\]\n]+)\]\]/g), (m) => m[1].trim().toLowerCase());
   return notes.filter(
     (x) => x.id !== n.id && (n.links?.includes(x.id) || titles.includes(heading(x).toLowerCase())),

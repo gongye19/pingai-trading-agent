@@ -54,3 +54,9 @@ test("market previews are separate and unknown sources report a data gap", () =>
     assert.equal(missing.sources.length, 0);
   }
 });
+test("a holding period or 'higher' never sets the reference price", () => {
+  const trial = newTrial("Google drops 3%", true);
+  assert.equal(refine(trial, "相对前收，持有5天").basis, "Previous close");
+  assert.equal(refine(trial, "rises 2% higher than yesterday").basis, "Previous close");
+  assert.equal(refine(trial, "比较20天高点").basis, "20-session high");
+});

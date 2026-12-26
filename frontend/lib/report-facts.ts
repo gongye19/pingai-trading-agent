@@ -1,4 +1,5 @@
-import type { Trial } from "./studio";
+import type { RunReport } from "./research";
+import type { Studio, Trial } from "./studio";
 
 export function facts(t: Trial) {
   if (!t.result) return;
@@ -24,7 +25,10 @@ export function latestFigures(question: string, trials: Trial[]) {
     )
   )
     return;
-  const t = trials.find((t) => t.remote);
+  // Trials are ordered by last change, so pick the run the user started last.
+  const t = trials
+    .filter((t) => t.remote)
+    .reduce<Trial | undefined>((a, b) => (!a || (b.started ?? 0) > (a.started ?? 0) ? b : a), undefined);
   if (!t || t.state !== "Completed") return;
   const f = facts(t);
   if (!f) return;
@@ -55,4 +59,19 @@ export function latestFigures(question: string, trials: Trial[]) {
       f.maxDrawdownPct +
       ".";
   return { answer, evidence: "Yahoo Finance · " + t.id, question };
+}
+
+// The account snapshot omits report bodies; the server keeps one copy per run.
+export function withoutReports(trials: Trial[]) {
+  return trials.filter((t) => t.remote).map(({ result, recent, ...t }) => t);
+}
+export function restoreReport(data: Studio, id: string, r: RunReport) {
+  if (r.status !== "Completed" || !r.result) return data;
+  let changed = false;
+  const trials = data.trials.map((t) => {
+    if (t.id !== id || !t.remote || t.result) return t;
+    changed = true;
+    return { ...t, result: r.result, recent: r.recent ?? undefined, snapshot: r.snapshot };
+  });
+  return changed ? { ...data, trials } : data;
 }

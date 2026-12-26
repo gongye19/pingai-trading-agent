@@ -5,20 +5,18 @@ type Detail = {
   price?: string;
   source?: string;
   newCount?: number;
-  hit?: boolean;
   net?: string;
   quantity?: string;
   cash?: string;
   canEnter?: boolean;
   change?: string;
-  opening?: string;
-  last?: string;
   points?: [string, number][];
   changes?: { day: string; side: string; price: string }[];
   oid?: string | number;
   reason?: string;
   totalSz?: string;
   avgPx?: string;
+  fills?: unknown[];
 };
 export type Op = {
   id: string;
@@ -28,11 +26,9 @@ export type Op = {
   revision: number;
   error?: string;
   due: string;
-  updated: string;
   expires?: string;
   address?: string;
   source_id?: string;
-  session_id?: string;
   spec: {
     query?: string;
     source?: string;

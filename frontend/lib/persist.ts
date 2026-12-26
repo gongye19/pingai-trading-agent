@@ -1,4 +1,5 @@
 import { research, setWorkspace } from "./research";
+import { withoutReports } from "./report-facts";
 import type { Session } from "./sessions";
 import type { Studio, Trial } from "./studio";
 
@@ -9,7 +10,8 @@ let startup: Promise<AccountData> | undefined;
 let version = 0,
   previous = "",
   queue = Promise.resolve(),
-  conflict = false;
+  conflict = false,
+  retry: ReturnType<typeof setTimeout> | undefined;
 export function bootstrap() {
   return (startup ??= (async () => {
     const account = await research<Identity>("identity", "POST");
@@ -32,21 +34,26 @@ export function syncSessions(data: Studio, onError: (failed: boolean) => void) {
   const state = {
     sessions,
     activeSession: sessions.some((s) => s.id === data.activeSession) ? data.activeSession : null,
-    trials: data.trials.filter((t) => t.remote),
+    trials: withoutReports(data.trials),
   };
   const next = JSON.stringify(state);
   if (next === previous || conflict) return;
   previous = next;
+  clearTimeout(retry);
   queue = queue.then(async () => {
-    if (conflict) return;
+    // A newer snapshot is already queued and contains everything in this one.
+    if (conflict || previous !== next) return;
     try {
       const saved = await research<Snapshot>("sessions", "POST", { version, ...state });
       version = saved.version;
       onError(false);
     } catch (e) {
-      previous = "";
       conflict = e instanceof Error && ["409", "401"].includes(e.message);
       onError(true);
+      if (conflict || previous !== next) return;
+      // Transient failures retry the same snapshot instead of waiting for the next edit.
+      previous = "";
+      retry = setTimeout(() => syncSessions(data, onError), 5000);
     }
   });
 }

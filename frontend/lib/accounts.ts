@@ -2,8 +2,8 @@ import type { Asset } from "./demo";
 
 // Read-only examples, independent of the strategy backtest and of any configured wallet.
 // One opening order per lot in these fixtures. A real account needs a reconciled position snapshot.
-export type Venue = "local" | "testnet" | "mainnet";
-export type OrderState = "waiting" | "open" | "partial" | "filled" | "canceled" | "rejected";
+type Venue = "local" | "testnet" | "mainnet";
+type OrderState = "waiting" | "open" | "partial" | "filled" | "canceled" | "rejected";
 export type Fill = { time: string; size: number; price: number; fee: number };
 export type Order = {
   id: string;

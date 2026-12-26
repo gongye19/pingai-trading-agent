@@ -70,3 +70,33 @@ test("a percentage-point drawdown is displayed once and stays tied to the latest
   assert.equal(latestFigures(q, [{ ...t, state: "Running" }, t]), undefined);
   assert.equal(latestFigures("解释这次回测的最大回撤", [t]), undefined);
 });
+
+import { latestFigures, withoutReports, restoreReport } from "../lib/report-facts.ts";
+test("account snapshots omit report bodies and restore them from the server once", () => {
+  const report = { fills: [{ day: 1 }], net: 12, exits: 1, drawdown: 2, candles: [] };
+  const remote = { ...trial, state: "Completed", remote: { id: "run1" }, result: report, recent: report };
+  const [saved] = withoutReports([remote, { ...trial, id: "local" }]);
+  assert.equal(saved.result, undefined);
+  assert.equal(saved.recent, undefined);
+  assert.equal(saved.id, "run1");
+  const restored = restoreReport({ trials: [saved] }, "run1", {
+    status: "Completed",
+    message: "",
+    result: report,
+  });
+  assert.equal(restored.trials[0].result, report);
+  assert.equal(restoreReport(restored, "run1", { status: "Completed", result: {} }), restored);
+});
+test("latest backtest figures follow the run started last, not the one changed last", () => {
+  const run = (id, started, net) => ({
+    ...trial,
+    id,
+    started,
+    state: "Completed",
+    remote: { id, plan: { name: id } },
+    result: { fills: [{}], exits: 0, net, drawdown: 1 },
+  });
+  // B started later but A finished later, so A sits first in the list.
+  const answer = latestFigures("上次回测的最大回撤是多少", [run("A", 1, 5), run("B", 2, 9)]);
+  assert.match(answer.answer, /^B/);
+});

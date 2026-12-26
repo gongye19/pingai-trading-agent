@@ -21,16 +21,12 @@ export type Asset = keyof typeof assets;
 export type Market = "stocks" | "crypto";
 export const markets = {
   stocks: {
-    title: "US Stocks",
     initial: "NVDA",
-    highlight: "NVDA",
     storage: "pingai-demo-stocks-1",
     zone: "New York",
   },
   crypto: {
-    title: "Digital Assets",
     initial: "ETH",
-    highlight: "BTC",
     storage: "pingai-demo-1",
     zone: "Hong Kong",
   },
@@ -40,20 +36,11 @@ export function isStock(symbol: Asset): symbol is keyof typeof equities {
 }
 export const marketOf = (asset: Asset): Market => (isStock(asset) ? "stocks" : "crypto");
 export const instrument = (asset: Asset) => (isStock(asset) ? asset + " · US" : asset + "-PERP");
-export const symbolsFor = (market: Market) => symbols.filter((symbol) => marketOf(symbol) === market);
+const symbolsFor = (market: Market) => symbols.filter((symbol) => marketOf(symbol) === market);
+// Old links carried a market prefix. Both markets now share one route.
 export function parseRoute(hash: string) {
-  const path = hash.replace(/^#/, "");
-  if (path.startsWith("crypto/"))
-    return { market: "crypto" as const, route: path.slice(7) || "overview" };
-  if (path.startsWith("stocks/"))
-    return { market: "stocks" as const, route: path.slice(7) || "overview" };
-  // Old detail URLs predate the stock tab, including locally generated IDs.
-  if (/^strategy\/(btc|eth|sol|hype|[a-f0-9-]{36})$/.test(path))
-    return { market: "crypto" as const, route: path };
-  return { market: "stocks" as const, route: path || "overview" };
+  return hash.replace(/^#/, "").replace(/^(?:crypto|stocks)\//, "") || "overview";
 }
-export const marketUrl = (market: Market, route: string) =>
-  "#" + (market === "crypto" ? "crypto/" : route.startsWith("strategy/") ? "stocks/" : "") + route;
 
 export const symbols = Object.keys(assets) as Asset[];
 export type Rule = {

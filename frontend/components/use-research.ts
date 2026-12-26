@@ -1,23 +1,69 @@
 import { reviewLink } from "../lib/operations";
 import { flushSessions } from "../lib/persist";
+import { restoreReport } from "../lib/report-facts";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { askModel, finishRemote, plannedTrial, pollRun, research, type Proposal } from "../lib/research";
+import {
+  ApiError,
+  askModel,
+  finishRemote,
+  plannedTrial,
+  pollRun,
+  research,
+  type Proposal,
+  type RunReport,
+} from "../lib/research";
 import { changeRun, type Studio, type Trial } from "../lib/studio";
 import { type Session, type Turn } from "../lib/sessions";
 import { useText } from "./language";
 
-export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Studio>>) {
+export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Studio>>) {
   const tr = useText();
   const [model, setModel] = useState<string | null>();
   useEffect(() => {
-    research<{ model: string | null }>("model")
-      .then((info) => setModel(info.model))
-      .catch(() => setModel(null));
+    // A brief API hiccup must not silently switch the workspace to the local demo.
+    let stopped = false,
+      timer: ReturnType<typeof setTimeout> | undefined;
+    function load(attempt: number) {
+      research<{ model: string | null }>("model")
+        .then((info) => !stopped && setModel(info.model))
+        .catch(() => {
+          if (stopped) return;
+          if (attempt < 3) timer = setTimeout(() => load(attempt + 1), 2000 * (attempt + 1));
+          else setModel(null);
+        });
+    }
+    load(0);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, []);
-  const keys = running
-    .filter((t) => t.remote)
+  const keys = trials
+    .filter((t) => t.remote && t.state === "Running")
     .map((t) => t.id)
     .join(",");
+  const reports = trials
+    .filter((t) => t.remote && t.state === "Completed" && !t.result)
+    .map((t) => t.id)
+    .join(",");
+  useEffect(() => {
+    if (!reports) return;
+    let cancelled = false;
+    void (async () => {
+      for (const id of reports.split(",")) {
+        try {
+          const report = await research<RunReport>("runs/" + id);
+          if (cancelled) return;
+          write((prev) => restoreReport(prev, id, report));
+        } catch {
+          if (cancelled) return;
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [reports, write]);
   useEffect(() => {
     if (!keys) return;
     let cancelled = false;
@@ -34,7 +80,7 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
         failures = 0;
       } catch (e) {
         if (cancelled) return;
-        const expired = e instanceof Error && e.message === "404";
+        const expired = e instanceof ApiError && e.status === 404;
         if (expired) {
           write((prev) =>
             finishRemote(prev, id, {
@@ -86,12 +132,12 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
             tr(" · Research only.", " · 仅供研究。"),
       };
     } catch (e) {
-      const status = e instanceof Error ? e.message : "";
+      const status = e instanceof ApiError ? e.status : 0;
       const answer =
-        status === "429"
+        status === 429
           ? tr("GLM is busy or out of quota. Try again later.", "GLM 繁忙或额度不足，请稍后重试。")
-          : status === "422"
-            ? tr("Message too long. Please shorten it.", "消息过长，请缩短后重试。")
+          : status === 401
+            ? tr("Session expired. Reload to sign in again.", "登录已过期，请刷新后重新登录。")
             : tr("No verified GLM response. Please try again.", "未获得通过校验的 GLM 回复，请重试。");
       result = { ...turn, pending: undefined, error: true, answer };
     }

@@ -4,7 +4,7 @@ import { prepare, type Balance } from "../lib/operations";
 import { useText } from "./language";
 import { useAction, useOps, TradeReview } from "./operations";
 
-export function TestnetPanel({ initial }: { initial?: string }) {
+export function TestnetPanel() {
   const tr = useText(),
     { address, signing, trades } = useOps(),
     { busy, act, error } = useAction();
@@ -55,7 +55,6 @@ export function TestnetPanel({ initial }: { initial?: string }) {
               required
               pattern="0x[0-9a-fA-F]{40}"
               placeholder="0x…"
-              defaultValue={initial}
             />
           </label>
           <button className="secondary" disabled={busy}>

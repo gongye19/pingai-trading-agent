@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Play, Pause, RefreshCw, ExternalLink } from "lucide-react";
-import { research } from "../lib/research";
+import { ApiError, research } from "../lib/research";
 import {
   command,
   prepare,
@@ -35,11 +35,7 @@ export function useOperations(enabled: boolean) {
     if (!enabled) return;
     void refresh();
     const timer = setInterval(refresh, 6000);
-    window.addEventListener("pingai-operations", refresh);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("pingai-operations", refresh);
-    };
+    return () => clearInterval(timer);
   }, [enabled, refresh]);
   return { ...data, enabled, offline, refresh };
 }
@@ -65,16 +61,20 @@ export function useAction() {
     try {
       await fn();
     } catch (e) {
-      setError(
-        e instanceof Error && e.message === "409"
+      const status = e instanceof ApiError ? e.status : 0;
+      const summary =
+        status === 409
           ? tr("Changed or expired. Review the latest state.", "状态已变更或已过期，请重新核对。")
-          : e instanceof Error && e.message === "403"
+          : status === 403
             ? tr("Signing disabled.", "签名未启用。")
-            : tr(
-                "Could not verify the result. Refresh before retrying.",
-                "无法核实结果，重试前请刷新。",
-              ),
-      );
+            : status === 422
+              ? tr("Request refused. Nothing was submitted.", "请求未通过校验，未提交任何操作。")
+              : tr(
+                  "Could not verify the result. Refresh before retrying.",
+                  "无法核实结果，重试前请刷新。",
+                );
+      // The server reason (for example the order size limit) tells the user what to change.
+      setError(e instanceof ApiError && e.detail ? summary + " · " + e.detail : summary);
     } finally {
       await refresh();
       setBusy(false);
@@ -83,6 +83,21 @@ export function useAction() {
   return { act, busy, error };
 }
 
+const tradeStates: Record<string, [string, string]> = {
+  review: ["Review", "待确认"],
+  submitting: ["Submitting", "提交中"],
+  unknown: ["Awaiting receipt", "待核对回执"],
+  resting: ["Resting", "挂单中"],
+  open: ["Resting", "挂单中"],
+  partial: ["Partially filled", "部分成交"],
+  filled: ["Filled", "已成交"],
+  cancelled: ["Cancelled", "已撤单"],
+  canceled: ["Cancelled", "已撤单"],
+  rejected: ["Rejected", "已拒绝"],
+  expired: ["Expired", "已过期"],
+};
+// Only these states can still change on the exchange. Submitting is left to the worker.
+const settling = ["unknown", "resting", "open", "partial"];
 export function TradeReview({ item }: { item: Op }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
@@ -103,7 +118,13 @@ export function TradeReview({ item }: { item: Op }) {
               ? tr("Buy", "买入")
               : tr("Sell · reduce only", "卖出 · 只减仓")}
         </strong>
-        <small>{pending && expired ? tr("Expired", "已过期") : item.state}</small>
+        <small>
+          {pending && expired
+            ? tr("Expired", "已过期")
+            : tradeStates[item.state]
+              ? tr(...tradeStates[item.state])
+              : item.state}
+        </small>
       </div>
       <small>{item.address}</small>
       <div>
@@ -134,10 +155,11 @@ export function TradeReview({ item }: { item: Op }) {
       ) : (
         <>
           <span>
-            {r.oid && "#" + r.oid} {r.reason} {r.totalSz && tr("Filled", "已成交") + " " + r.totalSz}{" "}
-            {r.avgPx && " @ " + r.avgPx}
+            {r.oid && "#" + r.oid} {r.reason}{" "}
+            {!cancel && Number(r.totalSz) > 0 && tr("Filled", "已成交") + " " + r.totalSz}{" "}
+            {!cancel && r.avgPx && " @ " + r.avgPx}
           </span>
-          {item.state !== "rejected" && (
+          {(settling.includes(item.state) || (item.state === "filled" && !r.fills)) && (
             <button
               className="secondary"
               disabled={busy}
@@ -386,12 +408,22 @@ export function WorkCard({
 
 export function ChatOperation({ link }: { link: OpLink }) {
   const { items, trades, refresh } = useOps(),
-    tr = useText();
-  useEffect(() => {
-    void refresh();
-  }, [link.id, refresh]);
+    tr = useText(),
+    [checked, check] = useState(false);
   const item = [...items, ...trades].find((x) => x.id === link.id);
-  if (!item) return <small>{tr("Checking server record…", "正在核实服务端记录…")}</small>;
+  // Fetch once for a card that is not in the shared list yet, not once per mounted card.
+  useEffect(() => {
+    if (item || checked) return;
+    void refresh().finally(() => check(true));
+  }, [item, checked, refresh]);
+  if (!item)
+    return (
+      <small>
+        {checked
+          ? tr("Server record unavailable or older than the recent list.", "服务端记录不可用或不在最近列表中。")
+          : tr("Checking server record…", "正在核实服务端记录…")}
+      </small>
+    );
   if (item.kind === "trade") return <TradeReview item={item} />;
   return (
     <WorkCard item={item} operation={item.revision === link.revision ? link.operation : undefined} />

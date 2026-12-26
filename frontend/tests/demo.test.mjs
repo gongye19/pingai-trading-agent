@@ -55,21 +55,19 @@ import {
   marketOf,
   markets,
   parseRoute,
-  marketUrl,
-  symbolsFor,
   instrument,
 } from "../lib/demo.ts";
 import { stockExample } from "../lib/stocks.ts";
 
 test("stocks are the default. Both tabs have independent instruments and saved examples", () => {
-  assert.equal(parseRoute("").market, "stocks");
+  assert.equal(parseRoute(""), "overview");
   assert.notEqual(markets.stocks.storage, markets.crypto.storage);
   assert.equal(markets.crypto.storage, "pingai-demo-1");
   for (const [market, data] of [
     ["stocks", stockExample],
     ["crypto", cryptoExample],
   ]) {
-    const assets = symbolsFor(market);
+    const assets = symbols.filter((symbol) => marketOf(symbol) === market);
     assert(assets.includes(markets[market].initial));
     for (const symbol of [
       ...data.watch,
@@ -84,14 +82,14 @@ test("stocks are the default. Both tabs have independent instruments and saved e
       if (event.strategy) assert(data.strategies.some((s) => s.id === event.strategy));
   }
 });
-test("detail links preserve the market and support previous local crypto links", () => {
+test("old market-prefixed links open the shared route", () => {
   const oldRoute = "strategy/4115c7c5-7566-48d5-a2ac-34bfa4ab8340";
-  assert.equal(parseRoute("#" + oldRoute).market, "crypto");
-  assert.equal(parseRoute("#strategy/eth").market, "crypto");
-  for (const market of ["stocks", "crypto"])
-    for (const route of ["overview", "signals", "ai", oldRoute]) {
-      assert.deepEqual(parseRoute(marketUrl(market, route)), { market, route });
-    }
+  assert.equal(parseRoute("#" + oldRoute), oldRoute);
+  assert.equal(parseRoute("#strategy/eth"), "strategy/eth");
+  for (const prefix of ["stocks/", "crypto/"])
+    for (const route of ["overview", "signals", "ai", oldRoute])
+      assert.equal(parseRoute("#" + prefix + route), route);
+  assert.equal(parseRoute("#crypto/"), "overview");
 });
 test("stock ideas use stock symbols. Mixed-market instructions cannot create an entry", () => {
   assert.equal(interpret("今天英伟达跌 3%，买入 100 美元").rule.symbol, "NVDA");

@@ -304,7 +304,7 @@ function WorkspaceView({
       storageFail(true);
     }
     const sync = () => {
-      const path = parseRoute(location.hash).route;
+      const path = parseRoute(location.hash);
       const tab = settingsTab(path);
       setSettings(tab);
       if (!tab) setRoute(path);
@@ -383,7 +383,7 @@ function WorkspaceView({
   }, [notice]);
   useEffect(() => search(""), [route]);
   const running = data.trials.filter((t) => t.state === "Running");
-  const ai = useResearch(running, write);
+  const ai = useResearch(data.trials, write);
   const due = Math.min(...running.filter((t) => !t.remote).map((t) => (t.started ?? 0) + duration));
   useEffect(() => {
     if (!loaded || !Number.isFinite(due)) return;
@@ -488,7 +488,9 @@ function WorkspaceView({
       ? "deployment"
       : section === "experiment"
         ? "experiment"
-        : route === "experiments"
+        : section === "strategy" || section === "deployment"
+          ? "missing"
+          : route === "experiments"
           ? "experiments"
           : (currentPage?.[0] ?? "overview");
   const inStudio = view === "strategies" || view === "experiments";
@@ -496,7 +498,7 @@ function WorkspaceView({
     section === "experiment" && !["board", "publish"].includes(action) ? "experiments" : "strategies";
   const home = homeData({ ...data, strategies: data.strategies.filter((s) => !s.archived) }, selected);
   const onHome = view === "overview";
-  const market = current ? marketOf(current.symbol) : onHome ? selected[0] : "stocks";
+  const market = current ? marketOf(current.symbol) : selected[0];
   const config = markets[market];
   const close = () => open("");
   function go(to: string) {
@@ -623,7 +625,7 @@ function WorkspaceView({
       !destination &&
       !tracking &&
       !wantsPaper &&
-      (ai.model || base.turns.some((t) => t.model))
+      ai.model
     ) {
       if (base.turns.some((t) => t.pending)) return;
       const figures = latestFigures(question, linkedTrials);
@@ -637,10 +639,10 @@ function WorkspaceView({
       }
       const turn = {
         question,
-        model: ai.model ?? "GLM",
+        model: ai.model,
         pending: id(),
         answer: tr("Thinking…", "正在分析…"),
-        evidence: ai.model ?? "GLM",
+        evidence: ai.model,
       };
       const next = appendTurn(base, turn);
       log(tr("Question sent", "已发送问题"), turn.model, "AI Workspace", "user", {
@@ -755,8 +757,8 @@ function WorkspaceView({
     setJob(j);
     open("job");
   }
-  function newSignal(symbol: Asset = config.initial, rule = makeRule(symbol)) {
-    setDraft(rule);
+  function newSignal(symbol: Asset = config.initial) {
+    setDraft(makeRule(symbol));
     open("signal");
   }
   function save(
@@ -780,29 +782,9 @@ function WorkspaceView({
       actor: "user",
       seen: true,
     };
-    const deliveries: Item[] = [];
-    for (const j of values.jobs ?? []) {
-      const report = j.reports[0];
-      if (
-        !report?.createdAt ||
-        j.delivery === "Keep in history only" ||
-        data.jobs.find((old) => old.id === j.id)?.reports[0]?.createdAt === report.createdAt
-      )
-        continue;
-      deliveries.push({
-        id: "feed:" + j.id + "-run-" + report.createdAt,
-        signalRef: j.id,
-        kind: "signal",
-        area: "Signals",
-        title: report.headline,
-        detail: report.text,
-        time: now(),
-        actor: "system",
-        seen: false,
-      });
-    }
+    // SignalBell is the only path that turns new reports into unread notifications.
     if (fromOperator.current) write((prev) => ({ ...prev, ...values }));
-    else write((prev) => ({ ...prev, ...values, events: [...deliveries, entry, ...prev.events] }));
+    else write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
     notify(title);
     close();
   }
@@ -1183,6 +1165,9 @@ function WorkspaceView({
             )}
           {view === "experiment" && loaded && !selectedTrial && (
             <p className="empty">{tr("Experiment unavailable", "找不到这个实验")}</p>
+          )}
+          {view === "missing" && loaded && (
+            <p className="empty">{tr("Strategy unavailable", "找不到这个策略")}</p>
           )}
           {deployment && <LiveDetail deployment={deployment} go={go} />}
           {current && (
@@ -1744,12 +1729,12 @@ function WorkspaceView({
                     notify(tr("Could not clear attachments.", "无法清除附件。"));
                     return;
                   }
-                  write({
+                  write((prev) => ({
                     ...example,
                     ...(identity.enabled
                       ? {
-                          sessions: data.sessions?.filter((s) => s.scope.entry === "workspace"),
-                          trials: [...data.trials.filter((t) => t.remote), ...example.trials],
+                          sessions: prev.sessions?.filter((s) => s.scope.entry === "workspace"),
+                          trials: [...prev.trials.filter((t) => t.remote), ...example.trials],
                         }
                       : {}),
                     events: [
@@ -1764,7 +1749,7 @@ function WorkspaceView({
                       },
                       ...migrateEvents(example.events, example.read),
                     ],
-                  });
+                  }));
                   resetOperator((x) => x + 1);
                   go("overview");
                   notify("Demo restored");

@@ -23,14 +23,24 @@ export type Plan = {
   checks: { closes: number[]; expected: boolean }[];
 };
 export type Proposal = { id: string; plan: Plan; model: string };
-export type HistoricalResult = ReturnType<typeof simulate> & { candles: Candle[] };
-type Report = {
+type HistoricalResult = ReturnType<typeof simulate> & { candles: Candle[] };
+export type RunReport = {
   status: Trial["state"];
   message: string;
   result?: HistoricalResult;
   recent?: HistoricalResult;
   snapshot?: string;
 };
+// Keeps the numeric status as the message so callers can still match "409".
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  constructor(status: number, detail: string) {
+    super(String(status));
+    this.status = status;
+    this.detail = detail;
+  }
+}
 let owner: string | undefined;
 export function setWorkspace(id?: string) {
   owner = id;
@@ -47,7 +57,10 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
     signal: AbortSignal.timeout(path === "chat" ? 110000 : path === "trade" ? 65000 : 20000),
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, typeof body?.detail === "string" ? body.detail : "");
+  }
   return res.json();
 }
 
@@ -96,9 +109,9 @@ export function plannedTrial(proposal: Proposal, sessionId: string, idea: string
     started: Date.now(),
   };
 }
-export function finishRemote(data: Studio, id: string, r: Report) {
+export function finishRemote(data: Studio, id: string, r: RunReport) {
   const t = data.trials.find((t) => t.remote && t.id === id && t.state === "Running");
-  if (!t || r.status === "Running" || r.status === "Draft") return data;
+  if (!t) return data;
   const stamp = now();
   return changeRun(
     data,
@@ -115,7 +128,7 @@ export function finishRemote(data: Studio, id: string, r: Report) {
   );
 }
 export async function pollRun(id: string) {
-  const report = await research<Report>("runs/" + id);
+  const report = await research<RunReport>("runs/" + id);
   if (report.status === "Draft") await research("runs/" + id, "POST");
   return report;
 }

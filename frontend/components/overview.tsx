@@ -14,22 +14,14 @@ import { instrument, type Data, type Item, type Strategy, money } from "../lib/d
 import { Coin } from "./art";
 import { Sparkline } from "./performance";
 
-export function Heading({
-  title,
-  action,
-  caption = "View all",
-}: {
-  title: string;
-  action?: () => void;
-  caption?: string;
-}) {
+export function Heading({ title, action }: { title: string; action?: () => void }) {
   const tr = useText();
   return (
     <div className="section-title line">
       <h2>{title}</h2>
       {action && (
         <button onClick={action} className="subtle">
-          {tr(caption)} <ArrowRight />
+          {tr("View all")} <ArrowRight />
         </button>
       )}
     </div>
@@ -46,18 +38,10 @@ export function Status({ active }: { active: boolean }) {
   );
 }
 
-export function Strategies({
-  strategies,
-  go,
-  full = false,
-}: {
-  strategies: Strategy[];
-  go: (url: string) => void;
-  full?: boolean;
-}) {
+export function Strategies({ strategies, go }: { strategies: Strategy[]; go: (url: string) => void }) {
   const tr = useText();
   return (
-    <div className={"strategy-table " + (full ? "full" : "")}>
+    <div className="strategy-table">
       <div className="s-row col-label">
         <span>{tr("Strategy")}</span>
         <span>{tr("Status")}</span>
@@ -156,27 +140,25 @@ export function Events({
 export function Composer({
   ask,
   placeholder = "Ask PingAI…",
-  large = false,
 }: {
   ask: (text: string) => void;
   placeholder?: string;
-  large?: boolean;
 }) {
   const tr = useText();
   const [value, set] = useState("");
   return (
     <form
-      className={"composer " + (large ? "large" : "")}
+      className="composer"
       onSubmit={(e) => {
         e.preventDefault();
         if (value.trim()) {
           ask(value.trim());
           set("");
-        } else if (!large) ask("");
+        } else ask("");
       }}
     >
       <textarea
-        rows={large ? 3 : 1}
+        rows={1}
         maxLength={1500}
         aria-label={tr("Ask PingAI")}
         value={value}
@@ -191,7 +173,6 @@ export function Composer({
       />
       <button
         aria-label={value.trim() ? tr("Send idea") : tr("Open AI workspace")}
-        disabled={large && !value.trim()}
       >
         <ArrowUp size={18} />
       </button>

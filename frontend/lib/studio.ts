@@ -255,7 +255,7 @@ export function simulate(t: Trial, window = t.window, candles?: Candle[]) {
   };
 }
 
-export function exampleJobs(stock: boolean): Job[] {
+function exampleJobs(stock: boolean): Job[] {
   const topic = stock ? "AI infrastructure" : "digital assets";
   const social: Job = {
     id: "trends",
@@ -371,9 +371,9 @@ export function prepare(base: Data, market: Market): Studio {
 // else stays visible for the user to resolve instead of inventing a result.
 export function refine(t: Trial, text: string) {
   const change: Partial<Trial> = {};
-  if (/previous close|昨天|前一交易日|昨日|昨收/i.test(text)) change.basis = "Previous close";
+  if (/previous close|yesterday|昨天|前一交易日|昨日|昨收|前收/i.test(text)) change.basis = "Previous close";
   if (/5 (days|sessions) ago|5 ?(个)?(交易日|天)前|五天前/i.test(text)) change.basis = "5 sessions ago";
-  if (/20.session high|20天高点/i.test(text)) change.basis = "20-session high";
+  if (/20.(session|day) high|\brecent high\b|高点/i.test(text)) change.basis = "20-session high";
   if (/session open|开盘/i.test(text)) change.basis = "Session open";
   if (/30 ?(days|天)/i.test(text)) change.window = 30;
   if (/6 ?(months|个月)|半年/i.test(text)) change.window = 180;

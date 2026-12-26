@@ -43,10 +43,7 @@ export function propose(idea: string, market: Market) {
   )
     t.rule = candidate;
   if (parsed.asset) t.stock = marketOf(parsed.asset) === "stocks";
-  if (/5 (days|sessions)|5天|五天/.test(idea)) t.basis = "5 sessions ago";
-  if (/high|高点/i.test(idea)) t.basis = "20-session high";
-  if (/6 months|半年/i.test(idea)) t.window = 180;
-  if (/30 days|30天/i.test(idea)) t.window = 30;
+  // refine owns basis and window parsing. "持有5天" is a holding period, not a reference.
   const parsedSettings = refine(t, idea);
   return parsedSettings ? { ...parsedSettings, replies: [] } : t;
 }
@@ -403,9 +400,6 @@ export function ExperimentPage({
                     "New experiment",
                     "Clarify the idea",
                     "Review experiment",
-                    "Running preview",
-                    "Experiment results",
-                    "Publish to paper",
                   ][step],
                 )}
           </h1>
@@ -842,7 +836,7 @@ export function ExperimentPage({
             </div>
           </>
         )}
-        {step < 3 && (
+        {step < 4 && (
           <button
             className="quiet"
             disabled={!t.idea.trim()}
