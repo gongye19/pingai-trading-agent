@@ -21,9 +21,17 @@ export function Progress({ trial: t }: { trial: Trial }) {
   const tr = useText(),
     [clock, tick] = useState(Date.now);
   useEffect(() => {
+    if (t.remote) return;
     const timer = setInterval(() => tick(Date.now()), 300);
     return () => clearInterval(timer);
-  }, []);
+  }, [t.remote]);
+  if (t.remote)
+    return (
+      <span className="run-progress" role="status">
+        <small>Yahoo Finance · {tr("Running historical backtest", "正在回放历史行情")}</small>
+        <progress />
+      </span>
+    );
   const pct = Math.min(99, Math.max(0, Math.floor(((clock - (t.started ?? clock)) * 100) / duration)));
   return (
     <span className="run-progress" role="status">
@@ -62,12 +70,16 @@ export function RunCard({
       ) : (
         t.result && (
           <p>
-            {tr("Sample replay", "示例回测")} · {tr(periodName(t.window))} · {tr("Net P&L")}{" "}
+            {t.remote
+              ? "Yahoo Finance · " + t.remote.plan.mode.toUpperCase()
+              : tr("Sample replay", "示例回测")}{" "}
+            · {tr(periodName(t.window))} · {tr("Net P&L")}{" "}
             <b className={t.result.net < 0 ? "neg" : "pos"}>{money(t.result.net, true)}</b> ·{" "}
             {tr("Max drawdown")} {t.result.drawdown.toFixed(2)}%
           </p>
         )
       )}
+      {t.remote && t.outcome && <p>{tr(t.outcome)}</p>}
       <div className="actions start">
         <button className="subtle" onClick={() => go("experiment/" + t.id)}>
           {tr("View experiment", "查看实验")}
@@ -83,6 +95,7 @@ export function RunCard({
             {tr("View paper strategy", "查看模拟策略")}
           </button>
         ) : (
+          !t.remote &&
           !t.archived &&
           !!t.result?.fills.length && (
             <button className="secondary" onClick={publish}>
@@ -217,6 +230,7 @@ export function PublishPaper({
     amount >= 1 &&
     amount <= capital &&
     capital <= 10000000 &&
+    !t.remote &&
     t.state === "Completed" &&
     !t.archived &&
     !data.strategies.some((s) => s.trialId === t.id) &&

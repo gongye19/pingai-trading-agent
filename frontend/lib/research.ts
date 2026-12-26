@@ -1,0 +1,108 @@
+import { facts } from "./report-facts";
+import type { Asset } from "./demo";
+import type { Session } from "./sessions";
+import type { Basis, Trial, Studio, simulate } from "./studio";
+import type { Candle } from "./candles";
+import { isStock, now } from "./demo";
+import { newTrial, changeRun } from "./studio";
+
+export type Plan = {
+  name: string;
+  symbol: Asset;
+  mode: "python" | "dsl";
+  condition: string;
+  days: number;
+  hold: number;
+  capital: number;
+  amount: number;
+  basis: Basis;
+  direction: "drops" | "rises";
+  pct: number;
+  crossing: boolean;
+  code: string;
+  checks: { closes: number[]; expected: boolean }[];
+};
+export type Proposal = { id: string; plan: Plan; model: string };
+export type HistoricalResult = ReturnType<typeof simulate> & { candles: Candle[] };
+type Report = {
+  status: Trial["state"];
+  message: string;
+  result?: HistoricalResult;
+  recent?: HistoricalResult;
+  snapshot?: string;
+};
+export async function research<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const res = await fetch("/api/research/" + path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-PingAI": "workspace" },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(path === "chat" ? 110000 : 12000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
+export async function askModel(session: Session, question: string, trials: Trial[]) {
+  const history = session.turns
+    .filter((t) => t.model && !t.error)
+    .slice(-6)
+    .map((t) => {
+      const run = trials.find((r) => r.id === t.proposal?.id);
+      const summary = run && { state: run.state, ...facts(run) };
+      const plan = t.proposal?.plan;
+      const context = JSON.stringify({
+        summary,
+        answer: t.answer.slice(0, 600),
+        plan: plan && { ...plan, checks: undefined, code: plan.code.slice(0, 650) },
+      });
+      return [t.question.slice(0, 1400), context.slice(0, 2400)];
+    });
+  return research<{ answer: string; model: string; id: string | null; plan: Plan | null }>(
+    "chat",
+    "POST",
+    { question, history },
+  );
+}
+
+export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {
+  const { id, plan: p } = proposal;
+  return {
+    ...newTrial(idea, isStock(p.symbol)),
+    id,
+    sessionId,
+    date: now(),
+    state: "Running",
+    remote: proposal,
+    rule: { symbol: p.symbol, name: p.name, direction: p.direction, pct: p.pct, amount: p.amount },
+    basis: p.basis,
+    crossing: p.crossing,
+    window: p.days,
+    hold: p.hold,
+    capital: p.capital,
+    started: Date.now(),
+  };
+}
+export function finishRemote(data: Studio, id: string, r: Report) {
+  const t = data.trials.find((t) => t.remote && t.id === id && t.state === "Running");
+  if (!t || r.status === "Running" || r.status === "Draft") return data;
+  const stamp = now();
+  return changeRun(
+    data,
+    {
+      ...t,
+      date: stamp,
+      state: r.status,
+      result: r.result,
+      recent: r.recent ?? undefined,
+      snapshot: r.snapshot,
+      outcome: r.message,
+    },
+    stamp,
+  );
+}
+export async function pollRun(id: string) {
+  const report = await research<Report>("runs/" + id);
+  if (report.status === "Draft") await research("runs/" + id, "POST");
+  return report;
+}

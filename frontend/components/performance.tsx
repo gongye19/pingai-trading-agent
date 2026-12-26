@@ -63,6 +63,7 @@ export function Plot({
   asOf,
   compact = false,
   sampleDays,
+  dates,
   chartLabel,
 }: {
   points: number[];
@@ -70,6 +71,7 @@ export function Plot({
   asOf: number;
   compact?: boolean;
   sampleDays?: number;
+  dates?: string[];
   chartLabel?: string;
 }) {
   const tr = useText();
@@ -90,9 +92,11 @@ export function Plot({
   const selected = cursor == null ? null : Math.min(cursor, points.length - 1);
   const color = points.at(-1)! < points[0] ? "#dc625b" : "#f56535";
   const stampAt = (fraction: number) =>
-    sampleDays
-      ? "D" + Math.round(fraction * sampleDays)
-      : stamp(fraction, period, asOf, tr("en-US", "zh-CN"));
+    dates?.length
+      ? dates[Math.max(0, Math.round(fraction * dates.length) - 1)]
+      : sampleDays
+        ? "D" + Math.round(fraction * sampleDays)
+        : stamp(fraction, period, asOf, tr("en-US", "zh-CN"));
   const label = (i: number) => stampAt(i / (points.length - 1));
   const fmt = (v: number) =>
     Math.abs(v) >= 10000

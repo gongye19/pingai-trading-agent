@@ -61,7 +61,8 @@ function ExperimentCard({
   open: (t: Trial) => void;
 }) {
   const tr = useText();
-  const run = t.state === "Completed" && t.rule ? (t.result ?? simulate(t)) : undefined;
+  const run =
+    t.state === "Completed" && t.rule ? (t.result ?? (t.remote ? undefined : simulate(t))) : undefined;
   const points = run?.points ?? [];
   const floor = Math.min(...points);
   const span = Math.max(...points) - floor || 1;
@@ -71,7 +72,8 @@ function ExperimentCard({
         <span className="entity">
           {t.rule ? <Coin asset={t.rule.symbol} size={29} /> : <FlaskConical size={20} />}
           <small>
-            {t.rule?.symbol ?? tr("Research", "研究")} · {tr(t.date)}
+            {t.rule?.symbol ?? tr("Research", "研究")}
+            {t.remote ? " · Yahoo Finance" : " · " + tr("Sample", "示例")} · {tr(t.date)}
           </small>
         </span>
         <span className={"status " + (published ? "published" : run ? "running" : "")}>
@@ -114,9 +116,11 @@ function ExperimentCard({
           <Progress trial={t} />
         ) : (
           <small>
-            {t.outcome
-              ? tr("Observations", "观察样本") + " · " + (outcomeStats(t.outcome)?.count ?? 0)
-              : tr("No backtest yet", "尚未回测")}
+            {t.remote
+              ? tr(t.outcome || t.state)
+              : t.outcome
+                ? tr("Observations", "观察样本") + " · " + (outcomeStats(t.outcome)?.count ?? 0)
+                : tr("No backtest yet", "尚未回测")}
           </small>
         )}
       </span>
@@ -183,7 +187,8 @@ export function Experiments({
       <small className="demo-foot">
         <FlaskConical size={14} />
         {tr(
-          "Local experiments use synthetic prices. Each new run keeps its own assumptions and results.",
+          "Yahoo Finance runs use historical daily bars. Samples use synthetic prices.",
+          "Yahoo Finance 实验使用历史日线，示例使用合成行情。",
         )}
       </small>
     </div>
@@ -246,7 +251,15 @@ export function TrialReport({ t }: { t: Trial }) {
       <TradeChart key={t.id + window} symbol={t.rule!.symbol} candles={candles} />
       <details className="evidence">
         <summary>{tr("Backtest P&L")}</summary>
-        <Plot key={window} points={run.points} period="30D" asOf={0} compact sampleDays={window} />
+        <Plot
+          key={window}
+          points={run.points}
+          period="30D"
+          asOf={0}
+          compact
+          sampleDays={window}
+          dates={t.remote ? candles.map((c) => c.date ?? "") : undefined}
+        />
       </details>
       <div className="stats">
         <div>
@@ -270,9 +283,19 @@ export function TrialReport({ t }: { t: Trial }) {
         {run.pending ? tr(" · Last entry pending") : ""}
       </small>
       <small>
-        {tr(
-          "Synthetic daily prices · No fees, slippage or exchange calendar. Open positions marked at the final close.",
-        )}
+        {t.remote
+          ? "Yahoo Finance · " +
+            candles[0]?.date +
+            " – " +
+            candles.at(-1)?.date +
+            " · " +
+            tr(
+              "No fees, slippage or dividends. Open lots marked at the last close.",
+              "不计费用、滑点与股息，未平仓按最后收盘价计。",
+            )
+          : tr(
+              "Synthetic daily prices · No fees, slippage or exchange calendar. Open positions marked at the final close.",
+            )}
       </small>
     </div>
   );

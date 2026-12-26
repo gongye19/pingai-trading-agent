@@ -6,7 +6,16 @@ export type Scope =
   | { entry: "strategy"; strategy: string }
   | { entry: "notebook"; note: string; excerpt?: string };
 
-export type Turn = { question: string; answer: string; symbol?: Asset; evidence: string };
+export type Turn = {
+  model?: string;
+  pending?: string;
+  error?: boolean;
+  proposal?: import("./research").Proposal;
+  question: string;
+  answer: string;
+  symbol?: Asset;
+  evidence: string;
+};
 export type Session = {
   pinned?: boolean;
   id: string;

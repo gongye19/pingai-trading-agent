@@ -1,3 +1,5 @@
+import { ResearchPlan } from "./research-plan";
+import type { Proposal } from "../lib/research";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowUp,
@@ -40,7 +42,13 @@ export function Assistant({
   go,
   linked,
   taskUpdate,
+  model,
+  confirmPlan,
+  used,
 }: {
+  model?: string | null;
+  confirmPlan: (p: Proposal, question: string) => void;
+  used: Set<string>;
   go: (path: string) => void;
   taskUpdate?: string;
   linked?: import("react").ReactNode;
@@ -69,6 +77,8 @@ export function Assistant({
   const turns = session?.turns ?? [],
     bottom = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
+  const workspace = !attached && (!session || session.scope.entry === "workspace");
+  const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
   const remembered = notes.filter((n) => n.memory);
@@ -87,7 +97,7 @@ export function Assistant({
   }
   useEffect(() => {
     if (turns.length) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [session?.id, turns.length, taskUpdate]);
+  }, [session?.id, turns.length, busy, taskUpdate]);
   const prompts = [
     [
       ChartNoAxesCombined,
@@ -200,53 +210,76 @@ export function Assistant({
                   )}
                 </small>
               )}
-              {turns.map(({ question, answer, evidence }, i) => (
-                <article key={i}>
-                  <div className="question">{question}</div>
-                  <div className="reply">
-                    <Mark size={25} />
-                    <div>
-                      <p>{answer}</p>
-                      {session.scope.entry === "workspace" && <PageLink text={question} go={go} />}
-                      <details>
-                        <summary>
-                          <Check size={14} />
-                          {tr("View context", "查看依据")}
-                          <ChevronDown size={14} />
-                        </summary>
-                        <small>{evidence}</small>
-                      </details>
-                      {i === turns.length - 1 && (
-                        <div className="chat-actions">
-                          <button
-                            disabled={notes.some((n) => n.text === question)}
-                            onClick={() => note(question)}
-                          >
-                            <Bookmark />
-                            {notes.some((n) => n.text === question)
-                              ? tr("Saved to notebook")
-                              : tr("Save note")}
+              {turns.map(
+                ({ question, answer, evidence, proposal, error, pending, model: originModel }, i) => (
+                  <article key={i}>
+                    <div className="question">{question}</div>
+                    <div className="reply">
+                      <Mark size={25} />
+                      <div>
+                        <p>{answer}</p>
+                        {session.scope.entry === "workspace" && <PageLink text={question} go={go} />}
+                        <details>
+                          <summary>
+                            <Check size={14} />
+                            {tr("View context", "查看依据")}
+                            <ChevronDown size={14} />
+                          </summary>
+                          <small>{evidence}</small>
+                        </details>
+                        {error && i === turns.length - 1 && (
+                          <button className="subtle" disabled={busy} onClick={() => send(question)}>
+                            {tr("Retry", "重试")}
                           </button>
-                          <button
-                            disabled={!!idea && idea.length > 1500}
-                            onClick={() => signal(idea ?? question)}
-                          >
-                            <Radio />
-                            {tr("Create signal")}
-                          </button>
-                          <button
-                            disabled={!!idea && idea.length > 1500}
-                            onClick={() => explore(idea ?? question)}
-                          >
-                            <FlaskConical />
-                            {tr("Start experiment")}
-                          </button>
-                        </div>
-                      )}
+                        )}
+                        {proposal && (
+                          <ResearchPlan
+                            proposal={proposal}
+                            confirm={
+                              used.has(proposal.id) || busy
+                                ? undefined
+                                : () => confirmPlan(proposal, question)
+                            }
+                          />
+                        )}
+                        {i === turns.length - 1 && !pending && !error && (
+                          <div className="chat-actions">
+                            <button
+                              disabled={notes.some((n) => n.text === question)}
+                              onClick={() => note(question)}
+                            >
+                              <Bookmark />
+                              {notes.some((n) => n.text === question)
+                                ? tr("Saved to notebook")
+                                : tr("Save note")}
+                            </button>
+                            <button
+                              disabled={!!idea && idea.length > 1500}
+                              onClick={() => signal(idea ?? question)}
+                            >
+                              <Radio />
+                              {tr("Create signal")}
+                            </button>
+                            {!proposal && (
+                              <button
+                                disabled={!!idea && idea.length > 1500}
+                                onClick={() =>
+                                  originModel || (model && workspace)
+                                    ? send(tr("Backtest this idea: ", "请回测这个想法：") + question)
+                                    : explore(idea ?? question)
+                                }
+                              >
+                                <FlaskConical />
+                                {tr("Start experiment")}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                ),
+              )}
               {linked}
               <div ref={bottom} />
             </div>
@@ -291,7 +324,7 @@ export function Assistant({
             onSubmit={(e) => {
               e.preventDefault();
               const text = draft.trim();
-              if (!text) return;
+              if (!text || busy) return;
               send(
                 text,
                 attached ? { entry: "notebook", note: attached.id, excerpt: attached.text } : undefined,
@@ -338,7 +371,9 @@ export function Assistant({
                 <small>
                   {scopeName(session.scope, tr)} ·{" "}
                   {session.scope.entry === "workspace"
-                    ? tr("Local actions", "本地操作")
+                    ? model
+                      ? tr("Research only", "仅研究")
+                      : tr("Local actions", "本地操作")
                     : tr("Read only", "只读")}
                 </small>
               )}
@@ -348,8 +383,18 @@ export function Assistant({
                   {tr("Preferences", "偏好")} · {remembered.length}
                 </button>
               )}
-              <small className="chat-model">{tr("Local demo", "本地演示")}</small>
-              <button className="chat-send" disabled={!draft.trim()} aria-label={tr("Send idea")}>
+              <small className="chat-model">
+                {workspace && model
+                  ? model
+                  : workspace && model === undefined
+                    ? "…"
+                    : tr("Local demo", "本地演示")}
+              </small>
+              <button
+                className="chat-send"
+                disabled={!draft.trim() || busy}
+                aria-label={tr("Send idea")}
+              >
                 <ArrowUp size={19} />
               </button>
             </div>

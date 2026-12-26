@@ -2,7 +2,7 @@
 
 [文档首页](../README.md) · [设计参考](../design/ui-references.md) · [数据源与授权](../modules/sources/README.md) · [Agent 选型](../design/agent-selection.md)
 
-更新于 2026-12-26。**目前应用只调用自有的 [API 状态接口](../../frontend/lib/api.ts)。** 行情、信号、助手和交易流程使用本地样例。未接入真实模型、付费数据、钱包或交易服务。开发工具、离线实验和产品运行分开记录。
+更新于 2026-12-26。本机工作区使用智谱 GLM 与 Yahoo Finance 日线。其他数据和交易流程仍为本地样例，未接钱包、付费数据源或交易服务。
 
 ## 产品与设计
 
@@ -29,7 +29,7 @@
 | [Hyperliquid Testnet](README.md) | 有接口快照，曾只读抽查 | ETH 小时线、后续测试网执行与对账。没有签名或下单，实盘列只是本地预览 |
 | Fed RSS、FOMC 档案、美国财政部 | RSS 与收益率 XML 已抽查 | 政策更新、原文和利率。抽查结果与日期见[核查记录](source-notes.md) |
 | SEC EDGAR、FRED / ALFRED | 计划，未接入 | 公司披露与可追溯历史版本的宏观数据。FRED 需密钥，SEC 需合规联系标识 |
-| Yahoo Finance / yfinance | 个人研究候选 | 原始价与复权价分开。公开演示使用获授权的导入数据或明确标注的合成样本 |
+| Yahoo Finance | 本机历史实验已接入 | 通过 HTTP 读取日线 OHLC，不依赖 yfinance。个人研究使用，未验证商用授权与服务保障 |
 | X | 需求已记录，来源未定 | 定时热点研究。需确认授权范围、历史覆盖、费用与存储许可 |
 | [Bigdata.com](https://docs.bigdata.com/api-reference/research-agent/research-agent) | 付费候选 | 公司、行业和事件深度研究。保留引用和完成状态 |
 | [Perplexity](https://docs.perplexity.ai/docs/agent-api/quickstart) | 付费候选 | 检索公开信息、补充反例。按原始来源去重 |
@@ -42,12 +42,14 @@
 | --- | --- |
 | Next.js、React、TypeScript、Lucide、Inter | 已用于桌面前端。字体经 npm 包本地加载。见[前端依赖](../../frontend/package.json) |
 | Python、FastAPI、Uvicorn | 已用于后端状态服务。uv 管理依赖，Ruff、pytest 与 HTTP 测试客户端用于开发。见[后端依赖](../../backend/pyproject.toml) |
-| [Pydantic AI](https://ai.pydantic.dev/) | 首版选定，已用模型替身验证结构化提案、审批恢复和技能加载。尚未加入后端运行依赖 |
+| [Pydantic AI](https://ai.pydantic.dev/) | 后端已接入，负责对话、结构化方案及校验重试 |
+| [智谱 GLM](https://docs.bigmodel.cn/) | 通过 OpenAI 兼容接口使用通用 API，已验证 glm-4.7-flash。仅服务端加载凭据 |
+| [Pydantic Monty](https://github.com/pydantic/monty) | 已用于隔离执行自定义 Python 信号函数，独立于行情下载、记账和策略发布 |
 | LangGraph、OpenAI Agents SDK | 与 Pydantic AI 做过[离线对照](../../experiments/agent-selection/README.md)。重放时都需要业务层去重 |
 | LangChain、Google ADK、Vercel AI SDK、Temporal、pydantic-graph | [编排方案对比](../design/agent-selection.md)，未选为首版独立依赖 |
 | Codex SDK / CLI、Claude Code / Agent SDK、OpenCode、DeepSeek Harness、Pi、Hermes Agent | 比较过工具执行、权限、记忆与隔离方式。没有将这些运行时嵌入应用 |
-| OpenAI、Anthropic、Google、Ollama、OpenAI 兼容接口 | 仅有[设置选项](../../frontend/lib/preferences.ts)，保存非敏感配置草稿。未验证模型连接 |
-| PostgreSQL、独立 Worker、实验沙箱 | [目标架构](../design/architecture.md)。尚未运行，原型数据保存在浏览器 |
+| OpenAI、Anthropic、Google、Ollama 等其他模型服务 | 仅有[设置选项](../../frontend/lib/preferences.ts)，保存非敏感配置草稿。未验证模型连接 |
+| PostgreSQL、独立 Worker | [目标架构](../design/architecture.md)。目前任务在 API 进程内运行，已接收的报告保存在浏览器 |
 | [GitHub](https://github.com/gongye19/pingai-trading-agent)、GitHub Actions | 已使用私有仓库，已配置[提交和 PR 检查](../../.github/workflows/checks.yml)。自动定时推送已暂停 |
 | [Railway](../development/railway.md) | 已准备 Web、API 独立部署配置。尚未创建云服务 |
 

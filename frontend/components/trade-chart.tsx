@@ -40,6 +40,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
     if (n < first || n >= first + count) pan(center(n));
   }
   function details(fill: Fill) {
+    const entry = candles.find((c) => c.day === fill.entryDay)?.date ?? "D" + fill.entryDay;
     return [
       fill.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出"),
       money(fill.price),
@@ -50,7 +51,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
       fill.hour
         ? tr("Hour " + fill.hour, "第 " + fill.hour + " 小时")
         : fill.side === "sell"
-          ? tr("· Opened D" + fill.entryDay, "· D" + fill.entryDay + " 建仓")
+          ? tr("· Opened " + entry, "· " + entry + " 建仓")
           : "",
     ].join(" ");
   }
@@ -70,7 +71,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
         </div>
       </div>
       <div className="ohlc">
-        <b>D{current.day}</b>
+        <b>{current.date ?? "D" + current.day}</b>
         {(["open", "high", "low", "close"] as const).map((key, i) => (
           <span key={key}>
             {tr(["O", "H", "L", "C"][i], ["开", "高", "低", "收"][i])} {current[key].toFixed(2)}
@@ -149,7 +150,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
                   y={284}
                   textAnchor={i === 0 ? "start" : i === count - 1 ? "end" : "middle"}
                 >
-                  D{bar.day}
+                  {bar.date?.slice(5) ?? "D" + bar.day}
                 </text>
               )}
               {bar.trades.map((fill) => {
@@ -198,7 +199,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
         <div aria-live="polite">
           {current.trades.map((fill) => (
             <div className={fill.side === "buy" ? "pos" : "neg"} key={fill.side}>
-              D{current.day} · {details(fill)}
+              {current.date ?? "D" + current.day} · {details(fill)}
             </div>
           ))}
           {!current.trades.length && <small>{tr("No fills on this day", "当日无成交")}</small>}
@@ -237,7 +238,7 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
               className="line"
               aria-pressed={index === pinned}
             >
-              <span>D{candles[index].day}</span>
+              <span>{candles[index].date ?? "D" + candles[index].day}</span>
               <span className={trade.side === "buy" ? "pos" : "neg"}>{details(trade)}</span>
             </button>
           ))}

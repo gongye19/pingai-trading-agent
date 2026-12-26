@@ -8,6 +8,7 @@ export type Fill = {
 };
 
 export type Candle = {
+  date?: string;
   day: number;
   open: number;
   high: number;

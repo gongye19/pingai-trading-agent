@@ -58,7 +58,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   const symbol = card.kind === "experiment" ? card.value.rule?.symbol : card.value.symbol;
   const run =
     card.kind === "experiment" && card.value.rule && card.value.state === "Completed"
-      ? (card.value.result ?? simulate(card.value))
+      ? (card.value.result ?? (card.value.remote ? null : simulate(card.value)))
       : null;
   const pnl = card.kind === "paper" ? card.value.pnl : run?.net;
   const status =
@@ -176,6 +176,10 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         (c.kind === "paper" && !c.value.archived && c.value.active === (filter === "Running")),
     );
   const blocked = {
+    research: tr(
+      "Historical experiments are research only. Testnet execution is unavailable.",
+      "历史回测仅供研究，尚不能发布到测试网。",
+    ),
     paperFirst: tr(
       "Start in paper trading on Testnet before reviewing Mainnet limits.",
       "请先进入模拟盘（Testnet），再复核实盘（Mainnet）配置。",

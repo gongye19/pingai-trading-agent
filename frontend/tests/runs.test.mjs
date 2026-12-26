@@ -43,3 +43,30 @@ test("new paper capital starts empty, simulated fills affect paper only", () => 
   assert.equal(a.positions[0].entry.strategy, "p1");
   assert(!accounts[1].orders.some((o) => o.strategy === "p1"));
 });
+
+test("server experiments never settle on the sample clock or publish via the board", async () => {
+  const { transition } = await import("../lib/board.ts");
+  const { trialTape } = await import("../lib/studio.ts");
+  const pending = { ...trial, remote: { plan: { mode: "python" } } };
+  const waiting = { ...data, trials: [pending] };
+  assert.equal(settle(waiting, 50000, "now"), waiting);
+  const result = { candles: [{ date: "2025-01-01" }], fills: [{ day: 1 }], points: [0, 1] };
+  const completed = { ...pending, state: "Completed", result };
+  assert.equal(trialTape(completed).candles, result.candles);
+  assert.throws(() => trialTape(pending));
+  assert.equal(transition(data, { kind: "experiment", value: completed }, "paper", true), "research");
+});
+
+test("a percentage-point drawdown is displayed once and stays tied to the latest run", async () => {
+  const { latestFigures } = await import("../lib/report-facts.ts");
+  const t = {
+    ...trial,
+    remote: { plan: { name: "GOOGL" } },
+    state: "Completed",
+    result: { net: 5.23, drawdown: 0.2443, fills: [{}], exits: 1 },
+  };
+  const q = "刚才回测的买入次数和最大回撤是多少？";
+  assert.match(latestFigures(q, [t]).answer, /最大回撤 0\.24%/);
+  assert.equal(latestFigures(q, [{ ...t, state: "Running" }, t]), undefined);
+  assert.equal(latestFigures("解释这次回测的最大回撤", [t]), undefined);
+});

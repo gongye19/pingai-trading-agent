@@ -72,6 +72,10 @@ import { Operator } from "./operator";
 import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
 
 import { ClarifyRun, PublishPaper, RunCard, Progress } from "./run-tools";
+import { latestFigures } from "../lib/report-facts";
+import { ResearchPlan } from "./research-plan";
+import { useResearch } from "./use-research";
+import { research } from "../lib/research";
 import { Assistant } from "./assistant";
 import { respond, scopeName } from "../lib/chat";
 import { restoreDrafts } from "../lib/board";
@@ -206,6 +210,19 @@ function WorkspaceView({
       const initial: Studio = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
       write({
         ...initial,
+        sessions: initial.sessions?.map((s) => ({
+          ...s,
+          turns: s.turns.map((t) =>
+            t.pending
+              ? {
+                  ...t,
+                  pending: undefined,
+                  error: true,
+                  answer: "Request interrupted. Please try again.",
+                }
+              : t,
+          ),
+        })),
         deployments: restoreDrafts(initial.deployments),
         events: migrateEvents(initial.events, initial.read),
       });
@@ -280,7 +297,8 @@ function WorkspaceView({
   }, [notice]);
   useEffect(() => search(""), [route]);
   const running = data.trials.filter((t) => t.state === "Running");
-  const due = Math.min(...running.map((t) => (t.started ?? 0) + duration));
+  const ai = useResearch(running, write);
+  const due = Math.min(...running.filter((t) => !t.remote).map((t) => (t.started ?? 0) + duration));
   useEffect(() => {
     if (!loaded || !Number.isFinite(due)) return;
     const timer = setTimeout(
@@ -310,6 +328,12 @@ function WorkspaceView({
     if (view !== "ai") go("experiment/" + next.id);
   }
   function stopRun(t: Trial) {
+    if (t.remote) {
+      void research("runs/" + t.id, "DELETE").catch(() =>
+        notify(tr("Could not cancel. Try again.", "取消失败，请重试。")),
+      );
+      return;
+    }
     const stamp = now();
     write((prev) => changeRun(prev, { ...t, state: "Cancelled", date: stamp }, stamp));
   }
@@ -475,10 +499,44 @@ function WorkspaceView({
       !wantsPaper &&
       /回测|测试一下|跑实验|backtest/i.test(question) &&
       !/不买|别买|不要|取消|停止|暂停|don't|cancel/i.test(question);
+    if (
+      base.scope.entry === "workspace" &&
+      !destination &&
+      !tracking &&
+      !wantsPaper &&
+      (ai.model || base.turns.some((t) => t.model))
+    ) {
+      if (base.turns.some((t) => t.pending)) return;
+      const figures = latestFigures(question, linkedTrials);
+      if (figures) {
+        const next = appendTurn(base, figures);
+        log(tr("Backtest results", "回测结果"), figures.evidence, "AI Workspace", "system", {
+          sessions: [next, ...sessions.filter((s) => s.id !== base.id)],
+          activeSession: next.id,
+        });
+        return;
+      }
+      const turn = {
+        question,
+        model: ai.model ?? "GLM",
+        pending: id(),
+        answer: tr("Thinking…", "正在分析…"),
+        evidence: ai.model ?? "GLM",
+      };
+      const next = appendTurn(base, turn);
+      log(tr("Question sent", "已发送问题"), turn.model, "AI Workspace", "user", {
+        sessions: [next, ...sessions.filter((s) => s.id !== base.id)],
+        activeSession: next.id,
+      });
+      void ai.reply(base, turn, linkedTrials);
+      if (view !== "ai") go("ai");
+      return;
+    }
     const requested = requestRun ? draftFromChat(question, base.turns) : undefined;
     if (requested?.rule) clarifyTrial({ ...requested, sessionId: base.id });
     const candidates = linkedTrials.filter(
       (t) =>
+        !t.remote &&
         t.state === "Completed" &&
         t.rule &&
         t.result?.fills.length &&
@@ -510,15 +568,20 @@ function WorkspaceView({
             ? {
                 question,
                 answer:
-                  candidates.length === 1
+                  linkedTrials.some((t) => t.remote) && !candidates.length
                     ? tr(
-                        "Review the paper settings before publishing.",
-                        "已预填模拟盘参数，请核对后发布。",
+                        "Historical experiments are research only. Testnet is not connected.",
+                        "历史回测仅用于研究，当前未连接测试网。",
                       )
-                    : tr(
-                        "Choose a completed experiment with fills to publish.",
-                        "请从有成交的已完成实验中选择要发布的版本。",
-                      ),
+                    : candidates.length === 1
+                      ? tr(
+                          "Review the paper settings before publishing.",
+                          "已预填模拟盘参数，请核对后发布。",
+                        )
+                      : tr(
+                          "Choose a completed experiment with fills to publish.",
+                          "请从有成交的已完成实验中选择要发布的版本。",
+                        ),
                 evidence: tr("Experiments"),
               }
             : respond(
@@ -911,43 +974,72 @@ function WorkspaceView({
               </div>
             </section>
           )}
-          {view === "experiment" && loaded && selectedTrial && selectedTrial.state !== "Running" && (
-            <ExperimentPage
-              key={route}
-              start={startRun}
-              initial={selectedTrial}
-              market={selectedTrial.stock ? "stocks" : "crypto"}
-              data={data}
-              go={bookNavigate}
-              record={(t) => {
-                write((prev) => ({
-                  ...prev,
-                  trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
-                  read: false,
-                  events: [
-                    {
-                      id: id(),
-                      actor: "user",
-                      seen: true,
-                      title: "Experiment · " + t.state,
-                      market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
-                      kind: "update",
-                      time: now(),
-                      detail: trialTitle(t) + " · " + t.idea,
-                    },
-                    ...prev.events,
-                  ],
-                }));
-                if (t.state === "Completed" && t.id !== ref) {
-                  const next = "experiment/" + t.id;
-                  history.replaceState(null, "", "#" + next);
-                  setRoute(next);
-                }
-                if (t.state !== "Completed") notify("Experiment · " + t.state);
-              }}
-              publish={(trial) => preparePaper({ trial })}
-            />
-          )}
+          {view === "experiment" &&
+            loaded &&
+            selectedTrial?.remote &&
+            selectedTrial.state !== "Running" && (
+              <section className="stack">
+                <div className="line">
+                  <h2>{tr(selectedTrial.state)}</h2>
+                  {sessions.some((s) => s.id === selectedTrial.sessionId) && (
+                    <button className="secondary" onClick={() => choose(selectedTrial.sessionId)}>
+                      {tr("Source chat", "来源对话")}
+                    </button>
+                  )}
+                </div>
+                <ResearchPlan proposal={selectedTrial.remote} />
+                {selectedTrial.outcome && <p>{tr(selectedTrial.outcome)}</p>}
+                {selectedTrial.result && (
+                  <div className="card padded">
+                    <TrialReport key={selectedTrial.id} t={selectedTrial} />
+                    <small title={selectedTrial.snapshot}>
+                      {tr("Data snapshot", "数据快照")} · {selectedTrial.snapshot?.slice(0, 12)}
+                    </small>
+                  </div>
+                )}
+              </section>
+            )}
+          {view === "experiment" &&
+            loaded &&
+            selectedTrial &&
+            !selectedTrial.remote &&
+            selectedTrial.state !== "Running" && (
+              <ExperimentPage
+                key={route}
+                start={startRun}
+                initial={selectedTrial}
+                market={selectedTrial.stock ? "stocks" : "crypto"}
+                data={data}
+                go={bookNavigate}
+                record={(t) => {
+                  write((prev) => ({
+                    ...prev,
+                    trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
+                    read: false,
+                    events: [
+                      {
+                        id: id(),
+                        actor: "user",
+                        seen: true,
+                        title: "Experiment · " + t.state,
+                        market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
+                        kind: "update",
+                        time: now(),
+                        detail: trialTitle(t) + " · " + t.idea,
+                      },
+                      ...prev.events,
+                    ],
+                  }));
+                  if (t.state === "Completed" && t.id !== ref) {
+                    const next = "experiment/" + t.id;
+                    history.replaceState(null, "", "#" + next);
+                    setRoute(next);
+                  }
+                  if (t.state !== "Completed") notify("Experiment · " + t.state);
+                }}
+                publish={(trial) => preparePaper({ trial })}
+              />
+            )}
           {view === "experiment" && loaded && !selectedTrial && (
             <p className="empty">{tr("Experiment unavailable", "找不到这个实验")}</p>
           )}
@@ -1083,6 +1175,11 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
+              model={ai.model}
+              confirmPlan={(p, q) => {
+                if (session) ai.confirm(p, session.id, q);
+              }}
+              used={new Set(linkedTrials.map((t) => t.id))}
               go={go}
               taskUpdate={linkedTrials.map((t) => t.id + t.state).join(",") + data.jobs.length}
               linked={

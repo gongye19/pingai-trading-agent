@@ -2,7 +2,14 @@
 name = "pingai-api"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
+dependencies = [
+    "fastapi>=0.115,<1",
+    "httpx>=0.29.0",
+    "pydantic-ai-slim[openai]==2.84.0",
+    "pydantic-monty>=1.7.0",
+    "python-dotenv>=1.2.5",
+    "uvicorn>=0.34,<1",
+]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "httpx2>=2,<3", "ruff>=0.11,<1"]

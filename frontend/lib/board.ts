@@ -43,6 +43,7 @@ export function transition(data: Studio, card: Card, to: Lane, stock: boolean) {
   }
   if (card.kind === "experiment") {
     if (to === "live") return "paperFirst";
+    if (card.value.remote) return "research";
     return card.value.state === "Completed" && card.value.rule ? "publish" : "finish";
   }
   if (card.kind === "live") return to === "paper" ? "returnPaper" : "paperFirst";

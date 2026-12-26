@@ -3,6 +3,8 @@ import type { Asset, Data, Market, Rule, Strategy, Item } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
 export type Trial = {
+  remote?: import("./research").Proposal;
+  snapshot?: string;
   sessionId?: string;
   signalSource?: { id: string; version?: number; title: string; stamp?: string; run?: number };
   noteId?: string;
@@ -16,8 +18,8 @@ export type Trial = {
   replies?: string[];
   evidence?: string;
   outcome?: string;
-  result?: ReturnType<typeof simulate>;
-  recent?: ReturnType<typeof simulate>;
+  result?: ReturnType<typeof simulate> & { candles?: Candle[] };
+  recent?: ReturnType<typeof simulate> & { candles?: Candle[] };
   rule?: Rule;
   basis: Basis;
   window: number;
@@ -97,6 +99,7 @@ export function trialTitle(trial: Trial) {
   return trial.rule?.name || trial.idea;
 }
 export function describe(t: Trial) {
+  if (t.remote?.plan.mode === "python") return t.remote.plan.condition;
   if (!t.rule) return t.idea;
   const r = t.rule;
   return (
@@ -113,6 +116,11 @@ export function describe(t: Trial) {
 }
 // Rebuild only the chart from the same deterministic inputs. Old reports lack an exit ledger.
 export function trialTape(t: Trial, short = false) {
+  if (t.remote) {
+    const run = short ? t.recent : t.result;
+    if (!run) throw new Error("No historical report");
+    return { run, candles: run.candles ?? [] };
+  }
   const candles: Candle[] = [];
   const replay = simulate(t, short ? 30 : t.window, candles);
   const saved = short ? t.recent : t.result;
@@ -146,6 +154,7 @@ export function newTrial(idea: string, stock: boolean): Trial {
 // Deterministic sample tape. Each horizon ends at the same point in the fixture.
 // A decision at a close can only create a fill at a subsequent open.
 export function simulate(t: Trial, window = t.window, candles?: Candle[]) {
+  if (t.remote) throw Error("Historical experiments require a server report");
   const r = t.rule;
   if (!r) throw Error("This research idea needs a price rule");
   const seed = Array.from(r.symbol).reduce((a, c) => a * 3 + c.charCodeAt(0), 0);
@@ -416,7 +425,7 @@ export function changeRun(data: Studio, trial: Trial, stamp: string): Studio {
 export function settle(data: Studio, at: number, stamp: string) {
   let next = data;
   for (const t of data.trials) {
-    if (t.state !== "Running" || at < (t.started ?? 0) + duration) continue;
+    if (t.remote || t.state !== "Running" || at < (t.started ?? 0) + duration) continue;
     try {
       if (!t.rule) throw new Error("Missing rule");
       next = changeRun(
