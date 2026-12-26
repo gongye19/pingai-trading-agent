@@ -1,3 +1,4 @@
+import { ForwardForm, WorkCard, useOps } from "./operations";
 import { useState } from "react";
 import {
   Archive,
@@ -146,6 +147,15 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   }>();
   const [message, say] = useState("");
   const [filter, set] = useState("All");
+  const [forward, configure] = useState<import("../lib/studio").Trial>();
+  const ops = useOps();
+  const tracking = ops.items.filter(
+    (x) =>
+      x.kind === "strategy" &&
+      x.state !== "draft" &&
+      (filter === "All" || (filter === "Running") === (x.state === "active")) &&
+      JSON.stringify(x.spec).toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const names = {
     experiment: tr("Experiments"),
     paper: tr("Paper trading", "模拟盘"),
@@ -161,7 +171,11 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
+  const published = new Set(
+    ops.items.filter((x) => x.kind === "strategy" && x.state !== "draft").map((x) => x.source_id),
+  );
   const cards = boardCards(data)
+    .filter((c) => c.kind !== "experiment" || !published.has(c.value.id))
     .filter((c) => {
       const symbol = c.kind === "experiment" ? c.value.rule?.symbol : c.value.symbol;
       const idea = c.kind === "experiment" ? c.value.idea : "";
@@ -205,6 +219,11 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       return;
     }
     const action = transition(data, card, to, card.kind === "paper" && isStock(card.value.symbol));
+    if (action === "research" && ops.enabled && card.kind === "experiment") {
+      if (!card.value.result?.fills.length) say(blocked.finish);
+      else configure(card.value);
+      return;
+    }
     if (action === "none") return;
     if (action === "openPaper" && card.kind === "live") {
       go("strategy/" + card.value.paperId);
@@ -351,11 +370,12 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
               <div className="lane-title">
                 <Icon size={16} />
                 <h2>{names[lane]}</h2>
-                <span className="count">{list.length}</span>
+                <span className="count">{list.length + (lane === "paper" ? tracking.length : 0)}</span>
                 {(lane === "paper" || lane === "live") && (
                   <small>{lane === "paper" ? "Testnet" : "Mainnet"}</small>
                 )}
               </div>
+              {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
               {list.map((card) => (
                 <article
                   key={cardId(card)}
@@ -376,7 +396,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
                   <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
                 </article>
               ))}
-              {!list.length && (
+              {!list.length && !(lane === "paper" && tracking.length) && (
                 <p className="blank-lane">
                   {filter === "All" && !query.trim()
                     ? empty[lane]
@@ -387,6 +407,13 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
           );
         })}
       </div>
+      {forward && (
+        <Sheet center title={tr("Forward tracking", "前向跟踪")} close={() => configure(undefined)}>
+          <div className="sheet-body">
+            <ForwardForm trial={forward} done={() => configure(undefined)} />
+          </div>
+        </Sheet>
+      )}
       {menu && (
         <Sheet center title={title(menu)} close={() => options(undefined)}>
           <div className="sheet-body stack">

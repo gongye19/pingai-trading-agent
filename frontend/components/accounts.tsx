@@ -1,3 +1,5 @@
+import { TestnetPanel } from "./testnet";
+import { useOps } from "./operations";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -479,6 +481,7 @@ export function TradingAccounts({
 }) {
   const tr = useText(),
     t = useLabels();
+  const ops = useOps();
   const [demo, sample] = useState(false),
     [view, select] = useState<View>("positions"),
     [term, find] = useState(""),
@@ -497,7 +500,9 @@ export function TradingAccounts({
         <small>
           {demo
             ? tr("Sample snapshot", "示例快照") + " · " + demoDate
-            : tr("No account sync", "账户未同步")}
+            : ops.address
+              ? tr("Testnet · 30s refresh", "测试网 · 30 秒刷新")
+              : tr("No account sync", "账户未同步")}
         </small>
         <button
           aria-label={tr("Connection settings", "连接设置")}
@@ -511,6 +516,8 @@ export function TradingAccounts({
       <div className="ledger-pair">
         {demo ? (
           <Summary a={accounts[1]} inspect={() => inspect({ account: accounts[1] })} />
+        ) : ops.enabled ? (
+          <TestnetPanel />
         ) : (
           <section className="card ledger-summary" data-account="testnet">
             <AccountTitle a={{ venue: "testnet" }} />

@@ -1,3 +1,4 @@
+import { ChatOperation } from "./operations";
 import { IdentityContext, MemorySuggestion, MemoryEvidence } from "./memory";
 import { useContext } from "react";
 import { ResearchPlan } from "./research-plan";
@@ -222,6 +223,7 @@ export function Assistant({
                     answer,
                     evidence,
                     proposal,
+                    tool,
                     error,
                     pending,
                     model: originModel,
@@ -258,6 +260,7 @@ export function Assistant({
                             {tr("Retry", "重试")}
                           </button>
                         )}
+                        {tool && <ChatOperation link={tool} />}
                         {proposal && (
                           <ResearchPlan
                             proposal={proposal}
@@ -281,7 +284,16 @@ export function Assistant({
                             </button>
                             <button
                               disabled={!!idea && idea.length > 1500}
-                              onClick={() => signal(idea ?? question)}
+                              onClick={() =>
+                                identity.enabled && workspace && model
+                                  ? send(
+                                      tr(
+                                        "Create a signal for this idea. Ask me for missing details. ",
+                                        "将这个想法设为信号，缺少条件请追问。",
+                                      ) + (idea ?? question),
+                                    )
+                                  : signal(idea ?? question)
+                              }
                             >
                               <Radio />
                               {tr("Create signal")}
@@ -398,7 +410,9 @@ export function Assistant({
                   {scopeName(session.scope, tr)} ·{" "}
                   {session.scope.entry === "workspace"
                     ? model
-                      ? tr("Research only", "仅研究")
+                      ? identity.enabled
+                        ? tr("Actions require review", "操作需确认")
+                        : tr("Research only", "仅研究")
                       : tr("Local actions", "本地操作")
                     : tr("Read only", "只读")}
                 </small>

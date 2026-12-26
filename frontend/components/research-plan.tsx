@@ -49,8 +49,8 @@ export function ResearchPlan({ proposal, confirm }: { proposal: Proposal; confir
       )}
       <small>
         {tr(
-          "Yahoo Finance · Daily bars, next-open fills, no costs. Research only.",
-          "Yahoo Finance 日线 · 次日开盘成交，不计费用。仅研究。",
+          "Yahoo Finance · Daily bars, next-open fills, no costs. No orders sent.",
+          "Yahoo Finance 日线 · 次日开盘成交，不计费用。不会下单。",
         )}
       </small>
       {confirm && (

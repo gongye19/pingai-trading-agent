@@ -1,5 +1,6 @@
 "use client";
 
+import { useOps, useOperations, OpsContext, Audit, ForwardForm, ServerSignals } from "./operations";
 import { bootstrap, syncSessions, type AccountData } from "../lib/persist";
 import { IdentityContext } from "./memory";
 import { useEffect, useState, useRef } from "react";
@@ -120,6 +121,7 @@ export function Workspace({ api }: { api: Api }) {
         .then(setIdentity)
         .catch(() => fail(true));
   }, [api]);
+  const operations = useOperations(!!identity?.enabled);
   const prefKey = identity?.id ? preferenceKey + ":" + identity.id : preferenceKey;
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [storageError, storageFail] = useState(false);
@@ -168,17 +170,19 @@ export function Workspace({ api }: { api: Api }) {
       </main>
     );
   return (
-    <IdentityContext.Provider value={identity}>
-      <Language.Provider value={prefs.language}>
-        <WorkspaceView
-          identity={identity}
-          api={api}
-          prefs={prefs}
-          update={update}
-          preferenceError={storageError}
-        />
-      </Language.Provider>
-    </IdentityContext.Provider>
+    <OpsContext.Provider value={operations}>
+      <IdentityContext.Provider value={identity}>
+        <Language.Provider value={prefs.language}>
+          <WorkspaceView
+            identity={identity}
+            api={api}
+            prefs={prefs}
+            update={update}
+            preferenceError={storageError}
+          />
+        </Language.Provider>
+      </IdentityContext.Provider>
+    </OpsContext.Provider>
   );
 }
 
@@ -594,7 +598,9 @@ function WorkspaceView({
       }
     }
     const destination = base.scope.entry === "workspace" ? workspacePage(question) : undefined;
+    const useTools = identity.enabled && !!ai.model;
     const tracking =
+      !useTools &&
       base.scope.entry === "workspace" &&
       /帮我.{0,8}(关注|跟踪|监控)|每天.{0,10}(整理|收集|搜集|关注)|^(?:please )?(?:track|monitor|watch) /i.test(
         question,
@@ -602,6 +608,7 @@ function WorkspaceView({
       !/不要|别|取消|停止|不再|买入|卖出|回测|停止|暂停|don't|stop|cancel/i.test(question);
     if (tracking) startJob({ ...jobFrom(question), sessionId: base.id });
     const wantsPaper =
+      !useTools &&
       base.scope.entry === "workspace" &&
       /发布.{0,12}模拟|上模拟盘|publish.{0,12}paper/i.test(question) &&
       !/不要|取消|别|don't|do not|实盘|live/i.test(question);
@@ -869,11 +876,24 @@ function WorkspaceView({
     select(a);
     open("asset");
   }
+  const remote = useOps();
   const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
   const bell = loaded && (
     <SignalBell
       key={route + settings}
       data={data}
+      openRemote={(e) => {
+        if (e.kind === "strategy") go("strategies");
+        else {
+          switchSignals(e.kind === "alert" ? "alerts" : "tasks");
+          search("");
+          go("signals");
+        }
+        setTimeout(
+          () => document.getElementById("work-" + e.ref)?.scrollIntoView({ block: "center" }),
+          150,
+        );
+      }}
       asOf={asOf}
       arrive={(entries) =>
         write((prev) => {
@@ -910,7 +930,7 @@ function WorkspaceView({
         go={go}
         prefs={prefs}
         change={savePreferences}
-        unread={unreadSignals.length}
+        unread={unreadSignals.length + remote.unread}
         mobile={mobile}
         hide={() => menu(false)}
       />
@@ -1108,6 +1128,7 @@ function WorkspaceView({
                   )}
                 </div>
                 <ResearchPlan proposal={selectedTrial.remote} />
+                <ForwardForm key={selectedTrial.id} trial={selectedTrial} />
                 {selectedTrial.outcome && <p>{tr(selectedTrial.outcome)}</p>}
                 {selectedTrial.result && (
                   <div className="card padded">
@@ -1388,33 +1409,48 @@ function WorkspaceView({
               }
             />
           )}
+          {view === "signals" && <ServerSignals tab={signalTab} query={query} />}
+          {view === "signals" &&
+            remote.enabled &&
+            !remote.items.some(
+              (x) => x.kind === (signalTab === "alerts" ? "alert" : "task") && x.state !== "draft",
+            ) && (
+              <p className="empty">
+                {signalTab === "alerts"
+                  ? tr("Ask AI Workspace to monitor a price.", "在 AI Workspace 中设置价格提醒。")
+                  : tr("Ask AI Workspace to schedule research.", "在 AI Workspace 中创建定时研究。")}
+              </p>
+            )}
           {view === "signals" && (
-            <Signals
-              query={query}
-              tab={signalTab}
-              go={bookNavigate}
-              key={
-                jobTarget.revision +
-                "-" +
-                chosenJob +
-                "-" +
-                data.jobs.find((j) => j.id === chosenJob)?.version
-              }
-              focus={settings ? "" : chosenJob}
-              focusRun={jobTarget.run}
-              market={market}
-              data={data}
-              start={startJob}
-              commit={save}
-              experiment={(idea, job, source) =>
-                experiment({
-                  ...propose(idea, job.market ?? market),
-                  signalSource: source,
-                  sessionId: job.sessionId,
-                  noteId: job.noteId,
-                })
-              }
-            />
+            <details className="sample-signals" open={!remote.enabled}>
+              <summary>{tr("Local examples and browser drafts", "本地示例与浏览器草稿")}</summary>
+              <Signals
+                query={query}
+                tab={signalTab}
+                go={bookNavigate}
+                key={
+                  jobTarget.revision +
+                  "-" +
+                  chosenJob +
+                  "-" +
+                  data.jobs.find((j) => j.id === chosenJob)?.version
+                }
+                focus={settings ? "" : chosenJob}
+                focusRun={jobTarget.run}
+                market={market}
+                data={data}
+                start={startJob}
+                commit={save}
+                experiment={(idea, job, source) =>
+                  experiment({
+                    ...propose(idea, job.market ?? market),
+                    signalSource: source,
+                    sessionId: job.sessionId,
+                    noteId: job.noteId,
+                  })
+                }
+              />
+            </details>
           )}
           {view === "accounts" && (
             <TradingAccounts
@@ -1424,6 +1460,7 @@ function WorkspaceView({
               settings={() => account("connections")}
             />
           )}
+          {view === "activity" && <Audit />}
           {view === "activity" && <Activity data={data} select={details} />}
           {view === "notebook" && (
             <Notebook

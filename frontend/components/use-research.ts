@@ -1,3 +1,4 @@
+import { reviewLink } from "../lib/operations";
 import { flushSessions } from "../lib/persist";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { askModel, finishRemote, plannedTrial, pollRun, research, type Proposal } from "../lib/research";
@@ -34,18 +35,16 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
       } catch (e) {
         if (cancelled) return;
         const expired = e instanceof Error && e.message === "404";
-        if (expired || ++failures >= 4) {
+        if (expired) {
           write((prev) =>
             finishRemote(prev, id, {
               status: "Failed",
-              message: expired
-                ? "Experiment expired. Request a new plan."
-                : "Connection lost. Check the server.",
+              message: "Experiment expired. Request a new plan.",
             }),
           );
           return;
         }
-        delay = 1500 * failures;
+        delay = Math.min(30000, 1500 * ++failures);
       }
       const timer = setTimeout(() => {
         timers.delete(timer);
@@ -77,11 +76,14 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
         model: r.model,
         proposal,
         recall: r.recall,
+        tool: reviewLink(r.action),
+        toolRead: !!r.action,
         suggestion: r.suggestion ? { ...r.suggestion, id: crypto.randomUUID() } : undefined,
-        evidence:
-          r.model +
-          (r.earlier ? " · " + r.earlier + tr(" earlier excerpts", " 条早期对话") : "") +
-          tr(" · No live quotes or trading access.", " · 无实时行情和交易权限。"),
+        evidence: r.action
+          ? r.model + " · " + r.action.kind
+          : r.model +
+            (r.earlier ? " · " + r.earlier + tr(" earlier excerpts", " 条早期对话") : "") +
+            tr(" · Research only.", " · 仅供研究。"),
       };
     } catch (e) {
       const status = e instanceof Error ? e.message : "";

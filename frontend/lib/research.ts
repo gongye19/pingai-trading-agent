@@ -44,7 +44,7 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "chat" ? 110000 : 12000),
+    signal: AbortSignal.timeout(path === "chat" ? 110000 : path === "trade" ? 65000 : 20000),
     cache: "no-store",
   });
   if (!res.ok) throw new Error(String(res.status));
@@ -53,7 +53,7 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
 
 export async function askModel(session: Session, question: string, trials: Trial[]) {
   const history = session.turns
-    .filter((t) => t.model && !t.error)
+    .filter((t) => t.model && !t.error && !t.tool && !t.toolRead)
     .slice(-6)
     .map((t) => {
       const run = trials.find((r) => r.id === t.proposal?.id);
@@ -73,6 +73,7 @@ export async function askModel(session: Session, question: string, trials: Trial
     plan: Plan | null;
     recall: import("./sessions").Turn["recall"];
     earlier: number;
+    action?: import("./operations").Op;
     suggestion?: import("./sessions").Turn["suggestion"];
   }>("chat", "POST", { question, history, session_id: session.id });
 }

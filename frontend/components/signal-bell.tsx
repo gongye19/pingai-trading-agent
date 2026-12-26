@@ -1,3 +1,6 @@
+import { useOps } from "./operations";
+import { research } from "../lib/research";
+import type { WorkEvent } from "../lib/operations";
 import { Bell, CheckCheck, ChartNoAxesCombined, ClipboardCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../lib/demo";
@@ -7,19 +10,35 @@ import { signalTarget } from "../lib/signal-inbox";
 import { useSignalMessages } from "./signal-feed";
 
 type Props = {
+  openRemote: (e: WorkEvent) => void;
   data: Studio;
   asOf: number;
   arrive: (entries: Item[]) => void;
   read: (item?: Item) => void;
 };
-export function SignalBell({ data, asOf, arrive, read }: Props) {
+export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
+  const ops = useOps();
+  const alerts = ops.events.filter(
+    (e) =>
+      ["task", "alert", "strategy"].includes(e.kind) && (e.unread || e.detail.items || e.detail.price),
+  );
+  function seen(e?: WorkEvent) {
+    if (ops.enabled)
+      void research("read", "POST", { id: e?.id })
+        .then(ops.refresh)
+        .catch(() => {});
+    if (e) {
+      toggle(false);
+      openRemote(e);
+    }
+  }
   const tr = useText();
   const [open, toggle] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const { messages, now } = useSignalMessages(data.jobs, data.signals, asOf);
   const events = data.events.filter((e) => e.id.startsWith("feed:"));
-  const unread = events.filter((e) => !e.seen).length;
+  const unread = ops.unread + events.filter((e) => !e.seen).length;
   const ids = new Set(events.map((e) => e.id));
   const missing = messages
     .filter((m) => !m.key.includes("-sample-") && !ids.has("feed:" + m.key))
@@ -82,12 +101,31 @@ export function SignalBell({ data, asOf, arrive, read }: Props) {
               {tr("Notifications", "通知")}
               {!!unread && <span>{unread}</span>}
             </h2>
-            <button className="subtle" disabled={!unread} onClick={() => read()}>
+            <button
+              className="subtle"
+              disabled={!unread}
+              onClick={() => {
+                read();
+                seen();
+              }}
+            >
               <CheckCheck size={15} />
               {tr("Mark all as read", "全部标为已读")}
             </button>
           </div>
           <div className="delivery-list">
+            {alerts.map((e) => (
+              <button key={e.id} className="delivery" data-unread={e.unread} onClick={() => seen(e)}>
+                <span className="delivery-icon">
+                  <Bell size={16} />
+                </span>
+                <span>
+                  <small>{tr(e.kind)}</small>
+                  <b>{e.title}</b>
+                </span>
+                <time>{new Date(e.created).toLocaleTimeString()}</time>
+              </button>
+            ))}
             {list.map((e) => {
               const target = signalTarget(e, data.jobs, data.signals);
               const price = target?.tab === "alerts";
@@ -122,7 +160,9 @@ export function SignalBell({ data, asOf, arrive, read }: Props) {
                 </button>
               );
             })}
-            {!list.length && <p className="empty">{tr("No signal updates yet.", "暂无信号通知。")}</p>}
+            {!alerts.length && !list.length && (
+              <p className="empty">{tr("No signal updates yet.", "暂无信号通知。")}</p>
+            )}
           </div>
         </section>
       )}
