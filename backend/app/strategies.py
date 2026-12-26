@@ -1,0 +1,116 @@
+"""Forward observations, distinct from both backtests and Testnet fills."""
+
+from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal as D
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+
+from . import market_data, signals, work
+from .contracts import CRYPTO, MAX_CLOSES, Plan
+from .database import connect
+from .replay import decision
+from .sandbox import monty_signal
+
+
+def prepare(owner, key, capital, amount, session=None):
+    with connect() as db:
+        row = work.item(db, owner, key)
+    if (
+        row["kind"] != "experiment"
+        or row["state"] != "completed"
+        or not row["result"]["result"]["fills"]
+    ):
+        raise HTTPException(409, "Complete a historical experiment with trades first")
+    plan = Plan.model_validate(row["spec"] | {"capital": capital, "amount": amount})
+    return work.add(
+        owner, "strategy", plan.model_dump(), session or row["session_id"], key
+    )
+
+
+def evaluate(job):
+    p = Plan.model_validate(job["spec"])
+    r = job["result"].copy()
+    zone = ZoneInfo("UTC" if p.symbol in CRYPTO else "America/New_York")
+    since = datetime.fromisoformat(r["activeSince"]).astimezone(zone).date()
+    last = r.get("last", "")
+    # Crypto marks refresh independently of the daily decision clock.
+    yesterday = datetime.now(UTC).date() - timedelta(days=1)
+    fresh = p.symbol in CRYPTO and r.get("through") == yesterday.isoformat()
+    bars = [] if fresh else market_data.history(p.symbol)
+    if not fresh and len(bars) < MAX_CLOSES + 1:
+        raise market_data.MissingData()
+    if bars:
+        r["through"] = bars[-1].day.isoformat()
+    lots = r.get("lots", [])
+    cash = D(r.get("cash", str(p.capital)))
+    amount = D(str(p.amount))
+    notices = []
+    changes = r.get("changes", [])
+    with monty_signal(p) if p.mode == "python" else nullcontext() as custom:
+        for i, b in enumerate(bars):
+            day = b.day.isoformat()
+            if day <= last or b.day < since:
+                continue
+            if i < MAX_CLOSES:
+                raise market_data.MissingData()
+            for lot in lots:
+                if lot["day"] != day:
+                    lot["age"] += 1
+                if lot["age"] >= p.hold:
+                    cash += D(lot["quantity"]) * b.opening
+                    changes.append(
+                        {"day": day, "side": "sell", "price": str(b.opening)}
+                    )
+            lots = [x for x in lots if x["age"] < p.hold]
+            # Only a previous completed close can cause a next-open forward fill.
+            if (
+                r.get("pending")
+                and r.get("last") == bars[i - 1].day.isoformat()
+                and cash >= amount
+            ):
+                cash -= amount
+                lots.append({"quantity": str(amount / b.opening), "day": day, "age": 0})
+                changes.append({"day": day, "side": "buy", "price": str(b.opening)})
+            hit = decision(p, bars, i, custom)
+            r["pending"] = hit and (
+                not p.crossing or not decision(p, bars, i - 1, custom)
+            )
+            r["last"] = day
+            r["exitDue"] = any(x["age"] + 1 == p.hold for x in lots)
+            r["canEnter"] = r["pending"] and (
+                cash
+                + sum(
+                    D(x["quantity"]) * b.close for x in lots if x["age"] + 1 == p.hold
+                )
+                >= amount
+            )
+            if r["canEnter"]:
+                notices.append(f"{day} · buy")
+            if r["exitDue"]:
+                notices.append(f"{day} · exit")
+    price, source = (
+        signals.quote(p.symbol)
+        if p.symbol in CRYPTO
+        else (str(bars[-1].close), "Yahoo Finance")
+    )
+    qty = sum((D(x["quantity"]) for x in lots), D(0))
+    net = cash + qty * D(price) - D(str(p.capital))
+    points = r.get("points", [])
+    points.append([datetime.now(UTC).isoformat(), float(net)])
+    r.update(
+        cash=str(cash),
+        lots=lots,
+        quantity=str(qty),
+        price=price,
+        source=source,
+        net=str(net),
+        points=points[-500:],
+        changes=changes[-100:],
+    )
+    return (
+        r,
+        (p.symbol + " · " + ", ".join(notices) if notices else None),
+        dict(net=str(net), price=price),
+    )

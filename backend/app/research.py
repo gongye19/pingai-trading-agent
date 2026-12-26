@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from . import accounts, agent, database, memory
+from . import accounts, agent, database, memory, testnet, tools, work
 from .context import assemble
 from .contracts import Chat, Plan
 from .market_data import MissingData, history
@@ -30,6 +30,7 @@ def local(request: Request):
 router = APIRouter(prefix="/api/v1/research", dependencies=[Depends(local)])
 router.include_router(accounts.router)
 router.include_router(memory.router)
+router.include_router(tools.router)
 
 
 @dataclass
@@ -94,21 +95,43 @@ async def chat(query: Chat, request: Request, response: Response):
             raise HTTPException(429, "GLM quota or rate limit") from None
         raise HTTPException(502, "GLM response unavailable or invalid") from None
     key = None
-    if reply.plan:
+    action = None
+    if reply.action:
+        if not uid:
+            raise HTTPException(503, "Account storage required for tools")
+        try:
+            action = await asyncio.to_thread(
+                tools.dispatch, uid, reply.action, query.session_id
+            )
+            reply.answer = (
+                action.get("text") or "Review before confirming · 请核对后确认"
+            )
+        except (HTTPException, testnet.Refused) as exc:
+            reply.answer = (
+                str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
+            )
+        except Exception:
+            reply.answer = (
+                "Data unavailable. No action taken. · 数据不可用，操作未执行。"
+            )
+    if reply.plan and uid:
+        row = await asyncio.to_thread(
+            work.add, uid, "experiment", reply.plan.model_dump(), query.session_id
+        )
+        key = row["id"]
+    elif reply.plan:
         cleanup()
         if len(runs) >= 96:
             raise HTTPException(503, "Experiment capacity reached")
-        if uid:
-            owner = str(uid)
-        else:
-            owner = request.cookies.get("pingai_research") or secrets.token_urlsafe(32)
-            response.set_cookie(
-                "pingai_research", owner, httponly=True, samesite="strict", path="/api"
-            )
+        owner = request.cookies.get("pingai_research") or secrets.token_urlsafe(32)
+        response.set_cookie(
+            "pingai_research", owner, httponly=True, samesite="strict", path="/api"
+        )
         key = uuid4()
         runs[key] = Experiment(owner, reply.plan)
     return {
         "answer": reply.answer,
+        "action": action,
         "recall": refs,
         "earlier": len((context or {}).get("earlier", [])),
         "suggestion": reply.suggestion if uid else None,
@@ -143,6 +166,9 @@ async def execute(run: Experiment):
 
 @router.post("/runs/{key}")
 async def start(key: UUID, request: Request):
+    if database.url():
+        uid = await asyncio.to_thread(accounts.user, request)
+        return await asyncio.to_thread(work.experiment, uid, key, "start")
     run = owned(key, request)
     if run.status == "Draft":
         run.status = "Running"
@@ -152,12 +178,18 @@ async def start(key: UUID, request: Request):
 
 @router.get("/runs/{key}")
 async def result(key: UUID, request: Request):
+    if database.url():
+        uid = await asyncio.to_thread(accounts.user, request)
+        return await asyncio.to_thread(work.experiment, uid, key, None)
     run = owned(key, request)
     return {"status": run.status, "message": run.message, **(run.report or {})}
 
 
 @router.delete("/runs/{key}")
 async def cancel(key: UUID, request: Request):
+    if database.url():
+        uid = await asyncio.to_thread(accounts.user, request)
+        return await asyncio.to_thread(work.experiment, uid, key, "cancel")
     run = owned(key, request)
     if run.status in {"Running", "Draft"}:
         run.stop.set()

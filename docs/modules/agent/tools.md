@@ -2,7 +2,17 @@
 
 [Agent 编排](README.md) · [Signal DSL](../signals/dsl.md) · [Strategy DSL](../strategies/dsl.md) · [审批与审计](../permissions.md)
 
-**设计阶段**　以下工具名是拟定契约。当前模型返回结构化回复和实验方案，应用服务负责确认后启动回测，模型没有交易工具。
+**本机实现**　[Action](../../../backend/app/contracts.py) 每轮返回一个意图，由[工具分发器](../../../backend/app/tools.py)执行。报价、账户和任务列表可以只读查询。任务、提醒、发布、暂停、恢复、重跑、订单和撤单需人确认。模型无审批能力。后文为扩展协议。
+
+| /api/v1/research 路径 | 边界 |
+| --- | --- |
+| GET operations、account | 当前账号的任务、最近事件、订单回执和未读，或绑定的 Testnet 账户快照 |
+| POST wallet、read | 绑定或清除公开地址，按事件或全部标为已读 |
+| POST chat、prepare | 主 Agent 或界面使用同一个分发器。工具读取结果不拼回后续模型上下文 |
+| POST command | 按对象 ID 和 revision 校验状态，拒绝旧卡片 |
+| POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
+
+同一会话最多提供 12 条已启动或暂停的任务摘要。交易地址、回执与授权材料不作为任务摘要发给模型。用户主动输入的内容仍会发往模型。
 
 ## 工具协议
 

@@ -1,0 +1,75 @@
+"""Run independently from the API. PostgreSQL leases survive restarts."""
+
+import logging
+import time
+from threading import Event
+
+from . import market_data, orders, signals, strategies, work
+from .contracts import Plan
+from .replay import replay
+from .sandbox import InvalidSignal
+
+
+def once():
+    job = work.claim()
+    if not job:
+        return False
+    experiment = job["kind"] == "experiment"
+    try:
+        if experiment:
+            plan = Plan.model_validate(job["spec"])
+            bars = market_data.history(plan.symbol)
+            result = replay(plan, bars, Event())
+            result["bars"] = [
+                [
+                    b.day.isoformat(),
+                    str(b.opening),
+                    str(b.high),
+                    str(b.low),
+                    str(b.close),
+                ]
+                for b in bars
+            ]
+            work.finish(job, result, plan.name + " · completed", terminal="completed")
+        else:
+            fn = strategies.evaluate if job["kind"] == "strategy" else signals.evaluate
+            work.finish(job, *fn(job))
+    except Exception as exc:
+        missing = isinstance(exc, market_data.MissingData)
+        invalid = isinstance(exc, InvalidSignal)
+        reason = (
+            "Historical data unavailable"
+            if missing
+            else "Signal rejected"
+            if invalid
+            else "Source or calculation unavailable"
+        )
+        terminal = None
+        if experiment and (invalid or job["failures"] >= 2):
+            terminal = "missing" if missing else "failed"
+        work.finish(
+            job,
+            job["result"],
+            reason if terminal or not job["failures"] else None,
+            error=reason,
+            terminal=terminal,
+        )
+    return True
+
+
+def run():
+    next_check = 0
+    while True:
+        try:
+            if time.monotonic() >= next_check:
+                next_check = time.monotonic() + 5
+                orders.due_reconciliation()
+            if not once():
+                time.sleep(1)
+        except Exception as exc:
+            logging.warning("Worker unavailable: %s", type(exc).__name__)
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    run()

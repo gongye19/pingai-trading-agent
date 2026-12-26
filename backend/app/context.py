@@ -4,6 +4,7 @@ import json
 
 from .accounts import conversation
 from .memory import active_versions, recall, terms
+from .work import session_jobs
 
 
 def assemble(owner, query):
@@ -15,6 +16,9 @@ def assemble(owner, query):
     context = {"memories": [{"kind": m["kind"], "body": m["body"]} for m in memories]}
     if not query.session_id:
         return context, refs
+    jobs = session_jobs(owner, query.session_id)
+    if jobs:
+        context["jobs"] = jobs
     turns = conversation(owner, query.session_id)
     if not turns:
         return context, refs

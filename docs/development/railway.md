@@ -2,7 +2,7 @@
 
 [启动说明](../../README.md) · [开发规范](../../AGENTS.md)
 
-当前已提交部署配置，尚未创建云服务。未来部署需要 Web、API 和支持 pgvector 的 PostgreSQL。配置文件路径从仓库根目录填写，详见 [Railway 单仓库部署](https://docs.railway.com/guides/monorepo)和[配置文件说明](https://docs.railway.com/reference/config-as-code)。
+当前已提交部署配置，尚未创建云服务。未来部署需要 Web、API、独立 worker 和支持 pgvector 的 PostgreSQL。配置文件路径从仓库根目录填写，详见 [Railway 单仓库部署](https://docs.railway.com/guides/monorepo)和[配置文件说明](https://docs.railway.com/reference/config-as-code)。
 
 | 服务 | Root Directory | Config File | 环境变量 | 健康检查 |
 | --- | --- | --- | --- | --- |
@@ -13,6 +13,10 @@
 2. 选择已通过 CI 的提交。首次准备阶段关闭自动部署，避免推送直接改变在线演示。部署前核对环境和费用，禁止配置主网钱包或把敏感变量暴露给浏览器。
 3. 在账户设置的工作区查看 API 状态，再核对 `/api/v1/status` 的 `network` 为 `testnet`、`trading_enabled` 为 `false`。页面 HTTP 200 仅代表前端可用。异常时回退到上一个验证过的部署并复查。
 4. 当前研究代理只接受回环地址。迁移前需配置受信的 Web 域名、私网 API、服务间鉴权、HTTPS Secure Cookie 和登录限流。不能直接放开现有代理。上线前还需单独配置模型服务，勿上传本机环境文件。
+
+## 002 升级与恢复
+
+升级前停止 API 和 worker，按下节做受保护备份。002 新增 work_items、work_events、testnet_accounts 和 trade_requests，不改写原工作区。先迁移再启动 API、worker 和 Web。回退前停止新任务及签名，对所有提交中或未知订单留存编号并先查交易所。可回退应用并保留新增表，必要时从升级前备份恢复至独立新库。禁止用旧快照重发已确认订单。密钥文件不进备份或代码仓库。
 
 ## 本地数据库与以后迁移
 

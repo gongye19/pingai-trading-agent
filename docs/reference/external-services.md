@@ -25,12 +25,13 @@
 
 | 来源 | 当前状态 | 用途与边界 |
 | --- | --- | --- |
-| [官方 Python SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) 与 [社区 CLI / MCP 示例](https://github.com/ThisNewMark/hyperliquid-pp-cli) | 已查阅，未安装或实测 | 建议由 Python 执行服务封装 SDK，统一处理授权、签名与订单对账。社区工具仅作参考 |
-| [Hyperliquid Testnet](README.md) | 有接口快照，曾只读抽查 | ETH 小时线、后续测试网执行与对账。没有签名或下单，实盘列只是本地预览 |
+| [官方 Python SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) 与社区 CLI / MCP | 已安装官方 SDK | SDK 在隔离传输下验证签名、撤单与幂等。社区工具仅供参考 |
+| [Hyperliquid Testnet](README.md) | 公开行情已实测 | 中间价、日内开盘价。账户、交易和对账使用隔离测试，未发送签名请求 |
 | Fed RSS、FOMC 档案、美国财政部 | RSS 与收益率 XML 已抽查 | 政策更新、原文和利率。抽查结果与日期见[核查记录](source-notes.md) |
 | SEC EDGAR、FRED / ALFRED | 计划，未接入 | 公司披露与可追溯历史版本的宏观数据。FRED 需密钥，SEC 需合规联系标识 |
-| Yahoo Finance | 本机历史实验已接入 | 通过 HTTP 读取日线 OHLC，不依赖 yfinance。个人研究使用，未验证商用授权与服务保障 |
-| X | 需求已记录，来源未定 | 定时热点研究。需确认授权范围、历史覆盖、费用与存储许可 |
+| Yahoo Finance | 日线和新闻检索已接入 | 按标的读取日线 OHLC 或按主题取新闻链接。未验证商用授权与服务保障 |
+| [Hacker News Search](https://hn.algolia.com/api) | 公开查询已实测 | 按主题检索最新故事，保留来源和时间 |
+| [X Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) | 可选，模拟响应已测 | 需要用户授权，未验证真实额度和服务权限 |
 | [Bigdata.com](https://docs.bigdata.com/api-reference/research-agent/research-agent) | 付费候选 | 公司、行业和事件深度研究。保留引用和完成状态 |
 | [Perplexity](https://docs.perplexity.ai/docs/agent-api/quickstart) | 付费候选 | 检索公开信息、补充反例。按原始来源去重 |
 | [treg](https://treg.to/llms.txt) | 按需付费候选 | 仅在用户指定时调用获准的只读端点，如搜索趋势。不得自动切换为付费轮询 |

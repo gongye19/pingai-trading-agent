@@ -1,0 +1,190 @@
+"""Durable work, immutable experiment proposals and account-scoped activity."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+
+from .contracts import CRYPTO
+from .database import connect
+
+
+def event(db, owner, key, kind, title, detail=None, unread=False):
+    db.execute(
+        """INSERT INTO work_events(owner,ref,kind,title,detail,unread)
+        VALUES (%s,%s,%s,%s,%s,%s)""",
+        (owner, key, kind, title, Jsonb(detail or {}), unread),
+    )
+
+
+def require(row):
+    if not row:
+        raise HTTPException(404, "Unknown item")
+    return row
+
+
+def item(db, owner, key, lock=False):
+    return require(
+        db.execute(
+            "SELECT * FROM work_items WHERE owner=%s AND id=%s"
+            + (" FOR UPDATE" if lock else ""),
+            (owner, key),
+        ).fetchone()
+    )
+
+
+def add(owner, kind, spec, session=None, source=None):
+    with connect() as db:
+        key = uuid4()
+        row = db.execute(
+            """INSERT INTO work_items(owner,id,kind,spec,session_id,source_id)
+            VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(owner,source_id) DO NOTHING
+            RETURNING *""",
+            (owner, key, kind, Jsonb(spec), session, source),
+        ).fetchone()
+        if not row:
+            row = db.execute(
+                "SELECT * FROM work_items WHERE owner=%s AND source_id=%s FOR UPDATE",
+                (owner, source),
+            ).fetchone()
+            if row["state"] != "draft":
+                raise HTTPException(409, "Already published")
+            if row["spec"] == spec:
+                return row
+            row = db.execute(
+                "UPDATE work_items SET spec=%s,revision=revision+1 "
+                "WHERE id=%s RETURNING *",
+                (Jsonb(spec), row["id"]),
+            ).fetchone()
+        event(db, owner, row["id"], kind, "Review requested")
+        return row
+
+
+def change(owner, key, action, revision=None):
+    with connect() as db:
+        row = item(db, owner, key, True)
+        kind, state = row["kind"], row["state"]
+        if revision is not None and row["revision"] != revision:
+            raise HTTPException(409, "Refresh before confirming")
+        if kind == "experiment":
+            if action == "start" and state == "draft":
+                target = "active"
+            elif action == "cancel" and state in ("draft", "active"):
+                target = "cancelled"
+            else:
+                return row
+        elif action == "start" and state == "draft":
+            target = "active"
+        elif action == "pause" and state == "active":
+            target = "paused"
+        elif action == "resume" and state == "paused":
+            target = "active"
+        elif action == "run" and state == "active" and not row["lease"]:
+            target = "active"
+        else:
+            raise HTTPException(409, "Invalid transition")
+        result = row["result"]
+        if kind == "strategy" and action in ("start", "resume"):
+            result.update(pending=False, canEnter=False, exitDue=False)
+            result["activeSince"] = datetime.now(UTC).isoformat()
+        updated = db.execute(
+            """UPDATE work_items SET state=%s, due=now(), lease=NULL,
+            lease_until=NULL,error=NULL,failures=0,revision=revision+1,updated=now(),result=%s
+            WHERE id=%s RETURNING *""",
+            (target, Jsonb(result), key),
+        ).fetchone()
+        event(db, owner, key, kind, action)
+        return updated
+
+
+def experiment(owner, key, action=None):
+    with connect() as db:
+        row = item(db, owner, key)
+    if row["kind"] != "experiment":
+        raise HTTPException(404)
+    if action:
+        row = change(owner, key, action)
+    status = {
+        "draft": "Draft",
+        "active": "Running",
+        "completed": "Completed",
+        "cancelled": "Cancelled",
+        "failed": "Failed",
+        "missing": "Needs data",
+    }[row["state"]]
+    return {
+        "status": status,
+        "message": row["error"] or "",
+        **{k: v for k, v in row["result"].items() if k != "bars"},
+    }
+
+
+def claim():
+    with connect() as db:
+        return db.execute(
+            """UPDATE work_items SET lease=%s,lease_until=now()+interval '120 seconds'
+        WHERE id=(SELECT id FROM work_items WHERE state='active' AND due<=now()
+        AND (lease_until IS NULL OR lease_until<now()) ORDER BY due
+        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *""",
+            (uuid4(),),
+        ).fetchone()
+
+
+def finish(job, result, title=None, detail=None, error=None, terminal=None):
+    failures = job["failures"] + 1 if error else 0
+    if failures:
+        delay = min(900, 15 * 2 ** min(failures - 1, 6))
+    else:
+        delay = job["spec"].get("interval", 300)
+        if job["kind"] == "strategy" and job["spec"]["symbol"] in CRYPTO:
+            delay = 15
+    now = datetime.now(UTC)
+    due = now + timedelta(seconds=delay)
+    if not error and "dailyAt" in job["spec"] and job["spec"]["dailyAt"]:
+        from zoneinfo import ZoneInfo
+
+        local = now.astimezone(ZoneInfo(job["spec"]["zone"]))
+        hour, minute = map(int, job["spec"]["dailyAt"].split(":"))
+        due = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if due <= local:
+            due += timedelta(days=1)
+    with connect() as db:
+        row = db.execute(
+            """UPDATE work_items SET result=%s, state=%s,due=%s,updated=now(),
+        lease=NULL, lease_until=NULL, error=%s,failures=%s
+        WHERE id=%s AND lease=%s AND lease_until>now() AND state='active'
+        RETURNING id""",
+            (
+                Jsonb(result),
+                terminal or "active",
+                due,
+                error,
+                failures,
+                job["id"],
+                job["lease"],
+            ),
+        ).fetchone()
+        if row and title:
+            event(
+                db,
+                job["owner"],
+                job["id"],
+                job["kind"],
+                title,
+                detail,
+                not error and job["kind"] in {"task", "alert", "strategy"},
+            )
+        return bool(row)
+
+
+def session_jobs(owner, session):
+    # Do not include account snapshots, research results or trading credentials.
+    with connect() as db:
+        return db.execute(
+            """SELECT id::text AS target,kind,state,spec->>'symbol' AS symbol,
+        spec->>'query' AS query FROM work_items WHERE owner=%s AND session_id=%s AND
+        kind <> 'experiment' AND state IN ('active','paused') ORDER BY created DESC
+        LIMIT 12""",
+            (owner, session),
+        ).fetchall()
