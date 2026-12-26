@@ -24,6 +24,7 @@ import {
   type Studio,
   type JobType,
   type Report,
+  type Trial,
 } from "../lib/studio";
 import { Sheet } from "./panels";
 import { IdeaBox, Steps } from "./studio-ui";
@@ -119,16 +120,18 @@ export function Signals({
   commit,
   experiment,
   focus,
+  focusRun,
   price,
 }: {
   go: (path: string) => void;
   focus: string;
+  focusRun?: number;
   price: () => void;
   data: Studio;
   market: Market;
   start: (job: Job) => void;
   commit: Commit;
-  experiment: (idea: string) => void;
+  experiment: (idea: string, job: Job, source: NonNullable<Trial["signalSource"]>) => void;
 }) {
   const tr = useText();
   const [selected, select] = useState(focus || data.jobs[0].id);
@@ -145,7 +148,11 @@ export function Signals({
   }, [focus]);
   const [history, setHistory] = useState(false);
   const [filter, change] = useState("All");
-  const [index, setIndex] = useState(0);
+  // Reports are prepended. Keep the original run number stable when a task runs again.
+  const [index, setIndex] = useState(() => {
+    const count = data.jobs.find((j) => j.id === focus)?.reports.length ?? 0;
+    return focusRun && focusRun <= count ? count - focusRun : 0;
+  });
   const stock = market === "stocks";
 
   const visible = (active: boolean) => filter === "All" || active === (filter === "Active");
@@ -165,6 +172,7 @@ export function Signals({
   function run() {
     const next = {
       ...sampleReport(job, (job.market ?? market) === "stocks", now()),
+      version: job.version,
       createdAt: Date.now(),
     };
     update({ ...job, reports: [next, ...job.reports] }, "Preview recorded");
@@ -303,6 +311,11 @@ export function Signals({
                 </small>
               </div>
             </div>
+            {job.sessionId && data.sessions?.some((s) => s.id === job.sessionId) && (
+              <button className="subtle" onClick={() => go("chat/" + job.sessionId)}>
+                {tr("Source chat", "来源对话")}
+              </button>
+            )}
             {job.noteId && data.notes.some((n) => n.id === job.noteId) && (
               <button className="subtle" onClick={() => go("notebook/" + job.noteId)}>
                 {tr("Source note", "来源笔记")}
@@ -329,6 +342,13 @@ export function Signals({
               </div>
             ) : (
               <>
+                {index > 0 && report && (
+                  <small className="job-meta">
+                    {tr("Historical report", "历史报告")} ·{" "}
+                    {report.version ? "v" + report.version + " · " : ""}
+                    {tr(report.stamp)}
+                  </small>
+                )}
                 <p className="instructions">{tr(report?.prompt ?? job.prompt)}</p>
                 <small className="job-meta">
                   <Bell size={13} />
@@ -361,8 +381,21 @@ export function Signals({
                   className="subtle"
                   onClick={() =>
                     experiment(
-                      "Test whether this research signal predicts future returns: " +
-                        (report?.prompt ?? job.prompt),
+                      tr(
+                        "Test whether this research signal predicts future returns: ",
+                        "验证这条研究信号能否预测未来回报。研究任务为",
+                      ) + (report?.prompt ?? job.prompt),
+                      job,
+                      {
+                        id: job.id,
+                        title: job.title,
+                        version: report
+                          ? (report.version ??
+                            (report.prompt === job.prompt && index === 0 ? job.version : undefined))
+                          : job.version,
+                        stamp: report?.stamp,
+                        run: report ? job.reports.length - index : undefined,
+                      },
                     )
                   }
                 >
@@ -420,7 +453,15 @@ export function JobEditor({
             ...job,
             market: scope,
             version: initial.version + Number(edit),
-            reports: [{ ...report, stamp: now(), createdAt: Date.now() }, ...job.reports],
+            reports: [
+              {
+                ...report,
+                version: initial.version + Number(edit),
+                stamp: now(),
+                createdAt: Date.now(),
+              },
+              ...job.reports,
+            ],
           });
         }}
       >

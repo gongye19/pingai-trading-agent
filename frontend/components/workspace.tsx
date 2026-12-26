@@ -56,6 +56,7 @@ import { Heading, Events, Strategies, Status } from "./overview";
 import { MarketUpdates } from "./home";
 import { Watchlist } from "./watchlist";
 import { SignalFeed } from "./signal-feed";
+import { TradingAccounts } from "./accounts";
 import { Activity } from "./activity";
 import { Operator } from "./operator";
 import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
@@ -135,7 +136,11 @@ function WorkspaceView({
   const [mobile, menu] = useState(false);
   const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [job, setJob] = useState<Job>();
-  const [chosenJob, focusJob] = useState("");
+  const [jobTarget, setJobTarget] = useState<{ id: string; run?: number }>({ id: "" });
+  const chosenJob = jobTarget.id;
+  function focusJob(id: string, run?: number) {
+    setJobTarget({ id, run });
+  }
   const [asset, select] = useState<Asset>("NVDA");
   const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
   const [event, setEvent] = useState<Item>();
@@ -433,10 +438,10 @@ function WorkspaceView({
     else experiment({ ...propose(text, market), noteId: n.id });
   }
   function bookNavigate(path: string) {
-    const [kind, target] = path.split("/");
+    const [kind, target, run] = path.split("/");
     if (kind === "chat") choose(target);
     else if (kind === "job") {
-      focusJob(target);
+      focusJob(target, Number(run) || undefined);
       go("signals");
     } else go(path);
   }
@@ -611,8 +616,7 @@ function WorkspaceView({
               initial={selectedTrial}
               market={selectedTrial.stock ? "stocks" : "crypto"}
               data={data}
-              go={go}
-
+              go={bookNavigate}
               record={(t) => {
                 write((prev) => ({
                   ...prev,
@@ -793,21 +797,44 @@ function WorkspaceView({
               send={ask}
               notes={data.notes}
               note={saveNote}
-              explore={(q) => (linkedNote ? handoff("experiment", q, linkedNote) : explore(q))}
-              signal={(q) => (linkedNote ? handoff("signal", q, linkedNote) : startJob(jobFrom(q)))}
+              explore={(q) =>
+                linkedNote
+                  ? handoff("experiment", q, linkedNote)
+                  : experiment({ ...propose(q, market), sessionId: session?.id })
+              }
+              signal={(q) =>
+                linkedNote
+                  ? handoff("signal", q, linkedNote)
+                  : startJob({ ...jobFrom(q), sessionId: session?.id })
+              }
             />
           )}
           {view === "signals" && (
             <Signals
-              go={go}
+              go={bookNavigate}
               key={chosenJob + "-" + data.jobs.find((j) => j.id === chosenJob)?.version}
               focus={chosenJob}
+              focusRun={jobTarget.run}
               market={market}
               data={data}
               start={startJob}
               commit={save}
-              experiment={explore}
+              experiment={(idea, job, source) =>
+                experiment({
+                  ...propose(idea, job.market ?? market),
+                  signalSource: source,
+                  sessionId: job.sessionId,
+                  noteId: job.noteId,
+                })
+              }
               price={() => newSignal()}
+            />
+          )}
+          {view === "accounts" && (
+            <TradingAccounts
+              go={go}
+              configured={!!prefs.connections?.address}
+              settings={() => open("settings")}
             />
           )}
           {view === "activity" && (

@@ -429,6 +429,21 @@ export function ExperimentPage({
                 )}
           </h1>
         </div>
+        {t.signalSource && data.jobs.some((j) => j.id === t.signalSource?.id) && (
+          <button
+            className="subtle"
+            title={t.signalSource.title + " · " + (t.signalSource.stamp ?? "")}
+            onClick={() => go("job/" + t.signalSource!.id + "/" + (t.signalSource!.run ?? ""))}
+          >
+            {tr("Source signal", "来源信号")}
+            {t.signalSource.version ? " v" + t.signalSource.version : ""}
+          </button>
+        )}
+        {t.sessionId && data.sessions?.some((s) => s.id === t.sessionId) && (
+          <button className="subtle" onClick={() => go("chat/" + t.sessionId)}>
+            {tr("Source chat", "来源对话")}
+          </button>
+        )}
         {t.noteId && data.notes.some((n) => n.id === t.noteId) && (
           <button className="subtle" onClick={() => go("notebook/" + t.noteId)}>
             {tr("Source note", "来源笔记")}
@@ -490,6 +505,8 @@ export function ExperimentPage({
                   set({
                     ...next,
                     noteId: t.noteId,
+                    sessionId: t.sessionId,
+                    signalSource: t.signalSource,
                     id: t.id,
                     parent: t.parent,
                     assumptions: t.assumptions,

@@ -3,6 +3,8 @@ import type { Asset, Data, Market, Rule, Strategy } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
 export type Trial = {
+  sessionId?: string;
+  signalSource?: { id: string; version?: number; title: string; stamp?: string; run?: number };
   noteId?: string;
   archived?: boolean;
   id: string;
@@ -26,6 +28,7 @@ export type Trial = {
 };
 export type JobType = "social" | "news" | "price" | "custom";
 export type Report = {
+  version?: number;
   createdAt?: number;
   stamp: string;
   headline: string;
@@ -35,6 +38,7 @@ export type Report = {
   prompt: string;
 };
 export type Job = {
+  sessionId?: string;
   noteId?: string;
   market?: Market;
   id: string;

@@ -9,6 +9,7 @@ import "./assistant.css";
 import "./board.css";
 import "./chat.css";
 import "./notebook.css";
+import "./accounts.css";
 
 export const metadata: Metadata = {
   title: "PingAI · Investment workspace",

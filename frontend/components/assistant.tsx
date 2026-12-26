@@ -17,7 +17,6 @@ import {
   X,
   FlaskConical,
   Radio,
-  ChartLine,
 } from "lucide-react";
 import type { Data, Note } from "../lib/demo";
 import type { Session, Scope } from "../lib/sessions";
@@ -84,9 +83,12 @@ export function Assistant({
       tr("How is my portfolio doing?", "我的组合盈亏如何？"),
     ],
     [
-      ChartLine,
-      tr("Check a quote", "查看行情"),
-      tr("What is the price of NVDA?", "NVDA 的价格是多少？"),
+      Radio,
+      tr("Track a topic", "跟踪话题"),
+      tr(
+        "Every morning, summarize trending topics about NVDA on X.",
+        "每天早上整理 X 上关于 NVDA 的热点，有新话题时提醒我。",
+      ),
     ],
     [
       FlaskConical,

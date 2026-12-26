@@ -1,6 +1,7 @@
 import { useText } from "./language";
 import {
   Activity,
+  Wallet,
   BookOpen,
   ChartNoAxesCombined,
   Ellipsis,
@@ -23,6 +24,7 @@ export const nav = [
   ["ai", "AI Workspace", Sparkles],
   ["signals", "Signals", Radio],
   ["strategies", "Strategies", ChartNoAxesCombined],
+  ["accounts", "Trading accounts", Wallet],
   ["notebook", "Notebook", BookOpen],
   ["activity", "Activity", Activity],
 ] as const;

@@ -83,6 +83,21 @@ export function respond(
     );
   }
   if (scope.entry === "workspace") {
+    if (
+      /daily|weekly|every (morning|day|week)|weekdays|每天|每日|每周|工作日|定时/i.test(question) &&
+      /summari[sz]e|track|monitor|topics?|discussions?|news|earnings|提醒|整理|跟踪|追踪|热点|收集|搜集|财报/i.test(
+        question,
+      ) &&
+      !/backtest|回测|买入|卖出|\b(buy|sell)\b/i.test(question)
+    ) {
+      return answer(
+        tr(
+          "Which sources should count, and what should trigger an alert? Create a signal to review the schedule and preview a sample report. No background task has started.",
+          "要跟踪哪些来源？什么变化值得提醒你？点击「创建信号」可以确认频率并预览示例报告。当前尚未启动后台任务。",
+        ),
+        tr("Research task · Local preview", "研究任务 · 本地预览"),
+      );
+    }
     if (/portfolio|brief|盈亏|组合/i.test(question)) {
       const total = data.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
       return answer(

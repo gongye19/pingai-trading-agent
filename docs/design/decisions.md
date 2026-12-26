@@ -47,6 +47,7 @@
 26. 会话历史从全局导航移入 AI Workspace，取代第 22 条的侧栏方案。第 25 条的停靠助手改为可拖动的左侧浮窗。账户先打开快捷菜单，详细配置再进入设置。
 
 27. Notebook 采用资料、观点和关联三栏。外部原文与用户观点分开，只有确认过的偏好可跨普通会话使用。保留单主 Agent 和按入口授权。已验证本地交接、反向链接与撤回，尚未验证模型如何识别互相冲突的观点。下一轮先讨论[跨入口续聊和权限](../modules/agent/README.md#下一轮要确认的边界)。
+28. 先验收 AI Workspace、Signals、Experiments、Strategies 的桌面交互，再复盘后端。Notebook、Market Updates 和悬浮 AI 仅保留 UI。新增独立只读交易账户页，模拟与测试网并列，便于核对跨策略的资金、委托和成交。[确认范围与待验收项](../development/delivery-scope.md)
 
 ## 开发入口
 
