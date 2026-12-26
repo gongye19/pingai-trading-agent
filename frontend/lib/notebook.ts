@@ -70,3 +70,53 @@ export async function attachment(id: string, file?: File | null): Promise<File |
     db.close();
   }
 }
+
+type Excerpt = { sourceId: string; text: string };
+export type BookChat = {
+  id: string;
+  title: string;
+  pinned?: boolean;
+  sourceIds: string[];
+  turns: { question: string; quotes: Excerpt[] }[];
+};
+export type NotebookChats = { active?: string; items: BookChat[] };
+
+export function askNotebook(
+  chats: NotebookChats,
+  sources: Note[],
+  prompt: string,
+  newId: string,
+): NotebookChats {
+  const question = prompt.trim();
+  if (!question || !sources.length) return chats;
+  const previous = chats.items.find((item) => item.id === chats.active);
+  const quotes = sources
+    .map((note) => {
+      const text = (note.excerpt || note.text).trim();
+      return { sourceId: note.id, text: text.slice(0, 340) + (text.length > 340 ? "…" : "") };
+    })
+    .filter((q) => q.text);
+  const chat = {
+    ...previous,
+    id: previous?.id ?? newId,
+    title: previous?.title || question.slice(0, 64),
+    sourceIds: sources.map((s) => s.id),
+    turns: [...(previous?.turns ?? []), { question, quotes }],
+  };
+  return { active: chat.id, items: [chat, ...chats.items.filter((item) => item.id !== chat.id)] };
+}
+
+export function forgetSource(chats: NotebookChats | undefined, id: string): NotebookChats | undefined {
+  if (!chats) return;
+  return {
+    ...chats,
+    items: chats.items.map((item) => ({
+      ...item,
+      sourceIds: item.sourceIds.filter((key) => key !== id),
+      turns: item.turns.map((turn) => ({
+        ...turn,
+        quotes: turn.quotes.filter((q) => q.sourceId !== id),
+      })),
+    })),
+  };
+}

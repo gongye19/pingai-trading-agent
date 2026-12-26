@@ -37,7 +37,7 @@ import {
   type Trial,
 } from "../lib/studio";
 import { Sheet } from "./panels";
-import { IdeaBox, Steps } from "./studio-ui";
+import { Steps } from "./studio-ui";
 import { Coin } from "./art";
 
 function jobMarket(text: string, fallback: Market): Market {
@@ -123,6 +123,8 @@ function ResearchReport({ report }: { report: Report }) {
 }
 
 export function Signals({
+  query,
+  clearSearch,
   go,
   data,
   market,
@@ -137,6 +139,8 @@ export function Signals({
 }: {
   go: (path: string) => void;
   focus: string;
+  query: string;
+  clearSearch: () => void;
   focusRun?: number;
   unread: Item[];
   markRead: (e?: Item) => void;
@@ -167,10 +171,17 @@ export function Signals({
     const count = data.jobs.find((j) => j.id === focus)?.reports.length ?? 0;
     return focusRun && focusRun <= count ? count - focusRun : 0;
   });
-  const stock = market === "stocks";
+  const match = (...parts: string[]) =>
+    parts.some((part) =>
+      [part, tr(part)].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
+    );
 
   const visible = (active: boolean) => filter === "All" || active === (filter === "Active");
-  const tasks = data.jobs.filter((j) => visible(j.active));
+  const tasks = data.jobs.filter(
+    (j) =>
+      visible(j.active) &&
+      match(j.title, j.prompt, schedule(j, tr), ...j.reports.flatMap((r) => [r.headline, r.text])),
+  );
   const job = tasks.find((j) => j.id === selected) ?? tasks[0] ?? data.jobs[0];
   const report = job.reports[index] ?? job.reports[0];
   function update(next: Job, title: string) {
@@ -203,18 +214,11 @@ export function Signals({
       marketOf(s.symbol),
     );
   }
-  const prices = data.signals.filter((j) => visible(j.active));
+  const prices = data.signals.filter(
+    (j) => visible(j.active) && match(j.symbol, assets[j.symbol].name, label(j)),
+  );
   return (
     <div className="studio stack">
-      <IdeaBox
-        research
-        submit={(q) => start(jobFrom(q))}
-        examples={[
-          "Find emerging topics on X daily",
-          stock ? tr("Summarize earnings every weekday") : tr("Check protocol updates weekly"),
-          "Watch for a change in sentiment",
-        ]}
-      />
       {!!unread.length && (
         <details className="signal-inbox card">
           <summary>
@@ -230,6 +234,7 @@ export function Signals({
               key={e.id}
               onClick={() => {
                 if (e.signalRef) {
+                  clearSearch();
                   change("All");
                   select(e.signalRef);
                   setIndex(0);
@@ -483,6 +488,7 @@ export function JobEditor({
         onSubmit={(e) => {
           e.preventDefault();
           if (!stage) {
+            if (!job.prompt.trim()) return;
             set(jobFrom(job.prompt.trim()));
             stageTo(1);
             return;
@@ -514,6 +520,7 @@ export function JobEditor({
             <label>
               {tr("What should PingAI research?")}{" "}
               <textarea
+                data-idea="signals"
                 autoFocus
                 rows={4}
                 required

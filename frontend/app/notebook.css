@@ -667,3 +667,69 @@ dialog.center:has(.import-form) {
 .import-form .file-hint:focus-within {
   outline: 2px solid var(--orange);
 }
+.book-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: white;
+  border: 1px solid #eaeae8;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.book-rail .library,
+.book-rail .session-list {
+  background: white;
+  border: none;
+  border-radius: 0;
+  flex: 1;
+}
+.book-rail .session-heading {
+  height: 52px;
+}
+.book-switch {
+  display: flex;
+  background: #f4f4f3;
+  margin: 14px 12px 0;
+  padding: 3px;
+  border-radius: 10px;
+}
+.book-switch button {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 520;
+  padding: 7px 0;
+  color: #67676c;
+  border-radius: 7px;
+}
+.book-switch button[aria-pressed="true"] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 3px #0002;
+}
+.book-talk > .line h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.book-talk > .line small {
+  flex: none;
+}
+.book-talk form .chosen-sources {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: transparent;
+  color: #65676b;
+  font-size: 13px;
+  width: auto;
+  border-radius: 6px;
+  padding-inline: 5px;
+}
+.chosen-sources:hover {
+  text-decoration: underline;
+}

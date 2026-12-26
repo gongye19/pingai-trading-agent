@@ -73,6 +73,9 @@ body:has(.shell.collapsed) .operator {
   bottom: 20px;
 }
 .ai-launcher {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
   height: 50px;
   width: 50px;
   display: grid;
@@ -87,6 +90,9 @@ body:has(.shell.collapsed) .operator {
   transition:
     box-shadow 0.2s,
     transform 0.2s;
+}
+.ai-launcher:active {
+  cursor: grabbing;
 }
 .ai-launcher:hover {
   transform: translateY(-2px);
@@ -318,7 +324,6 @@ body:has(.shell.collapsed) .operator {
   .detail-title,
   .detail-title .entity,
   .detail-title .actions,
-  .suggestions,
   .board-tools {
     flex-wrap: wrap;
   }

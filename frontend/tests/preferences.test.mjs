@@ -61,3 +61,16 @@ test("the overview scopes P&L, quotes, signals and activity without mutating the
     assert.deepEqual(both[key], data[key]);
   assert.deepEqual(data, saved);
 });
+
+test("local profile rejects remote avatars and preserves known settings links", async () => {
+  const { settingsTab } = await import("../lib/preferences.ts");
+  assert.deepEqual(preferences({ displayName: "  Alex  ", avatar: "https://example.com/photo.png" }), {
+    ...defaults,
+    displayName: "Alex",
+  });
+  assert.equal(preferences({ displayName: "a".repeat(60) }).displayName.length, 32);
+  assert.equal(settingsTab("settings"), "profile");
+  assert.equal(settingsTab("settings/connections"), "connections");
+  assert.equal(settingsTab("settings/workspace"), "workspace");
+  assert.equal(settingsTab("ai"), undefined);
+});

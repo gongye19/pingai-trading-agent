@@ -2,7 +2,7 @@ import { Progress } from "./run-tools";
 import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, FlaskConical, GitBranch, Play, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, FlaskConical, GitBranch, Play, Sparkles } from "lucide-react";
 import {
   id,
   interpret,
@@ -29,7 +29,7 @@ import {
   type Studio,
 } from "../lib/studio";
 import { Mark, Coin } from "./art";
-import { IdeaBox, Steps } from "./studio-ui";
+import { Steps } from "./studio-ui";
 import { Plot } from "./performance";
 
 export function propose(idea: string, market: Market) {
@@ -136,50 +136,30 @@ function ExperimentCard({
 
 export function Experiments({
   data,
-  market,
+  query,
   open,
 }: {
   data: Studio;
-  market: Market;
+  query: string;
   open: (t: Trial) => void;
 }) {
   const tr = useText();
-  const [search, find] = useState(""),
-    [filter, set] = useState("All");
-  const stock = market === "stocks";
+  const [filter, set] = useState("All");
   const list = data.trials.filter(
     (t) =>
       !t.archived &&
-      (trialTitle(t) + " " + t.idea).toLowerCase().includes(search.toLowerCase()) &&
+      [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()) &&
       (filter === "All" ||
         (filter === "Published" ? data.strategies.some((s) => s.trialId === t.id) : t.state === filter)),
   );
   return (
     <div className="studio stack">
-      <IdeaBox
-        submit={(q) => open(propose(q, market))}
-        examples={
-          stock
-            ? [
-                "Buy Google every time it drops 3%",
-                "Buy NVDA when it rises 2%",
-                "Does an earnings beat matter?",
-              ]
-            : ["Buy ETH every time it drops 3%", "Buy BTC when it rises 2%", "Test a sentiment reversal"]
-        }
-      />
       <section className="lab-list">
         <div className="line section-title">
           <h2>{tr("Experiment history")}</h2>
-          <label className="lab-search">
-            <Search size={15} />
-            <input
-              aria-label={tr("Search experiments")}
-              placeholder={tr("Search experiments")}
-              value={search}
-              onChange={(e) => find(e.target.value)}
-            />
-          </label>
         </div>
         <div className="filter-row">
           {["All", "Running", "Completed", "Draft", "Published"].map((f) => (
@@ -447,6 +427,7 @@ export function ExperimentPage({
             <label>
               {tr("What would you like to test?")}{" "}
               <textarea
+                data-idea="experiments"
                 autoFocus
                 rows={5}
                 maxLength={1500}
@@ -476,6 +457,7 @@ export function ExperimentPage({
             </button>
             <button
               className="primary"
+              data-clarify
               disabled={!t.idea.trim()}
               onClick={() => {
                 const next = propose(t.idea.trim(), market);

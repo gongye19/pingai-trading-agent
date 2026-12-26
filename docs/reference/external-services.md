@@ -12,7 +12,8 @@
 | --- | --- |
 | [Mobbin](https://mobbin.com/) | 查找桌面 Web 的截图和连续操作。Origin、Fey 用于行情和自选，Oyster 用于统一动态，Coinbase 用于确认流程 |
 | Jira、Plane、Attio、Height | Jira 提供拖拽看板的思路，另三项用于比较列、卡片和详情布局。四列及先模拟再申请实盘的规则由 PingAI 定义 |
-| [Vercel](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 结合[官方菜单截图](https://community.vercel.com/t/how-to-log-out/1069)设计左下角账户快捷菜单。未采用 Vercel 托管 |
+| [Vercel](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 结合[官方菜单截图](https://community.vercel.com/t/how-to-log-out/1069)及用户提供的三张截图，设计左下角账户快捷菜单和整页设置。未采用 Vercel 托管 |
+| Railway Projects | 用户提供的项目列表截图。借鉴标题栏右侧的搜索框和新建按钮，沿用本项目浅色主题。与部署选型分开 |
 | Codex、Claude Desktop、ChatGPT、OpenAI Platform、Zendesk、Midday、Notion AI | 工作区内的会话历史、基于上下文提问、保存结果。助手由右侧停靠改为左侧浮窗 |
 | [Affect UI](https://www.affectui.com/) | Agent Trail、Approval Gates、Activity Log 的步骤、确认与回执。只看过预览，未引入组件 |
 | NotebookLM、Obsidian | 资料与观点分开，明确选区和来源，笔记双向关联，参考[三栏工作区](../design/ui-references.md) |

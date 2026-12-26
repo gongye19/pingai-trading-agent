@@ -48,6 +48,7 @@ const path = (c: Card) =>
       ? "strategy/" + c.value.id
       : "deployment/" + (c.value.previewId ?? c.value.paperId);
 type BoardProps = {
+  query: string;
   publish: (t: import("../lib/studio").Trial) => void;
   data: Studio;
   go: (path: string) => void;
@@ -133,7 +134,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   );
 }
 
-export function StrategyBoard({ data, go, commit, publish }: BoardProps) {
+export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) {
   const tr = useText();
   const [dragging, drag] = useState("");
   const [over, hover] = useState<Lane>();
@@ -160,11 +161,20 @@ export function StrategyBoard({ data, go, commit, publish }: BoardProps) {
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
-  const cards = boardCards(data).filter(
-    (c) =>
-      filter === "All" ||
-      (c.kind !== "experiment" && !c.value.archived && c.value.active === (filter === "Running")),
-  );
+  const cards = boardCards(data)
+    .filter((c) => {
+      const symbol = c.kind === "experiment" ? c.value.rule?.symbol : c.value.symbol;
+      const idea = c.kind === "experiment" ? c.value.idea : "";
+      return [title(c), tr(title(c)), symbol, idea, tr(idea), names[laneOf(c)]]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase());
+    })
+    .filter(
+      (c) =>
+        filter === "All" ||
+        (c.kind !== "experiment" && !c.value.archived && c.value.active === (filter === "Running")),
+    );
   const blocked = {
     paperFirst: tr(
       "Start in paper trading before requesting a testnet preview.",
@@ -362,7 +372,9 @@ export function StrategyBoard({ data, go, commit, publish }: BoardProps) {
               ))}
               {!list.length && (
                 <p className="blank-lane">
-                  {filter === "All" ? empty[lane] : tr("No matches", "没有符合条件的卡片")}
+                  {filter === "All" && !query.trim()
+                    ? empty[lane]
+                    : tr("No matches", "没有符合条件的卡片")}
                 </p>
               )}
             </section>
@@ -439,7 +451,7 @@ export function LiveDetail({
   data,
   go,
   commit,
-}: Omit<BoardProps, "publish"> & { deployment: Deployment }) {
+}: Omit<BoardProps, "publish" | "query"> & { deployment: Deployment }) {
   const tr = useText();
   return (
     <section className="card padded stack live-detail">

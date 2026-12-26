@@ -42,9 +42,21 @@ export function Operator({
   const [host, mount] = useState<Element | null>(null);
   const [open, show] = useState(false);
   const [pos, move] = useState<{ left: number; top: number }>();
+  const [launcher, place] = useState<{ left: number; top: number }>();
+  const grab = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const dragged = useRef(false);
   const drag = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    const reset = () => move(undefined);
+    const reset = () => {
+      move(undefined);
+      place(
+        (last) =>
+          last && {
+            left: Math.min(last.left, innerWidth - 62),
+            top: Math.min(last.top, innerHeight - 62),
+          },
+      );
+    };
     window.addEventListener("resize", reset);
     return () => window.removeEventListener("resize", reset);
   }, []);
@@ -142,6 +154,13 @@ export function Operator({
   }
   if (!host) return null;
   const modal = host !== document.body;
+  const anchor = open
+    ? (pos ??
+      (launcher && {
+        left: Math.max(12, Math.min(launcher.left, innerWidth - 396)),
+        top: Math.max(12, Math.min(launcher.top, innerHeight - 610)),
+      }))
+    : launcher;
   const symbol = selected[0] === "stocks" ? "NVDA" : "BTC";
   const suggestions = [FlaskConical, ChartLine, Activity, FlaskConical, Settings2];
   const examples = [
@@ -154,7 +173,7 @@ export function Operator({
   return createPortal(
     <div
       className={"operator" + (modal ? " in-dialog" : "") + (open ? " floating" : "")}
-      style={open && pos && !modal ? { ...pos, bottom: "auto" } : undefined}
+      style={anchor && (!modal || !open) ? { ...anchor, bottom: "auto" } : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
           e.preventDefault();
@@ -344,7 +363,36 @@ export function Operator({
           className={"ai-launcher" + (busy ? " running-task" : "")}
           title={tr("Open PingAI", "打开 PingAI")}
           aria-label={tr("Workspace assistant", "全局助手")}
-          onClick={() => {
+          onPointerDown={(e) => {
+            if (e.button !== 0 || !e.isPrimary) return;
+            const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+            grab.current = { x: e.clientX, y: e.clientY, left: rect.left, top: rect.top };
+            dragged.current = false;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            const start = grab.current;
+            if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            const dx = e.clientX - start.x,
+              dy = e.clientY - start.y;
+            if (!dragged.current && Math.hypot(dx, dy) < 5) return;
+            dragged.current = true;
+            place({
+              left: Math.max(
+                12,
+                Math.min(innerWidth - e.currentTarget.offsetWidth - 12, start.left + dx),
+              ),
+              top: Math.max(
+                12,
+                Math.min(innerHeight - e.currentTarget.offsetHeight - 12, start.top + dy),
+              ),
+            });
+          }}
+          onLostPointerCapture={() => {
+            grab.current = null;
+          }}
+          onClick={(e) => {
+            if (e.detail && dragged.current) return;
             move(undefined);
             show(true);
           }}

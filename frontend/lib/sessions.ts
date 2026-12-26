@@ -41,7 +41,10 @@ export function sessionFacts(scope: Scope, data: Data): Pick<Data, "strategies" 
 }
 
 // Keep the original last-message order inside each group, including older local sessions.
-export function sessionGroups(sessions: Session[], query: string) {
+export type ChatSummary = Pick<Session, "id" | "title" | "pinned"> & {
+  turns: Pick<Turn, "question" | "answer">[];
+};
+export function sessionGroups<T extends ChatSummary>(sessions: T[], query: string) {
   const term = query.trim().toLowerCase();
   const match = (value: string) => value.toLowerCase().includes(term);
   const visible = sessions.filter(

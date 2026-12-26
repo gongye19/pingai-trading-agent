@@ -56,3 +56,31 @@ test("bookmarks never accept executable URLs or embedded credentials", () => {
     assert.equal(webLink(invalid), undefined);
   assert.equal(webLink("https://example.org/report"), "https://example.org/report");
 });
+
+test("notebook sessions preserve per-turn excerpts and remove deleted sources from every chat", async () => {
+  const { askNotebook, forgetSource } = await import("../lib/notebook.ts");
+  const a = { id: "a", text: "old text" },
+    b = { id: "b", text: "second" };
+  const first = askNotebook({ items: [] }, [a], "one", "1");
+  const second = askNotebook({ ...first, active: undefined }, [b], "two", "2");
+  const updated = askNotebook(
+    { ...second, active: "1" },
+    [{ ...a, text: "changed" }, b],
+    "follow up",
+    "3",
+  );
+  const [one, two] = updated.items;
+  assert.equal(one.title, "one");
+  assert.deepEqual(one.sourceIds, ["a", "b"]);
+  assert.equal(one.turns[0].quotes[0].text, "old text");
+  assert.equal(one.turns[1].quotes[0].text, "changed");
+  assert.deepEqual(two.sourceIds, ["b"]);
+  assert.equal(two.turns.length, 1);
+  const cleaned = forgetSource(updated, "b");
+  assert.deepEqual(
+    cleaned.items.map((c) => c.sourceIds),
+    [["a"], []],
+  );
+  assert.equal(cleaned.items[1].turns[0].quotes.length, 0);
+  assert.equal(askNotebook(cleaned, [], "nothing", "4"), cleaned);
+});

@@ -136,10 +136,6 @@ export function Assistant({
             </button>
           )}
           <b title={session?.title}>{session?.title ?? (!expanded ? tr("AI Workspace") : "")}</b>
-          <span className="mode">
-            <i />
-            {tr("Demo mode")}
-          </span>
         </div>
         {mode === "notes" && (
           <Sheet center title={tr("Choose a note", "选择笔记")} close={close}>

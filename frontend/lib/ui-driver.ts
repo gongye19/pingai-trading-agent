@@ -87,6 +87,12 @@ export async function drive(
   const review = tr("Ready for your review. Nothing was submitted.", "请在页面核对并确认，尚未提交。");
   if (document.querySelector("dialog[open]"))
     throw Error(tr("Finish or close the open form first.", "请先完成或关闭当前表单。"));
+  if (command.kind !== "profile" && document.querySelector(".settings-page")) {
+    if (document.querySelector(".setting-card footer button:enabled"))
+      throw Error(tr("Save your changes or leave settings first.", "请先保存更改或退出设置。"));
+    await act(".settings-back", tr("Leaving settings", "返回工作区"));
+    await find("main:not([hidden])");
+  }
   switch (command.kind) {
     case "navigate":
       await page(command.page);
@@ -112,20 +118,26 @@ export async function drive(
     case "experiments":
     case "signals": {
       await page(command.kind);
-      await act(".idea-box textarea", tr("Entering your idea", "填写想法"), command.body);
+      const signal = command.kind === "signals";
       await act(
-        ".idea-box form .primary",
-        command.kind === "signals"
-          ? tr("Signal preview", "信号预览")
-          : tr("Experiment preview", "实验预览"),
+        '[data-create="' + command.kind + '"]',
+        signal ? tr("New signal", "新建信号") : tr("New experiment", "新建实验"),
+      );
+      const selector = 'textarea[data-idea="' + command.kind + '"]';
+      await act(selector, tr("Entering your idea", "填写想法"), command.body);
+      await act(
+        signal ? "dialog[open] form .primary" : "[data-clarify]",
+        signal ? tr("Signal preview", "信号预览") : tr("Experiment preview", "实验预览"),
         undefined,
-        () => document.querySelector<HTMLTextAreaElement>(".idea-box textarea")?.value === command.body,
+        () => document.querySelector<HTMLTextAreaElement>(selector)?.value === command.body,
       );
       await find(command.kind === "experiments" ? ".experiment-page" : "dialog[open]");
       return review;
     }
     case "note": {
       await page("notebook");
+      if (document.querySelector(".book-switch") && !document.querySelector("[data-new-note]"))
+        await act(".book-switch button:first-child", tr("Opening sources", "打开来源"));
       await act("[data-new-note]", tr("Creating note", "新建笔记"));
       await act('dialog textarea[name="body"]', tr("Writing note", "填写笔记"), command.body);
       await act(

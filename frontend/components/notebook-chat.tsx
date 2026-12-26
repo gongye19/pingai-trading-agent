@@ -1,45 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, SquarePen } from "lucide-react";
 import type { Note } from "../lib/demo";
-import { heading } from "../lib/notebook";
+import { heading, type BookChat } from "../lib/notebook";
 import { Mark } from "./art";
 import { useText } from "./language";
 
 export function NotebookChat({
   sources,
+  notes,
+  chat,
+  send,
+  showSources,
   open,
   write,
   add,
 }: {
   sources: Note[];
+  notes: Note[];
+  chat?: BookChat;
+  send: (question: string) => void;
+  showSources: () => void;
   open: (n: Note) => void;
   write: (text: string) => void;
   add: () => void;
 }) {
   const tr = useText();
-  const [question, set] = useState(""),
-    [messages, send] = useState<{ question: string; quotes: { note: Note; text: string }[] }[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const key = chat?.id ?? "new";
+  const question = drafts[key] ?? "";
+  const set = (value: string) => setDrafts((prev) => ({ ...prev, [key]: value }));
+  const messages = chat?.turns ?? [];
   const bottom = useRef<HTMLDivElement>(null);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [messages]);
+  }, [key, messages.length]);
   function submit() {
     if (!question.trim() || !sources.length) return;
-    const quotes = sources
-      .map((note) => ({
-        note,
-        text:
-          (note.excerpt || note.text).trim().slice(0, 340) +
-          ((note.excerpt || note.text).trim().length > 340 ? "…" : ""),
-      }))
-      .filter((x) => x.text);
-    send([...messages, { question: question.trim(), quotes }]);
+    send(question);
     set("");
   }
   return (
     <section className="book-talk">
       <div className="line">
-        <h2>{tr("Chat", "对话")}</h2>
+        <h2 title={chat?.title}>{chat?.title ?? tr("Chat", "对话")}</h2>
         <small>{tr("Local preview", "本地预览")}</small>
       </div>
       <div className="book-scroll">
@@ -63,7 +66,9 @@ export function NotebookChat({
                 </button>
               ))
             ) : (
-              <button onClick={add}>{tr("Add source", "添加资料")}</button>
+              <button onClick={notes.length ? showSources : add}>
+                {notes.length ? tr("Choose sources", "选择来源") : tr("Add source", "添加资料")}
+              </button>
             )}
           </div>
         )}
@@ -74,15 +79,20 @@ export function NotebookChat({
               <Mark size={19} />
               {tr("Selected excerpts", "所选资料摘录")}
             </strong>
-            {m.quotes.map(({ note, text }, j) => (
-              <div key={note.id}>
-                <p>{text}</p>
-                <button className="subtle" onClick={() => open(note)}>
-                  <BookOpen size={14} />
-                  {j + 1} · {heading(note)}
-                </button>
-              </div>
-            ))}
+            {m.quotes.map(({ sourceId, text }, j) => {
+              const note = notes.find((n) => n.id === sourceId);
+              return (
+                note && (
+                  <div key={note.id}>
+                    <p>{text}</p>
+                    <button className="subtle" onClick={() => open(note)}>
+                      <BookOpen size={14} />
+                      {j + 1} · {heading(note)}
+                    </button>
+                  </div>
+                )
+              );
+            })}
             {!m.quotes.length && (
               <p>
                 {tr(
@@ -126,7 +136,10 @@ export function NotebookChat({
           }}
         />
         <div className="line">
-          <small>{tr(sources.length + " selected", "已选 " + sources.length + " 个来源")}</small>
+          <button type="button" className="chosen-sources" onClick={showSources}>
+            <BookOpen size={14} />
+            {tr(sources.length + " selected", "已选 " + sources.length + " 个来源")}
+          </button>
           <button disabled={!sources.length || !question.trim()} aria-label={tr("Send", "发送")}>
             <ArrowUp size={18} />
           </button>

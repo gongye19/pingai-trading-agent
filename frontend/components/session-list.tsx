@@ -1,22 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import { Ellipsis, LoaderCircle, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
-import { sessionGroups, type Session } from "../lib/sessions";
+import { sessionGroups, type ChatSummary } from "../lib/sessions";
 import { useText } from "./language";
 import { Sheet } from "./panels";
 
-type Props = {
-  sessions: Session[];
+type Props<T extends ChatSummary> = {
+  notebook?: boolean;
+  sessions: T[];
   active?: string;
-  running: Set<string>;
+  running?: Set<string>;
   choose: (id?: string) => void;
-  edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
+  edit: (target: T, patch?: { title: string } | { pinned: boolean }) => void;
 };
-export function SessionList({ sessions, active, running, choose, edit }: Props) {
+export function SessionList<T extends ChatSummary>({
+  sessions,
+  active,
+  running,
+  choose,
+  edit,
+  notebook,
+}: Props<T>) {
   const tr = useText();
   const [query, search] = useState(""),
     [searching, toggleSearch] = useState(false);
   const [menu, showMenu] = useState<{ id: string; above: boolean }>();
-  const [editing, setEditing] = useState<{ target: Session; action: "rename" | "delete" }>();
+  const [editing, setEditing] = useState<{ target: T; action: "rename" | "delete" }>();
   const { pinned, recent } = sessionGroups(sessions, query);
   const current = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -44,7 +52,7 @@ export function SessionList({ sessions, active, running, choose, edit }: Props) 
     toggleSearch(false);
     showMenu(undefined);
   }
-  function group(label: string, items: Session[]) {
+  function group(label: string, items: T[]) {
     if (!items.length) return null;
     return (
       <section className="session-group">
@@ -69,7 +77,7 @@ export function SessionList({ sessions, active, running, choose, edit }: Props) 
                 }}
               >
                 <span>{s.title}</span>
-                {running.has(s.id) && (
+                {running?.has(s.id) && (
                   <LoaderCircle
                     size={15}
                     role="img"
@@ -136,7 +144,7 @@ export function SessionList({ sessions, active, running, choose, edit }: Props) 
   return (
     <aside className="session-list" id="chat-sessions" aria-label={tr("Sessions", "会话")}>
       <div className="line session-heading">
-        <h2>{tr("AI Workspace")}</h2>
+        <h2>{tr("Sessions", "会话")}</h2>
         <button
           type="button"
           className="icon-btn"
@@ -214,10 +222,15 @@ export function SessionList({ sessions, active, running, choose, edit }: Props) 
               />
             ) : (
               <p>
-                {tr(
-                  "Delete this chat and its messages? Linked signals and experiments will remain.",
-                  "删除这条会话及其消息？关联的信号和实验会保留。",
-                )}
+                {notebook
+                  ? tr(
+                      "Delete this conversation? Notes and sources will stay in your notebook.",
+                      "删除这条会话？笔记和来源会保留。",
+                    )
+                  : tr(
+                      "Delete this chat and its messages? Linked signals and experiments will remain.",
+                      "删除这条会话及其消息？关联的信号和实验会保留。",
+                    )}
                 <br />
                 <b>{editing.target.title}</b>
               </p>

@@ -29,7 +29,15 @@ import {
 } from "lucide-react";
 import { type Note, now, id, mentionedAssets } from "../lib/demo";
 import { type Studio, trialTitle } from "../lib/studio";
-import { attachment, heading, references, webLink } from "../lib/notebook";
+import { SessionList } from "./session-list";
+import {
+  askNotebook,
+  type NotebookChats,
+  attachment,
+  heading,
+  references,
+  webLink,
+} from "../lib/notebook";
 import { useText } from "./language";
 import { Sheet } from "./panels";
 import { ImportSource } from "./import-source";
@@ -38,6 +46,7 @@ import { Mark } from "./art";
 
 type Props = {
   data: Studio;
+  changeChats: (chats: NotebookChats) => void;
   selected?: string;
   go: (path: string) => void;
   newNote: () => void;
@@ -46,7 +55,7 @@ type Props = {
   save: (note: Note, label?: string) => void;
   handoff: (action: "signal" | "experiment" | "chat", text: string, note: Note) => void;
 };
-export function Notebook({ data, selected, go, newNote, remove, save, handoff }: Props) {
+export function Notebook({ data, changeChats, selected, go, newNote, remove, save, handoff }: Props) {
   const tr = useText();
   const [q, search] = useState(""),
     [panel, show] = useState<"add" | "link" | "memory">();
@@ -55,7 +64,21 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
   const [selection, select] = useState("");
   const [preview, view] = useState("");
   const n = data.notes.find((x) => x.id === selected)!;
-  const [excluded, exclude] = useState<string[]>([]);
+  const [history, showHistory] = useState(false);
+  const chats = data.notebookChats ?? { items: [] };
+  const current = chats.items.find((item) => item.id === chats.active);
+  const [omitted, omit] = useState<string[]>([]);
+  const excluded = current
+    ? data.notes.filter((note) => !current.sourceIds.includes(note.id)).map((note) => note.id)
+    : omitted;
+  function exclude(ids: string[]) {
+    if (!current) return omit(ids);
+    const sourceIds = data.notes.filter((note) => !ids.includes(note.id)).map((note) => note.id);
+    changeChats({
+      ...chats,
+      items: chats.items.map((item) => (item === current ? { ...item, sourceIds } : item)),
+    });
+  }
   const chosen = data.notes.filter((x) => !excluded.includes(x.id));
   function create(text = "") {
     const item = { id: id(), text, date: now() };
@@ -208,63 +231,114 @@ export function Notebook({ data, selected, go, newNote, remove, save, handoff }:
         }
       }}
     >
-      <div className="library">
-        <div className="book-heading">
-          <h2>{tr("Sources", "来源")}</h2>
-          <label className="entity">
-            {tr("All", "全选")}
-            <input
-              type="checkbox"
-              checked={!!chosen.length && chosen.length === data.notes.length}
-              onChange={(e) => exclude(e.target.checked ? [] : data.notes.map((x) => x.id))}
-            />
-          </label>
-        </div>
-        <div className="book-buttons">
-          <button className="add-source" onClick={() => add()}>
-            <Plus />
-            {tr("Source", "来源")}
+      <div className="book-rail">
+        <div className="book-switch" role="group" aria-label={tr("Notebook views", "笔记本视图")}>
+          <button aria-pressed={!history} onClick={() => showHistory(false)}>
+            <BookOpen size={15} />
+            {tr("Sources", "来源")}
           </button>
-          <button className="add-source" data-new-note onClick={newNote}>
-            <SquarePen />
-            {tr("Note", "笔记")}
+          <button aria-pressed={history} onClick={() => showHistory(true)}>
+            <MessageSquare size={15} />
+            {tr("Sessions", "会话")}
           </button>
         </div>
-        <label className="chat-search">
-          <Search size={16} />
-          <input
-            value={q}
-            onChange={(e) => search(e.target.value)}
-            aria-label={tr("Search notebook", "搜索笔记和资料")}
-            placeholder={tr("Search notebook", "搜索笔记和资料")}
+        {history ? (
+          <SessionList
+            notebook
+            sessions={chats.items.map((item) => ({
+              ...item,
+              turns: item.turns.map((t) => ({
+                question: t.question,
+                answer: t.quotes.map((q) => q.text).join(" "),
+              })),
+            }))}
+            active={current?.id}
+            choose={(active) => {
+              changeChats({ ...chats, active });
+              if (!active) showHistory(false);
+            }}
+            edit={(target, patch) =>
+              changeChats({
+                active: !patch && current?.id === target.id ? undefined : chats.active,
+                items: patch
+                  ? chats.items.map((c) => (c.id === target.id ? { ...c, ...patch } : c))
+                  : chats.items.filter((c) => c.id !== target.id),
+              })
+            }
           />
-        </label>
-        <div className="group-name">
-          {tr("Notes", "观点笔记")}
-          <small>{notes.length}</small>
-        </div>
-        {list(notes)}
-        {!notes.length && (
-          <button className="subtle" onClick={newNote}>
-            <Plus />
-            {tr("New note")}
-          </button>
-        )}
-        <div className="group-name">
-          {tr("Sources", "参考资料")}
-          <small>{sources.length}</small>
-        </div>
-        {list(sources)}
-        {!sources.length && (
-          <button className="file-hint" onClick={() => add()}>
-            <Upload size={18} />
-            {q
-              ? tr("No matching sources", "没有匹配的资料")
-              : tr("Drop a file, save a link or paste text", "拖入文件、保存链接或粘贴文本")}
-          </button>
+        ) : (
+          <div className="library">
+            <div className="book-heading">
+              <h2>{tr("Library", "资料库")}</h2>
+              <label className="entity">
+                {tr("All", "全选")}
+                <input
+                  type="checkbox"
+                  checked={!!chosen.length && chosen.length === data.notes.length}
+                  onChange={(e) => exclude(e.target.checked ? [] : data.notes.map((x) => x.id))}
+                />
+              </label>
+            </div>
+            <div className="book-buttons">
+              <button className="add-source" onClick={() => add()}>
+                <Plus />
+                {tr("Source", "来源")}
+              </button>
+              <button className="add-source" data-new-note onClick={newNote}>
+                <SquarePen />
+                {tr("Note", "笔记")}
+              </button>
+            </div>
+            <label className="chat-search">
+              <Search size={16} />
+              <input
+                value={q}
+                onChange={(e) => search(e.target.value)}
+                aria-label={tr("Search notebook", "搜索笔记和资料")}
+                placeholder={tr("Search notebook", "搜索笔记和资料")}
+              />
+            </label>
+            <div className="group-name">
+              {tr("Notes", "观点笔记")}
+              <small>{notes.length}</small>
+            </div>
+            {list(notes)}
+            {!notes.length && (
+              <button className="subtle" onClick={newNote}>
+                <Plus />
+                {tr("New note")}
+              </button>
+            )}
+            <div className="group-name">
+              {tr("Sources", "参考资料")}
+              <small>{sources.length}</small>
+            </div>
+            {list(sources)}
+            {!sources.length && (
+              <button className="file-hint" onClick={() => add()}>
+                <Upload size={18} />
+                {q
+                  ? tr("No matching sources", "没有匹配的资料")
+                  : tr("Drop a file, save a link or paste text", "拖入文件、保存链接或粘贴文本")}
+              </button>
+            )}
+          </div>
         )}
       </div>
-      <NotebookChat sources={chosen} open={open} add={() => add()} write={create} />
+      <NotebookChat
+        sources={chosen}
+        notes={data.notes}
+        chat={current}
+        showSources={() => showHistory(false)}
+        send={(question) => {
+          changeChats(askNotebook(chats, chosen, question, id()));
+          omit([]);
+          showHistory(true);
+        }}
+        open={open}
+        add={() => add()}
+        write={create}
+      />
       {n ? (
         <aside className="book-writing">
           <div className="note-page" key={n.id}>

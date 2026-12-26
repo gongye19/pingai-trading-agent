@@ -23,6 +23,8 @@ export function connectionSettings(input?: Connections): Connections {
 }
 
 export type Preferences = {
+  displayName?: string;
+  avatar?: string;
   connections?: Connections;
   interest: Market | "both";
   language: "en" | "zh-CN";
@@ -34,6 +36,14 @@ export const defaults: Preferences = { interest: "stocks", language: "en" };
 export function preferences(value: unknown): Preferences {
   const p = value as Partial<Preferences> | null;
   return {
+    ...(typeof p?.displayName === "string" && p.displayName.trim()
+      ? { displayName: p.displayName.trim().slice(0, 32) }
+      : {}),
+    ...(typeof p?.avatar === "string" &&
+    p.avatar.length < 100000 &&
+    /^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(p.avatar)
+      ? { avatar: p.avatar }
+      : {}),
     ...(p?.connections ? { connections: connectionSettings(p.connections) } : {}),
     interest: p?.interest === "both" || p?.interest === "crypto" ? p.interest : "stocks",
     language: p?.language === "zh-CN" ? "zh-CN" : "en",
@@ -83,4 +93,11 @@ export function combine(stocks: Studio, crypto: Studio): Studio {
     deployments: [...stocks.deployments, ...crypto.deployments],
     read: stocks.read && crypto.read,
   };
+}
+
+export const settingsTabs = ["profile", "connections", "workspace"] as const;
+export type SettingsTab = (typeof settingsTabs)[number];
+export function settingsTab(route: string): SettingsTab | undefined {
+  if (route === "settings") return "profile";
+  return settingsTabs.find((tab) => route === "settings/" + tab);
 }

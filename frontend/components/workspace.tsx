@@ -35,7 +35,8 @@ import {
   type Note,
   type Rule,
 } from "../lib/demo";
-import { Coin, Mark } from "./art";
+import { ListTools } from "./studio-ui";
+import { Coin } from "./art";
 import { stockExample } from "../lib/stocks";
 import {
   combine,
@@ -43,12 +44,14 @@ import {
   followed,
   preferences,
   preferenceKey,
+  settingsTab,
+  type SettingsTab,
   workspaceKey,
   type Preferences,
 } from "../lib/preferences";
 import { Language, useText } from "./language";
 import { Notebook } from "./notebook";
-import { approvedContext, attachment, removeNote } from "../lib/notebook";
+import { approvedContext, attachment, forgetSource, removeNote } from "../lib/notebook";
 import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
@@ -106,8 +109,11 @@ export function Workspace({ api }: { api: Api }) {
     setPrefs(next);
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(next));
+      storageFail(false);
+      return true;
     } catch {
       storageFail(true);
+      return false;
     }
   }
   return (
@@ -125,11 +131,26 @@ function WorkspaceView({
 }: {
   api: Api;
   prefs: Preferences;
-  update: (next: Preferences) => void;
+  update: (next: Preferences) => boolean;
   preferenceError: boolean;
 }) {
   const tr = useText();
+  const [query, search] = useState("");
   const [route, setRoute] = useState("overview");
+  const [settings, setSettings] = useState<SettingsTab>();
+  function account(tab: SettingsTab) {
+    menu(false);
+    open("");
+    const hash = "#settings/" + tab;
+    if (settings) history.replaceState(history.state, "", hash);
+    else history.pushState({ ...history.state, settingsFrom: route }, "", hash);
+    setSettings(tab);
+    window.scrollTo(0, 0);
+  }
+  function back() {
+    if (history.state?.settingsFrom) history.back();
+    else go(route);
+  }
   const selected = followed(prefs.interest);
   const [seeds] = useState(() => ({
     stocks: prepare(stockExample, "stocks"),
@@ -175,7 +196,13 @@ function WorkspaceView({
     } catch {
       storageFail(true);
     }
-    const sync = () => setRoute(parseRoute(location.hash).route);
+    const sync = () => {
+      const path = parseRoute(location.hash).route;
+      const tab = settingsTab(path);
+      setSettings(tab);
+      if (!tab) setRoute(path);
+      else if (typeof history.state?.settingsFrom === "string") setRoute(history.state.settingsFrom);
+    };
     sync();
     window.addEventListener("hashchange", sync);
     load(true);
@@ -186,9 +213,23 @@ function WorkspaceView({
     const keys = (e: KeyboardEvent) => {
       if (e.key === "Escape") menu(false);
       if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !document.querySelector("dialog[open],.settings-page") &&
+        !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable]")
+      ) {
+        const input = document.querySelector<HTMLInputElement>(".lab-search input");
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
+      }
+      if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "k" &&
-        !document.querySelector("dialog[open]")
+        !document.querySelector("dialog[open], .settings-page")
       ) {
         e.preventDefault();
         open("search");
@@ -207,7 +248,7 @@ function WorkspaceView({
     open("");
     menu(false);
     window.scrollTo(0, 0);
-  }, [route]);
+  }, [route, settings]);
   useEffect(() => {
     if (loaded && !storageError)
       try {
@@ -221,6 +262,7 @@ function WorkspaceView({
     const t = setTimeout(() => notify(""), 3200);
     return () => clearTimeout(t);
   }, [notice]);
+  useEffect(() => search(""), [route]);
   const running = data.trials.filter((t) => t.state === "Running");
   const due = Math.min(...running.map((t) => (t.started ?? 0) + duration));
   useEffect(() => {
@@ -380,7 +422,8 @@ function WorkspaceView({
         .join(" · ") || tr("Profile", "个人资料"),
       tr("Settings", "设置"),
     );
-    update(next);
+    const persisted = update(next);
+    if (settings && persisted) notify(tr("Changes saved", "已保存更改"));
     close();
   }
   function choose(activeSession?: string) {
@@ -640,14 +683,13 @@ function WorkspaceView({
   const assetData = assets[asset];
   return (
     <div
-      className={"shell " + (view === "ai" ? "ai-view" : collapsed ? "collapsed" : "")}
+      className={"shell " + (settings ? "settings-view" : collapsed ? "collapsed" : "")}
       data-loading={!loaded}
     >
       <SideNav
-        account={(tab) => {
-          menu(false);
-          open(tab);
-        }}
+        account={account}
+        settings={settings}
+        back={back}
         route={route}
         go={go}
         prefs={prefs}
@@ -657,7 +699,17 @@ function WorkspaceView({
         mobile={mobile}
         hide={() => menu(false)}
       />
-      <main inert={mobile} data-view={view}>
+      {settings && (
+        <Account
+          tab={settings}
+          api={api}
+          reset={() => open("reset")}
+          value={prefs}
+          save={savePreferences}
+          storageError={preferenceError}
+        />
+      )}
+      <main hidden={!!settings} inert={mobile || !!settings} data-view={view}>
         <header className="topbar">
           <div className="title-group">
             <button
@@ -702,9 +754,18 @@ function WorkspaceView({
           </div>
 
           <div className="top-actions">
-            <span className="mode" data-state={api}>
-              <i /> {tr("Demo mode")}
-            </span>
+            {view === "signals" || view === "experiments" || view === "strategies" ? (
+              <ListTools
+                view={view}
+                query={query}
+                search={search}
+                create={() => (view === "signals" ? startJob(jobFrom("")) : explore())}
+              />
+            ) : (
+              <span className="mode" data-state={api}>
+                <i /> {tr("Demo mode")}
+              </span>
+            )}
           </div>
         </header>
         <div className="content">
@@ -797,13 +858,14 @@ function WorkspaceView({
           )}
           {view === "strategies" && (
             <StrategyBoard
+              query={query}
               publish={(trial) => preparePaper({ trial })}
               data={data}
               go={go}
               commit={save}
             />
           )}
-          {view === "experiments" && <Experiments data={data} market={market} open={experiment} />}
+          {view === "experiments" && <Experiments data={data} query={query} open={experiment} />}
           {view === "experiment" && loaded && selectedTrial?.state === "Running" && (
             <section className="card padded stack">
               <h2>{trialTitle(selectedTrial)}</h2>
@@ -812,9 +874,11 @@ function WorkspaceView({
                 <button className="secondary" onClick={() => stopRun(selectedTrial)}>
                   {tr("Cancel run")}
                 </button>
-                <button className="primary" onClick={() => choose(selectedTrial.sessionId)}>
-                  {tr("Continue in AI Workspace", "返回 AI 工作区")}
-                </button>
+                {selectedTrial.sessionId && sessions.some((s) => s.id === selectedTrial.sessionId) && (
+                  <button className="primary" onClick={() => choose(selectedTrial.sessionId)}>
+                    {tr("Source chat", "来源对话")}
+                  </button>
+                )}
               </div>
             </section>
           )}
@@ -946,20 +1010,6 @@ function WorkspaceView({
                       {source ? tr("Paper preview") : current.today ? tr("Today") : tr("30 days")}
                     </div>
                   </div>
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      ask(
-                        tr(
-                          "Why did " + current.name + " behave this way?",
-                          "为什么 " + current.name + " 会有这样的表现？",
-                        ),
-                        { entry: "strategy", strategy: current.id },
-                      )
-                    }
-                  >
-                    <Mark size={18} /> {tr("Ask PingAI")}
-                  </button>
                 </section>
                 <section className="card padded">
                   {source ? (
@@ -1060,6 +1110,8 @@ function WorkspaceView({
           )}
           {view === "signals" && (
             <Signals
+              query={query}
+              clearSearch={() => search("")}
               go={bookNavigate}
               key={chosenJob + "-" + data.jobs.find((j) => j.id === chosenJob)?.version}
               focus={chosenJob}
@@ -1094,13 +1146,14 @@ function WorkspaceView({
               local={localAccount(data.strategies, orders)}
               go={go}
               configured={!!prefs.connections?.address}
-              settings={() => open("settings")}
+              settings={() => account("connections")}
             />
           )}
           {view === "activity" && <Activity data={data} select={details} />}
           {view === "notebook" && (
             <Notebook
               data={data}
+              changeChats={(notebookChats) => write((prev) => ({ ...prev, notebookChats }))}
               selected={ref}
               newNote={() => {
                 if (fromOperator.current) open("note");
@@ -1156,6 +1209,7 @@ function WorkspaceView({
           stock={market === "stocks"}
           close={close}
           save={(j) => {
+            search("");
             focusJob(j.id);
             save(
               { jobs: [j, ...data.jobs.filter((x) => x.id !== j.id)] },
@@ -1335,7 +1389,10 @@ function WorkspaceView({
                     return;
                   }
                 save(
-                  { notes: removeNote(data.notes, note.id) },
+                  {
+                    notes: removeNote(data.notes, note.id),
+                    notebookChats: forgetSource(data.notebookChats, note.id),
+                  },
                   "note",
                   "Note deleted",
                   "Removed a local notebook entry.",
@@ -1347,16 +1404,6 @@ function WorkspaceView({
             </button>
           </div>
         </Sheet>
-      )}
-      {(modal === "profile" || modal === "settings") && (
-        <Account
-          initialTab={modal}
-          value={prefs}
-          api={api}
-          reset={() => open("reset")}
-          close={close}
-          save={savePreferences}
-        />
       )}
       {modal === "reset" && (
         <Sheet title={tr("Reset demo data?")} close={close} center>

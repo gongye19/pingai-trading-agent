@@ -34,15 +34,21 @@ Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换�
 | [Vercel 账户](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 参考左上角紧凑的头像和名称组合，按用户要求放到侧栏左下角 |
 | [Fey 行情](https://mobbin.com/explore/screens/dc5328bd-98d9-46b1-9b18-7ee5805fb878) | 左侧给曲线和持仓类信息更多宽度，右侧保留可快速浏览的资讯 |
 | [Oyster 通知](https://mobbin.com/explore/screens/4139caa6-a5f2-4cff-a6c4-72253aa16a85) | 在同一列表突出未读，时间右对齐，详情按需展开 |
-| [ChatGPT 会话导航](https://mobbin.com/explore/flows/c791f834-55e9-4653-ae62-47a752b9b8db) 与 [OpenAI Platform 历史](https://mobbin.com/explore/screens/a25d8e16-1861-48c6-bf09-618378fc42f0) | 参考会话恢复路径。历史只在 AI 工作区展示，当前对话可直接打开历史搜索 |
+| [ChatGPT 会话导航](https://mobbin.com/explore/flows/c791f834-55e9-4653-ae62-47a752b9b8db) 与 [OpenAI Platform 历史](https://mobbin.com/explore/screens/a25d8e16-1861-48c6-bf09-618378fc42f0) | 参考会话恢复路径。工作区和笔记本的历史分开显示，各自支持搜索 |
+
+## 列表搜索与悬浮助手
+
+参考用户的 Railway Projects 截图。Signals、实验库和看板沿用浅色主题，标题栏右侧共用 `ListTools`，搜索旁是新建按钮。按 `/` 聚焦，Esc 清空，⌘K 或 Ctrl+K 保留全局查找。搜索与状态过滤同时生效，清空后恢复当前筛选。无结果时保留新建入口。实验和信号分别复用现有向导，策略从实验发布。
+
+全局助手收起时可拖动按钮。轻点展开，拖动时不触发点击，切换页面保留位置，刷新后复位。展开后标题栏仍可拖动，缩小窗口后按钮保持可见。Notebook 和 AI Workspace 共用 `SessionList`，对话记录与引用范围分开。验收时切换会话后核对勾选来源，刷新再核对，检查删除来源后不再显示相应摘录。
 
 ## 账户、笔记与会话
 
 | 参考与证据 | 当前交互 |
 | --- | --- |
-| [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 身份与齿轮在顶端，菜单行文字靠左、操作靠右，底部显示连接状态。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
-| [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 按用户补充的两张截图，左侧勾选资料，中间保留对话，写作时右侧展开文档。居中弹窗提供上传、链接和粘贴入口，保留反向链接 |
-| [Codex 的会话组织](https://openai.com/index/introducing-the-codex-app/) · [Claude Desktop 的新对话与最近记录](https://support.claude.com/en/articles/18694317-get-started-with-the-new-look-in-claude) | 按用户补充的两张桌面截图调整。全局导航在工作区收为图标。独立的左栏常驻置顶与最近会话，可搜索、折叠。右侧欢迎语居中，示例在底部输入框上方，选中后仅填入草稿。会话切换不改变实验归属 |
+| [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 补充参考用户的三张 Vercel 截图。左下角头像、更多和信号铃铛。菜单上方是身份与齿轮，中间为偏好和快捷入口，底部是设置按钮和 API 状态。整页设置左侧有返回、个人资料、连接管理和工作区，右侧卡片分别保存。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
+| [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 按用户补充的两张截图，左侧在来源目录和会话间切换，可勾选资料，中间保留对话，写作时右侧展开文档。居中弹窗提供上传、链接和粘贴入口，保留反向链接 |
+| [Codex 的会话组织](https://openai.com/index/introducing-the-codex-app/) · [Claude Desktop 的新对话与最近记录](https://support.claude.com/en/articles/18694317-get-started-with-the-new-look-in-claude) | 按用户补充的两张桌面截图调整。切换到工作区不改变主导航状态。独立的左栏常驻置顶与最近会话，可搜索、折叠。右侧欢迎语居中，示例在底部输入框上方，选中后仅填入草稿。会话切换不改变实验归属 |
 
 Vercel 菜单依据公开截图，其他流程参考产品说明和公开示例。未登录上述产品验证私有工作区。键盘、拖动、提交和返回流程以 PingAI 本地浏览器测试为准。
 
