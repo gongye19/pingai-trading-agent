@@ -1,5 +1,6 @@
 from typing import Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -106,8 +107,6 @@ class Action(Strict):
 
     @model_validator(mode="after")
     def required_fields(self):
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
         required = {
             "alert": ["symbol", "threshold", "direction"],
             "task": ["query", "source"],

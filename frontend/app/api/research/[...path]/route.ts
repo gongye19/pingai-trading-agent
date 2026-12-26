@@ -23,12 +23,9 @@ async function forward(req: NextRequest) {
   );
   if (!["127.0.0.1", "localhost"].includes(endpoint.hostname))
     return new Response(null, { status: 403 });
-  const cookies = ["pingai_research", "pingai_user"].flatMap((name) => {
-    const value = req.cookies.get(name)?.value;
-    return value && /^[\w-]{43}$/.test(value) ? [name + "=" + value] : [];
-  });
+  const session = req.cookies.get("pingai_user")?.value;
   const headers = new Headers({ "Content-Type": "application/json", "X-PingAI": "workspace" });
-  if (cookies.length) headers.set("cookie", cookies.join("; "));
+  if (session && /^[\w-]{43}$/.test(session)) headers.set("cookie", "pingai_user=" + session);
   const workspace = req.headers.get("x-workspace-id");
   if (workspace) headers.set("x-workspace-id", workspace);
   try {

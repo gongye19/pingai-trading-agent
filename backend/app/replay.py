@@ -7,7 +7,6 @@ from contextlib import nullcontext
 from datetime import timedelta
 from decimal import Decimal
 from itertools import pairwise
-from threading import Event
 
 from .contracts import CRYPTO, MAX_CLOSES, Plan
 from .market_data import Bar, MissingData
@@ -107,7 +106,7 @@ def ledger(plan, bars, hits, days):
     )
 
 
-def replay(plan: Plan, bars: list[Bar], stop: Event):
+def replay(plan: Plan, bars: list[Bar]):
     if not bars:
         raise MissingData()
     start = bars[-1].day - timedelta(days=plan.days - 1)
@@ -126,7 +125,7 @@ def replay(plan: Plan, bars: list[Bar], stop: Event):
     runtime = monty_signal(plan) if plan.mode == "python" else nullcontext()
     with runtime as custom:
         for i in range(first - 1, len(bars)):
-            if stop.is_set() or time.monotonic() > deadline:
+            if time.monotonic() > deadline:
                 raise TimeoutError()
             hits[i] = decision(plan, bars, i, custom)
     snapshot = hashlib.sha256(

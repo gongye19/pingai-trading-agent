@@ -2,7 +2,6 @@
 
 import logging
 import time
-from threading import Event
 
 from . import market_data, orders, signals, strategies, work
 from .contracts import Plan
@@ -19,7 +18,7 @@ def once():
         if experiment:
             plan = Plan.model_validate(job["spec"])
             bars = market_data.history(plan.symbol)
-            result = replay(plan, bars, Event())
+            result = replay(plan, bars)
             result["bars"] = [
                 [
                     b.day.isoformat(),

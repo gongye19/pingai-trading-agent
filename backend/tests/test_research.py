@@ -1,14 +1,11 @@
-import time
 from datetime import date, timedelta
 from decimal import Decimal
-from threading import Event
-from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app import agent, research
+from app import agent, database, signals, strategies, worker
 from app.contracts import Plan, Reply
 from app.main import app
 from app.market_data import Bar, MissingData
@@ -54,8 +51,8 @@ def bars():
 
 def test_parity_and_execution_clock():
     data = bars()
-    r = replay(plan(), data, Event())
-    assert r == replay(python_plan(), data, Event())
+    r = replay(plan(), data)
+    assert r == replay(python_plan(), data)
     run = r["result"]
     assert run["fills"][0] == {"day": 7, "price": 95, "amount": 100}
     assert run["sales"][0]["day"] == 9
@@ -68,13 +65,9 @@ def test_parity_and_execution_clock():
     assert decision(plan(), data, 120, lambda closes: closes[-1] == 97)
 
 
-def test_no_synthetic_results_on_missing_data_or_cancel():
+def test_no_synthetic_results_on_missing_data():
     with pytest.raises(MissingData):
-        replay(plan(), bars()[:42], Event())
-    stopped = Event()
-    stopped.set()
-    with pytest.raises(TimeoutError):
-        replay(plan(), bars(), stopped)
+        replay(plan(), bars()[:42])
 
 
 @pytest.mark.parametrize(
@@ -108,20 +101,14 @@ headers = {"x-pingai": "workspace"}
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setattr(research.database, "url", lambda: None)
-
-    async def stub(query):
-        return Reply(answer="review", plan=plan() if query.question == "run" else None)
-
-    monkeypatch.setattr(agent, "ask", stub)
+    monkeypatch.setattr(database, "url", lambda: None)
     monkeypatch.setattr(agent, "config", lambda: ("glm-test", "dummy", ""))
-    monkeypatch.setattr(research, "runs", {})
     with TestClient(app, headers=headers) as c:
         yield c
 
 
-def test_local_access_and_chat_errors(client, monkeypatch):
-    assert client.get(prefix + "/model").json() == {"model": "glm-test"}
+def test_local_access_and_no_model_without_accounts(client, monkeypatch):
+    assert client.get(prefix + "/model").json() == {"model": None}
     assert (
         client.get(
             prefix + "/model", headers={"origin": "https://example.org"}
@@ -131,61 +118,39 @@ def test_local_access_and_chat_errors(client, monkeypatch):
     assert client.get(prefix + "/model", headers={"x-pingai": ""}).status_code == 403
     chat = prefix + "/chat"
     assert client.post(chat, json={"question": " "}).status_code == 422
-    assert client.post(chat, json={"question": "ask"}).json()["id"] is None
-
-    async def broken(query):
-        raise RuntimeError("never return upstream details")
-
-    monkeypatch.setattr(agent, "ask", broken)
-    assert "upstream" not in client.post(chat, json={"question": "ask"}).text
+    # Plans and tools need an account, so the browser keeps its local demo.
+    assert client.post(chat, json={"question": "ask"}).status_code == 503
+    monkeypatch.setattr(database, "url", lambda: "configured")
+    assert client.get(prefix + "/model").json() == {"model": "glm-test"}
     monkeypatch.setattr(agent, "config", lambda: ("glm-test", "", ""))
     assert client.get(prefix + "/model").json() == {"model": None}
     assert client.post(chat, json={"question": "ask"}).status_code == 503
 
 
-def propose(client):
-    key = client.post(prefix + "/chat", json={"question": "run"}).json()["id"]
-    return prefix + "/runs/" + key
-
-
-def test_confirmation_owner_idempotence_and_expiration(client, monkeypatch):
-    calls = []
-
-    def history(symbol):
-        calls.append(symbol)
-        return bars()
-
-    monkeypatch.setattr(research, "history", history)
-    path = propose(client)
-    assert client.get(path).json()["status"] == "Draft"
-    assert not calls
-    with TestClient(app, headers=headers) as other:
-        for operation in (other.get, other.post, other.delete):
-            assert operation(path).status_code == 404
-    client.post(path)
-    client.post(path)
-    for _ in range(100):
-        result = client.get(path).json()
-        if result["status"] != "Running":
-            break
-        time.sleep(0.01)
-    assert result["status"] == "Completed"
-    assert result["result"]["fills"]
-    assert calls == ["GOOGL"]
-    assert client.delete(path).json()["status"] == "Completed"
-    research.runs[UUID(path.split("/")[-1])].expires = 0
-    assert client.post(path).status_code == 404
-
-
-def test_cancel_during_io(client, monkeypatch):
-    gate = Event()
-    monkeypatch.setattr(research, "history", lambda symbol: gate.wait(1) and bars())
-    path = propose(client)
-    client.post(path)
-    assert client.delete(path).json()["status"] == "Cancelled"
-    gate.set()
-    assert client.post(path).json()["status"] == "Cancelled"
-    assert "result" not in client.get(path).json()
+@pytest.mark.parametrize(
+    "history, state, message",
+    [
+        (lambda s: [], "missing", "Historical data unavailable"),
+        (lambda s: bars(), "failed", "Signal rejected"),
+    ],
+)
+def test_worker_never_stores_synthetic_results(monkeypatch, history, state, message):
+    job = dict(
+        id="job",
+        kind="experiment",
+        spec=python_plan("return True").model_dump(),
+        result={},
+        failures=2,
+    )
+    finished = []
+    monkeypatch.setattr(worker.work, "claim", lambda: job)
+    monkeypatch.setattr(
+        worker.work, "finish", lambda *args, **kw: finished.append((args, kw))
+    )
+    monkeypatch.setattr(worker.market_data, "history", history)
+    assert worker.once()
+    ((args, kw),) = finished
+    assert args[1] == {} and kw == dict(error=message, terminal=state)
 
 
 def test_ambiguous_reference_does_not_authorize_a_default():
@@ -201,27 +166,14 @@ def test_ambiguous_reference_does_not_authorize_a_default():
     )
 
 
-def test_incomplete_history_has_no_returns(client, monkeypatch):
-    monkeypatch.setattr(research, "history", lambda symbol: [])
-    path = propose(client)
-    client.post(path)
-    for _ in range(100):
-        result = client.get(path).json()
-        if result["status"] != "Running":
-            break
-        time.sleep(0.01)
-    assert result["status"] == "Needs data"
-    assert "result" not in result
-
-
 def test_dsl_skips_monty_and_python_never_falls_back(monkeypatch):
     def unavailable(**kwargs):
         raise RuntimeError("Monty unavailable")
 
     monkeypatch.setattr("app.sandbox.Monty", unavailable)
-    assert replay(plan(), bars(), Event())["result"]["fills"]
+    assert replay(plan(), bars())["result"]["fills"]
     with pytest.raises(RuntimeError, match="Monty unavailable"):
-        replay(python_plan(), bars(), Event())
+        replay(python_plan(), bars())
 
 
 def test_signal_signature_rejects_annotations():
@@ -229,3 +181,32 @@ def test_signal_signature_rejects_annotations():
     python.code = python.code.replace("signal(closes):", "signal(closes) -> bool:")
     with pytest.raises(InvalidSignal, match="annotations"):
         agent.verify(Reply(answer="test", plan=python))
+
+
+def test_failed_forward_run_keeps_the_stored_ledger(monkeypatch):
+    spec = plan(symbol="ETH").model_dump()
+    stored = dict(
+        activeSince="2025-04-29T12:00:00+00:00",
+        last="2025-04-28",
+        lots=[dict(quantity="1", day="2025-04-28", age=0)],
+        changes=[],
+    )
+    job = dict(spec=spec, result=stored)
+    snapshot = repr(stored)
+    monkeypatch.setattr(strategies.market_data, "history", lambda symbol: bars())
+
+    def offline(symbol):
+        raise MissingData()
+
+    monkeypatch.setattr(signals, "quote", offline)
+    with pytest.raises(MissingData):
+        strategies.evaluate(job)
+    # The worker saves job["result"] after a failure. It must not be half-updated.
+    assert repr(job["result"]) == snapshot
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("100", "fixture"))
+    result = strategies.evaluate(job)[0]
+    assert result["changes"][0]["side"] == "sell"
+    for _ in range(3):
+        result = strategies.evaluate(job | dict(result=result))[0]
+    # Marks within 15 minutes replace the live point instead of growing the curve.
+    assert len(result["points"]) == 2
