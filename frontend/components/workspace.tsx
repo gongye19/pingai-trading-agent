@@ -53,7 +53,9 @@ import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
 import { Heading, Events, Strategies, Status } from "./overview";
-import { Watchlist, MarketUpdates, DailyBrief, SignalPreview } from "./home";
+import { MarketUpdates, DailyBrief } from "./home";
+import { Watchlist } from "./watchlist";
+import { SignalFeed } from "./signal-feed";
 import { Assistant } from "./assistant";
 import { StrategyBoard } from "./board";
 import { ExperimentSheet, Experiments, TrialReport, propose } from "./experiments";
@@ -346,7 +348,14 @@ function WorkspaceView({
           )}
           {view === "overview" && (
             <div className="dashboard home-grid">
-              <Watchlist watch={home.watch} show={showItem} edit={() => open("watch")} />
+              <Watchlist
+                asOf={asOf}
+                choice={data.watchSymbol}
+                select={(watchSymbol) => write({ ...data, watchSymbol })}
+                watch={home.watch}
+                show={showItem}
+                edit={() => open("watch")}
+              />
               <MarketUpdates key={prefs.interest} selected={selected} show={showItem} ask={ask} />
               <DailyBrief
                 strategies={home.strategies}
@@ -357,7 +366,9 @@ function WorkspaceView({
                 <Heading title={tr("Strategies")} action={() => go("strategies")} />
                 <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
               </section>
-              <SignalPreview
+              <SignalFeed
+                key={"feed-" + prefs.interest}
+                asOf={asOf}
                 jobs={home.jobs}
                 signals={home.signals}
                 show={(ref) => {
@@ -659,7 +670,12 @@ function WorkspaceView({
           save={(rule) => {
             const { symbol, direction, pct } = rule;
             save(
-              { signals: [{ id: id(), symbol, direction, pct, active: true }, ...data.signals] },
+              {
+                signals: [
+                  { id: id(), symbol, direction, pct, active: true, createdAt: Date.now() },
+                  ...data.signals,
+                ],
+              },
               "signal",
               "Signal created",
               label(rule) + " from day open. No strategy was changed.",

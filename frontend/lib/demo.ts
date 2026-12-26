@@ -72,7 +72,11 @@ export type Strategy = Rule & {
   costs: number;
   seed: number;
 };
-export type Signal = Pick<Rule, "symbol" | "direction" | "pct"> & { id: string; active: boolean };
+export type Signal = Pick<Rule, "symbol" | "direction" | "pct"> & {
+  id: string;
+  active: boolean;
+  createdAt?: number;
+};
 export type Item = {
   market?: Market;
   id: string;
@@ -388,4 +392,41 @@ export function marketQuestion(question: string, selected: Market[]): Asset[] {
   if (/行情|表现|涨跌|市场|更新|market|update|mover|perform/i.test(question))
     return [sorted[0], sorted[sorted.length - 1]];
   return [];
+}
+
+// One deterministic sample history per instrument. Each chart is a suffix of that history,
+// with its final session anchored to the displayed opening move and last quote.
+export function quoteHistory(symbol: Asset, period: Period) {
+  const { price, move } = assets[symbol];
+  const seed = symbols.indexOf(symbol) + 1;
+  const open = price / (1 + move / 100);
+  const count = days[period];
+  const prices = [open];
+  for (let i = 1; i < count; i++) {
+    const change = (noise(i, seed * 7) - 0.49) * 0.055;
+    prices.push(prices[i - 1] * Math.exp(-change));
+  }
+  prices.reverse();
+  prices.push(price);
+  const steps = 144;
+  const stride = count === 1 ? 1 : count <= 7 ? 6 : count <= 30 ? 24 : count <= 90 ? 72 : 144;
+  const points: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const start = prices[i],
+      end = prices[i + 1];
+    // Use the same intraday path at every resolution and preserve the daily closes.
+    let walk = 0;
+    const path = Array.from({ length: steps }, (_, j) => {
+      const sample = noise((count - i) * 200 + j, seed * 11);
+      walk += ((sample - 0.5) * 0.05) / Math.sqrt(steps);
+      return walk;
+    });
+    points.push(start);
+    for (let j = stride; j < steps; j += stride) {
+      const t = j / steps;
+      points.push((start + (end - start) * t) * Math.exp(path[j - 1] - t * walk));
+    }
+  }
+  points.push(price);
+  return points;
 }

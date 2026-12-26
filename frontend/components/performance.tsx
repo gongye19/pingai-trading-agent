@@ -62,12 +62,14 @@ export function Plot({
   asOf,
   compact = false,
   sampleDays,
+  chartLabel,
 }: {
   points: number[];
   period: Period;
   asOf: number;
   compact?: boolean;
   sampleDays?: number;
+  chartLabel?: string;
 }) {
   const tr = useText();
   const uid = useId().replaceAll(":", "");
@@ -103,7 +105,7 @@ export function Plot({
         className="graph"
         tabIndex={0}
         role="slider"
-        aria-label={tr("Simulated P&L history")}
+        aria-label={chartLabel ?? tr("Simulated P&L history")}
         aria-valuemin={0}
         aria-valuemax={points.length - 1}
         aria-valuenow={selected ?? points.length - 1}
@@ -157,9 +159,9 @@ export function Plot({
         <i
           className="end-point"
           style={{
+            background: color,
             top: y(points[selected ?? points.length - 1]) + "%",
             left: x(selected ?? points.length - 1) + "%",
-            background: color,
           }}
         />
         {selected !== null && (
@@ -176,6 +178,19 @@ export function Plot({
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+export function PeriodPicker({ range, choose }: { range: Period; choose: (period: Period) => void }) {
+  const tr = useText();
+  return (
+    <div className="seg" role="group" aria-label={tr("Chart period")}>
+      {ranges.map((r) => (
+        <button key={r} aria-pressed={range === r} onClick={() => choose(r)}>
+          {tr(r)}
+        </button>
+      ))}
     </div>
   );
 }
@@ -236,13 +251,7 @@ export function Performance({
                 : tr("past " + days[range] + " days", "过去 " + days[range] + " 天")}
           </div>
         </div>
-        <div className="seg" aria-label={tr("Chart period")}>
-          {ranges.map((r) => (
-            <button key={r} aria-pressed={range === r} onClick={() => choose(r)}>
-              {tr(r)}
-            </button>
-          ))}
-        </div>
+        <PeriodPicker range={range} choose={choose} />
       </div>
       {hidden ? (
         <div className="plot empty">{tr("Amounts hidden")}</div>

@@ -23,6 +23,7 @@ export type Trial = {
 };
 export type JobType = "social" | "news" | "price" | "custom";
 export type Report = {
+  createdAt?: number;
   stamp: string;
   headline: string;
   text: string;
@@ -58,6 +59,7 @@ export type Deployment = {
 };
 export type Paper = Strategy & { trialId?: string; capital?: number };
 export type Studio = Omit<Data, "strategies"> & {
+  watchSymbol?: Asset;
   jobs: Job[];
   trials: Trial[];
   deployments: Deployment[];

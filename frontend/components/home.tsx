@@ -1,108 +1,12 @@
 import { useState } from "react";
-import {
-  ArrowRight,
-  ChevronRight,
-  SlidersHorizontal,
-  Newspaper,
-  Radio,
-  Sparkles,
-  X,
-  Plus,
-  MessagesSquare,
-} from "lucide-react";
-import {
-  assets,
-  symbols,
-  label,
-  money,
-  type Asset,
-  type Market,
-  type Signal,
-  type Strategy,
-  marketQuestion,
-} from "../lib/demo";
-import type { Job } from "../lib/studio";
+import { ArrowRight, Newspaper, Sparkles, X, MessagesSquare } from "lucide-react";
+import { assets, money, type Asset, type Market, type Strategy, marketQuestion } from "../lib/demo";
 import { useText } from "./language";
-import { Coin, Landscape } from "./art";
-import { Composer, Heading, Status } from "./overview";
-import { Sparkline } from "./performance";
+import { Landscape } from "./art";
+import { Composer } from "./overview";
 
 function change(move: number) {
   return (move > 0 ? "+" : "") + move.toFixed(2) + "%";
-}
-
-export function Watchlist({
-  watch,
-  show,
-  edit,
-}: {
-  watch: Asset[];
-  show: (symbol: Asset) => void;
-  edit: () => void;
-}) {
-  const tr = useText();
-  const [all, expand] = useState(false);
-  return (
-    <section className="card quotes">
-      <div className="line section-title">
-        <h2>
-          {tr("Watchlist")} <span className="quote-count">{watch.length}</span>
-        </h2>
-        <button className="subtle" aria-label={tr("Edit watchlist")} onClick={edit}>
-          <SlidersHorizontal size={15} />
-          {tr("Edit")}
-        </button>
-      </div>
-      {watch.length ? (
-        <>
-          <div className="quote-line col-label">
-            <span>{tr("Asset")}</span>
-            <span>{tr("Price", "价格")}</span>
-            <span>{tr("1D trend", "日内走势")}</span>
-            <span>{tr("Day change", "当日涨跌")}</span>
-            <span />
-          </div>
-          <div className="quote-body" data-expanded={all}>
-            {watch.map((symbol) => {
-              const a = assets[symbol];
-              return (
-                <button key={symbol} className="quote-line" onClick={() => show(symbol)}>
-                  <span className="entity">
-                    <Coin asset={symbol} size={35} />
-                    <span>
-                      <b>{symbol}</b>
-                      <small>{a.name}</small>
-                    </span>
-                  </span>
-                  <strong>{money(a.price)}</strong>
-                  <Sparkline period="1D" value={a.move} seed={symbols.indexOf(symbol) * 7 + 5} />
-                  <span className={"quote-change " + (a.move > 0 ? "pos" : "neg")}>
-                    {change(a.move)}
-                  </span>
-                  <ChevronRight className="chev" />
-                </button>
-              );
-            })}
-          </div>
-          {watch.length > 5 && (
-            <button className="subtle show-quotes" aria-expanded={all} onClick={() => expand(!all)}>
-              {all
-                ? tr("Show less", "收起")
-                : tr("Show all " + watch.length + " assets", "查看全部 " + watch.length + " 个标的")}
-            </button>
-          )}
-        </>
-      ) : (
-        <div className="empty stack">
-          <p>{tr("Follow assets to see their prices here.", "添加想关注的标的，在这里查看行情。")}</p>
-          <button className="secondary" onClick={edit}>
-            <Plus />
-            {tr("Add an asset")}
-          </button>
-        </div>
-      )}
-    </section>
-  );
 }
 
 const updates = {
@@ -246,56 +150,5 @@ export function DailyBrief({
         {tr("Read full brief")} <ArrowRight size={15} />
       </span>
     </button>
-  );
-}
-
-export function SignalPreview({
-  jobs,
-  signals,
-  show,
-}: {
-  jobs: Job[];
-  signals: Signal[];
-  show: (id: string) => void;
-}) {
-  const tr = useText();
-  const tasks = jobs.slice(0, Math.max(2, 4 - signals.length));
-  const alerts = signals.slice(0, 4 - tasks.length);
-  return (
-    <section className="card signal-preview">
-      <Heading title={tr("Signals")} action={() => show("")} />
-      {tasks.map((j) => (
-        <button key={j.id} className="event" onClick={() => show(j.id)}>
-          <span className="event-icon signal">
-            <Radio size={17} />
-          </span>
-          <span>
-            <b>{tr(j.title)}</b>
-            <small>
-              {tr(j.frequency)}
-              {j.frequency === "Manual"
-                ? ""
-                : " · " + j.time + " " + (j.zone === "Hong Kong" ? "HKT" : "ET")}
-            </small>
-          </span>
-          {j.active && j.type === "custom" ? (
-            <span className="tag">{tr("Needs data")}</span>
-          ) : (
-            <Status active={j.active} />
-          )}
-        </button>
-      ))}
-      {alerts.map((s) => (
-        <button className="event" key={s.id} onClick={() => show(s.id)}>
-          <Coin asset={s.symbol} size={34} />
-          <span>
-            <b>{tr(label(s))}</b>
-            <small>{tr("From day open")}</small>
-          </span>
-          <Status active={s.active} />
-        </button>
-      ))}
-      {!tasks.length && !alerts.length && <p className="empty">{tr("No signals in this view.")}</p>}
-    </section>
   );
 }

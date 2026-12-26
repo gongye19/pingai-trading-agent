@@ -19,7 +19,9 @@
 | [Signals](../modules/signals/README.md) | 输入任务，核对计划、频率、时区和通知偏好，预览后保存。研究任务与简单价格提醒分组，详情可查手动预览和修订历史 | X 与新闻展示样例，未知来源标记缺数据。未启用后台采集与通知 |
 | [Experiments](../modules/backtesting.md) | 澄清跌幅基准和区间，展开交易假设，确认后计算，保留取消、重跑和发布记录。研究问题可记录事件和观察值 | 有限本地解析。单标的价格实验采用固定合成日线，收盘判断、下次开盘模拟成交，忽略费用和滑点。手填事件收益只支持描述统计 |
 | [Strategies](../modules/strategies/README.md) | 已发布的模拟盘卡片可追溯来源实验。数字资产拖入右侧或用等价按钮，复核限额后创建测试网预览副本。原卡保留 | 两栏状态独立。无远程实例、账户连接或订单。美股卡片仅支持模拟 |
-| Overview 与 Activity | 首页上方为 Watchlist 和可提问的 Market updates，中间为 Daily brief，下方为 Strategies 和 Signals。盈亏曲线在策略详情，历史记录在 Activity | 行情和问题回答使用示例数据，未知问题可转入 AI 工作区。API 只用于连接状态 |
+| Overview 与 Activity | 首页上方为 Watchlist 单标的曲线和可提问的 Market updates，中间为 Daily brief，下方为 Strategies 和可滚动的 Signals 消息流。盈亏曲线在策略详情，历史记录在 Activity | 行情和问题回答使用示例数据，未知问题可转入 AI 工作区。API 只用于连接状态 |
+
+Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换标的，显示所选区间的涨跌和开高低价格。移除当前标的后显示首个可见自选，清空后可直接添加。Signals 按时间展示研究结果和满足条件的提醒，向下浏览时暂缓插入新消息，点击提示回到最新。内置任务仅做有限回放，任务状态在管理页查看。
 
 ## 工作区和操作流程
 

@@ -161,7 +161,10 @@ export function Signals({
     );
   }
   function run() {
-    const next = sampleReport(job, (job.market ?? market) === "stocks", now());
+    const next = {
+      ...sampleReport(job, (job.market ?? market) === "stocks", now()),
+      createdAt: Date.now(),
+    };
     update({ ...job, reports: [next, ...job.reports] }, "Preview recorded");
     setHistory(false);
     setIndex(0);
@@ -410,7 +413,7 @@ export function JobEditor({
             ...job,
             market: scope,
             version: initial.version + Number(edit),
-            reports: [{ ...report, stamp: now() }, ...job.reports],
+            reports: [{ ...report, stamp: now(), createdAt: Date.now() }, ...job.reports],
           });
         }}
       >
