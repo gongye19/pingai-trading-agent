@@ -91,7 +91,7 @@ export function StrategyBoard({
                 }}
               >
                 <div className="line">
-                  <button className="entity" onClick={() => go("strategy/" + s.id)}>
+                  <button className="entity" data-strategy={s.id} onClick={() => go("strategy/" + s.id)}>
                     <Coin asset={s.symbol} />
                     <span>
                       <b>{s.name}</b>

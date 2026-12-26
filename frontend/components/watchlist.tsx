@@ -16,6 +16,7 @@ export function Watchlist({
   watch,
   choice,
   select,
+  onRange,
   asOf,
   show,
   edit,
@@ -23,6 +24,7 @@ export function Watchlist({
   watch: Asset[];
   choice?: Asset;
   select: (s: Asset) => void;
+  onRange: (s: Asset, r: Period) => void;
   asOf: number;
   show: (asset: Asset) => void;
   edit: () => void;
@@ -37,7 +39,7 @@ export function Watchlist({
         <h2>{tr("Watchlist")}</h2>
         <div className="empty stack">
           <p>{tr("Follow assets to see their prices here.", "添加想关注的标的，在这里查看行情。")}</p>
-          <button className="secondary" onClick={edit}>
+          <button className="secondary" data-edit-watch onClick={edit}>
             <Plus />
             {tr("Add an asset")}
           </button>
@@ -74,6 +76,7 @@ export function Watchlist({
           className="icon-btn"
           aria-label={tr("Edit watchlist")}
           title={tr("Edit watchlist")}
+          data-edit-watch
           onClick={edit}
         >
           <SlidersHorizontal />
@@ -99,7 +102,13 @@ export function Watchlist({
               : tr("past " + days[period] + " days", "过去 " + days[period] + " 天")}
           </div>
         </div>
-        <PeriodPicker range={period} choose={choose} />
+        <PeriodPicker
+          range={period}
+          choose={(r) => {
+            choose(r);
+            onRange(symbol, r);
+          }}
+        />
       </div>
       <Plot
         key={symbol + period}

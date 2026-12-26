@@ -1,0 +1,40 @@
+import type { Asset, Item, Market, Data } from "./demo";
+
+export type Scope =
+  | { entry: "workspace" }
+  | { entry: "market"; markets: Market[] }
+  | { entry: "strategy"; strategy: string }
+  | { entry: "notebook"; note: string };
+
+export type Turn = { question: string; answer: string; symbol?: Asset; evidence: string };
+export type Session = {
+  id: string;
+  title: string;
+  scope: Scope;
+  turns: Turn[];
+};
+
+export function appendTurn(session: Session, turn: Turn): Session {
+  return {
+    ...session,
+    title: session.title || turn.question.slice(0, 64),
+    turns: [...session.turns, turn],
+  };
+}
+
+// Only the initial migration consults the old inbox-wide flag.
+export function migrateEvents(events: Item[], read: boolean): Item[] {
+  return events.map((event) => ({ ...event, seen: event.seen ?? read }));
+}
+
+// Chat entry points get only the strategy facts they are allowed to use.
+// A notebook handoff already contains the selected text as its first turn.
+export function sessionFacts(scope: Scope, data: Data): Pick<Data, "strategies" | "events"> {
+  if (scope.entry === "market" || scope.entry === "notebook") return { strategies: [], events: [] };
+  const strategies =
+    scope.entry === "strategy"
+      ? data.strategies.filter((s) => s.id === scope.strategy)
+      : data.strategies;
+  const ids = new Set(strategies.map((s) => s.id));
+  return { strategies, events: data.events.filter((e) => e.strategy && ids.has(e.strategy)) };
+}

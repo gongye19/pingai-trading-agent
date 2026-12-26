@@ -1,13 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  Bell,
   Check,
   ChevronDown,
-  ChevronRight,
   CirclePause,
   Menu,
   PanelLeft,
@@ -53,10 +51,14 @@ import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
 import { Heading, Events, Strategies, Status } from "./overview";
-import { MarketUpdates, DailyBrief } from "./home";
+import { MarketUpdates } from "./home";
 import { Watchlist } from "./watchlist";
 import { SignalFeed } from "./signal-feed";
+import { Activity } from "./activity";
+import { Operator } from "./operator";
+import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
 import { Assistant } from "./assistant";
+import { respond, scopeName } from "../lib/chat";
 import { StrategyBoard } from "./board";
 import { ExperimentSheet, Experiments, TrialReport, propose } from "./experiments";
 import { Signals, JobEditor, jobFrom } from "./research";
@@ -72,13 +74,6 @@ import {
 import { Confirm, EventDetail, Finder, Sheet, SignalEditor } from "./panels";
 
 type Api = "ready" | "offline" | "unexpected";
-const formatDate = (date: number, language: string) =>
-  new Date(date).toLocaleDateString(language, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: "Asia/Hong_Kong",
-  });
 
 export function Workspace({ api }: { api: Api }) {
   const [prefs, setPrefs] = useState<Preferences>(defaults);
@@ -142,8 +137,10 @@ function WorkspaceView({
   const [asset, select] = useState<Asset>("NVDA");
   const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
   const [event, setEvent] = useState<Item>();
-  const [query, setQuery] = useState("");
-  const [queryStrategy, setQueryStrategy] = useState<string>();
+  const sessions = data.sessions ?? [];
+  const session = sessions.find((s) => s.id === data.activeSession);
+  const fromOperator = useRef(false);
+  const [resetId, resetOperator] = useState(0);
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
   const [storageError, storageFail] = useState(false);
@@ -155,7 +152,8 @@ function WorkspaceView({
         const raw = localStorage.getItem(markets[m].storage);
         return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
       }
-      write(saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto")));
+      const initial: Studio = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
+      write({ ...initial, events: migrateEvents(initial.events, initial.read) });
     } catch {
       storageFail(true);
     }
@@ -218,20 +216,92 @@ function WorkspaceView({
     close();
     menu(false);
 
+    if (to.startsWith("strategy/") && !fromOperator.current) {
+      const strategy = data.strategies.find((s) => s.id === to.slice(9));
+      if (strategy) log(tr("Strategy opened", "查看策略"), strategy.name, "Strategies");
+    }
     const next = "#" + to;
     if (location.hash !== next) location.hash = next;
     else window.scrollTo(0, 0);
   }
-  function ask(text: string, strategyId?: string) {
-    setQueryStrategy(strategyId);
-    setQuery(text);
+  function log(
+    title: string,
+    detail: string,
+    area: string,
+    actor: Item["actor"] = "user",
+    values: Partial<Studio> = {},
+  ) {
+    if (fromOperator.current && actor === "user") {
+      write((prev) => ({ ...prev, ...values }));
+      return;
+    }
+    const entry: Item = {
+      id: id(),
+      title,
+      detail,
+      area,
+      time: now(),
+      kind: "update",
+      actor,
+      seen: true,
+    };
+    write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
+  }
+  function choose(activeSession?: string) {
+    write((prev) => ({ ...prev, activeSession }));
     go("ai");
   }
+  function ask(question: string, scope?: Scope) {
+    if (!question) {
+      choose();
+      return;
+    }
+    const base: Session = (!scope && session) || {
+      id: id(),
+      title: "",
+      turns: [],
+      scope: scope ?? { entry: "workspace" },
+    };
+    const next = appendTurn(base, respond(base, question, sessionFacts(base.scope, data), tr));
+    log(
+      base.turns.length ? tr("Follow-up answered", "已回复追问") : tr("Session started", "已创建会话"),
+      scopeName(base.scope, tr),
+      "AI Workspace",
+      "ai",
+      {
+        sessions: [next, ...sessions.filter((s) => s.id !== base.id)],
+        activeSession: next.id,
+      },
+    );
+    if (view !== "ai") go("ai");
+  }
+  function editSession(title?: string) {
+    if (!session) return;
+    log(
+      title ? tr("Session renamed", "会话已重命名") : tr("Session deleted", "会话已删除"),
+      scopeName(session.scope, tr),
+      "AI Workspace",
+      "user",
+      {
+        sessions: title
+          ? sessions.map((s) => (s.id === session.id ? { ...s, title } : s))
+          : sessions.filter((s) => s.id !== session.id),
+        activeSession: title ? session.id : undefined,
+      },
+    );
+  }
   function details(e: Item) {
+    if (!e.seen)
+      write((prev) => ({
+        ...prev,
+        events: prev.events.map((item) => (item.id === e.id ? { ...item, seen: true } : item)),
+      }));
     setEvent(e);
     open("event");
   }
   function experiment(t: Trial) {
+    if (t.state === "Completed" && !fromOperator.current)
+      log(tr("Experiment opened", "查看实验结果"), trialTitle(t), "Experiments");
     setTrial(t);
     open("experiment");
   }
@@ -256,13 +326,19 @@ function WorkspaceView({
   ) {
     const linked = (values.strategies ?? data.strategies).find((s) => s.id === strategy);
     const tagged = scope ?? (linked ? marketOf(linked.symbol) : undefined);
-    const updated = {
-      ...data,
-      ...values,
-      read: false,
-      events: [{ id: id(), title, kind, detail, strategy, time: now(), market: tagged }, ...data.events],
+    const entry: Item = {
+      id: id(),
+      title,
+      kind,
+      detail,
+      strategy,
+      time: now(),
+      market: tagged,
+      actor: "user",
+      seen: true,
     };
-    write(updated);
+    if (fromOperator.current) write((prev) => ({ ...prev, ...values }));
+    else write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
     notify(title);
     close();
   }
@@ -282,16 +358,25 @@ function WorkspaceView({
     );
   }
   function showItem(a: Asset) {
+    log(tr("Price details opened", "查看行情详情"), a, "Watchlist");
     select(a);
     open("asset");
   }
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
   const assetData = assets[asset];
-  const totals = home.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
   return (
     <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
-      <SideNav route={route} go={go} open={open} mobile={mobile} hide={() => menu(false)} />
-      <main inert={mobile}>
+      <SideNav
+        route={route}
+        go={go}
+        sessions={sessions}
+        active={session?.id}
+        choose={choose}
+        unread={data.events.filter((e) => !e.seen).length}
+        mobile={mobile}
+        hide={() => menu(false)}
+      />
+      <main inert={mobile} data-view={view}>
         <header className="topbar">
           <div className="title-group">
             <button
@@ -319,17 +404,6 @@ function WorkspaceView({
               <i /> {tr("Demo mode")}
             </span>
             <button
-              className="icon-btn bell"
-              aria-label={tr("Notifications")}
-              onClick={() => {
-                open("notifications");
-                write({ ...data, read: true });
-              }}
-            >
-              <Bell />
-              {!data.read && <i />}
-            </button>
-            <button
               className="account-trigger"
               aria-label={tr("Profile and settings", "个人资料与设置")}
               aria-haspopup="dialog"
@@ -351,16 +425,31 @@ function WorkspaceView({
               <Watchlist
                 asOf={asOf}
                 choice={data.watchSymbol}
-                select={(watchSymbol) => write({ ...data, watchSymbol })}
+                select={(watchSymbol) =>
+                  log(tr("Chart changed", "已切换行情"), watchSymbol, "Watchlist", "user", {
+                    watchSymbol,
+                  })
+                }
+                onRange={(symbol, range) =>
+                  log(tr("Chart period changed", "已切换图表区间"), symbol + " · " + range, "Watchlist")
+                }
                 watch={home.watch}
                 show={showItem}
                 edit={() => open("watch")}
               />
-              <MarketUpdates key={prefs.interest} selected={selected} show={showItem} ask={ask} />
-              <DailyBrief
-                strategies={home.strategies}
-                date={formatDate(asOf, prefs.language)}
-                open={() => open("brief")}
+              <MarketUpdates
+                key={prefs.interest}
+                selected={selected}
+                show={showItem}
+                ask={(q) => ask(q, { entry: "market", markets: selected })}
+                onQuestion={() =>
+                  log(
+                    tr("Market question answered", "已回复市场提问"),
+                    tr("Demo snapshot", "示例行情"),
+                    tr("Market updates", "市场资讯"),
+                    "ai",
+                  )
+                }
               />
               <section className="card">
                 <Heading title={tr("Strategies")} action={() => go("strategies")} />
@@ -371,6 +460,30 @@ function WorkspaceView({
                 asOf={asOf}
                 jobs={home.jobs}
                 signals={home.signals}
+                onArrival={(items) => {
+                  const entries = items.map((m): Item => ({
+                    id: "feed:" + m.key,
+                    title: m.title,
+                    detail: m.detail,
+                    area: "Signals",
+                    kind: "signal",
+                    actor: "system",
+                    seen: false,
+                    time: now(),
+                  }));
+                  write((prev) => {
+                    const fresh = entries.filter((e) => !prev.events.some((old) => old.id === e.id));
+                    return fresh.length
+                      ? { ...prev, read: false, events: [...fresh, ...prev.events] }
+                      : prev;
+                  });
+                }}
+                onRead={(key) =>
+                  write((prev) => ({
+                    ...prev,
+                    events: prev.events.map((e) => (e.id === "feed:" + key ? { ...e, seen: true } : e)),
+                  }))
+                }
                 show={(ref) => {
                   focusJob(ref);
                   go("signals");
@@ -419,7 +532,11 @@ function WorkspaceView({
                   >
                     <Pencil /> {tr("Revise in lab")}
                   </button>
-                  <button className="secondary" onClick={() => open("confirm")}>
+                  <button
+                    data-toggle-strategy={current.id}
+                    className="secondary"
+                    onClick={() => open("confirm")}
+                  >
                     {current.active ? <CirclePause /> : <Play />}
                     {current.active ? tr("Pause") : tr("Resume")}
                   </button>
@@ -461,7 +578,7 @@ function WorkspaceView({
                           "Why did " + current.name + " behave this way?",
                           "为什么 " + current.name + " 会有这样的表现？",
                         ),
-                        current.id,
+                        { entry: "strategy", strategy: current.id },
                       )
                     }
                   >
@@ -495,12 +612,13 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
-              market={market}
-              key={query}
-              data={data}
-              query={query}
-              strategyId={queryStrategy}
-              ask={ask}
+              key={session?.id ?? "new"}
+              session={session}
+              sessions={sessions}
+              choose={choose}
+              edit={editSession}
+              send={ask}
+              notes={data.notes}
               note={saveNote}
               explore={explore}
               signal={(q) => startJob(jobFrom(q))}
@@ -519,10 +637,17 @@ function WorkspaceView({
             />
           )}
           {view === "activity" && (
-            <div className="card">
-              <Heading title={tr("Workspace history")} />
-              {events(data.events)}
-            </div>
+            <Activity
+              data={data}
+              select={details}
+              markAll={() =>
+                write((prev) => ({
+                  ...prev,
+                  read: true,
+                  events: prev.events.map((e) => ({ ...e, seen: true })),
+                }))
+              }
+            />
           )}
           {view === "notebook" && (
             <>
@@ -558,7 +683,10 @@ function WorkspaceView({
                     <button className="subtle" onClick={() => explore(n.text)}>
                       {tr("Start experiment")} <ArrowRight />
                     </button>
-                    <button className="subtle" onClick={() => ask(n.text)}>
+                    <button
+                      className="subtle"
+                      onClick={() => ask(n.text, { entry: "notebook", note: n.id })}
+                    >
                       {tr("Explore with PingAI")} <ArrowRight />
                     </button>
                   </section>
@@ -625,6 +753,8 @@ function WorkspaceView({
               events: [
                 {
                   id: id(),
+                  actor: "user",
+                  seen: true,
                   title: "Experiment · " + t.state,
                   market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
                   kind: "update",
@@ -700,54 +830,6 @@ function WorkspaceView({
           close={close}
         />
       )}
-      {modal === "notifications" && (
-        <Sheet title={tr("Notifications")} close={close}>
-          {events((onHome ? home : data).events.slice(0, 6))}
-          <button className="secondary inset" onClick={() => go("activity")}>
-            {tr("All activity")} <ChevronRight />
-          </button>
-        </Sheet>
-      )}
-      {modal === "brief" && (
-        <Sheet title={tr("Daily brief")} close={close}>
-          <div className="sheet-body stack">
-            <small>
-              {formatDate(asOf, prefs.language)} {tr("· Demo snapshot")}
-            </small>
-            <h2>
-              {money(totals, true)} {tr("total net P&L")}
-            </h2>
-            <p>
-              {home.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b)).name}{" "}
-              {tr("is your top contributor.")} {config.highlight}
-              {tr(
-                "’s latest signal did not create another entry because its daily limit was already reached.",
-              )}
-            </p>
-            <div className="summary">
-              {home.strategies.map((s) => (
-                <div key={s.id}>
-                  <span>{s.name}</span>
-                  <b>{s.pnl === null ? tr("No fills") : money(s.pnl, true)}</b>
-                </div>
-              ))}
-            </div>
-            <button
-              className="primary"
-              onClick={() =>
-                ask(
-                  tr(
-                    "Why didn’t " + config.highlight + " buy again?",
-                    "为什么 " + config.highlight + " 没有再次买入？",
-                  ),
-                )
-              }
-            >
-              {tr("Explore the")} {config.highlight} {tr("signal")} <ArrowRight />
-            </button>
-          </div>
-        </Sheet>
-      )}
       {modal === "asset" && (
         <Sheet title={assetData.name} close={close}>
           <div className="sheet-body stack">
@@ -783,15 +865,22 @@ function WorkspaceView({
                 <button
                   className="line pick"
                   key={s}
+                  data-watch={s}
                   aria-pressed={data.watch.includes(s)}
-                  onClick={() =>
-                    write({
-                      ...data,
-                      watch: data.watch.includes(s)
-                        ? data.watch.filter((a) => a !== s)
-                        : [...data.watch, s],
-                    })
-                  }
+                  onClick={() => {
+                    const remove = data.watch.includes(s);
+                    log(
+                      remove
+                        ? tr("Removed from watchlist", "已移出自选")
+                        : tr("Added to watchlist", "已加入自选"),
+                      s,
+                      "Watchlist",
+                      "user",
+                      {
+                        watch: remove ? data.watch.filter((a) => a !== s) : [...data.watch, s],
+                      },
+                    );
+                  }}
                 >
                   <span className="entity">
                     <Coin asset={s} size={27} />
@@ -800,7 +889,7 @@ function WorkspaceView({
                   {data.watch.includes(s) && <Check />}
                 </button>
               ))}
-            <button className="primary" onClick={close}>
+            <button data-watch-done className="primary" onClick={close}>
               {tr("Done")}
             </button>
           </div>
@@ -866,6 +955,19 @@ function WorkspaceView({
           reset={() => open("reset")}
           close={close}
           save={(next) => {
+            log(
+              tr("Preferences saved", "偏好设置已保存"),
+              [
+                prefs.language !== next.language ? next.language : "",
+                prefs.interest !== next.interest ? next.interest : "",
+                JSON.stringify(prefs.connections) !== JSON.stringify(next.connections)
+                  ? tr("Connection preferences", "连接偏好")
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || tr("Profile", "个人资料"),
+              tr("Settings", "设置"),
+            );
             update(next);
             close();
           }}
@@ -886,9 +988,22 @@ function WorkspaceView({
               <button
                 className="primary"
                 onClick={() => {
-                  write(example);
-                  setQuery("");
-                  setQueryStrategy(undefined);
+                  write({
+                    ...example,
+                    events: [
+                      {
+                        id: id(),
+                        title: tr("Demo restored"),
+                        kind: "update",
+                        time: now(),
+                        detail: tr("Demo restored"),
+                        actor: "user",
+                        seen: true,
+                      },
+                      ...migrateEvents(example.events, example.read),
+                    ],
+                  });
+                  resetOperator((x) => x + 1);
                   go("overview");
                   notify("Demo restored");
                 }}
@@ -899,6 +1014,20 @@ function WorkspaceView({
           </div>
         </Sheet>
       )}
+      <Operator
+        dispatch={(action) => {
+          fromOperator.current = true;
+          try {
+            action();
+          } finally {
+            fromOperator.current = false;
+          }
+        }}
+        key={resetId}
+        data={data}
+        selected={selected}
+        record={(title, detail) => log(title, detail, tr("Workspace assistant", "全局助手"), "ai")}
+      />
       {notice && (
         <div role="status" className="toast">
           <Check size={16} />

@@ -138,7 +138,7 @@ export function Experiments({
         {list.map((t) => {
           const published = data.strategies.some((s) => s.trialId === t.id);
           return (
-            <button key={t.id} className="lab-row" onClick={() => open(t)}>
+            <button key={t.id} data-experiment={t.id} className="lab-row" onClick={() => open(t)}>
               <span className="entity">
                 {t.rule ? (
                   <Coin asset={t.rule.symbol} />

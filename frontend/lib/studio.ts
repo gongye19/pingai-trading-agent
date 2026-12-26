@@ -61,6 +61,8 @@ export type Deployment = {
 export type Paper = Strategy & { trialId?: string; capital?: number };
 export type Studio = Omit<Data, "strategies"> & {
   watchSymbol?: Asset;
+  sessions?: import("./sessions").Session[];
+  activeSession?: string;
   jobs: Job[];
   trials: Trial[];
   deployments: Deployment[];

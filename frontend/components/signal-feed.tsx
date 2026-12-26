@@ -18,7 +18,7 @@ type Message = {
   evidence?: string[];
 };
 
-// A short in-page replay for the built-in demo tasks only. Nothing is scheduled or written to history.
+// A short in-page replay for the built-in demo tasks only. New demo notifications are deduplicated in Activity.
 const examples = {
   trends: [
     [
@@ -113,11 +113,15 @@ export function SignalFeed({
   signals,
   show,
   asOf,
+  onArrival,
+  onRead,
 }: {
   jobs: Job[];
   signals: Signal[];
   show: (ref: string) => void;
   asOf: number;
+  onArrival: (items: Message[]) => void;
+  onRead: (key: string) => void;
 }) {
   const tr = useText();
   const [now, tick] = useState(asOf);
@@ -147,7 +151,7 @@ export function SignalFeed({
       const minutes = (social ? 4 : 38) + i * 1440 + (job.market === "crypto" ? 3 : 0);
       messages.push({
         ...base,
-        key: job.id + "-run-" + i,
+        key: job.id + "-run-" + (r.createdAt ?? i),
         time: r.createdAt ?? asOf - minutes * 60000,
         title: tr(r.headline),
         detail: tr(r.text),
@@ -192,6 +196,14 @@ export function SignalFeed({
     });
   }
   messages.sort((a, b) => b.time - a.time);
+  const delivered = useRef(new Set<string>());
+  useEffect(() => {
+    const pending = messages.filter((m) => m.time >= asOf && !delivered.current.has(m.key));
+    if (pending.length) {
+      pending.forEach((m) => delivered.current.add(m.key));
+      onArrival(pending);
+    }
+  }, [now, asOf, jobs, signals]);
   const visible = held === undefined ? messages : messages.filter((m) => m.time <= held);
   const unread = messages.length - visible.length;
   return (
@@ -229,7 +241,14 @@ export function SignalFeed({
         }}
       >
         {visible.map((m) => (
-          <button className="signal-message" key={m.key} onClick={() => read(m)}>
+          <button
+            className="signal-message"
+            key={m.key}
+            onClick={() => {
+              read(m);
+              onRead(m.key);
+            }}
+          >
             {m.symbol ? (
               <Coin asset={m.symbol} size={33} />
             ) : (

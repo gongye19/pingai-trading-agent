@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ArrowRight, Newspaper, Sparkles, X, MessagesSquare } from "lucide-react";
-import { assets, money, type Asset, type Market, type Strategy, marketQuestion } from "../lib/demo";
+import { ArrowRight, Sparkles, X, MessagesSquare } from "lucide-react";
+import { assets, money, type Asset, type Market, marketQuestion } from "../lib/demo";
 import { useText } from "./language";
 import { Landscape } from "./art";
 import { Composer } from "./overview";
@@ -13,10 +13,12 @@ const updates = {
   stocks: [
     ["NVDA", "NVIDIA rises more than 2% from the open", "英伟达较开盘价上涨逾 2%"],
     ["AAPL", "Apple trades higher as Microsoft slips", "苹果走高，微软小幅下跌"],
+    ["TSLA", "Tesla leads the group with a gain above 3%", "特斯拉较开盘上涨逾 3%"],
   ],
   crypto: [
     ["BTC", "Bitcoin advances more than 2% from the daily open", "比特币较日开盘价上涨逾 2%"],
     ["ETH", "Ether moves higher while Solana retreats", "以太坊上涨，Solana 回落"],
+    ["HYPE", "Hyperliquid outpaces Bitcoin and Ether", "Hyperliquid 涨幅超过比特币和以太坊"],
   ],
 } as const;
 
@@ -24,10 +26,12 @@ export function MarketUpdates({
   selected,
   show,
   ask,
+  onQuestion,
 }: {
   selected: Market[];
   show: (s: Asset) => void;
   ask: (q: string) => void;
+  onQuestion: () => void;
 }) {
   const tr = useText();
   const [question, set] = useState("");
@@ -44,8 +48,8 @@ export function MarketUpdates({
       <div className="brief-content">
         {!question ? (
           <div className="headlines">
-            {selected.flatMap((m) =>
-              updates[m].slice(0, selected.length === 2 ? 1 : 2).map(([symbol, en, zh]) => (
+            {selected.flatMap((m, i) =>
+              updates[m].slice(0, selected.length === 2 ? 2 - i : 3).map(([symbol, en, zh]) => (
                 <button key={symbol} onClick={() => show(symbol)}>
                   <small>
                     {m === "stocks" ? tr("US Stocks", "美股") : tr("Digital Assets", "虚拟资产")}{" "}
@@ -105,50 +109,15 @@ export function MarketUpdates({
           </div>
         )}
         <Composer
-          ask={(q) => (q ? set(q) : ask(""))}
+          ask={(q) => {
+            if (q) {
+              set(q);
+              onQuestion();
+            } else ask("");
+          }}
           placeholder={tr("Ask about these updates…", "就这些资讯提问…")}
         />
       </div>
     </section>
-  );
-}
-
-export function DailyBrief({
-  strategies,
-  date,
-  open,
-}: {
-  strategies: Strategy[];
-  date: string;
-  open: () => void;
-}) {
-  const tr = useText();
-  const active = strategies.filter((s) => s.active).length;
-  const best = strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b));
-  return (
-    <button className="card daily-strip" onClick={open}>
-      <span className="daily-icon">
-        <Newspaper size={21} />
-      </span>
-      <span className="daily-copy">
-        <span>
-          <b>{tr("Daily brief")}</b>
-          <small>{date}</small>
-        </span>
-        <span>
-          {tr(
-            `${active} of ${strategies.length} strategies are running. `,
-            `共 ${strategies.length} 个策略，${active} 个运行中。`,
-          )}
-          {best.name}
-          {tr(" leads with ", " 贡献最高，模拟净收益为 ")}
-          <strong className={(best.pnl ?? 0) < 0 ? "neg" : "pos"}>{money(best.pnl ?? 0, true)}</strong>
-          {tr(" in simulated gains.", "。")}
-        </span>
-      </span>
-      <span className="subtle">
-        {tr("Read full brief")} <ArrowRight size={15} />
-      </span>
-    </button>
   );
 }

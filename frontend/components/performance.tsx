@@ -188,7 +188,7 @@ export function PeriodPicker({ range, choose }: { range: Period; choose: (period
   return (
     <div className="seg" role="group" aria-label={tr("Chart period")}>
       {ranges.map((r) => (
-        <button key={r} aria-pressed={range === r} onClick={() => choose(r)}>
+        <button key={r} data-range={r} aria-pressed={range === r} onClick={() => choose(r)}>
           {tr(r)}
         </button>
       ))}

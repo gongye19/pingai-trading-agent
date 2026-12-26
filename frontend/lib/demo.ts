@@ -79,6 +79,9 @@ export type Signal = Pick<Rule, "symbol" | "direction" | "pct"> & {
   createdAt?: number;
 };
 export type Item = {
+  actor?: "user" | "ai" | "system";
+  area?: string;
+  seen?: boolean;
   market?: Market;
   id: string;
   title: string;
@@ -245,7 +248,7 @@ export function makeRule(
     name: symbol + (direction === "drops" ? " Dip Buyer" : " Breakout"),
   };
 }
-function mentionedAssets(text: string) {
+export function mentionedAssets(text: string) {
   const aliases: Partial<Record<Asset, string>> = {
     NVDA: "英伟达|輝達",
     AAPL: "苹果|蘋果",

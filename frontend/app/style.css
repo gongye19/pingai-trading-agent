@@ -90,7 +90,6 @@ time {
 .topbar,
 .brand,
 .brand-row,
-.search,
 nav button,
 .actions,
 .status,
@@ -143,8 +142,7 @@ nav button,
   flex: none;
 }
 .icon-btn svg,
-nav svg,
-.search > svg {
+nav svg {
   width: 18px;
   height: 18px;
 }
@@ -181,8 +179,7 @@ nav button:hover {
   background: white;
   border: 1px solid #dededb;
 }
-.secondary:hover:enabled,
-.search:hover {
+.secondary:hover:enabled {
   background: #f5f5f3;
   border-color: #cececc;
 }
@@ -231,33 +228,6 @@ nav button:hover {
   font-weight: 680;
   letter-spacing: -0.055em;
   gap: 8px;
-}
-.search {
-  background: white;
-  border-radius: 9px;
-  border: 1px solid #e3e3e1;
-  min-height: 38px;
-  padding: 0 9px 0 12px;
-  color: #787980;
-  font-size: 13px;
-  box-shadow: 0 1px 2px #00000005;
-  margin: 6px 0 21px;
-}
-.search > svg {
-  width: 16px;
-}
-kbd {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  border: 1px solid var(--hair);
-  color: #797b82;
-  margin-left: auto;
-  padding: 1px 5px;
-  font:
-    500 11px/16px "Inter Variable",
-    sans-serif;
-  border-radius: 5px;
 }
 nav {
   display: grid;
@@ -335,23 +305,8 @@ i {
   background: currentColor;
   border-radius: 50%;
 }
-.mode i,
-.bell i {
+.mode i {
   background: var(--orange);
-}
-.bell {
-  position: relative;
-  color: var(--ink);
-}
-.bell svg {
-  width: 20px;
-  height: 20px;
-}
-.bell i {
-  position: absolute;
-  right: 6px;
-  top: 4px;
-  box-shadow: 0 0 0 1.5px white;
 }
 .content {
   max-width: 1470px;

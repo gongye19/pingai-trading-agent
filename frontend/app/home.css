@@ -1,8 +1,6 @@
 .account-trigger,
 .account-tabs,
 .account-tabs button,
-.daily-strip,
-.daily-copy > span:first-child,
 .venue-choice {
   display: flex;
   align-items: center;
@@ -91,23 +89,6 @@
   color: var(--rust);
   margin-top: 3px;
 }
-.daily-strip {
-  grid-column: 1/-1;
-  gap: 16px;
-  text-align: left;
-  padding: 19px var(--inner);
-  width: 100%;
-  background: linear-gradient(105deg, #fffbf5, white 55%);
-}
-.daily-strip:hover {
-  border-color: #eacdbd;
-}
-.daily-strip .subtle {
-  margin-left: auto;
-  color: var(--rust);
-  flex: none;
-}
-.daily-icon,
 .service-icon {
   display: grid;
   place-items: center;
@@ -117,25 +98,6 @@
   flex: none;
   background: #ffecdf;
   color: var(--rust);
-}
-.daily-copy {
-  display: grid;
-  gap: 5px;
-  color: #575960;
-  font-size: 14px;
-}
-.daily-copy > span:first-child {
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.daily-copy b {
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 610;
-  letter-spacing: -0.025em;
-}
-.daily-copy strong {
-  font-weight: 570;
 }
 .price-line:focus {
   outline: 2px solid #ee8b56;
@@ -265,34 +227,8 @@ dialog.center:has(.account-form) {
   .market-feed .landscape {
     height: 100px;
   }
-  .daily-strip {
-    gap: 12px;
-    align-items: flex-start;
-  }
-  .daily-copy > span:first-child {
-    gap: 7px;
-  }
-  .daily-strip .subtle {
-    font-size: 0;
-    align-self: center;
-  }
 }
 @media (max-width: 620px) {
-  .daily-strip {
-    gap: 10px;
-    padding-block: 16px;
-  }
-  .daily-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-  }
-  .daily-copy {
-    font-size: 13px;
-  }
-  .daily-copy b {
-    font-size: 16px;
-  }
   .market-feed .brief-content {
     gap: 9px;
   }

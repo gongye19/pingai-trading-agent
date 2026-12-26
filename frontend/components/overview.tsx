@@ -117,14 +117,24 @@ export function Events({
       {events.map((e) => {
         const Icon = eventIcons[e.kind];
         return (
-          <button key={e.id} onClick={() => select(e)} className="event">
+          <button key={e.id} onClick={() => select(e)} className="event" data-unread={!e.seen}>
             <span className={"event-icon " + e.kind}>
               <Icon size={17} />
             </span>
             <span>
               <b>{tr(e.title)}</b>
               <small>
-                {data.strategies.find((s) => s.id === e.strategy)?.name ??
+                {e.actor === "ai"
+                  ? "AI · "
+                  : e.actor === "user"
+                    ? tr("You · ", "你 · ")
+                    : tr("System · ", "系统 · ")}
+                {(e.area &&
+                  tr(e.area) +
+                    (e.actor === "user" && ["Watchlist", "Strategies", "Experiments"].includes(e.area)
+                      ? " · " + e.detail
+                      : "")) ||
+                  data.strategies.find((s) => s.id === e.strategy)?.name ||
                   (e.kind === "note"
                     ? tr("Notebook")
                     : e.title.startsWith("Experiment")

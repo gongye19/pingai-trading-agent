@@ -661,9 +661,6 @@ select {
   .title-group {
     gap: 4px;
   }
-  .bell {
-    display: none;
-  }
   .s-row {
     grid-template-columns: minmax(0, 1fr) 65px 73px;
     font-size: 12px;
@@ -687,8 +684,7 @@ select {
   }
 }
 
-.sidebar nav,
-.sidebar .search {
+.sidebar nav {
   flex-shrink: 0;
 }
 .preferences {

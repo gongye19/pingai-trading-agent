@@ -108,8 +108,8 @@ export function Account({
               <legend>{tr("Markets to follow", "关注市场")}</legend>
               <p>
                 {tr(
-                  "Personalize your overview, daily brief and market updates. Your saved work stays available across markets.",
-                  "选择首页展示的行情、每日简报和市场资讯。其他页面仍可查看所有市场的记录。",
+                  "Personalize your watchlist and market updates. Your saved work stays available across markets.",
+                  "选择首页展示的行情和市场资讯。其他页面仍可查看所有市场的记录。",
                 )}
               </p>
               {options.map(([key, Icon, title, description]) => (
