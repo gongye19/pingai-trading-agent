@@ -3,6 +3,7 @@ import type { Asset, Data, Market, Rule, Strategy } from "./demo";
 
 export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "Session open";
 export type Trial = {
+  archived?: boolean;
   id: string;
   parent?: string;
   idea: string;
@@ -47,6 +48,8 @@ export type Job = {
   version: number;
 };
 export type Deployment = {
+  previewId?: string;
+  archived?: boolean;
   paperId: string;
   name: string;
   symbol: Asset;
@@ -58,7 +61,7 @@ export type Deployment = {
   expiry: string;
   stop: number;
 };
-export type Paper = Strategy & { trialId?: string; capital?: number };
+export type Paper = Strategy & { archived?: boolean; trialId?: string; capital?: number };
 export type Studio = Omit<Data, "strategies"> & {
   watchSymbol?: Asset;
   sessions?: import("./sessions").Session[];

@@ -15,7 +15,7 @@
 | 怎样从零散笔记整理投资观点 | [知识、偏好与研究](modules/knowledge.md) |
 | 使用哪些免费来源，怎样授权付费请求 | [数据源网关](modules/sources/README.md) |
 | 怎样定时执行研究任务、产出信号 | [Signal 工作区](modules/signals/README.md) · [Signal DSL](modules/signals/dsl.md) |
-| 如何发布模拟盘、申请右栏运行和跟踪盈亏 | [Strategy 工作区](modules/strategies/README.md) · [Strategy DSL](modules/strategies/dsl.md) |
+| 如何在四列看板发布模拟盘、申请测试网预览和跟踪盈亏 | [Strategy 工作区](modules/strategies/README.md) · [Strategy DSL](modules/strategies/dsl.md) |
 | 如何澄清主观假设、留存沙箱结果和重跑 | [Experiments 与回测](modules/backtesting.md) |
 | 如何从条件命中走到测试网成交 | [风控与执行](modules/execution.md) |
 | AI 可以直接操作什么 | [操作权限与审计](modules/permissions.md) |

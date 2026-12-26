@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronRight,
   FlaskConical,
   GitBranch,
   Play,
@@ -41,7 +40,6 @@ import {
 import { Mark, Coin } from "./art";
 import { IdeaBox, Steps } from "./studio-ui";
 import { Plot } from "./performance";
-import { Sheet } from "./panels";
 
 export function propose(idea: string, market: Market) {
   const t = newTrial(idea, market === "stocks");
@@ -62,18 +60,87 @@ export function propose(idea: string, market: Market) {
   return parsedSettings ? { ...parsedSettings, replies: [] } : t;
 }
 
-function Outcome({ trial: t }: { trial: Trial }) {
+function ExperimentCard({
+  trial: t,
+  published,
+  open,
+}: {
+  trial: Trial;
+  published: boolean;
+  open: (t: Trial) => void;
+}) {
   const tr = useText();
-  const run = t.result ?? simulate(t);
+  const run = t.state === "Completed" && t.rule ? (t.result ?? simulate(t)) : undefined;
+  const points = run?.points ?? [];
+  const floor = Math.min(...points);
+  const span = Math.max(...points) - floor || 1;
   return (
-    <>
-      <span className={run.net >= 0 ? "pos" : "neg"}>{money(run.net, true)}</span>
-      <span>
-        {run.fills.length} {tr("buys")}
+    <button className="card lab-row" data-experiment={t.id} onClick={() => open(t)}>
+      <span className="line">
+        <span className="entity">
+          {t.rule ? <Coin asset={t.rule.symbol} size={29} /> : <FlaskConical size={20} />}
+          <small>
+            {t.rule?.symbol ?? tr("Research", "研究")} · {tr(t.date)}
+          </small>
+        </span>
+        <span className={"status " + (published ? "published" : run ? "running" : "")}>
+          <i />
+          {published ? tr("Published") : tr(t.state)}
+        </span>
       </span>
-    </>
+      <b>{tr(trialTitle(t))}</b>
+      <small>
+        {t.parent ? tr("Revision · ") : ""}
+        {t.rule ? tr(describe(t)) : tr("Research idea")}
+      </small>
+      <span className="line lab-metrics">
+        {run ? (
+          <>
+            <span>
+              <small>
+                {tr("Net P&L")} · {tr(periodName(t.window))}
+              </small>
+              <strong className={run.net < 0 ? "neg" : "pos"}>{money(run.net, true)}</strong>
+            </span>
+            <svg viewBox="0 0 116 40" aria-hidden="true" className={run.net < 0 ? "neg" : "pos"}>
+              <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+                points={points
+                  .map(
+                    (y, i) =>
+                      ((i * 114) / (points.length - 1) + 1).toFixed(2) +
+                      "," +
+                      (37 - (34 * (y - floor)) / span).toFixed(2),
+                  )
+                  .join(" ")}
+              />
+            </svg>
+          </>
+        ) : (
+          <small>
+            {t.outcome
+              ? tr("Observations", "观察样本") + " · " + (outcomeStats(t.outcome)?.count ?? 0)
+              : tr("No backtest yet", "尚未回测")}
+          </small>
+        )}
+      </span>
+      {run && (
+        <span className="line lab-foot">
+          <small>
+            {run.fills.length} {tr("buys")}
+          </small>
+          <small>
+            {tr("Max drawdown")} {run.drawdown.toFixed(2)}%
+          </small>
+        </span>
+      )}
+    </button>
   );
 }
+
 export function Experiments({
   data,
   market,
@@ -89,6 +156,7 @@ export function Experiments({
   const stock = market === "stocks";
   const list = data.trials.filter(
     (t) =>
+      !t.archived &&
       (trialTitle(t) + " " + t.idea).toLowerCase().includes(search.toLowerCase()) &&
       (filter === "All" ||
         (filter === "Published" ? data.strategies.some((s) => s.trialId === t.id) : t.state === filter)),
@@ -107,7 +175,7 @@ export function Experiments({
             : ["Buy ETH every time it drops 3%", "Buy BTC when it rises 2%", "Test a sentiment reversal"]
         }
       />
-      <section className="card lab-list">
+      <section className="lab-list">
         <div className="line section-title">
           <h2>{tr("Experiment history")}</h2>
           <label className="lab-search">
@@ -127,65 +195,16 @@ export function Experiments({
             </button>
           ))}
         </div>
-        <div className="lab-row col-label">
-          <span>{tr("Experiment")}</span>
-          <span>{tr("Status")}</span>
-          <span>{tr("Period")}</span>
-          <span>{tr("Net P&L")}</span>
-          <span>{tr("Entries")}</span>
-          <span />
+        <div className="experiment-cards">
+          {list.map((t) => (
+            <ExperimentCard
+              key={t.id}
+              trial={t}
+              published={data.strategies.some((s) => s.trialId === t.id)}
+              open={open}
+            />
+          ))}
         </div>
-        {list.map((t) => {
-          const published = data.strategies.some((s) => s.trialId === t.id);
-          return (
-            <button key={t.id} data-experiment={t.id} className="lab-row" onClick={() => open(t)}>
-              <span className="entity">
-                {t.rule ? (
-                  <Coin asset={t.rule.symbol} />
-                ) : (
-                  <span className="task-icon">
-                    <FlaskConical size={17} />
-                  </span>
-                )}
-                <span>
-                  <b>
-                    {t.id === "open-question" || t.id === "crypto-open-question"
-                      ? tr(trialTitle(t))
-                      : trialTitle(t)}
-                  </b>
-                  <small>
-                    {t.parent ? tr("Revision · ") : ""}
-                    {tr(t.date)} · {t.rule ? tr(t.basis) : tr("Research idea")}
-                  </small>
-                </span>
-              </span>
-              <span>
-                <span
-                  className={
-                    "status " + (published ? "published" : t.state === "Completed" ? "running" : "")
-                  }
-                >
-                  <i />
-                  {published ? tr("Published") : tr(t.state)}
-                </span>
-              </span>
-              <span>{t.rule ? tr(periodName(t.window)) : "—"}</span>
-              {t.state === "Completed" && t.rule ? (
-                <Outcome trial={t} />
-              ) : (
-                <>
-                  <span>—</span>
-                  <span>
-                    {t.state === "Completed" && t.outcome
-                      ? outcomeStats(t.outcome)?.count + " events"
-                      : "—"}
-                  </span>
-                </>
-              )}
-              <ChevronRight className="chev" />
-            </button>
-          );
-        })}
         {!list.length && <p className="empty">{tr("No experiments match these filters.")}</p>}
       </section>
       <small className="demo-foot">
@@ -286,19 +305,19 @@ export function TrialReport({ t }: { t: Trial }) {
   );
 }
 
-export function ExperimentSheet({
+export function ExperimentPage({
+  requestPublish = false,
   initial,
   market,
   data,
-  close,
   record,
   publish,
   go,
 }: {
+  requestPublish?: boolean;
   initial: Trial;
   market: Market;
   data: Studio;
-  close: () => void;
   record: (t: Trial) => void;
   publish: (s: Paper) => void;
   go: (s: string) => void;
@@ -307,8 +326,24 @@ export function ExperimentSheet({
   const [t, set] = useState<Trial>(() =>
     initial.state === "Cancelled" ? { ...initial, parent: initial.id, id: "", state: "Draft" } : initial,
   );
-  const [step, move] = useState(t.state === "Completed" ? 4 : t.idea ? 1 : 0);
-  const [name, rename] = useState("");
+  const canPublish =
+    t.state === "Completed" &&
+    !!t.rule &&
+    !t.archived &&
+    !data.strategies.some((s) => s.trialId === t.id) &&
+    (t.result ?? simulate(t)).fills.length > 0;
+  const [step, move] = useState(
+    requestPublish && canPublish ? 5 : t.state === "Completed" ? 4 : t.idea ? 1 : 0,
+  );
+  const [name, rename] = useState(() => {
+    let candidate = t.rule?.name ?? "";
+    for (let n = 2; data.strategies.some((s) => s.name === candidate); n++)
+      candidate = t.rule?.name + " " + n;
+    return candidate;
+  });
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [step]);
   const [approved, approve] = useState(false);
   const [clarify, update] = useState("");
   const [warning, warn] = useState("");
@@ -334,7 +369,15 @@ export function ExperimentSheet({
     return next;
   }
   function revise() {
-    set({ ...t, id: "", result: undefined, recent: undefined, parent: t.id, state: "Draft" });
+    set({
+      ...t,
+      archived: false,
+      id: "",
+      result: undefined,
+      recent: undefined,
+      parent: t.id,
+      state: "Draft",
+    });
     update("");
     warn("");
     approve(false);
@@ -350,29 +393,49 @@ export function ExperimentSheet({
   }, [step]);
 
   const r = t.rule;
+
+  const result = step === 4 && !!r;
+  if (t.archived && !result)
+    return (
+      <section className="card padded stack">
+        <h1>{trialTitle(t)}</h1>
+        <p>{t.idea}</p>
+        <small>
+          {tr("Restore this experiment on the board to continue.", "请先在看板中恢复这个实验。")}
+        </small>
+      </section>
+    );
   return (
-    <Sheet
-      title={
-        [
-          "New experiment",
-          "Clarify the idea",
-          "Review experiment",
-          "Running preview",
-          "Experiment results",
-          "Publish to paper",
-        ][step]
-      }
-      close={
-        step === 3
-          ? () => {
-              store("Cancelled");
-              close();
-            }
-          : close
-      }
-      key={step}
-    >
-      <div className="sheet-body stack">
+    <section className={"experiment-page " + (result ? "has-report" : "")} data-step={step}>
+      <div className="experiment-title line">
+        <div>
+          <small>
+            {t.archived
+              ? tr("Archived", "已废弃")
+              : tr(step === 4 ? "Experiment results" : "Experiments")}
+          </small>
+          <h1>
+            {step === 4
+              ? trialTitle(t)
+              : tr(
+                  [
+                    "New experiment",
+                    "Clarify the idea",
+                    "Review experiment",
+                    "Running preview",
+                    "Experiment results",
+                    "Publish to paper",
+                  ][step],
+                )}
+          </h1>
+        </div>
+      </div>
+      {result && (
+        <div className="card primary-report">
+          <TrialReport t={t} />
+        </div>
+      )}
+      <div className="sheet-body card stack" key={step}>
         {step < 4 ? (
           <Steps labels={["Idea", "Clarify", "Review", "Run"]} index={step} />
         ) : (
@@ -800,19 +863,15 @@ export function ExperimentSheet({
         )}
         {step === 4 && r && (
           <>
-            <h2>{r.name}</h2>
-            <TrialReport t={t} />
+            <h2>{tr("Review assumptions")}</h2>
+            <Plan t={t} />
+            {t.assumptions && <p>{t.assumptions}</p>}
             {parent?.rule && parent.state === "Completed" && (
               <div className="hint">
                 {tr("Previous run ·")} {tr(describe(parent))} · {tr(periodName(parent.window))} ·{" "}
                 {money((parent.result ?? simulate(parent)).net, true)}
               </div>
             )}
-            <details className="evidence">
-              <summary>{tr("Review assumptions")}</summary>
-              <Plan t={t} />
-              {t.assumptions && <p>{t.assumptions}</p>}
-            </details>
             <div className="actions">
               <button className="secondary" onClick={revise}>
                 <GitBranch />
@@ -820,12 +879,12 @@ export function ExperimentSheet({
               </button>
               {existing ? (
                 <button className="primary" onClick={() => go("strategy/" + existing.id)}>
-                  {tr("View paper strategy")}
+                  {existing.name} <ArrowRight />
                 </button>
               ) : (
                 <button
                   className="primary"
-                  disabled={!(t.result ?? simulate(t)).fills.length}
+                  disabled={!canPublish}
                   onClick={() => {
                     let candidate = r.name;
                     for (let n = 2; data.strategies.some((s) => s.name === candidate); n++)
@@ -863,7 +922,7 @@ export function ExperimentSheet({
               </button>
               <button
                 className="primary"
-                disabled={!approved || !name.trim() || !!existing}
+                disabled={!approved || !name.trim() || !canPublish}
                 onClick={() =>
                   publish({
                     ...r,
@@ -887,6 +946,6 @@ export function ExperimentSheet({
           </>
         )}
       </div>
-    </Sheet>
+    </section>
   );
 }

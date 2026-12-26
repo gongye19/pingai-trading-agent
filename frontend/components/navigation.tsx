@@ -6,7 +6,7 @@ import {
   SquarePen,
   MessageSquare,
   LayoutGrid,
-  FlaskConical,
+  ChevronsUpDown,
   Radio,
   Sparkles,
   X,
@@ -18,13 +18,13 @@ export const nav = [
   ["overview", "Overview", LayoutGrid],
   ["ai", "AI Workspace", Sparkles],
   ["signals", "Signals", Radio],
-  ["experiments", "Experiments", FlaskConical],
   ["strategies", "Strategies", ChartNoAxesCombined],
   ["notebook", "Notebook", BookOpen],
   ["activity", "Activity", Activity],
 ] as const;
 
 export function SideNav({
+  account,
   route,
   go,
   sessions,
@@ -34,6 +34,7 @@ export function SideNav({
   mobile,
   hide,
 }: {
+  account: () => void;
   route: string;
   go: (s: string) => void;
   sessions: Session[];
@@ -64,7 +65,9 @@ export function SideNav({
               data-page={key}
               onClick={() => go(key)}
               aria-current={
-                (route.startsWith("strategy/") ? "strategies" : route) === key ? "page" : undefined
+                (/^(strategy\/|experiment|deployment\/)/.test(route) ? "strategies" : route) === key
+                  ? "page"
+                  : undefined
               }
             >
               <Icon />
@@ -103,6 +106,21 @@ export function SideNav({
               <span>{session.title}</span>
             </button>
           ))}
+        </div>
+        <div className="sidebar-account">
+          <button
+            className="account-trigger"
+            aria-label={tr("Profile and settings", "个人资料与设置")}
+            aria-haspopup="dialog"
+            onClick={account}
+          >
+            <span className="avatar">D</span>
+            <span className="user-copy">
+              <b>{tr("Demo user", "演示用户")}</b>
+              <small>{tr("Personal workspace", "个人工作区")}</small>
+            </span>
+            <ChevronsUpDown size={15} />
+          </button>
         </div>
       </aside>
     </>

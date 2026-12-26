@@ -70,6 +70,12 @@ export async function drive(
       )
     )
       throw Error(tr("Keep or clear your unsent draft first.", "请先保存或清除未发送的草稿。"));
+    if (key === "experiments") {
+      if (!document.querySelector('[data-tab="experiments"]')) await page("strategies");
+      await act('[data-tab="experiments"]', tr("Opening experiments", "打开实验"));
+      await find('main[data-view="experiments"]');
+      return;
+    }
     const selector = '[data-page="' + key + '"]';
     const link = await find(selector);
     await act(
@@ -114,7 +120,7 @@ export async function drive(
         undefined,
         () => document.querySelector<HTMLTextAreaElement>(".idea-box textarea")?.value === command.body,
       );
-      await find("dialog[open]");
+      await find(command.kind === "experiments" ? ".experiment-page" : "dialog[open]");
       return review;
     }
     case "note": {
@@ -138,7 +144,7 @@ export async function drive(
     case "experiment": {
       await page("experiments");
       const matches = data.trials.filter(
-        (t) => t.state === "Completed" && t.rule?.symbol === command.symbol,
+        (t) => !t.archived && t.state === "Completed" && t.rule?.symbol === command.symbol,
       );
       if (matches.length !== 1)
         throw Error(tr("Choose an experiment in the list.", "请在列表中选择具体实验。"));
@@ -146,11 +152,11 @@ export async function drive(
         '[data-experiment="' + CSS.escape(matches[0].id) + '"]',
         tr("Opening experiment ", "打开实验 ") + command.symbol,
       );
-      await find("dialog .trade-chart");
+      await find(".experiment-page .trade-chart");
       break;
     }
     case "strategy": {
-      const matches = data.strategies.filter((s) => s.symbol === command.symbol);
+      const matches = data.strategies.filter((s) => !s.archived && s.symbol === command.symbol);
       await page("strategies");
       if (matches.length !== 1)
         throw Error(tr("Pick a strategy on the board to continue.", "请在看板上选择具体策略。"));

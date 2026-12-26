@@ -5,7 +5,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronDown,
+  Columns3,
+  FlaskConical,
   CirclePause,
   Menu,
   PanelLeft,
@@ -59,8 +60,8 @@ import { Operator } from "./operator";
 import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
 import { Assistant } from "./assistant";
 import { respond, scopeName } from "../lib/chat";
-import { StrategyBoard } from "./board";
-import { ExperimentSheet, Experiments, TrialReport, propose } from "./experiments";
+import { StrategyBoard, LiveDetail } from "./board";
+import { ExperimentPage, Experiments, TrialReport, propose } from "./experiments";
 import { Signals, JobEditor, jobFrom } from "./research";
 import {
   prepare,
@@ -206,8 +207,30 @@ function WorkspaceView({
   const current = data.strategies.find((s) => "strategy/" + s.id === route);
   const source = data.trials.find((t) => t.id === current?.trialId);
   const currentPage = nav.find(([k]) => k === route);
-  const view = current ? "detail" : (currentPage?.[0] ?? "overview");
-  const home = homeData(data, selected);
+  const [section, ref, action] = route.split("/");
+  const deployment =
+    section === "deployment"
+      ? data.deployments.find((d) => (d.previewId ?? d.paperId) === ref)
+      : undefined;
+  const selectedTrial =
+    section === "experiment"
+      ? ref === "new"
+        ? trial
+        : data.trials.find((t) => t.id === ref)
+      : undefined;
+  const view = current
+    ? "detail"
+    : deployment
+      ? "deployment"
+      : section === "experiment"
+        ? "experiment"
+        : route === "experiments"
+          ? "experiments"
+          : (currentPage?.[0] ?? "overview");
+  const inStudio = view === "strategies" || view === "experiments";
+  const returnTo =
+    section === "experiment" && !["board", "publish"].includes(action) ? "experiments" : "strategies";
+  const home = homeData({ ...data, strategies: data.strategies.filter((s) => !s.archived) }, selected);
   const onHome = view === "overview";
   const market = current ? marketOf(current.symbol) : onHome ? selected[0] : "stocks";
   const config = markets[market];
@@ -302,8 +325,8 @@ function WorkspaceView({
   function experiment(t: Trial) {
     if (t.state === "Completed" && !fromOperator.current)
       log(tr("Experiment opened", "查看实验结果"), trialTitle(t), "Experiments");
-    setTrial(t);
-    open("experiment");
+    if (!t.id) setTrial(t);
+    go("experiment/" + (t.id || "new"));
   }
   function explore(q = "") {
     experiment(propose(q, market));
@@ -367,6 +390,10 @@ function WorkspaceView({
   return (
     <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
       <SideNav
+        account={() => {
+          menu(false);
+          open("account");
+        }}
         route={route}
         go={go}
         sessions={sessions}
@@ -390,12 +417,33 @@ function WorkspaceView({
               <Menu />
             </button>
             <span className="divider" />
-            {current ? (
-              <button className="subtle" onClick={() => go("strategies")}>
-                <ArrowLeft /> {tr("Strategies")}
+            {current || deployment || view === "experiment" ? (
+              <button className="subtle" onClick={() => go(returnTo)}>
+                <ArrowLeft /> {tr("Strategies")} /{" "}
+                {returnTo === "experiments" ? tr("Experiments") : tr("Board", "看板")}
               </button>
             ) : (
-              <h1>{tr(currentPage?.[1] ?? "Overview")}</h1>
+              <h1>{inStudio ? tr("Strategies") : tr(currentPage?.[1] ?? "Overview")}</h1>
+            )}
+            {inStudio && (
+              <div className="studio-tabs" role="group" aria-label={tr("Strategy views", "策略视图")}>
+                <button
+                  data-tab="experiments"
+                  aria-pressed={view === "experiments"}
+                  onClick={() => go("experiments")}
+                >
+                  <FlaskConical />
+                  {tr("Experiments")}
+                </button>
+                <button
+                  data-tab="strategies"
+                  aria-pressed={view === "strategies"}
+                  onClick={() => go("strategies")}
+                >
+                  <Columns3 />
+                  {tr("Board", "看板")}
+                </button>
+              </div>
             )}
           </div>
 
@@ -403,15 +451,6 @@ function WorkspaceView({
             <span className="mode" data-state={api}>
               <i /> {tr("Demo mode")}
             </span>
-            <button
-              className="account-trigger"
-              aria-label={tr("Profile and settings", "个人资料与设置")}
-              aria-haspopup="dialog"
-              onClick={() => open("account")}
-            >
-              <span className="avatar">D</span>
-              <ChevronDown size={15} />
-            </button>
           </div>
         </header>
         <div className="content">
@@ -421,78 +460,139 @@ function WorkspaceView({
             </div>
           )}
           {view === "overview" && (
-            <div className="dashboard home-grid">
-              <Watchlist
-                asOf={asOf}
-                choice={data.watchSymbol}
-                select={(watchSymbol) =>
-                  log(tr("Chart changed", "已切换行情"), watchSymbol, "Watchlist", "user", {
-                    watchSymbol,
-                  })
-                }
-                onRange={(symbol, range) =>
-                  log(tr("Chart period changed", "已切换图表区间"), symbol + " · " + range, "Watchlist")
-                }
-                watch={home.watch}
-                show={showItem}
-                edit={() => open("watch")}
-              />
-              <MarketUpdates
-                key={prefs.interest}
-                selected={selected}
-                show={showItem}
-                ask={(q) => ask(q, { entry: "market", markets: selected })}
-                onQuestion={() =>
-                  log(
-                    tr("Market question answered", "已回复市场提问"),
-                    tr("Demo snapshot", "示例行情"),
-                    tr("Market updates", "市场资讯"),
-                    "ai",
-                  )
-                }
-              />
-              <section className="card">
-                <Heading title={tr("Strategies")} action={() => go("strategies")} />
-                <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
-              </section>
-              <SignalFeed
-                key={"feed-" + prefs.interest}
-                asOf={asOf}
-                jobs={home.jobs}
-                signals={home.signals}
-                onArrival={(items) => {
-                  const entries = items.map((m): Item => ({
-                    id: "feed:" + m.key,
-                    title: m.title,
-                    detail: m.detail,
-                    area: "Signals",
-                    kind: "signal",
-                    actor: "system",
-                    seen: false,
-                    time: now(),
-                  }));
-                  write((prev) => {
-                    const fresh = entries.filter((e) => !prev.events.some((old) => old.id === e.id));
-                    return fresh.length
-                      ? { ...prev, read: false, events: [...fresh, ...prev.events] }
-                      : prev;
-                  });
-                }}
-                onRead={(key) =>
-                  write((prev) => ({
-                    ...prev,
-                    events: prev.events.map((e) => (e.id === "feed:" + key ? { ...e, seen: true } : e)),
-                  }))
-                }
-                show={(ref) => {
-                  focusJob(ref);
-                  go("signals");
-                }}
-              />
-            </div>
+            <>
+              <div className="dashboard home-grid">
+                <Watchlist
+                  asOf={asOf}
+                  choice={data.watchSymbol}
+                  select={(watchSymbol) =>
+                    log(tr("Chart changed", "已切换行情"), watchSymbol, "Watchlist", "user", {
+                      watchSymbol,
+                    })
+                  }
+                  onRange={(symbol, range) =>
+                    log(
+                      tr("Chart period changed", "已切换图表区间"),
+                      symbol + " · " + range,
+                      "Watchlist",
+                    )
+                  }
+                  watch={home.watch}
+                  show={showItem}
+                  edit={() => open("watch")}
+                />
+                <MarketUpdates
+                  key={prefs.interest}
+                  selected={selected}
+                  show={showItem}
+                  ask={(q) => ask(q, { entry: "market", markets: selected })}
+                  onQuestion={() =>
+                    log(
+                      tr("Market question answered", "已回复市场提问"),
+                      tr("Demo snapshot", "示例行情"),
+                      tr("Market updates", "市场资讯"),
+                      "ai",
+                    )
+                  }
+                />
+              </div>
+              <div className="dashboard home-bottom">
+                <section className="card">
+                  <Heading title={tr("Strategies")} action={() => go("strategies")} />
+                  <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
+                </section>
+                <SignalFeed
+                  key={"feed-" + prefs.interest}
+                  asOf={asOf}
+                  jobs={home.jobs}
+                  signals={home.signals}
+                  onArrival={(items) => {
+                    const entries = items.map((m): Item => ({
+                      id: "feed:" + m.key,
+                      title: m.title,
+                      detail: m.detail,
+                      area: "Signals",
+                      kind: "signal",
+                      actor: "system",
+                      seen: false,
+                      time: now(),
+                    }));
+                    write((prev) => {
+                      const fresh = entries.filter((e) => !prev.events.some((old) => old.id === e.id));
+                      return fresh.length
+                        ? { ...prev, read: false, events: [...fresh, ...prev.events] }
+                        : prev;
+                    });
+                  }}
+                  onRead={(key) =>
+                    write((prev) => ({
+                      ...prev,
+                      events: prev.events.map((e) =>
+                        e.id === "feed:" + key ? { ...e, seen: true } : e,
+                      ),
+                    }))
+                  }
+                  show={(ref) => {
+                    focusJob(ref);
+                    go("signals");
+                  }}
+                />
+              </div>
+            </>
           )}
           {view === "strategies" && <StrategyBoard data={data} go={go} commit={save} />}
           {view === "experiments" && <Experiments data={data} market={market} open={experiment} />}
+          {view === "experiment" && loaded && selectedTrial && (
+            <ExperimentPage
+              key={route}
+              requestPublish={action === "publish"}
+              initial={selectedTrial}
+              market={selectedTrial.stock ? "stocks" : "crypto"}
+              data={data}
+              go={go}
+
+              record={(t) => {
+                write((prev) => ({
+                  ...prev,
+                  trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
+                  read: false,
+                  events: [
+                    {
+                      id: id(),
+                      actor: "user",
+                      seen: true,
+                      title: "Experiment · " + t.state,
+                      market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
+                      kind: "update",
+                      time: now(),
+                      detail: trialTitle(t) + " · " + t.idea,
+                    },
+                    ...prev.events,
+                  ],
+                }));
+                if (t.state === "Completed" && t.id !== ref) {
+                  const next = "experiment/" + t.id;
+                  history.replaceState(null, "", "#" + next);
+                  setRoute(next);
+                }
+                if (t.state !== "Completed") notify("Experiment · " + t.state);
+              }}
+              publish={(s) => {
+                save(
+                  { strategies: [s, ...data.strategies] },
+                  "update",
+                  "Paper strategy published",
+                  s.name + " · No positions transferred.",
+                  s.id,
+                );
+                go("strategies");
+              }}
+            />
+          )}
+          {view === "experiment" && loaded && !selectedTrial && (
+            <p className="empty">{tr("Experiment unavailable", "找不到这个实验")}</p>
+          )}
+          {deployment && <LiveDetail data={data} deployment={deployment} go={go} commit={save} />}
           {current && (
             <>
               <div className="line detail-title">
@@ -504,7 +604,11 @@ function WorkspaceView({
                       {instrument(current.symbol)} · v{current.version} {tr("· Simulation")}
                     </small>
                   </span>
-                  <Status active={current.active} />
+                  {current.archived ? (
+                    <span className="tag">{tr("Archived", "已废弃")}</span>
+                  ) : (
+                    <Status active={current.active} />
+                  )}
                 </div>
                 <div className="actions">
                   <button
@@ -533,6 +637,7 @@ function WorkspaceView({
                     <Pencil /> {tr("Revise in lab")}
                   </button>
                   <button
+                    disabled={current.archived}
                     data-toggle-strategy={current.id}
                     className="secondary"
                     onClick={() => open("confirm")}
@@ -738,47 +843,7 @@ function WorkspaceView({
           }}
         />
       )}
-      {modal === "experiment" && (
-        <ExperimentSheet
-          initial={trial}
-          market={trial.stock ? "stocks" : "crypto"}
-          data={data}
-          go={go}
-          close={close}
-          record={(t) => {
-            write((prev) => ({
-              ...prev,
-              trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
-              read: false,
-              events: [
-                {
-                  id: id(),
-                  actor: "user",
-                  seen: true,
-                  title: "Experiment · " + t.state,
-                  market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
-                  kind: "update",
-                  time: now(),
-                  detail: trialTitle(t) + " · " + t.idea,
-                },
-                ...prev.events,
-              ],
-            }));
-            if (t.state !== "Completed") notify("Experiment · " + t.state);
-          }}
-          publish={(s) => {
-            save(
-              { strategies: [s, ...data.strategies] },
-              "update",
-              "Paper strategy published",
-              s.name + " · No positions transferred.",
-              s.id,
-            );
-            go("strategies");
-          }}
-        />
-      )}
-      {modal === "confirm" && current && (
+      {modal === "confirm" && current && !current.archived && (
         <Confirm
           strategy={current}
           close={close}
@@ -1015,6 +1080,17 @@ function WorkspaceView({
         </Sheet>
       )}
       <Operator
+        context={
+          current?.name ??
+          deployment?.name ??
+          (selectedTrial
+            ? trialTitle(selectedTrial) || tr("New experiment")
+            : view === "experiments"
+              ? tr("Experiments")
+              : view === "strategies"
+                ? tr("Strategy board", "策略看板")
+                : tr(currentPage?.[1] ?? "Overview"))
+        }
         dispatch={(action) => {
           fromOperator.current = true;
           try {

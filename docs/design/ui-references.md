@@ -6,29 +6,32 @@
 
 ## 个人偏好 · 2026-12-26
 
-桌面 Web 点击右上角头像。Profile 提供美股、虚拟资产、两者都关注三种选择，界面语言可选简体中文或英文。初始值为美股和英文，确认保存后立即生效。Settings 集中管理模型、钱包、Hyperliquid 测试网配置和工作区状态。模型与账户仅保存非凭据配置草稿，API 状态只反映工作区后端。
+桌面 Web 点击左下角账户。Profile 提供美股、虚拟资产、两者都关注三种选择，界面语言可选简体中文或英文。初始值为美股和英文，确认保存后立即生效。Settings 集中管理模型、钱包、Hyperliquid 测试网配置和工作区状态。模型与账户仅保存非凭据配置草稿，API 状态只反映工作区后端。
 
 首页的自选、资讯、策略和信号按关注范围展示，同时关注时汇总两个市场。其余模块与搜索共享一套记录。实验按标的选择交易时段，看板按每张卡片的标的判断测试网资格。语言选择不改写用户内容。
 
 ## 当前原型 · 2026-12-26
 
-侧栏保留模块入口，新建实验和信号使用各页输入框。AI Workspace、笔记与信号都可以带原文进入实验。[本地体验](../../README.md#体验工作区)列出操作步骤。
+侧栏的 Strategies 入口提供看板和实验库两个视图。点击整张卡片进入详情，实验独立成页，可刷新或返回来源视图。AI Workspace、笔记与信号都可以带原文进入实验。[本地体验](../../README.md#体验工作区)列出操作步骤。
 
 | 入口 | 已实现的交互 | 预览边界 |
 | --- | --- | --- |
 | [Signals](../modules/signals/README.md) | 输入任务，核对计划、频率、时区和通知偏好，预览后保存。研究任务与简单价格提醒分组，详情可查手动预览和修订历史 | X 与新闻展示样例，未知来源标记缺数据。未启用后台采集与通知 |
 | [Experiments](../modules/backtesting.md) | 澄清跌幅基准和区间，展开交易假设，确认后计算，保留取消、重跑和发布记录。研究问题可记录事件和观察值 | 有限本地解析。单标的价格实验采用固定合成日线，收盘判断、下次开盘模拟成交，忽略费用和滑点。手填事件收益只支持描述统计 |
-| [Strategies](../modules/strategies/README.md) | 已发布的模拟盘卡片可追溯来源实验。数字资产拖入右侧或用等价按钮，复核限额后创建测试网预览副本。原卡保留 | 两栏状态独立。无远程实例、账户连接或订单。美股卡片仅支持模拟 |
-| Overview 与 Activity | 首页上方为 Watchlist 单标的曲线和可提问的 Market updates，下方为 Strategies 和可滚动的 Signals 消息流。盈亏曲线在策略详情，历史记录在 Activity | 行情和问题回答使用示例数据，未知问题可转入 AI 工作区。API 只用于连接状态 |
+| [Strategies](../modules/strategies/README.md) | 实验、模拟盘、实盘、废弃四列共用拖放和菜单规则。只能从运行中的数字资产模拟盘申请测试网预览。原卡保留 | 无远程实例、账户连接或订单。美股卡片仅支持模拟 |
+| Overview 与 Activity | 首页上方为 Watchlist 单标的曲线和可提问的 Market updates，下方等分给 Strategies 和可滚动的 Signals 消息流。盈亏曲线在策略详情，历史记录在 Activity | 行情和问题回答使用示例数据，未知问题可转入 AI 工作区。API 只用于连接状态 |
 
 Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换标的，显示所选区间的涨跌和开高低价格。移除当前标的后显示首个可见自选，清空后可直接添加。Signals 按时间展示研究结果和满足条件的提醒，向下浏览时暂缓插入新消息，点击提示回到最新。内置任务仅做有限回放，任务状态在管理页查看。
 
 ## 桌面 Web 参考补充 · 2026-12-26
 
-继续沿用浅色双栏。去掉每日简报后，两组卡片直接相接。左侧导航下方按最近对话顺序列出会话。搜索仍可通过 ⌘K 或 Ctrl+K 打开。右下角助手在页面上执行操作，遇到确认表单时收起。
+继续沿用浅色双栏。去掉每日简报后，两组卡片直接相接。左侧导航下方按最近对话顺序列出会话。搜索仍可通过 ⌘K 或 Ctrl+K 打开。右下角助手展开后停靠在右侧，页面同步缩窄，保留当前任务、执行步骤和停止操作。敏感操作在原页面复核。
 
 | Mobbin 公开页面 | 可借鉴的细节 |
 | --- | --- |
+| [Zendesk 助手](https://mobbin.com/explore/screens/6aa2b7a2-7ce5-4720-8303-a35aa61514c7) · [Midday](https://mobbin.com/explore/screens/cceb07e3-fe40-42ad-a910-65c2ca0ec054) · [Notion AI 流程](https://mobbin.com/explore/flows/98e69d00-b9be-4e8c-a6b2-4a4ef85d9f76) | 用户选定右侧停靠。收起时保留小入口，展开后提供与当前页面有关的提问、输入区和结果 |
+| [Plane 看板](https://mobbin.com/explore/screens/69990ffa-9153-4bf1-bb53-87317f9e040f) · [Attio](https://mobbin.com/explore/screens/143b6fb5-837a-482a-bccc-1ea155e68603) · [Height](https://mobbin.com/explore/screens/5bfac39b-f0eb-4f40-9b6e-486f2d018979) | 列头提供状态和数量，整卡进入详情。实验报告用完整页面容纳 K 线、交易明细与假设 |
+| [Vercel 账户](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 参考左上角紧凑的头像和名称组合，按用户要求放到侧栏左下角 |
 | [Fey 行情](https://mobbin.com/explore/screens/dc5328bd-98d9-46b1-9b18-7ee5805fb878) | 左侧给曲线和持仓类信息更多宽度，右侧保留可快速浏览的资讯 |
 | [Oyster 通知](https://mobbin.com/explore/screens/4139caa6-a5f2-4cff-a6c4-72253aa16a85) | 在同一列表突出未读，时间右对齐，详情按需展开 |
 | [ChatGPT 会话导航](https://mobbin.com/explore/flows/c791f834-55e9-4653-ae62-47a752b9b8db) 与 [OpenAI Platform 历史](https://mobbin.com/explore/screens/a25d8e16-1861-48c6-bf09-618378fc42f0) | 参考会话恢复路径。桌面采用用户指定的 Codex 式侧栏，历史与当前对话同时可见 |
