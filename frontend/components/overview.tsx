@@ -125,7 +125,13 @@ export function Events({
               <b>{e.title}</b>
               <small>
                 {data.strategies.find((s) => s.id === e.strategy)?.name ??
-                  (e.kind === "note" ? "Notebook" : "Signal watch")}
+                  (e.kind === "note"
+                    ? "Notebook"
+                    : e.title.startsWith("Experiment")
+                      ? "Experiments"
+                      : e.kind === "signal"
+                        ? "Signals"
+                        : "Strategies")}
               </small>
             </span>
             <time>{e.time}</time>
@@ -189,7 +195,7 @@ export function Brief({
   open,
 }: {
   market: Market;
-  data: Data;
+  data: Data & { jobs?: { active: boolean }[] };
   ask: (q: string) => void;
   open: () => void;
 }) {
@@ -210,7 +216,9 @@ export function Brief({
         </p>
         <p>
           {active} of {data.strategies.length} strategies are running.{" "}
-          {data.signals.filter((s) => s.active).length} signals tracked.
+          {data.signals.filter((s) => s.active).length +
+            (data.jobs?.filter((j) => j.active).length ?? 0)}{" "}
+          signals tracked.
         </p>
         <p>
           {markets[market].highlight} hit its daily buy limit, so the latest signal didn’t open a new

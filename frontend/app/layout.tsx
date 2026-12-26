@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "@fontsource-variable/inter";
 import "./style.css";
 import "./workspace.css";
+import "./studio.css";
 
 export const metadata: Metadata = {
   title: "PingAI · Investment workspace",

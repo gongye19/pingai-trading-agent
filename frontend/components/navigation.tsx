@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   Command,
   LayoutGrid,
+  FlaskConical,
   Plus,
   Radio,
   Search,
@@ -20,8 +21,9 @@ import { Mark, Coin } from "./art";
 export const nav = [
   ["overview", "Overview", LayoutGrid],
   ["ai", "AI Workspace", Sparkles],
-  ["strategies", "Strategies", ChartNoAxesCombined],
   ["signals", "Signals", Radio],
+  ["experiments", "Experiments", FlaskConical],
+  ["strategies", "Strategies", ChartNoAxesCombined],
   ["notebook", "Notebook", BookOpen],
   ["activity", "Activity", Activity],
 ] as const;

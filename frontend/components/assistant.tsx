@@ -1,19 +1,8 @@
 import { useState } from "react";
 import { ArrowRight, Bookmark, Check, ChevronDown, Sparkles } from "lucide-react";
-import {
-  markets,
-  marketOf,
-  type Market,
-  type Data,
-  type Asset,
-  type Rule,
-  interpret,
-  label,
-  money,
-} from "../lib/demo";
+import { markets, marketOf, type Market, type Data, interpret, label, money } from "../lib/demo";
 import { Mark } from "./art";
 import { Composer } from "./overview";
-import { Replay } from "./performance";
 
 export function Assistant({
   market,
@@ -23,9 +12,8 @@ export function Assistant({
   strategyId,
   ask,
   note,
-  draft,
+  explore,
   signal,
-  asOf,
 }: {
   market: Market;
   moveIdea: (market: Market, text: string) => void;
@@ -34,9 +22,8 @@ export function Assistant({
   strategyId?: string;
   ask: (q: string) => void;
   note: (q: string) => void;
-  draft: (r: Rule) => void;
-  signal: (a: Asset, rule?: Rule) => void;
-  asOf: number;
+  explore: (q: string) => void;
+  signal: (q: string) => void;
 }) {
   const prompts = [
     "If " + markets[market].initial + " drops 3% today, buy $100 of it.",
@@ -66,7 +53,7 @@ export function Assistant({
     : strategyId && item
       ? (data.events.find((e) => e.strategy === item.id)?.detail ?? "No activity for this strategy yet.")
       : rule
-        ? "I found a possible entry rule. Review the assumptions before starting a simulation."
+        ? "What is the reference price, and how long should we test the idea? I can help clarify these in Experiments."
         : why
           ? (data.events.find((e) => e.strategy === item.id && e.kind === "signal")?.detail ??
             data.events.find((e) => e.strategy === item.id)?.detail ??
@@ -81,7 +68,7 @@ export function Assistant({
               " accounts for " +
               money(best.pnl ?? 0, true) +
               ". This is an illustrative portfolio snapshot."
-            : "What would you like to track, and over what period? Keep this as a research note, or specify a supported asset, a move from the day open, and a buy amount.";
+            : "Which outcome would count as evidence? You can explore a historical test, schedule recurring research or keep this idea as a note.";
   return (
     <div className="assistant">
       {!query ? (
@@ -112,7 +99,7 @@ export function Assistant({
                 <>
                   <button className="trail-toggle" aria-expanded={show} onClick={() => toggle(!show)}>
                     <Check size={15} />
-                    {rule ? "3 steps completed" : "2 steps completed"}
+                    2 steps completed
                     <ChevronDown size={15} />
                   </button>
                   {show && (
@@ -131,37 +118,19 @@ export function Assistant({
                             : "Checked for a price rule"}
                         <small>{rule ? label(rule) : "Local data"}</small>
                       </li>
-                      {rule && (
-                        <li>
-                          <Check />
-                          Calculated a 30-day illustration <small>Synthetic prices</small>
-                        </li>
-                      )}
                     </ol>
-                  )}
-                  {rule && (
-                    <div className="card idea">
-                      <h2>{rule.name}</h2>
-                      <p>
-                        If {label(rule)} from the day open, buy {money(rule.amount)} at most once per
-                        day. {rule.today ? "Today only." : "Proposed duration: 30 days."}
-                      </p>
-                      <Replay rule={rule} asOf={asOf} />
-                      <button className="primary stretch" onClick={() => draft(rule)}>
-                        Review strategy <ArrowRight />
-                      </button>
-                    </div>
                   )}
                   <div className="actions start">
                     <button className="secondary" disabled={saved} onClick={() => note(query)}>
                       <Bookmark />
                       {saved ? "Saved to notebook" : "Save note"}
                     </button>
-                    {asset && (
-                      <button className="secondary" onClick={() => signal(asset, rule ?? undefined)}>
-                        Create signal
-                      </button>
-                    )}
+                    <button className="secondary" onClick={() => signal(query)}>
+                      Create signal
+                    </button>
+                    <button className="primary" onClick={() => explore(query)}>
+                      Start experiment <ArrowRight />
+                    </button>
                   </div>
                 </>
               )}
@@ -175,7 +144,7 @@ export function Assistant({
           toggle(false);
           ask(q);
         }}
-        placeholder={query ? "Explore another idea…" : "Describe an idea or a price-based entry rule…"}
+        placeholder={query ? "Explore another idea…" : "Describe an idea or a research question…"}
       />
       <small className="disclosure">
         <Sparkles size={14} /> Interactive demo · Local examples, no connected AI model or orders.

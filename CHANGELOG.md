@@ -4,6 +4,13 @@
 
 ## 2026-12-26
 
+### 持续研究、实验历史与策略看板原型
+
+- 改动　Signals 支持自然语言研究任务、预览与历史。Experiments 支持假设澄清、合成价格回放、手填事件统计、修订和发布。Strategies 支持拖放或按钮复核，独立保留模拟卡与测试网预览。更新笔记、AI 工作区和搜索入口。
+- 原因　让用户从研究问题出发，分清历史检验、模拟表现与执行授权。保留原有价格提醒及两个市场的本地数据。
+- 验证　通过 `make check`（含 12 项前端测试）和 `make smoke`。Chrome 验证 320–1440 像素布局、X 任务预览、Google 跌幅实验、手填事件分析、取消与发布、拖放保留原卡、手机复核、刷新恢复和回车打开搜索结果。
+- 限制　浏览器本地演示，使用有限规则和示例数据。未接入模型、后台采集、真实行情、远程沙箱或交易所。
+
 ### 持续研究、主观策略实验与双栏发布
 
 - 改动　重新梳理 [Signals](docs/modules/signals/README.md)、[Experiments](docs/modules/backtesting.md) 和 [Strategies](docs/modules/strategies/README.md)。记录定时研究、假设澄清、沙箱验证、模拟盘发布和独立测试网实例的边界。新建[用户暂缓清单](docs/design/deferred.md)，把 Agent 能力复核纳入开发规范。

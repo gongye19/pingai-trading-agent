@@ -1,0 +1,552 @@
+import { useState } from "react";
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  Clock3,
+  History,
+  Newspaper,
+  Pause,
+  Pencil,
+  Play,
+  Radio,
+  RefreshCw,
+  Sparkles,
+  Bell,
+} from "lucide-react";
+import { assets, id, label, now, type Market, type Signal } from "../lib/demo";
+import {
+  sampleReport,
+  type Job,
+  type Commit,
+  type Studio,
+  type JobType,
+  type Report,
+} from "../lib/studio";
+import { Sheet } from "./panels";
+import { IdeaBox, Steps } from "./studio-ui";
+import { Coin } from "./art";
+
+export function jobFrom(text: string): Job {
+  const social = /\bX\b|twitter|推特/i.test(text);
+  const news = /earnings|财报|protocol updates/i.test(text);
+  const type = social ? "social" : news ? "news" : "custom";
+  return {
+    id: id(),
+    title: social ? "X topic monitor" : news ? "News briefing" : text.slice(0, 50),
+    prompt: text,
+    type,
+    active: true,
+    frequency: /weekly|每周/i.test(text)
+      ? "Weekly · Mon"
+      : /weekday|工作日/i.test(text)
+        ? "Weekdays"
+        : "Daily",
+    time: "08:00",
+    zone: "Hong Kong",
+    delivery: "Only when the signal changes",
+    reports: [],
+    version: 1,
+  };
+}
+function TaskIcon({ type }: { type: JobType }) {
+  return (
+    <span className={"task-icon " + type}>
+      {type === "social" ? (
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M2 2h6.3l5.2 7.1L19.8 2H22l-7.5 8.5L22.6 22h-6.4l-5.8-7.9L3.5 22H1.2l8.1-9.3ZM5.2 3.7l11.9 16.6h2.3L7.4 3.7Z" />
+        </svg>
+      ) : type === "news" ? (
+        <Newspaper size={17} />
+      ) : (
+        <Radio size={18} />
+      )}
+    </span>
+  );
+}
+function schedule(j: Job) {
+  return j.frequency === "Manual"
+    ? "Manual"
+    : j.frequency + " · " + j.time + " " + (j.zone === "Hong Kong" ? "HKT" : "ET");
+}
+function ResearchReport({ report }: { report: Report }) {
+  return (
+    <div className="research-report stack">
+      <div className="line">
+        <span className="tag">{report.sources.length ? "Sample report" : "Needs data"}</span>
+        <small>{report.stamp}</small>
+      </div>
+      <div>
+        <h2>{report.headline}</h2>
+        <p>{report.text}</p>
+      </div>
+      {!!report.sources.length && (
+        <>
+          {report.result.includes("baseline") && (
+            <div className="sample-bars" aria-label="Illustrative activity">
+              {[8, 13, 11, 17, 14, 18, 29, 24, 21, 32, 36, 42].map((v, i) => (
+                <i key={i} style={{ height: v * 2 + "px" }} />
+              ))}
+            </div>
+          )}
+          <details className="evidence">
+            <summary>View sample evidence</summary>
+            {report.sources.map((s) => (
+              <p key={s}>{s}</p>
+            ))}
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Signals({
+  data,
+  market,
+  start,
+  commit,
+  experiment,
+  focus,
+  price,
+}: {
+  focus: string;
+  price: () => void;
+  data: Studio;
+  market: Market;
+  start: (job: Job) => void;
+  commit: Commit;
+  experiment: (idea: string) => void;
+}) {
+  const [selected, select] = useState(focus || data.jobs[0].id);
+  const [history, setHistory] = useState(false);
+  const [filter, change] = useState("All");
+  const [index, setIndex] = useState(0);
+  const stock = market === "stocks";
+
+  const visible = (active: boolean) => filter === "All" || active === (filter === "Active");
+  const tasks = data.jobs.filter((j) => visible(j.active));
+  const job = tasks.find((j) => j.id === selected) ?? tasks[0] ?? data.jobs[0];
+  const report = job.reports[index] ?? job.reports[0];
+  function update(next: Job, title: string) {
+    commit(
+      { jobs: data.jobs.map((j) => (j.id === next.id ? next : j)) },
+      "signal",
+      title,
+      next.title + " · Local preview",
+    );
+  }
+  function run() {
+    const next = sampleReport(job, stock, now());
+    update({ ...job, reports: [next, ...job.reports] }, "Preview recorded");
+    setHistory(false);
+    setIndex(0);
+  }
+  function toggle(s: Signal) {
+    commit(
+      { signals: data.signals.map((t) => (t.id === s.id ? { ...s, active: !s.active } : t)) },
+      "signal",
+      s.active ? "Signal paused" : "Signal resumed",
+      label(s) + " · No strategy changes.",
+    );
+  }
+  const prices = data.signals.filter((j) => visible(j.active));
+  return (
+    <div className="studio stack">
+      <IdeaBox
+        research
+        submit={(q) => start(jobFrom(q))}
+        examples={[
+          "Find emerging topics on X daily",
+          stock ? "Summarize earnings every weekday" : "Check protocol updates weekly",
+          "Watch for a change in sentiment",
+        ]}
+      />
+      <div className="research-grid">
+        <section className="card task-list">
+          <div className="line section-title">
+            <h2>My signals</h2>
+            <div className="seg">
+              {["All", "Active", "Paused"].map((f) => (
+                <button
+                  key={f}
+                  aria-pressed={filter === f}
+                  onClick={() => {
+                    change(f);
+                    setHistory(false);
+                    setIndex(0);
+                  }}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!!tasks.length && <div className="eyebrow row-label">Research tasks</div>}
+          {tasks.map((j) => (
+            <button
+              key={j.id}
+              className="task-line"
+              aria-pressed={j.id === job.id}
+              onClick={() => {
+                select(j.id);
+                setHistory(false);
+                setIndex(0);
+                if (window.innerWidth <= 820)
+                  document.querySelector(".report-card")?.scrollIntoView({ block: "start" });
+              }}
+            >
+              <TaskIcon type={j.type} />
+              <span>
+                <b>{j.title}</b>
+                <small>
+                  <Clock3 size={12} />
+                  {schedule(j)}
+                </small>
+              </span>
+              <span className={"status " + (j.active && j.type !== "custom" ? "running" : "")}>
+                <i />
+                {!j.active ? "Paused" : j.type === "custom" ? "Needs data" : "Active"}
+              </span>
+              <ChevronRight size={15} />
+            </button>
+          ))}
+          <div className="line row-label">
+            <span className="eyebrow">Price alerts</span>
+            <button className="subtle" onClick={price}>
+              <Bell /> Add alert
+            </button>
+          </div>
+          {prices.map((s) => {
+            const m = assets[s.symbol].move;
+            return (
+              <div key={s.id} className="task-line price-line">
+                <Coin asset={s.symbol} size={34} />
+                <span>
+                  <b>{label(s)}</b>
+                  <small>
+                    {!s.active
+                      ? "Paused"
+                      : (s.direction === "drops" ? m <= -s.pct : m >= s.pct)
+                        ? "Triggered"
+                        : "Watching"}{" "}
+                    · From open
+                  </small>
+                </span>
+                <strong className={m < 0 ? "neg" : "pos"}>
+                  {m > 0 ? "+" : ""}
+                  {m}%
+                </strong>
+                <button
+                  className="icon-btn"
+                  aria-label={(s.active ? "Pause " : "Resume ") + label(s)}
+                  onClick={() => toggle(s)}
+                >
+                  {s.active ? <Pause /> : <Play />}
+                </button>
+              </div>
+            );
+          })}
+          {!prices.length && !tasks.length && <p className="empty">No signals in this view.</p>}
+        </section>
+        {!tasks.length ? (
+          <section className="card empty">
+            <Radio />
+            <p>Select a filter with research tasks to view a report.</p>
+          </section>
+        ) : (
+          <section className="card padded stack report-card">
+            <div className="line">
+              <span className="eyebrow">{history ? "Run history" : "Research task"}</span>
+              <button className="subtle" onClick={() => setHistory(!history)}>
+                <History />
+                {history ? "Back to report" : "History"}
+              </button>
+            </div>
+            <div className="entity">
+              <TaskIcon type={job.type} />
+              <div>
+                <h2>{job.title}</h2>
+                <small>
+                  v{job.version} · {job.active ? schedule(job) : "Paused"}
+                </small>
+              </div>
+            </div>
+            {history ? (
+              <div className="run-list">
+                {job.reports.map((r, i) => (
+                  <button
+                    className="line"
+                    key={i}
+                    onClick={() => {
+                      setIndex(i);
+                      setHistory(false);
+                    }}
+                  >
+                    <span>
+                      <b>{r.result}</b>
+                      <small>{r.stamp}</small>
+                    </span>
+                    <ChevronRight size={16} />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p className="instructions">{report?.prompt ?? job.prompt}</p>
+                <small className="job-meta">
+                  <Bell size={13} />
+                  {job.delivery} · Local demo
+                </small>
+                <div className="actions start">
+                  <button className="secondary" onClick={run}>
+                    <RefreshCw />
+                    Run preview
+                  </button>
+                  <button className="secondary" onClick={() => start(job)}>
+                    <Pencil />
+                    Edit
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      update(
+                        { ...job, active: !job.active },
+                        job.active ? "Task paused" : "Task resumed",
+                      )
+                    }
+                  >
+                    {job.active ? <Pause /> : <Play />}
+                    {job.active ? "Pause" : "Resume"}
+                  </button>
+                </div>
+                {report && <ResearchReport report={report} />}
+                <button
+                  className="subtle"
+                  onClick={() =>
+                    experiment(
+                      "Test whether this research signal predicts future returns: " +
+                        (report?.prompt ?? job.prompt),
+                    )
+                  }
+                >
+                  Explore in Experiments <ArrowRight />
+                </button>
+              </>
+            )}
+          </section>
+        )}
+      </div>
+      <small className="demo-foot">
+        <CalendarClock size={14} />
+        Schedules and previews are saved locally. No background collection or notifications.
+      </small>
+    </div>
+  );
+}
+
+export function JobEditor({
+  initial,
+  stock,
+  close,
+  save,
+}: {
+  initial: Job;
+  stock: boolean;
+  close: () => void;
+  save: (job: Job) => void;
+}) {
+  const [job, set] = useState(initial);
+  const [preview, show] = useState(false);
+  const [stage, stageTo] = useState(initial.prompt ? 1 : 0);
+  const edit = initial.reports.length > 0;
+  const patch = (v: Partial<Job>) => set({ ...job, ...v });
+  const report = sampleReport(job, stock, "Preview");
+  return (
+    <Sheet title={edit ? "Edit signal" : "New signal"} close={close} key={stage}>
+      <form
+        className="sheet-body stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!stage) {
+            set(jobFrom(job.prompt.trim()));
+            stageTo(1);
+            return;
+          }
+          if (!preview) {
+            show(true);
+            stageTo(2);
+            return;
+          }
+          save({
+            ...job,
+            version: initial.version + Number(edit),
+            reports: [{ ...report, stamp: now() }, ...job.reports],
+          });
+        }}
+      >
+        <Steps labels={["Describe", "Schedule", "Preview"]} index={stage} />
+        {!preview ? (
+          <>
+            <label>
+              What should PingAI research?
+              <textarea
+                autoFocus
+                rows={4}
+                required
+                maxLength={1500}
+                value={job.prompt}
+                onChange={(e) => patch({ prompt: e.target.value })}
+                placeholder="Every morning, find new trends on X and compare them with last week…"
+              />
+            </label>
+            {!stage ? (
+              <>
+                <div className="stack">
+                  {[
+                    "Every morning, find emerging topics on X and summarize the evidence.",
+                    stock
+                      ? "Summarize new earnings reports on weekdays."
+                      : "Check protocol updates every week.",
+                  ].map((q) => (
+                    <button
+                      className="suggestion-row"
+                      type="button"
+                      key={q}
+                      onClick={() => set(jobFrom(q))}
+                    >
+                      <Sparkles size={15} />
+                      {q}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <label>
+                  Task name
+                  <input
+                    required
+                    maxLength={72}
+                    value={job.title}
+                    onChange={(e) => patch({ title: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Source preview
+                  <select value={job.type} onChange={(e) => patch({ type: e.target.value as JobType })}>
+                    <option value="social">X · Sample posts</option>
+                    <option value="news">News · Sample releases</option>
+                    <option value="custom">Other · Needs a source</option>
+                  </select>
+                </label>
+                <div className="two-fields">
+                  <label>
+                    Frequency
+                    <select value={job.frequency} onChange={(e) => patch({ frequency: e.target.value })}>
+                      {["Daily", "Weekdays", "Weekly · Mon", "Weekly · Fri", "Manual"].map((f) => (
+                        <option key={f}>{f}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Time
+                    <input
+                      type="time"
+                      required
+                      value={job.time}
+                      onChange={(e) => patch({ time: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <label>
+                  Time zone
+                  <select value={job.zone} onChange={(e) => patch({ zone: e.target.value })}>
+                    <option>Hong Kong</option>
+                    <option>New York</option>
+                  </select>
+                </label>
+                <label>
+                  Notify me
+                  <select value={job.delivery} onChange={(e) => patch({ delivery: e.target.value })}>
+                    <option>Only when the signal changes</option>
+                    <option>After each run</option>
+                    <option>Keep in history only</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <button disabled={!job.prompt.trim() || (!!stage && !job.title.trim())} className="primary">
+              {stage ? "Preview task" : "Continue"} <ArrowRight />
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="entity">
+              <TaskIcon type={job.type} />
+              <h2>{job.title}</h2>
+            </div>
+            <p>{job.prompt}</p>
+            <div className="summary">
+              <div>
+                <span>Schedule</span>
+                {schedule(job)}
+              </div>
+              <div>
+                <span>Delivery</span>
+                {job.delivery}
+              </div>
+            </div>
+            <details className="evidence" open>
+              <summary>Proposed workflow</summary>
+              <ol className="trail">
+                {(job.type === "social"
+                  ? [
+                      "Collect posts in the approved scope",
+                      "Remove reposts and group related topics",
+                      "Compare unique authors with a 7-day baseline",
+                      "Summarize changes with supporting posts",
+                    ]
+                  : job.type === "news"
+                    ? [
+                        "Read authorized releases",
+                        "Compare with previous disclosures",
+                        "Flag changes and include sources",
+                      ]
+                    : ["Check source access", "Define a verifiable output"]
+                ).map((step) => (
+                  <li key={step}>
+                    <ChevronRight />
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            </details>
+            <ResearchReport report={report} />
+            <p className="hint">
+              Example format only. No live source, paid requests or background runs. Your task will be
+              saved locally.
+            </p>
+            <div className="actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  show(false);
+                  stageTo(1);
+                }}
+              >
+                Back
+              </button>
+              <button className="primary">
+                <Check />
+                {edit ? "Save changes" : "Save signal"}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    </Sheet>
+  );
+}

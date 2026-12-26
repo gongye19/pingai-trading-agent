@@ -52,11 +52,13 @@ export function Plot({
   period,
   asOf,
   compact = false,
+  sampleDays,
 }: {
   points: number[];
   period: Period;
   asOf: number;
   compact?: boolean;
+  sampleDays?: number;
 }) {
   const uid = useId().replaceAll(":", "");
   const [cursor, setCursor] = useState<number | null>(null);
@@ -74,7 +76,9 @@ export function Plot({
   const path = points.map((v, i) => (i ? "L" : "M") + x(i).toFixed(3) + " " + y(v).toFixed(3)).join(" ");
   const selected = cursor == null ? null : Math.min(cursor, points.length - 1);
   const color = points.at(-1)! < points[0] ? "#dc625b" : "#f56535";
-  const label = (i: number) => stamp(i / (points.length - 1), period, asOf);
+  const stampAt = (fraction: number) =>
+    sampleDays ? "D" + Math.round(fraction * sampleDays) : stamp(fraction, period, asOf);
+  const label = (i: number) => stampAt(i / (points.length - 1));
   const fmt = (v: number) =>
     Math.abs(v) >= 10000
       ? (v < 0 ? "−" : "") + "$" + Number((Math.abs(v) / 1000).toFixed(1)) + "k"
@@ -156,7 +160,7 @@ export function Plot({
         )}
         <div className="dates">
           {Array.from({ length: 6 }, (_, i) => (
-            <span key={i}>{stamp(i / 5, period, asOf)}</span>
+            <span key={i}>{stampAt(i / 5)}</span>
           ))}
         </div>
       </div>

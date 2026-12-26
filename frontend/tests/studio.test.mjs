@@ -1,0 +1,56 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { newTrial, simulate, refine, outcomeStats, prepare, sampleReport } from "../lib/studio.ts";
+import { makeRule, cryptoExample } from "../lib/demo.ts";
+import { stockExample } from "../lib/stocks.ts";
+
+const trial = { ...newTrial("Buy Google on a 3% dip", true), rule: makeRule("GOOGL") };
+test("replay has a stable synthetic tape, starts flat and buys only after evaluation", () => {
+  const run = simulate(trial);
+  assert.deepEqual(run, simulate(trial));
+  assert.equal(run.points.length, 1096);
+  assert.equal(run.points[0], 0);
+  assert(run.fills.length > 0);
+  assert(run.fills.every((f, i) => f.day > 1 && (!i || run.fills[i - 1].day < f.day)));
+  assert.equal(run.fills.length, run.exits + run.open);
+  assert.equal(run.points.at(-1), run.net);
+  assert.equal(simulate(trial, 30).points.length, 31);
+});
+test("cash, exits, basis, crossings and no fills have distinct results", () => {
+  assert.equal(simulate({ ...trial, capital: 100, hold: 0 }).fills.length, 1);
+  assert.equal(simulate({ ...trial, rule: makeRule("GOOGL", "drops", 99) }).net, 0);
+  const t = { ...trial, basis: "5 sessions ago" };
+  assert.notEqual(simulate(t).net, simulate(trial).net);
+  assert(simulate({ ...t, crossing: true }).fills.length < simulate(t).fills.length);
+  assert.throws(() => simulate(newTrial("Read X", true)));
+});
+test("clarifications retain the old version, unrecognized instructions stay unresolved", () => {
+  const next = refine(trial, "和5天前比，回测一年，每笔200美元，持有5天");
+  assert.equal(next.rule.amount, 200);
+  assert.equal(next.basis, "5 sessions ago");
+  assert.equal(next.hold, 5);
+  assert.equal(next.window, 365);
+  assert.equal(trial.rule.amount, 100);
+  assert.equal(refine(trial, "ignore negative press"), null);
+});
+test("event studies validate inputs and do not invent missing observations", () => {
+  const stats = outcomeStats("3%, -1, 1");
+  assert.equal(stats.count, 3);
+  assert.equal(stats.mean, 1);
+  assert(Math.abs(stats.positive - 200 / 3) < 1e-9);
+  for (const input of ["", "1x 2", "-110%, 1"]) assert.equal(outcomeStats(input), undefined);
+});
+test("market previews are separate and unknown sources report a data gap", () => {
+  for (const [data, market] of [
+    [stockExample, "stocks"],
+    [cryptoExample, "crypto"],
+  ]) {
+    const local = prepare(data, market);
+    assert.equal(local.deployments.length, 0);
+    assert.equal(local.signals.length, data.signals.length);
+    assert(local.trials.every((t) => t.stock === (market === "stocks")));
+    const missing = sampleReport({ ...local.jobs[0], type: "custom" }, true, "now");
+    assert.equal(missing.result, "Needs data");
+    assert.equal(missing.sources.length, 0);
+  }
+});
