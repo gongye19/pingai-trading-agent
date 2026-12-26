@@ -1,6 +1,6 @@
 # 数据源与用户连接
 
-[首页](../../README.md) · [核查记录](../../reference/source-notes.md)
+[首页](../../README.md) · [核查记录](../../reference/source-notes.md) · [外部服务与 OpenBB 评估](../../reference/external-services.md#openbb)
 
 网关按能力返回带来源、时间、修订和使用许可的数据。调用方不能读取密钥。每次请求都限定用户与用途，默认不调用收费服务。模型推理和托管成本另计。
 

@@ -10,6 +10,7 @@
 
 | 想了解什么 | 阅读入口 |
 | --- | --- |
+| 哪些外部服务已经使用，哪些仅作参考 | [外部服务与参考项目](reference/external-services.md) · [OpenBB 评估](reference/external-services.md#openbb) |
 | 前端原型如何应用设计参考 | [Mobbin 与 Affect UI 调研](design/ui-references.md) |
 | AI 如何管理记忆、调用工具和维护规则 | [选型对比](design/agent-selection.md) · [Agent 编排](modules/agent/README.md) · [Skills](modules/agent/skills/README.md) · [记忆](modules/agent/memory.md) · [工具](modules/agent/tools.md) |
 | 怎样从零散笔记整理投资观点 | [知识、偏好与研究](modules/knowledge.md) |

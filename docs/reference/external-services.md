@@ -1,0 +1,76 @@
+# 外部服务与参考项目
+
+[文档首页](../README.md) · [设计参考](../design/ui-references.md) · [数据源与授权](../modules/sources/README.md) · [Agent 选型](../design/agent-selection.md)
+
+更新于 2026-12-26。**目前应用只调用自有的 [API 状态接口](../../frontend/lib/api.ts)。** 行情、信号、助手和交易流程使用本地样例。未接入真实模型、付费数据、钱包或交易服务。开发工具、离线实验和产品运行分开记录。
+
+## 产品与设计
+
+下列项目仅作参考。具体画面、流程与原始链接见 [Mobbin 与 Affect UI 调研](../design/ui-references.md)。
+
+| 来源 | PingAI 借鉴了什么 |
+| --- | --- |
+| [Mobbin](https://mobbin.com/) | 查找桌面 Web 的截图和连续操作。Origin、Fey 用于行情和自选，Oyster 用于统一动态，Coinbase 用于确认流程 |
+| Jira、Plane、Attio、Height | Jira 提供拖拽看板的思路，另三项用于比较列、卡片和详情布局。四列及先模拟再申请实盘的规则由 PingAI 定义 |
+| [Vercel](https://mobbin.com/explore/screens/663bff42-ea0b-4316-b176-1320079a9cb3) | 紧凑的头像、名称与切换入口。按用户偏好放在左下角。未采用 Vercel 托管 |
+| Codex、ChatGPT、OpenAI Platform、Zendesk、Midday、Notion AI | 左侧会话历史、右侧停靠助手、带上下文提问和保存结果 |
+| [Affect UI](https://www.affectui.com/) | Agent Trail、Approval Gates、Activity Log 的步骤、确认与回执。只看过预览，未引入组件 |
+| Obsidian、Hermes Agent、用户提到的「OpenAI Dots」 | 持续补充想法、按计划执行复杂研究。Dots 只记录用户给出的交互类比，未核实具体产品或接口 |
+
+## 数据、研究与执行
+
+默认只使用免费或已授权的输入。付费候选仅下面三家，须由用户单独启用并限定用途和预算。各服务的官方接口、权限及示例统一维护在[数据源文档](../modules/sources/README.md)。
+
+| 来源 | 当前状态 | 用途与边界 |
+| --- | --- | --- |
+| [Hyperliquid Testnet](README.md) | 有接口快照，曾只读抽查 | ETH 小时线、后续测试网执行与对账。没有签名或下单，实盘列只是本地预览 |
+| Fed RSS、FOMC 档案、美国财政部 | RSS 与收益率 XML 已抽查 | 政策更新、原文和利率。抽查结果与日期见[核查记录](source-notes.md) |
+| SEC EDGAR、FRED / ALFRED | 计划，未接入 | 公司披露与可追溯历史版本的宏观数据。FRED 需密钥，SEC 需合规联系标识 |
+| Yahoo Finance / yfinance | 个人研究候选 | 原始价与复权价分开。公开演示使用获授权的导入数据或明确标注的合成样本 |
+| X | 需求已记录，来源未定 | 定时热点研究。需确认授权范围、历史覆盖、费用与存储许可 |
+| [Bigdata.com](https://docs.bigdata.com/api-reference/research-agent/research-agent) | 付费候选 | 公司、行业和事件深度研究。保留引用和完成状态 |
+| [Perplexity](https://docs.perplexity.ai/docs/agent-api/quickstart) | 付费候选 | 检索公开信息、补充反例。按原始来源去重 |
+| [treg](https://treg.to/llms.txt) | 按需付费候选 | 仅在用户指定时调用获准的只读端点，如搜索趋势。不得自动切换为付费轮询 |
+| [OpenBB ODP](#openbb) | 已核对文档及发布包，未安装 | 可选的数据连接器，优先评估 SEC 文件索引 |
+
+## 技术架构与开发
+
+| 项目 | 采用情况与证据 |
+| --- | --- |
+| Next.js、React、TypeScript、Lucide、Inter | 已用于桌面前端。字体经 npm 包本地加载。见[前端依赖](../../frontend/package.json) |
+| Python、FastAPI、Uvicorn | 已用于后端状态服务。uv 管理依赖，Ruff、pytest 与 HTTP 测试客户端用于开发。见[后端依赖](../../backend/pyproject.toml) |
+| [Pydantic AI](https://ai.pydantic.dev/) | 首版选定，已用模型替身验证结构化提案、审批恢复和技能加载。尚未加入后端运行依赖 |
+| LangGraph、OpenAI Agents SDK | 与 Pydantic AI 做过[离线对照](../../experiments/agent-selection/README.md)。重放时都需要业务层去重 |
+| LangChain、Google ADK、Vercel AI SDK、Temporal、pydantic-graph | [编排方案对比](../design/agent-selection.md)，未选为首版独立依赖 |
+| Codex SDK / CLI、Claude Code / Agent SDK、OpenCode、DeepSeek Harness、Pi、Hermes Agent | 比较过工具执行、权限、记忆与隔离方式。没有将这些运行时嵌入应用 |
+| OpenAI、Anthropic、Google、Ollama、OpenAI 兼容接口 | 仅有[设置选项](../../frontend/lib/preferences.ts)，保存非敏感配置草稿。未验证模型连接 |
+| PostgreSQL、独立 Worker、实验沙箱 | [目标架构](../design/architecture.md)。尚未运行，原型数据保存在浏览器 |
+| [GitHub](https://github.com/gongye19/pingai-trading-agent)、GitHub Actions | 已使用私有仓库，已配置[提交和 PR 检查](../../.github/workflows/checks.yml)。自动定时推送已暂停 |
+| [Railway](../development/railway.md) | 已准备 Web、API 独立部署配置。尚未创建云服务 |
+
+## OpenBB
+
+**建议先保留为可选连接器，首个验证场景选 SEC 公告。** 评估范围为 [Open Data Platform 5.0.0](https://pypi.org/project/openbb/5.0.0/) 和下列 2.0.0 连接器。核对了官方文档、发布包与源码，未执行数据请求或部署 Workspace。
+
+- **适合尝试**　[SEC 文件模型](https://github.com/openbq-org/OpenBB/blob/bbf1ab2020c2ce025333db56ece2036190fcad9c/openbb_platform/providers/sec/openbb_sec/models/company_filings.py#L97)映射了 EDGAR 的接收时间。可用同一份含修订的 10-K 样本，对照直连与连接器返回的文件编号、接收时区、原文链接和修订关系。只有字段可追溯且减少维护量时才采用。
+- **美股行情**　[V5 连接器清单](https://docs.openbb.co/odp/python/extensions/providers)列出 SEC、FRED 和美国财政部，也明确移除了官方 `openbb-yfinance`。保留个人研究的 Yahoo 独立适配方案。财政部连接器能否复现当前每日收益率曲线仍需单独核对。
+- **历史回测**　[FRED 序列实现](https://github.com/openbq-org/OpenBB/blob/bbf1ab2020c2ce025333db56ece2036190fcad9c/openbb_platform/providers/fred/openbb_fred/models/series.py#L158-L159)在整理观测值时移除 `realtime_start` 和 `realtime_end`。仅凭这条路径的输出无法还原当时可见的版本。涉及修订的回测保留 ALFRED 原始版本和可用时间。
+- **接入位置**　只由数据源网关调用获准的连接器，向 Signal、实验和 Agent 返回项目自己的数据结构，记录真实上游、可用时间、抓取时间及授权。直连 SEC 和经 OpenBB 取得同一文件只算一份证据。交易仍由独立的 Hyperliquid 适配器处理。
+- **授权**　[官方许可说明](https://docs.openbb.co/odp/python/faqs/license)区分 V5 的 Apache-2.0 和 V4 的 AGPL-3.0。数据存储、展示和再分发权限逐个上游核实。
+
+## 本地参考仓库
+
+前七项位于同级目录 `ai-finance-ref-repos/`，最后一项是独立项目。路径相对各仓库根目录。仅列实际查看过且与本项目相关的实现，未引入仓库代码或私有资料。
+
+| 仓库及核对版本 | 查看位置 | 对 PingAI 的启发 |
+| --- | --- | --- |
+| OpenAlice · `3fe61227` | `src/domain/news/config.ts`、`packages/opentypebb/src/index.ts`、`src/domain/market-data/reference/types.ts` | 按来源配置 RSS。把 OpenBB 兼容逻辑留在内部，业务接口单独表达上游、数据时点和缓存状态 |
+| alpha-skills · `f58f80a` | `examples/us_data_yfinance.py` | 批量取价显式选择复权方式 |
+| quantdinger · `b3b3c5c` | `backend_api_python/app/data_sources/us_stock.py` | 对照单标的历史查询与不同时间粒度 |
+| digital-oracle · `f1383a1` | `digital_oracle/providers/{prices,yahoo,stooq,edgar,treasury}.py` | 统一价格与披露查询。其 Stooq 实现转调 Yahoo，不能当作独立备份 |
+| us-equity-data-platform · `b2fbc82` | `src/us_equity_data_platform/vintage.py` | 用 ALFRED 保存历史修订。日级版本无法证明小时级可见性 |
+| hermes-agent · `935f2bc48` | `cron/jobs.py`、`cron/scheduler.py` | 将下次调度、单次输出、运行结果和投递错误分开，供 Signal 定时任务参考 |
+| ai-hedge-fund · `7499d2f` | `src/main.py` | 对照多分析师汇入风控和组合管理的流程。首版维持单主 Agent，交易风控由业务模块独立校验 |
+| ir-intelligence | `docs/DATA_SOURCES.md`、`backend/src/{index.ts,planning/source-policy.ts,gateway/source-gateway.ts,gateway/mock-research-adapter.ts}` | 借鉴来源授权、交叉核验、缓存隔离和请求合并。所查入口使用模拟适配器，不能据此判断付费服务已连通 |
+
+**维护方式**　新增、替换或停用服务时更新用途、状态、核对日期和证据链接。涉及费用、数据外发或交易权限时同步更新对应模块。依赖精确版本以各自锁文件为准。

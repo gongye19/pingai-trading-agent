@@ -4,7 +4,7 @@
 
 **当前可运行**　中英文交互原型支持从想法生成规则草稿、复核、保存模拟策略及查看样例盈亏。浏览器本地保存修改。仅连接 FastAPI 状态接口，交易关闭。尚无登录、模型、历史行情、实时跟踪或测试网成交。
 
-[项目文档](docs/README.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署](docs/development/railway.md)
+[项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署](docs/development/railway.md)
 
 ## 从全新克隆启动
 
