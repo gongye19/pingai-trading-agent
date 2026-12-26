@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -15,7 +16,7 @@ import {
   Sparkles,
   Bell,
 } from "lucide-react";
-import { assets, id, label, now, type Market, type Signal } from "../lib/demo";
+import { assets, interpret, marketOf, id, label, now, type Market, type Signal } from "../lib/demo";
 import {
   sampleReport,
   type Job,
@@ -28,9 +29,16 @@ import { Sheet } from "./panels";
 import { IdeaBox, Steps } from "./studio-ui";
 import { Coin } from "./art";
 
+function jobMarket(text: string, fallback: Market): Market {
+  const { asset } = interpret(text);
+  if (asset) return marketOf(asset);
+  if (/crypto|protocol|digital assets|虚拟资产|数字资产|加密|协议/i.test(text)) return "crypto";
+  if (/stocks|equities|earnings|美股|财报/i.test(text)) return "stocks";
+  return fallback;
+}
 export function jobFrom(text: string): Job {
   const social = /\bX\b|twitter|推特/i.test(text);
-  const news = /earnings|财报|protocol updates/i.test(text);
+  const news = /earnings|财报|protocol updates|协议更新/i.test(text);
   const type = social ? "social" : news ? "news" : "custom";
   return {
     id: id(),
@@ -65,35 +73,36 @@ function TaskIcon({ type }: { type: JobType }) {
     </span>
   );
 }
-function schedule(j: Job) {
+function schedule(j: Job, tr: ReturnType<typeof useText>) {
   return j.frequency === "Manual"
-    ? "Manual"
-    : j.frequency + " · " + j.time + " " + (j.zone === "Hong Kong" ? "HKT" : "ET");
+    ? tr("Manual")
+    : tr(j.frequency) + " · " + j.time + " " + (j.zone === "Hong Kong" ? "HKT" : "ET");
 }
 function ResearchReport({ report }: { report: Report }) {
+  const tr = useText();
   return (
     <div className="research-report stack">
       <div className="line">
-        <span className="tag">{report.sources.length ? "Sample report" : "Needs data"}</span>
-        <small>{report.stamp}</small>
+        <span className="tag">{report.sources.length ? tr("Sample report") : tr("Needs data")}</span>
+        <small>{tr(report.stamp)}</small>
       </div>
       <div>
-        <h2>{report.headline}</h2>
-        <p>{report.text}</p>
+        <h2>{tr(report.headline)}</h2>
+        <p>{tr(report.text)}</p>
       </div>
       {!!report.sources.length && (
         <>
           {report.result.includes("baseline") && (
-            <div className="sample-bars" aria-label="Illustrative activity">
+            <div className="sample-bars" aria-label={tr("Illustrative activity")}>
               {[8, 13, 11, 17, 14, 18, 29, 24, 21, 32, 36, 42].map((v, i) => (
                 <i key={i} style={{ height: v * 2 + "px" }} />
               ))}
             </div>
           )}
           <details className="evidence">
-            <summary>View sample evidence</summary>
+            <summary>{tr("View sample evidence")}</summary>
             {report.sources.map((s) => (
-              <p key={s}>{s}</p>
+              <p key={s}>{tr(s)}</p>
             ))}
           </details>
         </>
@@ -119,6 +128,7 @@ export function Signals({
   commit: Commit;
   experiment: (idea: string) => void;
 }) {
+  const tr = useText();
   const [selected, select] = useState(focus || data.jobs[0].id);
   const [history, setHistory] = useState(false);
   const [filter, change] = useState("All");
@@ -135,10 +145,12 @@ export function Signals({
       "signal",
       title,
       next.title + " · Local preview",
+      undefined,
+      next.market,
     );
   }
   function run() {
-    const next = sampleReport(job, stock, now());
+    const next = sampleReport(job, (job.market ?? market) === "stocks", now());
     update({ ...job, reports: [next, ...job.reports] }, "Preview recorded");
     setHistory(false);
     setIndex(0);
@@ -149,6 +161,8 @@ export function Signals({
       "signal",
       s.active ? "Signal paused" : "Signal resumed",
       label(s) + " · No strategy changes.",
+      undefined,
+      marketOf(s.symbol),
     );
   }
   const prices = data.signals.filter((j) => visible(j.active));
@@ -159,14 +173,14 @@ export function Signals({
         submit={(q) => start(jobFrom(q))}
         examples={[
           "Find emerging topics on X daily",
-          stock ? "Summarize earnings every weekday" : "Check protocol updates weekly",
+          stock ? tr("Summarize earnings every weekday") : tr("Check protocol updates weekly"),
           "Watch for a change in sentiment",
         ]}
       />
       <div className="research-grid">
         <section className="card task-list">
           <div className="line section-title">
-            <h2>My signals</h2>
+            <h2>{tr("My signals")}</h2>
             <div className="seg">
               {["All", "Active", "Paused"].map((f) => (
                 <button
@@ -178,12 +192,12 @@ export function Signals({
                     setIndex(0);
                   }}
                 >
-                  {f}
+                  {tr(f)}
                 </button>
               ))}
             </div>
           </div>
-          {!!tasks.length && <div className="eyebrow row-label">Research tasks</div>}
+          {!!tasks.length && <div className="eyebrow row-label">{tr("Research tasks")}</div>}
           {tasks.map((j) => (
             <button
               key={j.id}
@@ -199,23 +213,23 @@ export function Signals({
             >
               <TaskIcon type={j.type} />
               <span>
-                <b>{j.title}</b>
+                <b>{tr(j.title)}</b>
                 <small>
                   <Clock3 size={12} />
-                  {schedule(j)}
+                  {schedule(j, tr)}
                 </small>
               </span>
               <span className={"status " + (j.active && j.type !== "custom" ? "running" : "")}>
                 <i />
-                {!j.active ? "Paused" : j.type === "custom" ? "Needs data" : "Active"}
+                {!j.active ? tr("Paused") : j.type === "custom" ? tr("Needs data") : tr("Active")}
               </span>
               <ChevronRight size={15} />
             </button>
           ))}
           <div className="line row-label">
-            <span className="eyebrow">Price alerts</span>
+            <span className="eyebrow">{tr("Price alerts")}</span>
             <button className="subtle" onClick={price}>
-              <Bell /> Add alert
+              <Bell /> {tr("Add alert")}
             </button>
           </div>
           {prices.map((s) => {
@@ -224,14 +238,14 @@ export function Signals({
               <div key={s.id} className="task-line price-line">
                 <Coin asset={s.symbol} size={34} />
                 <span>
-                  <b>{label(s)}</b>
+                  <b>{tr(label(s))}</b>
                   <small>
                     {!s.active
-                      ? "Paused"
+                      ? tr("Paused")
                       : (s.direction === "drops" ? m <= -s.pct : m >= s.pct)
-                        ? "Triggered"
-                        : "Watching"}{" "}
-                    · From open
+                        ? tr("Triggered")
+                        : tr("Watching")}{" "}
+                    {tr("· From open")}
                   </small>
                 </span>
                 <strong className={m < 0 ? "neg" : "pos"}>
@@ -240,7 +254,7 @@ export function Signals({
                 </strong>
                 <button
                   className="icon-btn"
-                  aria-label={(s.active ? "Pause " : "Resume ") + label(s)}
+                  aria-label={(s.active ? tr("Pause ") : tr("Resume ")) + label(s)}
                   onClick={() => toggle(s)}
                 >
                   {s.active ? <Pause /> : <Play />}
@@ -248,28 +262,28 @@ export function Signals({
               </div>
             );
           })}
-          {!prices.length && !tasks.length && <p className="empty">No signals in this view.</p>}
+          {!prices.length && !tasks.length && <p className="empty">{tr("No signals in this view.")}</p>}
         </section>
         {!tasks.length ? (
           <section className="card empty">
             <Radio />
-            <p>Select a filter with research tasks to view a report.</p>
+            <p>{tr("Select a filter with research tasks to view a report.")}</p>
           </section>
         ) : (
           <section className="card padded stack report-card">
             <div className="line">
-              <span className="eyebrow">{history ? "Run history" : "Research task"}</span>
+              <span className="eyebrow">{history ? tr("Run history") : tr("Research task")}</span>
               <button className="subtle" onClick={() => setHistory(!history)}>
                 <History />
-                {history ? "Back to report" : "History"}
+                {history ? tr("Back to report") : tr("History")}
               </button>
             </div>
             <div className="entity">
               <TaskIcon type={job.type} />
               <div>
-                <h2>{job.title}</h2>
+                <h2>{tr(job.title)}</h2>
                 <small>
-                  v{job.version} · {job.active ? schedule(job) : "Paused"}
+                  v{job.version} · {job.active ? schedule(job, tr) : tr("Paused")}
                 </small>
               </div>
             </div>
@@ -285,8 +299,8 @@ export function Signals({
                     }}
                   >
                     <span>
-                      <b>{r.result}</b>
-                      <small>{r.stamp}</small>
+                      <b>{tr(r.result)}</b>
+                      <small>{tr(r.stamp)}</small>
                     </span>
                     <ChevronRight size={16} />
                   </button>
@@ -294,19 +308,19 @@ export function Signals({
               </div>
             ) : (
               <>
-                <p className="instructions">{report?.prompt ?? job.prompt}</p>
+                <p className="instructions">{tr(report?.prompt ?? job.prompt)}</p>
                 <small className="job-meta">
                   <Bell size={13} />
-                  {job.delivery} · Local demo
+                  {tr(job.delivery)} {tr("· Local demo")}
                 </small>
                 <div className="actions start">
                   <button className="secondary" onClick={run}>
                     <RefreshCw />
-                    Run preview
+                    {tr("Run preview")}
                   </button>
                   <button className="secondary" onClick={() => start(job)}>
                     <Pencil />
-                    Edit
+                    {tr("Edit")}
                   </button>
                   <button
                     className="secondary"
@@ -318,7 +332,7 @@ export function Signals({
                     }
                   >
                     {job.active ? <Pause /> : <Play />}
-                    {job.active ? "Pause" : "Resume"}
+                    {job.active ? tr("Pause") : tr("Resume")}
                   </button>
                 </div>
                 {report && <ResearchReport report={report} />}
@@ -331,7 +345,7 @@ export function Signals({
                     )
                   }
                 >
-                  Explore in Experiments <ArrowRight />
+                  {tr("Explore in Experiments")} <ArrowRight />
                 </button>
               </>
             )}
@@ -340,7 +354,7 @@ export function Signals({
       </div>
       <small className="demo-foot">
         <CalendarClock size={14} />
-        Schedules and previews are saved locally. No background collection or notifications.
+        {tr("Schedules and previews are saved locally. No background collection or notifications.")}
       </small>
     </div>
   );
@@ -357,14 +371,16 @@ export function JobEditor({
   close: () => void;
   save: (job: Job) => void;
 }) {
+  const tr = useText();
   const [job, set] = useState(initial);
   const [preview, show] = useState(false);
   const [stage, stageTo] = useState(initial.prompt ? 1 : 0);
   const edit = initial.reports.length > 0;
   const patch = (v: Partial<Job>) => set({ ...job, ...v });
-  const report = sampleReport(job, stock, "Preview");
+  const scope = jobMarket(job.prompt, job.market ?? (stock ? "stocks" : "crypto"));
+  const report = sampleReport(job, scope === "stocks", "Preview");
   return (
-    <Sheet title={edit ? "Edit signal" : "New signal"} close={close} key={stage}>
+    <Sheet title={edit ? tr("Edit signal") : tr("New signal")} close={close} key={stage}>
       <form
         className="sheet-body stack"
         onSubmit={(e) => {
@@ -381,6 +397,7 @@ export function JobEditor({
           }
           save({
             ...job,
+            market: scope,
             version: initial.version + Number(edit),
             reports: [{ ...report, stamp: now() }, ...job.reports],
           });
@@ -390,7 +407,7 @@ export function JobEditor({
         {!preview ? (
           <>
             <label>
-              What should PingAI research?
+              {tr("What should PingAI research?")}{" "}
               <textarea
                 autoFocus
                 rows={4}
@@ -398,7 +415,7 @@ export function JobEditor({
                 maxLength={1500}
                 value={job.prompt}
                 onChange={(e) => patch({ prompt: e.target.value })}
-                placeholder="Every morning, find new trends on X and compare them with last week…"
+                placeholder={tr("Every morning, find new trends on X and compare them with last week…")}
               />
             </label>
             {!stage ? (
@@ -407,17 +424,17 @@ export function JobEditor({
                   {[
                     "Every morning, find emerging topics on X and summarize the evidence.",
                     stock
-                      ? "Summarize new earnings reports on weekdays."
-                      : "Check protocol updates every week.",
+                      ? tr("Summarize new earnings reports on weekdays.")
+                      : tr("Check protocol updates every week."),
                   ].map((q) => (
                     <button
                       className="suggestion-row"
                       type="button"
                       key={q}
-                      onClick={() => set(jobFrom(q))}
+                      onClick={() => set(jobFrom(tr(q)))}
                     >
                       <Sparkles size={15} />
-                      {q}
+                      {tr(q)}
                     </button>
                   ))}
                 </div>
@@ -425,7 +442,7 @@ export function JobEditor({
             ) : (
               <>
                 <label>
-                  Task name
+                  {tr("Task name")}{" "}
                   <input
                     required
                     maxLength={72}
@@ -434,24 +451,26 @@ export function JobEditor({
                   />
                 </label>
                 <label>
-                  Source preview
+                  {tr("Source preview")}{" "}
                   <select value={job.type} onChange={(e) => patch({ type: e.target.value as JobType })}>
-                    <option value="social">X · Sample posts</option>
-                    <option value="news">News · Sample releases</option>
-                    <option value="custom">Other · Needs a source</option>
+                    <option value="social">{tr("X · Sample posts")}</option>
+                    <option value="news">{tr("News · Sample releases")}</option>
+                    <option value="custom">{tr("Other · Needs a source")}</option>
                   </select>
                 </label>
                 <div className="two-fields">
                   <label>
-                    Frequency
+                    {tr("Frequency")}{" "}
                     <select value={job.frequency} onChange={(e) => patch({ frequency: e.target.value })}>
                       {["Daily", "Weekdays", "Weekly · Mon", "Weekly · Fri", "Manual"].map((f) => (
-                        <option key={f}>{f}</option>
+                        <option key={f} value={f}>
+                          {tr(f)}
+                        </option>
                       ))}
                     </select>
                   </label>
                   <label>
-                    Time
+                    {tr("Time")}{" "}
                     <input
                       type="time"
                       required
@@ -461,45 +480,47 @@ export function JobEditor({
                   </label>
                 </div>
                 <label>
-                  Time zone
+                  {tr("Time zone")}{" "}
                   <select value={job.zone} onChange={(e) => patch({ zone: e.target.value })}>
-                    <option>Hong Kong</option>
-                    <option>New York</option>
+                    <option value="Hong Kong">{tr("Hong Kong")}</option>
+                    <option value="New York">{tr("New York")}</option>
                   </select>
                 </label>
                 <label>
-                  Notify me
+                  {tr("Notify me")}{" "}
                   <select value={job.delivery} onChange={(e) => patch({ delivery: e.target.value })}>
-                    <option>Only when the signal changes</option>
-                    <option>After each run</option>
-                    <option>Keep in history only</option>
+                    <option value="Only when the signal changes">
+                      {tr("Only when the signal changes")}
+                    </option>
+                    <option value="After each run">{tr("After each run")}</option>
+                    <option value="Keep in history only">{tr("Keep in history only")}</option>
                   </select>
                 </label>
               </>
             )}
             <button disabled={!job.prompt.trim() || (!!stage && !job.title.trim())} className="primary">
-              {stage ? "Preview task" : "Continue"} <ArrowRight />
+              {stage ? tr("Preview task") : tr("Continue")} <ArrowRight />
             </button>
           </>
         ) : (
           <>
             <div className="entity">
               <TaskIcon type={job.type} />
-              <h2>{job.title}</h2>
+              <h2>{tr(job.title)}</h2>
             </div>
             <p>{job.prompt}</p>
             <div className="summary">
               <div>
-                <span>Schedule</span>
-                {schedule(job)}
+                <span>{tr("Schedule")}</span>
+                {schedule(job, tr)}
               </div>
               <div>
-                <span>Delivery</span>
-                {job.delivery}
+                <span>{tr("Delivery")}</span>
+                {tr(job.delivery)}
               </div>
             </div>
             <details className="evidence" open>
-              <summary>Proposed workflow</summary>
+              <summary>{tr("Proposed workflow")}</summary>
               <ol className="trail">
                 {(job.type === "social"
                   ? [
@@ -518,15 +539,16 @@ export function JobEditor({
                 ).map((step) => (
                   <li key={step}>
                     <ChevronRight />
-                    {step}
+                    {tr(step)}
                   </li>
                 ))}
               </ol>
             </details>
             <ResearchReport report={report} />
             <p className="hint">
-              Example format only. No live source, paid requests or background runs. Your task will be
-              saved locally.
+              {tr(
+                "Example format only. No live source, paid requests or background runs. Your task will be saved locally.",
+              )}
             </p>
             <div className="actions">
               <button
@@ -537,11 +559,11 @@ export function JobEditor({
                   stageTo(1);
                 }}
               >
-                Back
+                {tr("Back")}
               </button>
               <button className="primary">
                 <Check />
-                {edit ? "Save changes" : "Save signal"}
+                {edit ? tr("Save changes") : tr("Save signal")}
               </button>
             </div>
           </>

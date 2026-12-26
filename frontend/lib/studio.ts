@@ -31,6 +31,7 @@ export type Report = {
   prompt: string;
 };
 export type Job = {
+  market?: Market;
   id: string;
   title: string;
   prompt: string;
@@ -68,6 +69,7 @@ export type Commit = (
   title: string,
   detail: string,
   strategy?: string,
+  market?: Market,
 ) => void;
 export const windows = [30, 180, 365, 1095];
 export const periodName = (days: number) =>

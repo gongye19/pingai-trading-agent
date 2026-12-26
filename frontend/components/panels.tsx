@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronRight, CirclePause, Search, X } from "lucide-react";
 import {
@@ -5,8 +6,7 @@ import {
   label,
   makeRule,
   money,
-  marketOf,
-  symbolsFor,
+  symbols,
   type Asset,
   type Item,
   type Rule,
@@ -26,6 +26,7 @@ export function Sheet({
   close: () => void;
   center?: boolean;
 }) {
+  const tr = useText();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -41,7 +42,7 @@ export function Sheet({
     <dialog
       ref={ref}
       className={center ? "center" : ""}
-      aria-label={title}
+      aria-label={tr(title)}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -52,8 +53,8 @@ export function Sheet({
     >
       <div className="sheet-inner">
         <div className="sheet-head line">
-          <h2>{title}</h2>
-          <button className="icon-btn" aria-label="Close" onClick={close}>
+          <h2>{tr(title)}</h2>
+          <button className="icon-btn" aria-label={tr("Close")} onClick={close}>
             <X />
           </button>
         </div>
@@ -64,10 +65,11 @@ export function Sheet({
 }
 
 function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
+  const tr = useText();
   return (
     <>
       <label>
-        Asset
+        {tr("Asset")}{" "}
         <select
           value={rule.symbol}
           onChange={(e) => {
@@ -75,7 +77,7 @@ function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
             set({ ...rule, symbol, name: rule.name.replace(rule.symbol, symbol) });
           }}
         >
-          {symbolsFor(marketOf(rule.symbol)).map((s) => (
+          {symbols.map((s) => (
             <option key={s} value={s}>
               {assets[s].name} · {s}
             </option>
@@ -84,7 +86,7 @@ function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
       </label>
       <div className="two-fields">
         <label>
-          From day open
+          {tr("From day open")}{" "}
           <select
             value={rule.direction}
             onChange={(e) => {
@@ -99,12 +101,12 @@ function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
               });
             }}
           >
-            <option value="drops">Drops by at least</option>
-            <option value="rises">Rises by at least</option>
+            <option value="drops">{tr("Drops by at least")}</option>
+            <option value="rises">{tr("Rises by at least")}</option>
           </select>
         </label>
         <label>
-          Change (%)
+          {tr("Change (%)")}{" "}
           <input
             required
             type="number"
@@ -129,9 +131,10 @@ export function SignalEditor({
   save: (s: Rule) => void;
   close: () => void;
 }) {
+  const tr = useText();
   const [rule, set] = useState(initial);
   return (
-    <Sheet title="New price alert" close={close}>
+    <Sheet title={tr("New price alert")} close={close}>
       <form
         className="sheet-body stack"
         onSubmit={(e) => {
@@ -141,11 +144,12 @@ export function SignalEditor({
       >
         <Conditions rule={rule} set={set} />
         <div className="hint">
-          Track this condition independently against the demo snapshot. No orders or external
-          notifications.
+          {tr(
+            "Track this condition independently against the demo snapshot. No orders or external notifications.",
+          )}
         </div>
         <button className="primary stretch">
-          Track signal <ArrowRight />
+          {tr("Track signal")} <ArrowRight />
         </button>
       </form>
     </Sheet>
@@ -161,8 +165,13 @@ export function Confirm({
   apply: () => void;
   close: () => void;
 }) {
+  const tr = useText();
   return (
-    <Sheet title={strategy.active ? "Pause new entries?" : "Resume simulation?"} close={close} center>
+    <Sheet
+      title={strategy.active ? tr("Pause new entries?") : tr("Resume simulation?")}
+      close={close}
+      center
+    >
       <div className="sheet-body stack">
         <div className="entity">
           <Coin asset={strategy.symbol} />
@@ -172,19 +181,19 @@ export function Confirm({
         </div>
         <p>
           {strategy.active
-            ? "Existing positions and history stay visible. No new simulated entries while paused."
-            : "Resume the saved rule in this workspace. No exchange orders will be placed."}
+            ? tr("Existing positions and history stay visible. No new simulated entries while paused.")
+            : tr("Resume the saved rule in this workspace. No exchange orders will be placed.")}
         </p>
         <div className="hint">
-          {label(strategy)} · Buy {money(strategy.amount)} at most once a day
+          {tr(label(strategy))} {tr("· Buy")} {money(strategy.amount)} {tr("at most once a day")}
         </div>
         <div className="actions">
           <button className="secondary" onClick={close}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button className="primary" onClick={apply}>
             {strategy.active ? <CirclePause /> : <Check />}
-            {strategy.active ? "Pause entries" : "Resume simulation"}
+            {strategy.active ? tr("Pause entries") : tr("Resume simulation")}
           </button>
         </div>
       </div>
@@ -201,6 +210,7 @@ export function Finder({
   close: () => void;
   go: (s: string) => void;
 }) {
+  const tr = useText();
   const [q, set] = useState("");
   const results = [
     ...data.strategies.map((s) => [s.name, "Strategy", "strategy/" + s.id]),
@@ -209,16 +219,18 @@ export function Finder({
     ...data.signals.map((s) => [label(s), "Signal", "signals"]),
     ...data.notes.map((n) => [n.text, "Note", "notebook"]),
     ...data.events.map((e) => [e.title, "Activity", "activity"]),
-  ].filter(([text, type]) => (text + " " + type).toLowerCase().includes(q.toLowerCase().trim()));
+  ].filter(([text, type]) =>
+    (text + " " + type + " " + tr(type) + " " + tr(text)).toLowerCase().includes(q.toLowerCase().trim()),
+  );
   return (
-    <Sheet title="Search workspace" close={close} center>
+    <Sheet title={tr("Search workspace")} close={close} center>
       <div className="sheet-body stack">
         <div className="search-field">
           <Search />
           <input
             autoFocus
-            aria-label="Search workspace"
-            placeholder="Search strategies, signals, notes…"
+            aria-label={tr("Search workspace")}
+            placeholder={tr("Search strategies, signals, notes…")}
             value={q}
             onChange={(e) => set(e.target.value)}
             onKeyDown={(e) => {
@@ -232,12 +244,12 @@ export function Finder({
         <div className="search-results">
           {results.map(([text, type, url], i) => (
             <button key={i} onClick={() => go(url)}>
-              <span>{text}</span>
-              <small>{type}</small>
+              <span>{type === "Activity" || type === "Signal" ? tr(text) : text}</span>
+              <small>{tr(type)}</small>
               <ChevronRight />
             </button>
           ))}
-          {!results.length && <p>No matches. Try a different name or asset.</p>}
+          {!results.length && <p>{tr("No matches. Try a different name or asset.")}</p>}
         </div>
       </div>
     </Sheet>
@@ -255,14 +267,15 @@ export function EventDetail({
   go: (s: string) => void;
   close: () => void;
 }) {
+  const tr = useText();
   return (
     <Sheet title={event.title} close={close}>
       <div className="sheet-body stack">
         <div className="line">
-          <span className="tag">Demo event</span>
-          <small>{event.time}</small>
+          <span className="tag">{tr("Demo event")}</span>
+          <small>{tr(event.time)}</small>
         </div>
-        <p className="explain">{event.detail}</p>
+        <p className="explain">{tr(event.detail)}</p>
         {strategy && (
           <button className="secondary" onClick={() => go("strategy/" + strategy.id)}>
             <Coin asset={strategy.symbol} size={22} />

@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useState } from "react";
 import { ArrowUp, FlaskConical, Radio, Sparkles } from "lucide-react";
 
@@ -10,6 +11,7 @@ export function IdeaBox({
   examples: string[];
   submit: (idea: string) => void;
 }) {
+  const tr = useText();
   const [value, set] = useState("");
   const Icon = research ? Radio : FlaskConical;
   return (
@@ -48,7 +50,7 @@ export function IdeaBox({
       </svg>
       <div className="idea-title">
         <Icon size={21} />
-        <h2>{research ? "What should PingAI monitor?" : "What would you like to test?"}</h2>
+        <h2>{research ? tr("What should PingAI monitor?") : tr("What would you like to test?")}</h2>
       </div>
       <form
         onSubmit={(e) => {
@@ -61,12 +63,12 @@ export function IdeaBox({
       >
         <textarea
           rows={1}
-          aria-label={research ? "Research instructions" : "Experiment idea"}
+          aria-label={research ? tr("Research instructions") : tr("Experiment idea")}
           maxLength={1500}
           placeholder={
             research
-              ? "Describe a recurring research task, a source or a signal…"
-              : "Describe an idea in your own words…"
+              ? tr("Describe a recurring research task, a source or a signal…")
+              : tr("Describe an idea in your own words…")
           }
           value={value}
           onChange={(e) => set(e.target.value)}
@@ -80,7 +82,7 @@ export function IdeaBox({
         <button
           className="primary"
           disabled={!value.trim()}
-          aria-label={research ? "Preview task" : "Explore idea"}
+          aria-label={research ? tr("Preview task") : tr("Explore idea")}
         >
           <ArrowUp />
         </button>
@@ -88,8 +90,8 @@ export function IdeaBox({
       <div className="suggestions">
         <Sparkles size={14} />
         {examples.map((q) => (
-          <button key={q} onClick={() => submit(q)}>
-            {q}
+          <button key={q} onClick={() => submit(tr(q))}>
+            {tr(q)}
           </button>
         ))}
       </div>
@@ -98,6 +100,7 @@ export function IdeaBox({
 }
 
 export function Steps({ labels, index }: { labels: string[]; index: number }) {
+  const tr = useText();
   return (
     <div className="steps">
       {labels.map((s, i) => (
@@ -106,7 +109,7 @@ export function Steps({ labels, index }: { labels: string[]; index: number }) {
           className={i <= index ? "reached" : ""}
           aria-current={i === index ? "step" : undefined}
         >
-          {s}
+          {tr(s)}
         </span>
       ))}
     </div>

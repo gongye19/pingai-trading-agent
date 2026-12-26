@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -12,6 +13,8 @@ import {
 } from "lucide-react";
 import {
   markets,
+  assets,
+  type Asset,
   instrument,
   type Market,
   type Data,
@@ -31,12 +34,13 @@ export function Heading({
   action?: () => void;
   caption?: string;
 }) {
+  const tr = useText();
   return (
     <div className="section-title line">
       <h2>{title}</h2>
       {action && (
         <button onClick={action} className="subtle">
-          {caption} <ArrowRight />
+          {tr(caption)} <ArrowRight />
         </button>
       )}
     </div>
@@ -44,10 +48,11 @@ export function Heading({
 }
 
 export function Status({ active }: { active: boolean }) {
+  const tr = useText();
   return (
     <span className={"status " + (active ? "running" : "paused")}>
       <i />
-      {active ? "Running" : "Paused"}
+      {active ? tr("Running") : tr("Paused")}
     </span>
   );
 }
@@ -61,13 +66,14 @@ export function Strategies({
   go: (url: string) => void;
   full?: boolean;
 }) {
+  const tr = useText();
   return (
     <div className={"strategy-table " + (full ? "full" : "")}>
       <div className="s-row col-label">
-        <span>Strategy</span>
-        <span>Status</span>
-        <span>30D trend</span>
-        <span>Net P&L</span>
+        <span>{tr("Strategy")}</span>
+        <span>{tr("Status")}</span>
+        <span>{tr("30D trend")}</span>
+        <span>{tr("Net P&L")}</span>
         <span />
       </div>
       {strategies.map((s) => (
@@ -83,7 +89,11 @@ export function Strategies({
             <Status active={s.active} />
           </span>
           <span>
-            {s.pnl !== null ? <Sparkline value={s.pnl} seed={s.seed} /> : <small>No fills</small>}
+            {s.pnl !== null ? (
+              <Sparkline value={s.pnl} seed={s.seed} />
+            ) : (
+              <small>{tr("No fills")}</small>
+            )}
           </span>
           <strong className={s.pnl === null ? "" : s.pnl >= 0 ? "pos" : "neg"}>
             {s.pnl === null ? "—" : money(s.pnl, true)}
@@ -91,7 +101,7 @@ export function Strategies({
           <ChevronRight className="chev" />
         </button>
       ))}
-      {strategies.length === 0 && <p className="empty">No strategies in this view.</p>}
+      {strategies.length === 0 && <p className="empty">{tr("No strategies in this view.")}</p>}
     </div>
   );
 }
@@ -112,6 +122,7 @@ export function Events({
   data: Data;
   select: (e: Item) => void;
 }) {
+  const tr = useText();
   return (
     <div className="events">
       {events.map((e) => {
@@ -122,23 +133,23 @@ export function Events({
               <Icon size={17} />
             </span>
             <span>
-              <b>{e.title}</b>
+              <b>{tr(e.title)}</b>
               <small>
                 {data.strategies.find((s) => s.id === e.strategy)?.name ??
                   (e.kind === "note"
-                    ? "Notebook"
+                    ? tr("Notebook")
                     : e.title.startsWith("Experiment")
-                      ? "Experiments"
+                      ? tr("Experiments")
                       : e.kind === "signal"
-                        ? "Signals"
-                        : "Strategies")}
+                        ? tr("Signals")
+                        : tr("Strategies"))}
               </small>
             </span>
-            <time>{e.time}</time>
+            <time>{tr(e.time)}</time>
           </button>
         );
       })}
-      {!events.length && <p className="empty">No activity yet.</p>}
+      {!events.length && <p className="empty">{tr("No activity yet.")}</p>}
     </div>
   );
 }
@@ -152,6 +163,7 @@ export function Composer({
   placeholder?: string;
   large?: boolean;
 }) {
+  const tr = useText();
   const [value, set] = useState("");
   return (
     <form
@@ -167,10 +179,10 @@ export function Composer({
       <textarea
         rows={large ? 3 : 1}
         maxLength={1500}
-        aria-label="Ask PingAI"
+        aria-label={tr("Ask PingAI")}
         value={value}
         onChange={(e) => set(e.target.value)}
-        placeholder={placeholder}
+        placeholder={tr(placeholder)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -179,7 +191,7 @@ export function Composer({
         }}
       />
       <button
-        aria-label={value.trim() ? "Send idea" : "Open AI workspace"}
+        aria-label={value.trim() ? tr("Send idea") : tr("Open AI workspace")}
         disabled={large && !value.trim()}
       >
         <ArrowUp size={18} />
@@ -195,10 +207,11 @@ export function Brief({
   open,
 }: {
   market: Market;
-  data: Data & { jobs?: { active: boolean }[] };
+  data: Pick<Data, "signals" | "strategies"> & { jobs?: { active: boolean }[] };
   ask: (q: string) => void;
   open: () => void;
 }) {
+  const tr = useText();
   const active = data.strategies.filter((s) => s.active).length;
   const best = data.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b));
   return (
@@ -206,28 +219,69 @@ export function Brief({
       <div className="brief-art">
         <Landscape />
         <h2>
-          <Sparkles size={18} /> Daily brief
+          <Sparkles size={18} /> {tr("Daily brief")}
         </h2>
       </div>
       <div className="brief-content">
         <p>
-          <b>{best.name}</b> leads your portfolio with{" "}
-          <strong className="pos">{money(best.pnl ?? 0, true)}</strong> in net gains.
+          <b>{best.name}</b> {tr("leads your portfolio with")}{" "}
+          <strong className="pos">{money(best.pnl ?? 0, true)}</strong>
+          {tr(" in net gains.", "。")}
         </p>
         <p>
-          {active} of {data.strategies.length} strategies are running.{" "}
+          {active} {tr("of")} {data.strategies.length} {tr("strategies are running.")}{" "}
           {data.signals.filter((s) => s.active).length +
             (data.jobs?.filter((j) => j.active).length ?? 0)}{" "}
-          signals tracked.
+          {tr("signals tracked.")}
         </p>
         <p>
-          {markets[market].highlight} hit its daily buy limit, so the latest signal didn’t open a new
-          position.
+          {markets[market].highlight}{" "}
+          {tr("hit its daily buy limit, so the latest signal didn’t open a new position.")}
         </p>
         <button className="brief-link" onClick={open}>
-          Read full brief <ArrowRight size={15} />
+          {tr("Read full brief")} <ArrowRight size={15} />
         </button>
-        <Composer ask={ask} placeholder="Ask about your portfolio…" />
+        <Composer ask={ask} placeholder={tr("Ask about your portfolio…")} />
+      </div>
+    </section>
+  );
+}
+
+const updates = {
+  stocks: [
+    ["NVDA", "NVIDIA rises more than 2% from the open", "英伟达较开盘价上涨逾 2%"],
+    ["AAPL", "Apple trades higher as Microsoft slips", "苹果走高，微软小幅下跌"],
+  ],
+  crypto: [
+    ["BTC", "Bitcoin advances more than 2% from the daily open", "比特币较日开盘价上涨逾 2%"],
+    ["ETH", "Ether moves higher while Solana retreats", "以太坊上涨，Solana 回落"],
+  ],
+} as const;
+
+export function MarketDigest({ selected, show }: { selected: Market[]; show: (s: Asset) => void }) {
+  const tr = useText();
+  return (
+    <section className="market-digest card">
+      <div className="line">
+        <h2>{tr("Market updates", "市场资讯")}</h2>
+        <small>{tr("Sample snapshot", "示例行情")}</small>
+      </div>
+      <div className="digest-items">
+        {selected.flatMap((m) =>
+          updates[m].slice(0, selected.length === 2 ? 1 : 2).map(([symbol, en, zh]) => (
+            <button key={symbol} onClick={() => show(symbol)}>
+              <Coin asset={symbol} size={34} />
+              <span>
+                <b>{tr(en, zh)}</b>
+                <small>
+                  {m === "stocks" ? tr("US Stocks", "美股") : tr("Digital Assets", "虚拟资产")} ·{" "}
+                  {symbol} <span className="pos">+{assets[symbol].move.toFixed(2)}%</span>
+                </small>
+              </span>
+              <ChevronRight size={16} />
+            </button>
+          )),
+        )}
       </div>
     </section>
   );

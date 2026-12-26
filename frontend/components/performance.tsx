@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useId, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import {
@@ -37,10 +38,10 @@ export function Sparkline({ value, seed }: { value: number; seed: number }) {
   );
 }
 
-function stamp(fraction: number, period: Period, asOf: number) {
+function stamp(fraction: number, period: Period, asOf: number, language: string) {
   const d = new Date(asOf - (1 - fraction) * days[period] * 86400000);
   return d.toLocaleString(
-    "en-US",
+    language,
     period === "1D"
       ? { hour: "numeric", minute: "2-digit", timeZone: "Asia/Hong_Kong" }
       : { month: "short", day: "numeric", timeZone: "Asia/Hong_Kong" },
@@ -60,6 +61,7 @@ export function Plot({
   compact?: boolean;
   sampleDays?: number;
 }) {
+  const tr = useText();
   const uid = useId().replaceAll(":", "");
   const [cursor, setCursor] = useState<number | null>(null);
   const lo = Math.min(...points),
@@ -77,7 +79,9 @@ export function Plot({
   const selected = cursor == null ? null : Math.min(cursor, points.length - 1);
   const color = points.at(-1)! < points[0] ? "#dc625b" : "#f56535";
   const stampAt = (fraction: number) =>
-    sampleDays ? "D" + Math.round(fraction * sampleDays) : stamp(fraction, period, asOf);
+    sampleDays
+      ? "D" + Math.round(fraction * sampleDays)
+      : stamp(fraction, period, asOf, tr("en-US", "zh-CN"));
   const label = (i: number) => stampAt(i / (points.length - 1));
   const fmt = (v: number) =>
     Math.abs(v) >= 10000
@@ -91,7 +95,7 @@ export function Plot({
         className="graph"
         tabIndex={0}
         role="slider"
-        aria-label="Simulated P&L history"
+        aria-label={tr("Simulated P&L history")}
         aria-valuemin={0}
         aria-valuemax={points.length - 1}
         aria-valuenow={selected ?? points.length - 1}
@@ -177,6 +181,7 @@ export function Performance({
   asOf: number;
   seed?: number;
 }) {
+  const tr = useText();
   const [range, choose] = useState<Period>("30D");
   const [hidden, hide] = useState(false);
   const sum = (key: "pnl" | "realized" | "costs") => strategies.reduce((a, s) => a + (s[key] ?? 0), 0);
@@ -190,8 +195,10 @@ export function Performance({
   if (strategies.every((s) => s.pnl === null))
     return (
       <section className="card empty">
-        <strong>No fills yet</strong>
-        <p>Simulated P&L will appear here after the first fill. Backtest results are separate.</p>
+        <strong>{tr("No fills yet")}</strong>
+        <p>
+          {tr("Simulated P&L will appear here after the first fill. Backtest results are separate.")}
+        </p>
       </section>
     );
   return (
@@ -199,10 +206,10 @@ export function Performance({
       <div className="chart-top">
         <div>
           <div className="pnl-label">
-            Total P&L{" "}
+            {tr("Total P&L")}{" "}
             <button
               className="icon-btn"
-              aria-label={hidden ? "Show amounts" : "Hide amounts"}
+              aria-label={hidden ? tr("Show amounts") : tr("Hide amounts")}
               onClick={() => hide(!hidden)}
             >
               {hidden ? <EyeOff /> : <Eye />}
@@ -215,34 +222,36 @@ export function Performance({
               {hidden ? "••••" : money(Math.abs(diff))}
             </span>{" "}
             {range === "All"
-              ? "all time"
+              ? tr("all time")
               : range === "1D"
-                ? "past 24 hours"
-                : "past " + days[range] + " days"}
+                ? tr("past 24 hours")
+                : tr("past " + days[range] + " days", "过去 " + days[range] + " 天")}
           </div>
         </div>
-        <div className="seg" aria-label="Chart period">
+        <div className="seg" aria-label={tr("Chart period")}>
           {ranges.map((r) => (
             <button key={r} aria-pressed={range === r} onClick={() => choose(r)}>
-              {r}
+              {tr(r)}
             </button>
           ))}
         </div>
       </div>
       {hidden ? (
-        <div className="plot empty">Amounts hidden</div>
+        <div className="plot empty">{tr("Amounts hidden")}</div>
       ) : (
         <Plot key={range} points={points} period={range} asOf={asOf} />
       )}
       <div className="totals">
         <div>
-          Realized P&L<strong>{value(realized)}</strong>
+          {tr("Realized P&L")}
+          <strong>{value(realized)}</strong>
         </div>
         <div>
-          Unrealized P&L<strong>{value(net - realized + costs)}</strong>
+          {tr("Unrealized P&L")}
+          <strong>{value(net - realized + costs)}</strong>
         </div>
         <div>
-          {isStock(strategies[0].symbol) ? "Fees" : "Fees & funding"}
+          {strategies.every((s) => isStock(s.symbol)) ? tr("Fees") : tr("Fees & funding")}
           <strong>{value(-costs)}</strong>
         </div>
       </div>
@@ -251,26 +260,27 @@ export function Performance({
 }
 
 export function Replay({ rule, asOf }: { rule: Rule; asOf: number }) {
+  const tr = useText();
   const { net, cost, fills, points } = replay(rule);
   return (
     <div className="replay">
       <div className="line">
-        <strong>30-day backtest</strong>
-        <span className="tag">Synthetic</span>
+        <strong>{tr("30-day backtest")}</strong>
+        <span className="tag">{tr("Synthetic")}</span>
       </div>
       <div className="results">
         <b className={net < 0 ? "neg" : "pos"}>{money(net, true)}</b>
         <span>
-          {fills} buys · {money(cost)} invested
+          {fills} {tr("buys ·")} {money(cost)} {tr("invested")}
         </span>
       </div>
       <Plot points={points} period="30D" asOf={asOf} compact />
       <small>
         {isStock(rule.symbol)
-          ? "30 synthetic sessions without a market calendar."
-          : "Illustration only."}{" "}
-        First qualifying hourly close each day, held to the end. No fees or slippage.{" "}
-        {rule.today ? "The replay repeats today’s rule across 30 days." : ""}
+          ? tr("30 synthetic sessions without a market calendar.")
+          : tr("Illustration only.")}{" "}
+        {tr("First qualifying hourly close each day, held to the end. No fees or slippage.")}{" "}
+        {rule.today ? tr("The replay repeats today’s rule across 30 days.") : ""}
       </small>
     </div>
   );

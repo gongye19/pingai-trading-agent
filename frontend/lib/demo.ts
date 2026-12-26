@@ -74,6 +74,7 @@ export type Strategy = Rule & {
 };
 export type Signal = Pick<Rule, "symbol" | "direction" | "pct"> & { id: string; active: boolean };
 export type Item = {
+  market?: Market;
   id: string;
   title: string;
   kind: "trade" | "signal" | "update" | "note" | "pause";
@@ -348,4 +349,18 @@ export function replay(rule: Rule) {
     points.push(qty * price - cost);
   }
   return { points, cost, fills, net: points[30] };
+}
+
+export function homeData<T extends Data & { jobs: { market?: Market; active: boolean }[] }>(
+  data: T,
+  selected: Market[],
+) {
+  const includes = (symbol: Asset) => selected.includes(marketOf(symbol));
+  return {
+    strategies: data.strategies.filter((s) => includes(s.symbol)),
+    signals: data.signals.filter((s) => includes(s.symbol)),
+    watch: data.watch.filter(includes),
+    jobs: data.jobs.filter((j) => j.market && selected.includes(j.market)),
+    events: data.events.filter((e) => e.market && selected.includes(e.market)),
+  };
 }

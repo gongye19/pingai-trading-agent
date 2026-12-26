@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -16,7 +17,7 @@ import {
   marketOf,
   now,
   money,
-  symbolsFor,
+  symbols,
   type Asset,
   type Market,
   type Rule,
@@ -47,10 +48,10 @@ export function propose(idea: string, market: Market) {
   const candidate = parsed.rule ?? interpret(idea + " $100").rule;
   if (
     candidate &&
-    marketOf(candidate.symbol) === market &&
     !/earnings|unless|negative|sentiment|announcement|if news|report|新闻|财报|情绪|热点/i.test(idea)
   )
     t.rule = candidate;
+  if (parsed.asset) t.stock = marketOf(parsed.asset) === "stocks";
   if (/5 (days|sessions)|5天|五天/.test(idea)) t.basis = "5 sessions ago";
   if (/high|高点/i.test(idea)) t.basis = "20-session high";
   if (/6 months|半年/i.test(idea)) t.window = 180;
@@ -60,11 +61,14 @@ export function propose(idea: string, market: Market) {
 }
 
 function Outcome({ trial: t }: { trial: Trial }) {
+  const tr = useText();
   const run = t.result ?? simulate(t);
   return (
     <>
       <span className={run.net >= 0 ? "pos" : "neg"}>{money(run.net, true)}</span>
-      <span>{run.fills.length} buys</span>
+      <span>
+        {run.fills.length} {tr("buys")}
+      </span>
     </>
   );
 }
@@ -77,6 +81,7 @@ export function Experiments({
   market: Market;
   open: (t: Trial) => void;
 }) {
+  const tr = useText();
   const [search, find] = useState(""),
     [filter, set] = useState("All");
   const stock = market === "stocks";
@@ -102,12 +107,12 @@ export function Experiments({
       />
       <section className="card lab-list">
         <div className="line section-title">
-          <h2>Experiment history</h2>
+          <h2>{tr("Experiment history")}</h2>
           <label className="lab-search">
             <Search size={15} />
             <input
-              aria-label="Search experiments"
-              placeholder="Search experiments"
+              aria-label={tr("Search experiments")}
+              placeholder={tr("Search experiments")}
               value={search}
               onChange={(e) => find(e.target.value)}
             />
@@ -116,16 +121,16 @@ export function Experiments({
         <div className="filter-row">
           {["All", "Completed", "Draft", "Published"].map((f) => (
             <button key={f} aria-pressed={filter === f} onClick={() => set(f)}>
-              {f}
+              {tr(f)}
             </button>
           ))}
         </div>
         <div className="lab-row col-label">
-          <span>Experiment</span>
-          <span>Status</span>
-          <span>Period</span>
-          <span>Net P&L</span>
-          <span>Entries</span>
+          <span>{tr("Experiment")}</span>
+          <span>{tr("Status")}</span>
+          <span>{tr("Period")}</span>
+          <span>{tr("Net P&L")}</span>
+          <span>{tr("Entries")}</span>
           <span />
         </div>
         {list.map((t) => {
@@ -141,10 +146,14 @@ export function Experiments({
                   </span>
                 )}
                 <span>
-                  <b>{trialTitle(t)}</b>
+                  <b>
+                    {t.id === "open-question" || t.id === "crypto-open-question"
+                      ? tr(trialTitle(t))
+                      : trialTitle(t)}
+                  </b>
                   <small>
-                    {t.parent ? "Revision · " : ""}
-                    {t.date} · {t.rule ? t.basis : "Research idea"}
+                    {t.parent ? tr("Revision · ") : ""}
+                    {tr(t.date)} · {t.rule ? tr(t.basis) : tr("Research idea")}
                   </small>
                 </span>
               </span>
@@ -155,10 +164,10 @@ export function Experiments({
                   }
                 >
                   <i />
-                  {published ? "Published" : t.state}
+                  {published ? tr("Published") : tr(t.state)}
                 </span>
               </span>
-              <span>{t.rule ? periodName(t.window) : "—"}</span>
+              <span>{t.rule ? tr(periodName(t.window)) : "—"}</span>
               {t.state === "Completed" && t.rule ? (
                 <Outcome trial={t} />
               ) : (
@@ -175,55 +184,59 @@ export function Experiments({
             </button>
           );
         })}
-        {!list.length && <p className="empty">No experiments match these filters.</p>}
+        {!list.length && <p className="empty">{tr("No experiments match these filters.")}</p>}
       </section>
       <small className="demo-foot">
         <FlaskConical size={14} />
-        Local experiments use synthetic prices. Each new run keeps its own assumptions and results.
+        {tr(
+          "Local experiments use synthetic prices. Each new run keeps its own assumptions and results.",
+        )}
       </small>
     </div>
   );
 }
 
 function Plan({ t }: { t: Trial }) {
+  const tr = useText();
   return (
     <div className="summary">
       <div>
-        <span>Trigger</span>
-        <strong>{describe(t)}</strong>
+        <span>{tr("Trigger")}</span>
+        <strong>{tr(describe(t))}</strong>
       </div>
       <div>
-        <span>History</span>
-        {periodName(t.window)} · Synthetic
+        <span>{tr("History")}</span>
+        {tr(periodName(t.window))} {tr("· Synthetic")}
       </div>
       <div>
-        <span>Buy</span>
-        {money(t.rule!.amount)} at next open
+        <span>{tr("Buy")}</span>
+        {money(t.rule!.amount)} {tr("at next open")}
       </div>
       <div>
-        <span>Starting cash</span>
+        <span>{tr("Starting cash")}</span>
         {money(t.capital)}
       </div>
       <div>
-        <span>Exit</span>
-        {t.hold ? "After " + t.hold + " sessions" : "Hold to end"}
+        <span>{tr("Exit")}</span>
+        {t.hold ? tr("After " + t.hold + " sessions", t.hold + " 个交易日后") : tr("Hold to end")}
       </div>
     </div>
   );
 }
 export function TrialReport({ t }: { t: Trial }) {
+  const tr = useText();
   const [short, set] = useState(false);
   const window = short ? 30 : t.window;
   const run = (short ? t.recent : t.result) ?? simulate(t, window);
   return (
     <div className="trial-report">
       <div className="line">
-        <b>Backtest P&L</b>
+        <b>{tr("Backtest P&L")}</b>
         {t.window !== 30 && (
           <div className="seg">
             {[false, true].map((s) => (
               <button type="button" key={String(s)} aria-pressed={short === s} onClick={() => set(s)}>
-                {s ? "30 days" : periodName(t.window)}
+                {s ? tr("30 days") : tr(periodName(t.window))}
               </button>
             ))}
           </div>
@@ -231,46 +244,54 @@ export function TrialReport({ t }: { t: Trial }) {
       </div>
       <div className="results">
         <b className={run.net < 0 ? "neg" : "pos"}>{money(run.net, true)}</b>
-        <span>{((run.net / t.capital) * 100).toFixed(2)}% return</span>
+        <span>
+          {((run.net / t.capital) * 100).toFixed(2)}
+          {tr("% return")}
+        </span>
       </div>
       <Plot key={window} points={run.points} period="30D" asOf={0} compact sampleDays={window} />
       <div className="stats">
         <div>
-          <small>Buys</small>
+          <small>{tr("Buys")}</small>
           <b>{run.fills.length}</b>
         </div>
         <div>
-          <small>Max drawdown</small>
+          <small>{tr("Max drawdown")}</small>
           <b>{run.drawdown.toFixed(2)}%</b>
         </div>
         <div>
-          <small>Open lots</small>
+          <small>{tr("Open lots")}</small>
           <b>{run.open}</b>
         </div>
       </div>
       {run.fills.length === 0 && (
-        <p className="hint">No fills in this window. Check the trigger and available cash.</p>
+        <p className="hint">{tr("No fills in this window. Check the trigger and available cash.")}</p>
       )}
       <details className="evidence">
-        <summary>Simulated trade log · {run.fills.length} entries</summary>
+        <summary>
+          {tr("Simulated trade log ·")} {run.fills.length} {tr("entries")}
+        </summary>
         <div className="ledger">
           {run.fills.map((f) => (
             <div key={f.day} className="line">
-              <span>Day {f.day}</span>
               <span>
-                Buy {money(f.amount)} at {money(f.price)}
+                {tr("Day")} {f.day}
+              </span>
+              <span>
+                {tr("Buy")} {money(f.amount)} {tr("at")} {money(f.price)}
               </span>
             </div>
           ))}
           <p>
-            {run.exits} exits · {run.skipped} skipped for cash
-            {run.pending ? " · Last entry pending" : ""}
+            {run.exits} {tr("exits ·")} {run.skipped} {tr("skipped for cash")}{" "}
+            {run.pending ? tr(" · Last entry pending") : ""}
           </p>
         </div>
       </details>
       <small>
-        Synthetic daily prices · No fees, slippage or exchange calendar. Open positions marked at the
-        final close.
+        {tr(
+          "Synthetic daily prices · No fees, slippage or exchange calendar. Open positions marked at the final close.",
+        )}
       </small>
     </div>
   );
@@ -293,6 +314,7 @@ export function ExperimentSheet({
   publish: (s: Paper) => void;
   go: (s: string) => void;
 }) {
+  const tr = useText();
   const [t, set] = useState<Trial>(() =>
     initial.state === "Cancelled" ? { ...initial, parent: initial.id, id: "", state: "Draft" } : initial,
   );
@@ -308,9 +330,10 @@ export function ExperimentSheet({
   const existing = data.strategies.find((s) => s.trialId === t.id);
   const parent = data.trials.find((r) => r.id === t.parent);
   function store(state: Trial["state"]) {
+    const proposal = step === 0 && !t.rule ? propose(t.idea, market) : undefined;
     const next = {
       ...t,
-      ...(step === 0 && !t.rule ? { rule: propose(t.idea, market).rule } : {}),
+      ...(proposal ? { rule: proposal.rule, stock: proposal.stock } : {}),
       id: (t.state === "Draft" || t.state === "Needs data") && t.id ? t.id : id(),
       state,
       date: now(),
@@ -365,14 +388,14 @@ export function ExperimentSheet({
           <Steps labels={["Idea", "Clarify", "Review", "Run"]} index={step} />
         ) : (
           <span className="line">
-            <span className="tag">{r ? "Synthetic · Demo" : "User observations"}</span>
-            <small>{t.date}</small>
+            <span className="tag">{r ? tr("Synthetic · Demo") : tr("User observations")}</span>
+            <small>{tr(t.date)}</small>
           </span>
         )}
         {step === 0 && (
           <>
             <label>
-              What would you like to test?
+              {tr("What would you like to test?")}{" "}
               <textarea
                 autoFocus
                 rows={5}
@@ -381,8 +404,8 @@ export function ExperimentSheet({
                 onChange={(e) => patch({ idea: e.target.value, rule: undefined })}
                 placeholder={
                   market === "stocks"
-                    ? "Buy Google every time it drops 3%"
-                    : "Buy ETH every time it drops 3%"
+                    ? tr("Buy Google every time it drops 3%")
+                    : tr("Buy ETH every time it drops 3%")
                 }
               />
             </label>
@@ -393,13 +416,13 @@ export function ExperimentSheet({
                   rule: undefined,
                   idea:
                     market === "stocks"
-                      ? "Buy Google every time it drops 3%"
-                      : "Buy ETH every time it drops 3%",
+                      ? tr("Buy Google every time it drops 3%")
+                      : tr("Buy ETH every time it drops 3%"),
                 })
               }
             >
               <Sparkles size={16} />
-              Try a 3% dip example
+              {tr("Try a 3% dip example")}
             </button>
             <button
               className="primary"
@@ -413,7 +436,7 @@ export function ExperimentSheet({
                 move(1);
               }}
             >
-              Clarify idea <ArrowRight />
+              {tr("Clarify idea")} <ArrowRight />
             </button>
           </>
         )}
@@ -428,11 +451,14 @@ export function ExperimentSheet({
             <div className="agent-ask">
               <Mark size={24} />
               <div>
-                <b>PingAI · Local guide</b>
+                <b>{tr("PingAI · Local guide")}</b>
                 <p>
                   {r
-                    ? "What should the " + r.pct + "% move be measured against?"
-                    : "What would count as a trigger, and how would you measure success?"}
+                    ? tr(
+                        "What should the " + r.pct + "% move be measured against?",
+                        r.pct + "% 的涨跌幅应与哪个基准比较？",
+                      )
+                    : tr("What would count as a trigger, and how would you measure success?")}
                 </p>
               </div>
             </div>
@@ -441,32 +467,33 @@ export function ExperimentSheet({
                 <div className="choice-grid">
                   {bases.map((b) => (
                     <button key={b} aria-pressed={t.basis === b} onClick={() => patch({ basis: b })}>
-                      {b}
+                      {tr(b)}
                     </button>
                   ))}
                 </div>
                 <div className="line">
-                  <b>How far back?</b>
-                  <small>Suggested · 3 years</small>
+                  <b>{tr("How far back?")}</b>
+                  <small>{tr("Suggested · 3 years")}</small>
                 </div>
                 <div className="choice-grid windows">
                   {windows.map((w) => (
                     <button key={w} aria-pressed={t.window === w} onClick={() => patch({ window: w })}>
-                      {periodName(w)}
+                      {tr(periodName(w))}
                     </button>
                   ))}
                 </div>
                 <small>
-                  Infrequent moves can produce very few trades in a month. A longer sample helps check
-                  that. We also show the last 30 days.
+                  {tr(
+                    "Infrequent moves can produce very few trades in a month. A longer sample helps check that. We also show the last 30 days.",
+                  )}
                 </small>
                 <div className="refine">
                   <label>
-                    Or clarify in your own words
+                    {tr("Or clarify in your own words")}{" "}
                     <textarea
                       maxLength={400}
                       rows={2}
-                      placeholder="Compare with 5 sessions ago and test 1 year…"
+                      placeholder={tr("Compare with 5 sessions ago and test 1 year…")}
                       value={clarify}
                       onChange={(e) => {
                         update(e.target.value);
@@ -489,33 +516,36 @@ export function ExperimentSheet({
                           );
                       }}
                     >
-                      Apply clarification <ArrowRight />
+                      {tr("Apply clarification")} <ArrowRight />
                     </button>
                   )}
-                  {warning && <small role="status">{warning}</small>}
+                  {warning && <small role="status">{tr(warning)}</small>}
                 </div>
                 <details className="evidence">
                   <summary>
-                    Trading assumptions · {r.symbol} · {money(r.amount)} per entry
+                    {tr("Trading assumptions ·")} {r.symbol} · {money(r.amount)} {tr("per entry")}
                   </summary>
                   <div className="stack">
                     <div className="two-fields">
                       <label>
-                        Instrument
+                        {tr("Instrument")}{" "}
                         <select
                           value={r.symbol}
                           onChange={(e) => {
                             const symbol = e.target.value as Asset;
-                            alter({ symbol, name: r.name.replace(r.symbol, symbol) });
+                            patch({
+                              stock: marketOf(symbol) === "stocks",
+                              rule: { ...r, symbol, name: r.name.replace(r.symbol, symbol) },
+                            });
                           }}
                         >
-                          {symbolsFor(market).map((s) => (
+                          {symbols.map((s) => (
                             <option key={s}>{s}</option>
                           ))}
                         </select>
                       </label>
                       <label>
-                        Move (%)
+                        {tr("Move (%)")}{" "}
                         <input
                           type="number"
                           min=".01"
@@ -527,18 +557,18 @@ export function ExperimentSheet({
                       </label>
                     </div>
                     <label>
-                      Repeat entries
+                      {tr("Repeat entries")}{" "}
                       <select
                         value={t.crossing ? "cross" : "all"}
                         onChange={(e) => patch({ crossing: e.target.value === "cross" })}
                       >
-                        <option value="all">Every qualifying close</option>
-                        <option value="cross">First crossing only, then reset</option>
+                        <option value="all">{tr("Every qualifying close")}</option>
+                        <option value="cross">{tr("First crossing only, then reset")}</option>
                       </select>
                     </label>
                     <div className="two-fields">
                       <label>
-                        Buy amount (USD)
+                        {tr("Buy amount (USD)")}{" "}
                         <input
                           type="number"
                           value={r.amount || ""}
@@ -546,7 +576,7 @@ export function ExperimentSheet({
                         />
                       </label>
                       <label>
-                        Starting cash (USD)
+                        {tr("Starting cash (USD)")}{" "}
                         <input
                           type="number"
                           value={t.capital || ""}
@@ -555,17 +585,19 @@ export function ExperimentSheet({
                       </label>
                     </div>
                     <label>
-                      When should we exit?
+                      {tr("When should we exit?")}{" "}
                       <select value={t.hold} onChange={(e) => patch({ hold: Number(e.target.value) })}>
                         {[5, 20, 60, 0].map((n) => (
                           <option key={n} value={n}>
-                            {n ? "After " + n + " sessions" : "Hold through the last day"}
+                            {n
+                              ? tr("After " + n + " sessions", n + " 个交易日后")
+                              : tr("Hold through the last day")}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label>
-                      Research notes · excluded from calculation
+                      {tr("Research notes · excluded from calculation")}{" "}
                       <textarea
                         maxLength={2000}
                         rows={2}
@@ -576,7 +608,9 @@ export function ExperimentSheet({
                   </div>
                 </details>
                 {(r.amount > t.capital || t.capital > 10000000) && (
-                  <p className="hint">Cash must cover a buy and stay below or equal to $10 million.</p>
+                  <p className="hint">
+                    {tr("Cash must cover a buy and stay below or equal to $10 million.")}
+                  </p>
                 )}
                 <button
                   className="primary"
@@ -591,59 +625,63 @@ export function ExperimentSheet({
                   }
                   onClick={() => move(2)}
                 >
-                  Review assumptions <ArrowRight />
+                  {tr("Review assumptions")} <ArrowRight />
                 </button>
               </>
             ) : (
               <>
                 <label>
-                  Define the event and outcome
+                  {tr("Define the event and outcome")}{" "}
                   <textarea
                     maxLength={2000}
                     rows={3}
                     value={t.assumptions}
                     onChange={(e) => patch({ assumptions: e.target.value })}
-                    placeholder="Define the event, what was knowable at the time and what to compare…"
+                    placeholder={tr(
+                      "Define the event, what was knowable at the time and what to compare…",
+                    )}
                   />
                 </label>
                 <label>
-                  What evidence was available at the time?
+                  {tr("What evidence was available at the time?")}{" "}
                   <textarea
                     rows={2}
                     maxLength={1500}
-                    placeholder="Source, observation dates, gaps and holding period…"
+                    placeholder={tr("Source, observation dates, gaps and holding period…")}
                     value={t.evidence ?? ""}
                     onChange={(e) => patch({ evidence: e.target.value })}
                   />
                 </label>
                 <p className="hint">
-                  This idea needs historical evidence. Save the research plan, or review your own
-                  observations below. The local demo cannot fetch or verify events.
+                  {tr(
+                    "This idea needs historical evidence. Save the research plan, or review your own observations below. The local demo cannot fetch or verify events.",
+                  )}
                 </p>
                 <label>
-                  Optional · Observed return after each event (%)
+                  {tr("Optional · Observed return after each event (%)")}{" "}
                   <textarea
                     rows={2}
                     maxLength={2000}
-                    placeholder="One return per event, e.g. 2.1, -1.3, 0.5"
+                    placeholder={tr("One return per event, e.g. 2.1, -1.3, 0.5")}
                     value={t.outcome ?? ""}
                     onChange={(e) => patch({ outcome: e.target.value })}
                   />
                 </label>
                 {t.outcome?.trim() && !stats && (
-                  <small>Use numbers separated by commas. Minimum return is −100%.</small>
+                  <small>{tr("Use numbers separated by commas. Minimum return is −100%.")}</small>
                 )}
                 {stats && (
                   <>
                     <small>
-                      Define the event and evidence above to review {stats.count} observations.
+                      {tr("Define the event and evidence above to review")} {stats.count}{" "}
+                      {tr("observations.")}
                     </small>
                     <button
                       className="primary"
                       disabled={!t.assumptions.trim() || !t.evidence?.trim()}
                       onClick={() => move(2)}
                     >
-                      Review observations
+                      {tr("Review observations")}
                     </button>
                   </>
                 )}
@@ -654,33 +692,36 @@ export function ExperimentSheet({
                     go("experiments");
                   }}
                 >
-                  Save research plan
+                  {tr("Save research plan")}
                 </button>
               </>
             )}
             <button className="quiet" onClick={() => move(0)}>
-              Edit original idea
+              {tr("Edit original idea")}
             </button>
           </>
         )}
         {(step === 2 || step === 4) && !r && stats && (
           <>
-            <h2>Event study · {stats.count} observations</h2>
+            <h2>
+              {tr("Event study ·")} {stats.count} {tr("observations")}
+            </h2>
             <p>{t.assumptions}</p>
             <p>{t.evidence}</p>
             <details className="evidence">
-              <summary>Provided returns (%)</summary>
+              <summary>{tr("Provided returns (%)")}</summary>
               <p>{t.outcome}</p>
             </details>
             {step === 2 ? (
               <>
                 <p className="hint">
-                  Calculate average return and share of positive events from your inputs. No strategy
-                  will be published.
+                  {tr(
+                    "Calculate average return and share of positive events from your inputs. No strategy will be published.",
+                  )}
                 </p>
                 <div className="actions">
                   <button className="secondary" onClick={() => move(1)}>
-                    Edit
+                    {tr("Edit")}
                   </button>
                   <button
                     className="primary"
@@ -689,7 +730,7 @@ export function ExperimentSheet({
                       move(4);
                     }}
                   >
-                    Confirm & calculate
+                    {tr("Confirm & calculate")}
                   </button>
                 </div>
               </>
@@ -697,20 +738,21 @@ export function ExperimentSheet({
               <>
                 <div className="stats">
                   <div>
-                    <small>Mean return</small>
+                    <small>{tr("Mean return")}</small>
                     <b>{stats.mean.toFixed(2)}%</b>
                   </div>
                   <div>
-                    <small>Positive events</small>
+                    <small>{tr("Positive events")}</small>
                     <b>{stats.positive.toFixed(1)}%</b>
                   </div>
                 </div>
                 <p className="hint">
-                  Research only. These are unverified observations, with no position sizing, time-series
-                  P&L or deployable entry rule.
+                  {tr(
+                    "Research only. These are unverified observations, with no position sizing, time-series P&L or deployable entry rule.",
+                  )}
                 </p>
                 <button className="secondary" onClick={revise}>
-                  Revise
+                  {tr("Revise")}
                 </button>
               </>
             )}
@@ -721,17 +763,18 @@ export function ExperimentSheet({
             <h2>{r.name}</h2>
             <Plan t={t} />
             <p className="hint">
-              Local illustration only. Fractional buys, no costs or borrowing. Orders use the next
-              simulated open. The test uses synthetic data and grants no trading permission.
+              {tr(
+                "Local illustration only. Fractional buys, no costs or borrowing. Orders use the next simulated open. The test uses synthetic data and grants no trading permission.",
+              )}
             </p>
             <div className="actions">
               <button className="secondary" onClick={() => move(1)}>
                 <ArrowLeft />
-                Edit
+                {tr("Edit")}
               </button>
               <button className="primary" onClick={() => move(3)}>
                 <Play />
-                Confirm & run
+                {tr("Confirm & run")}
               </button>
             </div>
           </>
@@ -745,14 +788,14 @@ export function ExperimentSheet({
               go("experiments");
             }}
           >
-            Save draft
+            {tr("Save draft")}
           </button>
         )}
         {step === 3 && (
           <>
             <div className="agent-ask" role="status">
               <Mark size={28} />
-              <p>Replaying the sample and checking simulated fills…</p>
+              <p>{tr("Replaying the sample and checking simulated fills…")}</p>
             </div>
             <progress className="stretch" />
             <button
@@ -762,7 +805,7 @@ export function ExperimentSheet({
                 go("experiments");
               }}
             >
-              Cancel run
+              {tr("Cancel run")}
             </button>
           </>
         )}
@@ -772,23 +815,23 @@ export function ExperimentSheet({
             <TrialReport t={t} />
             {parent?.rule && parent.state === "Completed" && (
               <div className="hint">
-                Previous run · {describe(parent)} · {periodName(parent.window)} ·{" "}
+                {tr("Previous run ·")} {tr(describe(parent))} · {tr(periodName(parent.window))} ·{" "}
                 {money((parent.result ?? simulate(parent)).net, true)}
               </div>
             )}
             <details className="evidence">
-              <summary>Review assumptions</summary>
+              <summary>{tr("Review assumptions")}</summary>
               <Plan t={t} />
               {t.assumptions && <p>{t.assumptions}</p>}
             </details>
             <div className="actions">
               <button className="secondary" onClick={revise}>
                 <GitBranch />
-                Revise
+                {tr("Revise")}
               </button>
               {existing ? (
                 <button className="primary" onClick={() => go("strategy/" + existing.id)}>
-                  View paper strategy
+                  {tr("View paper strategy")}
                 </button>
               ) : (
                 <button
@@ -802,7 +845,7 @@ export function ExperimentSheet({
                     move(5);
                   }}
                 >
-                  Publish to paper <ArrowRight />
+                  {tr("Publish to paper")} <ArrowRight />
                 </button>
               )}
             </div>
@@ -811,21 +854,23 @@ export function ExperimentSheet({
         {step === 5 && r && (
           <>
             <label>
-              Strategy name
+              {tr("Strategy name")}{" "}
               <input value={name} maxLength={55} onChange={(e) => rename(e.target.value)} />
             </label>
             <Plan t={t} />
             <p className="hint">
-              A new local paper card starts with {money(t.capital)} and no positions. Backtest returns
-              stay in Experiments. No feed or background trading is connected.
+              {tr("A new local paper card starts with")} {money(t.capital)}{" "}
+              {tr(
+                "and no positions. Backtest returns stay in Experiments. No feed or background trading is connected.",
+              )}
             </p>
             <label className="checkline">
-              <input type="checkbox" checked={approved} onChange={(e) => approve(e.target.checked)} />I
-              reviewed this version and its simulated capital limit.
+              <input type="checkbox" checked={approved} onChange={(e) => approve(e.target.checked)} />
+              {tr("I reviewed this version and its simulated capital limit.")}
             </label>
             <div className="actions">
               <button className="secondary" onClick={() => move(4)}>
-                Back
+                {tr("Back")}
               </button>
               <button
                 className="primary"
@@ -847,7 +892,7 @@ export function ExperimentSheet({
                 }
               >
                 <Check />
-                Confirm publication
+                {tr("Confirm publication")}
               </button>
             </div>
           </>

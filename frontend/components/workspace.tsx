@@ -23,14 +23,16 @@ import {
   instrument,
   markets,
   parseRoute,
-  marketUrl,
+  marketOf,
+  homeData,
+  interpret,
+  symbols,
   type Market,
   id,
   label,
   makeRule,
   money,
   now,
-  symbolsFor,
   type Asset,
   type Item,
   type Note,
@@ -38,9 +40,20 @@ import {
 } from "../lib/demo";
 import { Coin, Mark } from "./art";
 import { stockExample } from "../lib/stocks";
-import { SideNav, nav, MarketSwitch } from "./navigation";
+import {
+  combine,
+  defaults,
+  followed,
+  preferences,
+  preferenceKey,
+  workspaceKey,
+  type Preferences,
+} from "../lib/preferences";
+import { Language, useText } from "./language";
+import { Profile } from "./profile";
+import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
-import { Heading, Brief, Events, Strategies, Status } from "./overview";
+import { Heading, Brief, Events, Strategies, Status, MarketDigest } from "./overview";
 import { Assistant } from "./assistant";
 import { StrategyBoard } from "./board";
 import { ExperimentSheet, Experiments, TrialReport, propose } from "./experiments";
@@ -57,8 +70,8 @@ import {
 import { Confirm, EventDetail, Finder, Sheet, SignalEditor } from "./panels";
 
 type Api = "ready" | "offline" | "unexpected";
-const formatDate = (date: number) =>
-  new Date(date).toLocaleDateString("en-US", {
+const formatDate = (date: number, language: string) =>
+  new Date(date).toLocaleDateString(language, {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -66,49 +79,54 @@ const formatDate = (date: number) =>
   });
 
 export function Workspace({ api }: { api: Api }) {
-  const [handoff, transfer] = useState<{ market: Market; text: string }>();
-  const [locationState, setLocationState] = useState(() => parseRoute(""));
+  const [prefs, setPrefs] = useState<Preferences>(defaults);
+  const [storageError, storageFail] = useState(false);
   useEffect(() => {
-    function sync() {
-      const next = parseRoute(location.hash);
-      setLocationState(next);
-      transfer((prev) => (prev?.market === next.market && next.route === "ai" ? prev : undefined));
+    try {
+      setPrefs(preferences(JSON.parse(localStorage.getItem(preferenceKey) ?? "null")));
+    } catch {
+      storageFail(true);
     }
-    sync();
-    window.addEventListener("hashchange", sync);
-    return () => window.removeEventListener("hashchange", sync);
   }, []);
-  function moveIdea(market: Market, text: string) {
-    transfer({ market, text });
-    location.hash = marketUrl(market, "ai");
+  useEffect(() => {
+    document.documentElement.lang = prefs.language;
+    document.title =
+      prefs.language === "zh-CN" ? "PingAI · 投资工作区" : "PingAI · Investment workspace";
+  }, [prefs.language]);
+  function update(next: Preferences) {
+    setPrefs(next);
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+    } catch {
+      storageFail(true);
+    }
   }
   return (
-    <MarketWorkspace
-      key={locationState.market}
-      initialQuery={handoff?.market === locationState.market ? handoff.text : ""}
-      moveIdea={moveIdea}
-      api={api}
-      {...locationState}
-    />
+    <Language.Provider value={prefs.language}>
+      <WorkspaceView api={api} prefs={prefs} update={update} preferenceError={storageError} />
+    </Language.Provider>
   );
 }
 
-function MarketWorkspace({
+function WorkspaceView({
   api,
-  market,
-  route,
-  initialQuery,
-  moveIdea,
+  prefs,
+  update,
+  preferenceError,
 }: {
   api: Api;
-  market: Market;
-  route: string;
-  initialQuery: string;
-  moveIdea: (market: Market, text: string) => void;
+  prefs: Preferences;
+  update: (next: Preferences) => void;
+  preferenceError: boolean;
 }) {
-  const config = markets[market];
-  const key = config.storage;
-  const [example] = useState(() => prepare(market === "stocks" ? stockExample : cryptoExample, market));
+  const tr = useText();
+  const [route, setRoute] = useState("overview");
+  const selected = followed(prefs.interest);
+  const [seeds] = useState(() => ({
+    stocks: prepare(stockExample, "stocks"),
+    crypto: prepare(cryptoExample, "crypto"),
+  }));
+  const [example] = useState(() => combine(seeds.stocks, seeds.crypto));
   const [data, write] = useState<Studio>(example);
   const [loaded, load] = useState(false);
   const [asOf, setTime] = useState(Date.UTC(2026, 11, 25));
@@ -116,13 +134,13 @@ function MarketWorkspace({
   const [modal, open] = useState("");
   const [collapsed, collapse] = useState(false);
   const [mobile, menu] = useState(false);
-  const [trial, setTrial] = useState<Trial>(() => newTrial("", market === "stocks"));
+  const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [job, setJob] = useState<Job>();
   const [chosenJob, focusJob] = useState("");
-  const [asset, select] = useState<Asset>(config.initial);
-  const [draft, setDraft] = useState<Rule>(makeRule(config.initial));
+  const [asset, select] = useState<Asset>("NVDA");
+  const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
   const [event, setEvent] = useState<Item>();
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState("");
   const [queryStrategy, setQueryStrategy] = useState<string>();
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
@@ -130,11 +148,18 @@ function MarketWorkspace({
 
   useEffect(() => {
     try {
-      const s = localStorage.getItem(key);
-      if (s) write({ ...example, ...JSON.parse(s) });
+      const saved = localStorage.getItem(workspaceKey);
+      function legacy(m: Market) {
+        const raw = localStorage.getItem(markets[m].storage);
+        return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
+      }
+      write(saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto")));
     } catch {
       storageFail(true);
     }
+    const sync = () => setRoute(parseRoute(location.hash).route);
+    sync();
+    window.addEventListener("hashchange", sync);
     load(true);
     setTime(Date.now());
     const wide = window.matchMedia("(min-width:1051px)");
@@ -154,11 +179,12 @@ function MarketWorkspace({
 
     window.addEventListener("keydown", keys);
     return () => {
+      window.removeEventListener("hashchange", sync);
       wide.removeEventListener("change", clearMenu);
 
       window.removeEventListener("keydown", keys);
     };
-  }, [key]);
+  }, [seeds]);
   useEffect(() => {
     open("");
     menu(false);
@@ -167,11 +193,11 @@ function MarketWorkspace({
   useEffect(() => {
     if (loaded && !storageError)
       try {
-        localStorage.setItem(key, JSON.stringify(data));
+        localStorage.setItem(workspaceKey, JSON.stringify(data));
       } catch {
         storageFail(true);
       }
-  }, [data, loaded, storageError, key]);
+  }, [data, loaded, storageError]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => notify(""), 3200);
@@ -181,12 +207,16 @@ function MarketWorkspace({
   const source = data.trials.find((t) => t.id === current?.trialId);
   const currentPage = nav.find(([k]) => k === route);
   const view = current ? "detail" : (currentPage?.[0] ?? "overview");
+  const home = homeData(data, selected);
+  const onHome = view === "overview";
+  const market = current ? marketOf(current.symbol) : onHome ? selected[0] : "stocks";
+  const config = markets[market];
   const close = () => open("");
   function go(to: string) {
     close();
     menu(false);
 
-    const next = marketUrl(market, to);
+    const next = "#" + to;
     if (location.hash !== next) location.hash = next;
     else window.scrollTo(0, 0);
   }
@@ -220,16 +250,23 @@ function MarketWorkspace({
     title: string,
     detail: string,
     strategy?: string,
+    scope?: Market,
   ) {
+    const linked = (values.strategies ?? data.strategies).find((s) => s.id === strategy);
+    const tagged = scope ?? (linked ? marketOf(linked.symbol) : undefined);
     const updated = {
       ...data,
       ...values,
       read: false,
-      events: [{ id: id(), title, kind, detail, strategy, time: now() }, ...data.events],
+      events: [{ id: id(), title, kind, detail, strategy, time: now(), market: tagged }, ...data.events],
     };
     write(updated);
     notify(title);
     close();
+  }
+  function marketForText(text: string) {
+    const symbol = interpret(text).asset;
+    return symbol ? marketOf(symbol) : undefined;
   }
   function saveNote(text: string, prev?: Note) {
     const next = { id: prev?.id ?? id(), text, date: now() };
@@ -238,6 +275,8 @@ function MarketWorkspace({
       "note",
       prev ? "Note updated" : "Note saved",
       "Saved in this browser’s notebook. No trading rules changed.",
+      undefined,
+      marketForText(text),
     );
   }
   function showItem(a: Asset) {
@@ -247,15 +286,15 @@ function MarketWorkspace({
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
   const add = (
     <button className="primary create" onClick={() => explore()}>
-      <Plus /> New experiment
+      <Plus /> {tr("New experiment")}
     </button>
   );
   const assetData = assets[asset];
-  const totals = data.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
+  const totals = home.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
   return (
-    <div className={"shell " + (collapsed ? "collapsed" : "")}>
+    <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
       <SideNav
-        data={data}
+        data={onHome ? home : data}
         route={route}
         go={go}
         open={open}
@@ -269,30 +308,30 @@ function MarketWorkspace({
             <button
               className="icon-btn desktop"
               onClick={() => collapse(!collapsed)}
-              aria-label="Toggle sidebar"
+              aria-label={tr("Toggle sidebar")}
             >
               <PanelLeft />
             </button>
-            <button className="icon-btn mobile" onClick={() => menu(true)} aria-label="Open menu">
+            <button className="icon-btn mobile" onClick={() => menu(true)} aria-label={tr("Open menu")}>
               <Menu />
             </button>
             <span className="divider" />
             {current ? (
               <button className="subtle" onClick={() => go("strategies")}>
-                <ArrowLeft /> Strategies
+                <ArrowLeft /> {tr("Strategies")}
               </button>
             ) : (
-              <h1>{currentPage?.[1] ?? "Overview"}</h1>
+              <h1>{tr(currentPage?.[1] ?? "Overview")}</h1>
             )}
           </div>
-          <MarketSwitch market={market} route={route} />
+
           <div className="top-actions">
             <button className="mode" data-state={api} onClick={() => open("settings")}>
-              <i /> Demo mode <ChevronDown size={13} />
+              <i /> {tr("Demo mode")} <ChevronDown size={13} />
             </button>
             <button
               className="icon-btn bell"
-              aria-label="Notifications"
+              aria-label={tr("Notifications")}
               onClick={() => {
                 open("notifications");
                 write({ ...data, read: true });
@@ -303,7 +342,7 @@ function MarketWorkspace({
             </button>
             {view === "signals" ? (
               <button className="primary create" onClick={() => startJob(jobFrom(""))}>
-                <Plus /> New signal
+                <Plus /> {tr("New signal")}
               </button>
             ) : view === "notebook" ? (
               <button
@@ -313,7 +352,7 @@ function MarketWorkspace({
                   open("note");
                 }}
               >
-                <Plus /> New note
+                <Plus /> {tr("New note")}
               </button>
             ) : (
               add
@@ -321,26 +360,32 @@ function MarketWorkspace({
           </div>
         </header>
         <div className="content">
-          {storageError && (
+          {(storageError || preferenceError) && (
             <div className="hint">
-              Local storage unavailable. Changes will not persist after refresh.
+              {tr("Local storage unavailable. Changes will not persist after refresh.")}
             </div>
           )}
           {view === "overview" && (
             <div className="dashboard">
-              <Performance strategies={data.strategies} seed={market === "stocks" ? 5 : 0} asOf={asOf} />
-              <Brief market={market} data={data} ask={ask} open={() => open("brief")} />
+              <Performance
+                key={prefs.interest}
+                strategies={home.strategies}
+                seed={market === "stocks" ? 5 : 0}
+                asOf={asOf}
+              />
+              <Brief market={market} data={home} ask={ask} open={() => open("brief")} />
+              <MarketDigest selected={selected} show={showItem} />
               <section className="card">
-                <Heading title="Strategies" action={() => go("strategies")} />
-                <Strategies strategies={data.strategies.slice(0, 4)} go={go} />
+                <Heading title={tr("Strategies")} action={() => go("strategies")} />
+                <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
               </section>
               <section className="card">
-                <Heading title="Recent activity" action={() => go("activity")} />
-                {events(data.events.slice(0, 4))}
+                <Heading title={tr("Recent activity")} action={() => go("activity")} />
+                {events(home.events.slice(0, 4))}
               </section>
             </div>
           )}
-          {view === "strategies" && <StrategyBoard data={data} market={market} go={go} commit={save} />}
+          {view === "strategies" && <StrategyBoard data={data} go={go} commit={save} />}
           {view === "experiments" && <Experiments data={data} market={market} open={experiment} />}
           {current && (
             <>
@@ -350,7 +395,7 @@ function MarketWorkspace({
                   <span>
                     <h1>{current.name}</h1>
                     <small>
-                      {instrument(current.symbol)} · v{current.version} · Simulation
+                      {instrument(current.symbol)} · v{current.version} {tr("· Simulation")}
                     </small>
                   </span>
                   <Status active={current.active} />
@@ -379,51 +424,62 @@ function MarketWorkspace({
                         });
                     }}
                   >
-                    <Pencil /> Revise in lab
+                    <Pencil /> {tr("Revise in lab")}
                   </button>
                   <button className="secondary" onClick={() => open("confirm")}>
                     {current.active ? <CirclePause /> : <Play />}
-                    {current.active ? "Pause" : "Resume"}
+                    {current.active ? tr("Pause") : tr("Resume")}
                   </button>
                 </div>
               </div>
               <div className="dashboard detail">
                 <Performance key={current.id} strategies={[current]} asOf={asOf} seed={current.seed} />
                 <section className="card padded stack">
-                  <h2>Entry rule</h2>
+                  <h2>{tr("Entry rule")}</h2>
                   <p className="rule">
-                    {source ? describe(source) : label(current) + " from the day open"} · Buy{" "}
-                    <b>{money(current.amount)}</b>.
+                    {source
+                      ? tr(describe(source))
+                      : tr(label(current)) + tr(" from the day open", "，相对开盘价")}{" "}
+                    {tr("· Buy")} <b>{money(current.amount)}</b>.
                   </p>
                   <div className="summary">
                     <div>
-                      <span>Evaluate</span>
-                      {source ? "Session close" : "Hourly close"}
+                      <span>{tr("Evaluate")}</span>
+                      {source ? tr("Session close") : tr("Hourly close")}
                     </div>
                     <div>
-                      <span>Entry limit</span>Once per day
+                      <span>{tr("Entry limit")}</span>
+                      {tr("Once per day")}
                     </div>
                     <div>
-                      <span>Rule time zone</span>
-                      {config.zone}
+                      <span>{tr("Rule time zone")}</span>
+                      {tr(config.zone)}
                     </div>
                     <div>
-                      <span>Duration</span>
-                      {source ? "Paper preview" : current.today ? "Today" : "30 days"}
+                      <span>{tr("Duration")}</span>
+                      {source ? tr("Paper preview") : current.today ? tr("Today") : tr("30 days")}
                     </div>
                   </div>
                   <button
                     className="secondary"
-                    onClick={() => ask("Why did " + current.name + " behave this way?", current.id)}
+                    onClick={() =>
+                      ask(
+                        tr(
+                          "Why did " + current.name + " behave this way?",
+                          "为什么 " + current.name + " 会有这样的表现？",
+                        ),
+                        current.id,
+                      )
+                    }
                   >
-                    <Mark size={18} /> Ask PingAI
+                    <Mark size={18} /> {tr("Ask PingAI")}
                   </button>
                 </section>
                 <section className="card padded">
                   {source ? (
                     <>
                       <button className="subtle source-btn" onClick={() => experiment(source)}>
-                        View source experiment <ArrowRight />
+                        {tr("View source experiment")} <ArrowRight />
                       </button>
                       <TrialReport t={source} />
                     </>
@@ -432,7 +488,7 @@ function MarketWorkspace({
                   )}
                 </section>
                 <section className="card">
-                  <Heading title="Strategy activity" />
+                  <Heading title={tr("Strategy activity")} />
                   {events(data.events.filter((e) => e.strategy === current.id))}
                 </section>
               </div>
@@ -440,7 +496,6 @@ function MarketWorkspace({
           )}
           {view === "ai" && (
             <Assistant
-              moveIdea={moveIdea}
               market={market}
               key={query}
               data={data}
@@ -466,7 +521,7 @@ function MarketWorkspace({
           )}
           {view === "activity" && (
             <div className="card">
-              <Heading title="Workspace history" />
+              <Heading title={tr("Workspace history")} />
               {events(data.events)}
             </div>
           )}
@@ -478,7 +533,7 @@ function MarketWorkspace({
                     <small>{n.date}</small>
                     <button
                       className="icon-btn"
-                      aria-label="Edit note"
+                      aria-label={tr("Edit note")}
                       onClick={() => {
                         setNote(n);
                         open("note");
@@ -489,14 +544,14 @@ function MarketWorkspace({
                   </div>
                   <p>{n.text}</p>
                   <button className="subtle" onClick={() => explore(n.text)}>
-                    Start experiment <ArrowRight />
+                    {tr("Start experiment")} <ArrowRight />
                   </button>
                   <button className="subtle" onClick={() => ask(n.text)}>
-                    Explore with PingAI <ArrowRight />
+                    {tr("Explore with PingAI")} <ArrowRight />
                   </button>
                 </section>
               ))}
-              {!data.notes.length && <p>Save your first idea with New note.</p>}
+              {!data.notes.length && <p>{tr("Save your first idea with New note.")}</p>}
             </div>
           )}
         </div>
@@ -535,6 +590,8 @@ function MarketWorkspace({
               "signal",
               "Signal saved",
               j.title + " · Local schedule only.",
+              undefined,
+              j.market,
             );
             go("signals");
           }}
@@ -543,7 +600,7 @@ function MarketWorkspace({
       {modal === "experiment" && (
         <ExperimentSheet
           initial={trial}
-          market={market}
+          market={trial.stock ? "stocks" : "crypto"}
           data={data}
           go={go}
           close={close}
@@ -556,6 +613,7 @@ function MarketWorkspace({
                 {
                   id: id(),
                   title: "Experiment · " + t.state,
+                  market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
                   kind: "update",
                   time: now(),
                   detail: trialTitle(t) + " · " + t.idea,
@@ -609,6 +667,8 @@ function MarketWorkspace({
               "signal",
               "Signal created",
               label(rule) + " from day open. No strategy was changed.",
+              undefined,
+              marketOf(rule.symbol),
             );
             go("signals");
           }}
@@ -623,36 +683,49 @@ function MarketWorkspace({
         />
       )}
       {modal === "notifications" && (
-        <Sheet title="Notifications" close={close}>
-          {events(data.events.slice(0, 6))}
+        <Sheet title={tr("Notifications")} close={close}>
+          {events((onHome ? home : data).events.slice(0, 6))}
           <button className="secondary inset" onClick={() => go("activity")}>
-            All activity <ChevronRight />
+            {tr("All activity")} <ChevronRight />
           </button>
         </Sheet>
       )}
       {modal === "brief" && (
-        <Sheet title="Daily brief" close={close}>
+        <Sheet title={tr("Daily brief")} close={close}>
           <div className="sheet-body stack">
-            <small>{formatDate(asOf)} · Demo snapshot</small>
-            <h2>{money(totals, true)} total net P&L</h2>
+            <small>
+              {formatDate(asOf, prefs.language)} {tr("· Demo snapshot")}
+            </small>
+            <h2>
+              {money(totals, true)} {tr("total net P&L")}
+            </h2>
             <p>
-              {data.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b)).name} is your top
-              contributor. {config.highlight}’s latest signal did not create another entry because its
-              daily limit was already reached.
+              {home.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b)).name}{" "}
+              {tr("is your top contributor.")} {config.highlight}
+              {tr(
+                "’s latest signal did not create another entry because its daily limit was already reached.",
+              )}
             </p>
             <div className="summary">
-              {data.strategies.map((s) => (
+              {home.strategies.map((s) => (
                 <div key={s.id}>
                   <span>{s.name}</span>
-                  <b>{s.pnl === null ? "No fills" : money(s.pnl, true)}</b>
+                  <b>{s.pnl === null ? tr("No fills") : money(s.pnl, true)}</b>
                 </div>
               ))}
             </div>
             <button
               className="primary"
-              onClick={() => ask("Why didn’t " + config.highlight + " buy again?")}
+              onClick={() =>
+                ask(
+                  tr(
+                    "Why didn’t " + config.highlight + " buy again?",
+                    "为什么 " + config.highlight + " 没有再次买入？",
+                  ),
+                )
+              }
             >
-              Explore the {config.highlight} signal <ArrowRight />
+              {tr("Explore the")} {config.highlight} {tr("signal")} <ArrowRight />
             </button>
           </div>
         </Sheet>
@@ -665,49 +738,58 @@ function MarketWorkspace({
               <h1>{money(assetData.price)}</h1>
               <b className={assetData.move < 0 ? "neg" : "pos"}>{assetData.move}%</b>
             </div>
-            <small>{asset} · Sample price and change since day open</small>
+            <small>
+              {asset} {tr("· Sample price and change since day open")}
+            </small>
             <button className="secondary" onClick={() => newSignal(asset)}>
-              Track a signal <ArrowRight />
+              {tr("Track a signal")} <ArrowRight />
             </button>
-            <button className="primary" onClick={() => explore("Buy " + asset + " when it drops 3%")}>
-              Test a {asset} idea <Plus />
+            <button
+              className="primary"
+              onClick={() =>
+                explore(tr("Buy " + asset + " when it drops 3%", asset + " 下跌 3% 就买入"))
+              }
+            >
+              {tr("Test a")} {asset} {tr("idea")} <Plus />
             </button>
           </div>
         </Sheet>
       )}
       {modal === "watch" && (
-        <Sheet title="Edit watchlist" close={close} center>
+        <Sheet title={tr("Edit watchlist")} close={close} center>
           <div className="sheet-body stack">
-            <p>Select assets to show in the sidebar.</p>
-            {symbolsFor(market).map((s) => (
-              <button
-                className="line pick"
-                key={s}
-                aria-pressed={data.watch.includes(s)}
-                onClick={() =>
-                  write({
-                    ...data,
-                    watch: data.watch.includes(s)
-                      ? data.watch.filter((a) => a !== s)
-                      : [...data.watch, s],
-                  })
-                }
-              >
-                <span className="entity">
-                  <Coin asset={s} size={27} />
-                  {assets[s].name}
-                </span>
-                {data.watch.includes(s) && <Check />}
-              </button>
-            ))}
+            <p>{tr("Select assets to show in the sidebar.")}</p>
+            {symbols
+              .filter((s) => !onHome || selected.includes(marketOf(s)))
+              .map((s) => (
+                <button
+                  className="line pick"
+                  key={s}
+                  aria-pressed={data.watch.includes(s)}
+                  onClick={() =>
+                    write({
+                      ...data,
+                      watch: data.watch.includes(s)
+                        ? data.watch.filter((a) => a !== s)
+                        : [...data.watch, s],
+                    })
+                  }
+                >
+                  <span className="entity">
+                    <Coin asset={s} size={27} />
+                    {assets[s].name}
+                  </span>
+                  {data.watch.includes(s) && <Check />}
+                </button>
+              ))}
             <button className="primary" onClick={close}>
-              Done
+              {tr("Done")}
             </button>
           </div>
         </Sheet>
       )}
       {modal === "note" && (
-        <Sheet title={note ? "Edit note" : "New note"} close={close} center>
+        <Sheet title={note ? tr("Edit note") : tr("New note")} close={close} center>
           <form
             className="sheet-body stack"
             onSubmit={(e) => {
@@ -718,30 +800,30 @@ function MarketWorkspace({
           >
             <textarea
               name="body"
-              aria-label="Note text"
+              aria-label={tr("Note text")}
               rows={6}
               required
               maxLength={1500}
               defaultValue={note?.text}
-              placeholder="Capture a thought or an assumption…"
+              placeholder={tr("Capture a thought or an assumption…")}
             />
             <div className="actions">
               {note && (
                 <button className="secondary" type="button" onClick={() => open("delete")}>
                   <Trash2 />
-                  Delete
+                  {tr("Delete")}
                 </button>
               )}
-              <button className="primary">Save note</button>
+              <button className="primary">{tr("Save note")}</button>
             </div>
           </form>
         </Sheet>
       )}
       {modal === "delete" && note && (
-        <Sheet title="Delete this note?" close={close} center>
+        <Sheet title={tr("Delete this note?")} close={close} center>
           <div className="sheet-body actions">
             <button className="secondary" onClick={close}>
-              Cancel
+              {tr("Cancel")}
             </button>
             <button
               className="primary"
@@ -754,60 +836,82 @@ function MarketWorkspace({
                 )
               }
             >
-              Delete note
+              {tr("Delete note")}
             </button>
           </div>
         </Sheet>
       )}
+      {modal === "profile" && (
+        <Profile
+          value={prefs}
+          close={close}
+          save={(next) => {
+            update(next);
+            close();
+            menu(false);
+          }}
+        />
+      )}
       {modal === "settings" && (
-        <Sheet title="Workspace settings" close={close}>
+        <Sheet title={tr("Workspace settings")} close={close}>
           <div className="sheet-body stack">
-            <h2>Demo mode</h2>
+            <button className="secondary" onClick={() => open("profile")}>
+              {tr("Profile & preferences")} <ChevronRight />
+            </button>
+            <h2>{tr("Demo mode")}</h2>
             <p>
-              This is a local interface preview. Prices, performance, positions and activity are
-              examples. No model, market feed or wallet is connected.
+              {tr(
+                "This is a local interface preview. Prices, performance, positions and activity are examples. No model, market feed or wallet is connected.",
+              )}
             </p>
             <div className="summary">
               <div>
-                <span>API status</span>
-                {api === "ready" ? "Connected" : api === "offline" ? "Offline" : "Unexpected response"}
+                <span>{tr("API status")}</span>
+                {api === "ready"
+                  ? tr("Connected")
+                  : api === "offline"
+                    ? tr("Offline")
+                    : tr("Unexpected response")}
               </div>
               <div>
-                <span>API network</span>
-                {api === "ready" ? "Testnet" : "Unverified"}
+                <span>{tr("API network")}</span>
+                {api === "ready" ? tr("Testnet") : tr("Unverified")}
               </div>
               <div>
-                <span>Order routing</span>Disabled
+                <span>{tr("Order routing")}</span>
+                {tr("Disabled")}
               </div>
               <div>
-                <span>Display currency</span>USD
+                <span>{tr("Display currency")}</span>
+                {tr("USD")}
               </div>
               <div>
-                <span>Rule time zone</span>
-                {config.zone}
+                <span>{tr("Rule time zone")}</span>
+                {tr("By instrument", "按交易标的确定")}
               </div>
             </div>
-            <p>Changes are stored in this browser. Avoid saving sensitive information here.</p>
+            <p>{tr("Changes are stored in this browser. Avoid saving sensitive information here.")}</p>
             <button className="secondary" onClick={() => location.reload()}>
               <RotateCw />
-              Check connection
+              {tr("Check connection")}
             </button>
             <button className="subtle" onClick={() => open("reset")}>
-              Reset demo data
+              {tr("Reset demo data")}
             </button>
           </div>
         </Sheet>
       )}
       {modal === "reset" && (
-        <Sheet title="Reset demo data?" close={close} center>
+        <Sheet title={tr("Reset demo data?")} close={close} center>
           <div className="sheet-body stack">
             <p>
-              This resets only {config.title}, including its saved notes. The other market stays
-              unchanged.
+              {tr(
+                "Reset saved demo records for both markets, including notes and experiments? Your profile preferences will stay unchanged.",
+              )}
             </p>
             <div className="actions">
               <button className="secondary" onClick={close}>
-                Cancel
+                {tr("Cancel")}
               </button>
               <button
                 className="primary"
@@ -819,7 +923,7 @@ function MarketWorkspace({
                   notify("Demo restored");
                 }}
               >
-                Reset demo
+                {tr("Reset demo")}
               </button>
             </div>
           </div>
@@ -828,7 +932,7 @@ function MarketWorkspace({
       {notice && (
         <div role="status" className="toast">
           <Check size={16} />
-          {notice}
+          {tr(notice)}
         </div>
       )}
     </div>

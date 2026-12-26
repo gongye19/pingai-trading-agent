@@ -1,8 +1,7 @@
+import { useText } from "./language";
 import {
   Activity,
   BookOpen,
-  Bitcoin,
-  ChartCandlestick,
   ChartNoAxesCombined,
   ChevronsUpDown,
   Command,
@@ -15,7 +14,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { markets, marketUrl, type Market, assets, type Data, type Asset } from "../lib/demo";
+import { assets, type Data, type Asset } from "../lib/demo";
 import { Mark, Coin } from "./art";
 
 export const nav = [
@@ -37,7 +36,7 @@ export function SideNav({
   mobile,
   hide,
 }: {
-  data: Data;
+  data: Pick<Data, "watch">;
   route: string;
   go: (s: string) => void;
   open: (s: string) => void;
@@ -45,22 +44,23 @@ export function SideNav({
   mobile: boolean;
   hide: () => void;
 }) {
+  const tr = useText();
   return (
     <>
-      {mobile && <button aria-label="Close navigation" className="shade" onClick={hide} />}
+      {mobile && <button aria-label={tr("Close navigation")} className="shade" onClick={hide} />}
       <aside className={"sidebar " + (mobile ? "shown" : "")}>
         <div className="brand-row">
           <button className="brand" onClick={() => go("overview")}>
             <Mark />
             PingAI
           </button>
-          <button className="icon-btn mobile" onClick={hide} aria-label="Close menu">
+          <button className="icon-btn mobile" onClick={hide} aria-label={tr("Close menu")}>
             <X />
           </button>
         </div>
         <button className="search" onClick={() => open("search")}>
           <Search />
-          Search
+          {tr("Search")}{" "}
           <kbd>
             <Command size={11} /> K
           </kbd>
@@ -75,14 +75,14 @@ export function SideNav({
               }
             >
               <Icon />
-              {name}
+              {tr(name)}
             </button>
           ))}
         </nav>
         <div className="watch">
           <div className="line">
-            <span className="eyebrow">Watchlist</span>
-            <button className="icon-btn" aria-label="Edit watchlist" onClick={() => open("watch")}>
+            <span className="eyebrow">{tr("Watchlist")}</span>
+            <button className="icon-btn" aria-label={tr("Edit watchlist")} onClick={() => open("watch")}>
               <Plus />
             </button>
           </div>
@@ -96,44 +96,23 @@ export function SideNav({
               </span>
             </button>
           ))}
-          {!data.watch.length && <button onClick={() => open("watch")}>Add an asset</button>}
+          {!data.watch.length && <button onClick={() => open("watch")}>{tr("Add an asset")}</button>}
         </div>
         <div className="sidebar-end">
           <button className="setting" onClick={() => open("settings")}>
             <Settings2 />
-            Settings
+            {tr("Settings")}
           </button>
-          <button className="profile" onClick={() => open("settings")}>
+          <button className="profile" onClick={() => open("profile")}>
             <span className="avatar">D</span>
             <span>
-              <b>Demo user</b>
-              <small>Personal workspace</small>
+              <b>{tr("Demo user")}</b>
+              <small>{tr("Profile & preferences")}</small>
             </span>
             <ChevronsUpDown size={16} />
           </button>
         </div>
       </aside>
     </>
-  );
-}
-
-export function MarketSwitch({ market, route }: { market: Market; route: string }) {
-  const next = route.startsWith("strategy/") ? "strategies" : route;
-  return (
-    <div className="market-switch" role="group" aria-label="Market">
-      {(["stocks", "crypto"] as const).map((key) => {
-        const Icon = key === "stocks" ? ChartCandlestick : Bitcoin;
-        return (
-          <a
-            key={key}
-            href={marketUrl(key, key === market ? route : next)}
-            aria-current={key === market ? "page" : undefined}
-          >
-            <Icon size={16} />
-            {markets[key].title}
-          </a>
-        );
-      })}
-    </div>
   );
 }

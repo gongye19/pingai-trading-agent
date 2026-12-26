@@ -1,3 +1,4 @@
+import { useText } from "./language";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -8,12 +9,11 @@ import {
   FlaskConical,
   GripVertical,
   Layers3,
-  LockKeyhole,
   Play,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
-import { instrument, money, now, type Market } from "../lib/demo";
+import { instrument, money, now, isStock } from "../lib/demo";
 import { describe, type Commit, type Deployment, type Studio, type Paper } from "../lib/studio";
 import { Coin } from "./art";
 import { Sparkline } from "./performance";
@@ -21,29 +21,27 @@ import { Sheet } from "./panels";
 import { Status } from "./overview";
 
 export function StrategyBoard({
-  market,
   data,
   go,
   commit,
 }: {
-  market: Market;
   data: Studio;
   go: (path: string) => void;
   commit: Commit;
 }) {
+  const tr = useText();
   const [moving, drag] = useState("");
   const [over, hover] = useState(false);
   const [target, choose] = useState<Paper>();
   const [inspecting, inspect] = useState<Deployment>();
   const [filter, set] = useState("All");
-  const crypto = market === "crypto";
   const exists = (s: Paper) => data.deployments.some((d) => d.paperId === s.id);
   const visible = (s: { active: boolean }) => filter === "All" || s.active === (filter === "Running");
   const list = data.strategies.filter(visible),
     deployed = data.deployments.filter(visible);
   const total = list.reduce((sum, s) => sum + (s.pnl ?? 0), 0);
   function review(s: Paper) {
-    if (crypto && !exists(s) && s.active) choose(s);
+    if (!isStock(s.symbol) && !exists(s) && s.active) choose(s);
   }
   return (
     <div className="studio stack">
@@ -51,12 +49,12 @@ export function StrategyBoard({
         <div className="seg">
           {["All", "Running", "Paused"].map((f) => (
             <button key={f} onClick={() => set(f)} aria-pressed={filter === f}>
-              {f}
+              {tr(f)}
             </button>
           ))}
         </div>
         <button className="subtle" onClick={() => go("experiments")}>
-          <FlaskConical /> Experiment history <ArrowRight />
+          <FlaskConical /> {tr("Experiment history")} <ArrowRight />
         </button>
       </div>
       <div className="board">
@@ -65,13 +63,13 @@ export function StrategyBoard({
             <span className="task-icon">
               <Wallet size={18} />
             </span>
-            <h2>Paper trading</h2>
+            <h2>{tr("Paper trading")}</h2>
             <span className="count">{list.length}</span>
             <b className={total >= 0 ? "pos" : "neg"}>{money(total, true)}</b>
           </div>
-          <p>Simulated P&L · Local portfolio</p>
+          <p>{tr("Simulated P&L · Local portfolio")}</p>
           {list.map((s) => {
-            const allowed = crypto && !exists(s) && s.active;
+            const allowed = !isStock(s.symbol) && !exists(s) && s.active;
             const source = data.trials.find((t) => t.id === s.trialId);
             return (
               <article
@@ -109,46 +107,46 @@ export function StrategyBoard({
                 </div>
                 <div className="ticker">
                   <div>
-                    <small>Net P&L</small>
+                    <small>{tr("Net P&L")}</small>
                     <strong className={s.pnl === null ? "" : s.pnl >= 0 ? "pos" : "neg"}>
-                      {s.pnl === null ? "No fills yet" : money(s.pnl, true)}
+                      {s.pnl === null ? tr("No fills yet") : money(s.pnl, true)}
                     </strong>
                   </div>
                   {s.pnl !== null ? (
                     <Sparkline value={s.pnl} seed={s.seed} />
                   ) : (
-                    <small>From Experiments</small>
+                    <small>{tr("From Experiments")}</small>
                   )}
                 </div>
-                {source && <small>{describe(source)}</small>}
+                {source && <small>{tr(describe(source))}</small>}
                 <div className="ticket-foot line">
                   <button className="subtle" onClick={() => go("strategy/" + s.id)}>
-                    View strategy <ChevronRight />
+                    {tr("View strategy")} <ChevronRight />
                   </button>
                   {exists(s) ? (
                     <button
                       className="subtle"
                       onClick={() => inspect(data.deployments.find((d) => d.paperId === s.id))}
                     >
-                      View testnet <ArrowUpRight />
+                      {tr("View testnet")} <ArrowUpRight />
                     </button>
                   ) : allowed ? (
                     <button className="subtle" onClick={() => review(s)}>
-                      Review for testnet <ArrowUpRight />
+                      {tr("Review for testnet")} <ArrowUpRight />
                     </button>
                   ) : (
-                    <small>{crypto ? "Paused" : "Paper only"}</small>
+                    <small>{isStock(s.symbol) ? tr("Paper only") : tr("Paused")}</small>
                   )}
                 </div>
               </article>
             );
           })}
-          {!list.length && <p className="empty">No paper strategies in this view.</p>}
+          {!list.length && <p className="empty">{tr("No paper strategies in this view.")}</p>}
         </section>
         <section
           className={"lane execution-lane " + (over ? "is-over" : "")}
           onDragOver={(e) => {
-            if (crypto && moving) {
+            if (moving) {
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
               hover(true);
@@ -171,13 +169,11 @@ export function StrategyBoard({
             <span className="task-icon">
               <ShieldCheck size={18} />
             </span>
-            <h2>Testnet</h2>
+            <h2>{tr("Testnet")}</h2>
             <span className="count">{deployed.length}</span>
-            <span className="tag">No real funds</span>
+            <span className="tag">{tr("No real funds")}</span>
           </div>
-          <p>
-            {crypto ? "Hyperliquid · Interface preview only" : "US equities · Execution unavailable"}
-          </p>
+          <p>{tr("Hyperliquid · Interface preview only")} </p>
           {deployed.map((d) => (
             <article className="card ticket" key={d.paperId}>
               <div className="line">
@@ -185,21 +181,26 @@ export function StrategyBoard({
                   <Coin asset={d.symbol} />
                   <span>
                     <b>{d.name}</b>
-                    <small>Testnet preview · v{d.version}</small>
+                    <small>
+                      {tr("Testnet preview · v")}
+                      {d.version}
+                    </small>
                   </span>
                 </button>
-                <span className="status">{d.active ? "Preview" : "Paused"}</span>
+                <span className="status">{d.active ? tr("Preview") : tr("Paused")}</span>
               </div>
               <div className="ticker">
                 <div>
-                  <small>Net P&L</small>
-                  <strong>No fills yet</strong>
+                  <small>{tr("Net P&L")}</small>
+                  <strong>{tr("No fills yet")}</strong>
                 </div>
-                <small>Cap {money(d.cap)}</small>
+                <small>
+                  {tr("Cap")} {money(d.cap)}
+                </small>
               </div>
               <div className="line ticket-foot">
                 <button className="subtle" onClick={() => inspect(d)}>
-                  Review limits <ChevronRight />
+                  {tr("Review limits")} <ChevronRight />
                 </button>
                 <button
                   className="subtle"
@@ -213,11 +214,12 @@ export function StrategyBoard({
                       "pause",
                       d.active ? "Testnet preview paused" : "Testnet preview resumed",
                       d.name + " · Paper unchanged.",
+                      d.paperId,
                     );
                   }}
                 >
                   {d.active ? <CirclePause /> : <Play />}
-                  {d.active ? "Pause preview" : "Resume preview"}
+                  {d.active ? tr("Pause preview") : tr("Resume preview")}
                 </button>
               </div>
             </article>
@@ -226,30 +228,16 @@ export function StrategyBoard({
             <div className="ghost-art">
               <div />
               <div />
-              <div>{crypto ? <Layers3 /> : <LockKeyhole />}</div>
+              <div>
+                <Layers3 />
+              </div>
             </div>
-            <h2>
-              {crypto
-                ? over
-                  ? "Release to review"
-                  : "Drag a paper strategy here"
-                : "Paper trading only"}
-            </h2>
+            <h2>{over ? tr("Release to review") : tr("Drag a paper strategy here")}</h2>
             <p>
-              {crypto
-                ? "Drag a card or select Review for testnet. The original paper strategy keeps its own history and status."
-                : "US stocks are simulated. Switch to Digital Assets to preview the testnet approval flow."}
+              {tr(
+                "Digital assets only. Drag a card or select Review for testnet. The original paper strategy keeps its history and status. US stocks remain in simulation.",
+              )}
             </p>
-            {!crypto && (
-              <button
-                className="secondary"
-                onClick={() => {
-                  location.hash = "crypto/strategies";
-                }}
-              >
-                View digital assets <ArrowRight />
-              </button>
-            )}
           </div>
         </section>
       </div>
@@ -264,6 +252,7 @@ export function StrategyBoard({
                 "update",
                 "Testnet preview created",
                 d.name + " · Separate local copy. No order sent.",
+                d.paperId,
               );
               choose(undefined);
             }
@@ -271,37 +260,39 @@ export function StrategyBoard({
         />
       )}
       {inspecting && (
-        <Sheet title="Testnet preview" close={() => inspect(undefined)}>
+        <Sheet title={tr("Testnet preview")} close={() => inspect(undefined)}>
           <div className="sheet-body stack">
             <h2>{inspecting.name}</h2>
             <div className="summary">
               <div>
-                <span>Version</span>v{inspecting.version}
+                <span>{tr("Version")}</span>v{inspecting.version}
               </div>
               <div>
-                <span>Created</span>
+                <span>{tr("Created")}</span>
                 {inspecting.date}
               </div>
               <div>
-                <span>Exposure cap</span>
+                <span>{tr("Exposure cap")}</span>
                 {money(inspecting.cap)}
               </div>
               <div>
-                <span>Per order</span>
+                <span>{tr("Per order")}</span>
                 {money(inspecting.limit)}
               </div>
               <div>
-                <span>Loss limit</span>
+                <span>{tr("Loss limit")}</span>
                 {money(inspecting.stop)}
               </div>
               <div>
-                <span>Validity</span>
-                {inspecting.expiry}
+                <span>{tr("Validity")}</span>
+                {tr(inspecting.expiry)}
               </div>
             </div>
-            <p className="hint">Local review only. No account or execution permissions are connected.</p>
+            <p className="hint">
+              {tr("Local review only. No account or execution permissions are connected.")}
+            </p>
             <button className="secondary" onClick={() => go("strategy/" + inspecting.paperId)}>
-              View original paper strategy
+              {tr("View original paper strategy")}
             </button>
           </div>
         </Sheet>
@@ -319,13 +310,14 @@ function Approval({
   close: () => void;
   add: (d: Deployment) => void;
 }) {
+  const tr = useText();
   const [cap, setCap] = useState(s.capital ?? Math.max(1000, s.amount * 5)),
     [limit, setLimit] = useState(s.amount),
     [stop, setStop] = useState(100),
     [expiry, setExpiry] = useState("7 days");
   const [checked, check] = useState(false);
   return (
-    <Sheet title="Review testnet copy" close={close}>
+    <Sheet title={tr("Review testnet copy")} close={close}>
       <form
         className="sheet-body stack"
         onChange={(e) => {
@@ -353,27 +345,32 @@ function Approval({
           <div>
             <h2>{s.name}</h2>
             <small>
-              {instrument(s.symbol)} · Frozen v{s.version}
+              {instrument(s.symbol)} {tr("· Frozen v")}
+              {s.version}
             </small>
           </div>
         </div>
         <div className="summary">
           <div>
-            <span>Target</span>Hyperliquid Testnet
+            <span>{tr("Target")}</span>
+            {tr("Hyperliquid Testnet")}
           </div>
           <div>
-            <span>Account</span>Local preview · Disconnected
+            <span>{tr("Account")}</span>
+            {tr("Local preview · Disconnected")}
           </div>
           <div>
-            <span>Opening position</span>None
+            <span>{tr("Opening position")}</span>
+            {tr("None")}
           </div>
           <div>
-            <span>Entries</span>Confirm individually
+            <span>{tr("Entries")}</span>
+            {tr("Confirm individually")}
           </div>
         </div>
         <div className="two-fields">
           <label>
-            Exposure cap ($)
+            {tr("Exposure cap ($)")}{" "}
             <input
               type="number"
               required
@@ -385,7 +382,7 @@ function Approval({
             />
           </label>
           <label>
-            Per order ($)
+            {tr("Per order ($)")}{" "}
             <input
               type="number"
               required
@@ -399,7 +396,7 @@ function Approval({
         </div>
         <div className="two-fields">
           <label>
-            Loss limit ($)
+            {tr("Loss limit ($)")}{" "}
             <input
               type="number"
               required
@@ -411,29 +408,31 @@ function Approval({
             />
           </label>
           <label>
-            Validity
+            {tr("Validity")}{" "}
             <select value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-              <option>1 day</option>
-              <option>7 days</option>
-              <option>30 days</option>
+              <option value="1 day">{tr("1 day")}</option>
+              <option value="7 days">{tr("7 days")}</option>
+              <option value="30 days">{tr("30 days")}</option>
             </select>
           </label>
         </div>
         <p className="hint">
-          Order cap must cover {money(s.amount)}. No paper balances, positions or returns will transfer.
-          No account is connected and no order will be sent.
+          {tr("Order cap must cover")} {money(s.amount)}
+          {tr(
+            ". No paper balances, positions or returns will transfer. No account is connected and no order will be sent.",
+          )}
         </p>
         <label className="checkline">
-          <input required type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />I
-          reviewed the limits and want a separate testnet preview.
+          <input required type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
+          {tr("I reviewed the limits and want a separate testnet preview.")}
         </label>
         <div className="actions">
           <button className="secondary" type="button" onClick={close}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button disabled={!checked} className="primary">
             <Check />
-            Create preview
+            {tr("Create preview")}
           </button>
         </div>
       </form>
