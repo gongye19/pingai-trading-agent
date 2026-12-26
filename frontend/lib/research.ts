@@ -31,10 +31,18 @@ type Report = {
   recent?: HistoricalResult;
   snapshot?: string;
 };
+let owner: string | undefined;
+export function setWorkspace(id?: string) {
+  owner = id;
+}
 export async function research<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch("/api/research/" + path, {
     method,
-    headers: { "Content-Type": "application/json", "X-PingAI": "workspace" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-PingAI": "workspace",
+      ...(owner ? { "X-Workspace-Id": owner } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(path === "chat" ? 110000 : 12000),
     cache: "no-store",
@@ -58,11 +66,15 @@ export async function askModel(session: Session, question: string, trials: Trial
       });
       return [t.question.slice(0, 1400), context.slice(0, 2400)];
     });
-  return research<{ answer: string; model: string; id: string | null; plan: Plan | null }>(
-    "chat",
-    "POST",
-    { question, history },
-  );
+  return research<{
+    answer: string;
+    model: string;
+    id: string | null;
+    plan: Plan | null;
+    recall: import("./sessions").Turn["recall"];
+    earlier: number;
+    suggestion?: import("./sessions").Turn["suggestion"];
+  }>("chat", "POST", { question, history, session_id: session.id });
 }
 
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {

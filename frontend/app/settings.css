@@ -329,3 +329,18 @@
 .setting-body [role="alert"] {
   color: var(--red);
 }
+
+.memory-form {display:grid;gap:12px;margin-top:16px}
+.memory-form :is(select,textarea,input),.memory-search input {font:inherit;color:inherit;min-width:0;width:100%;border:1px solid var(--hair);border-radius:8px;padding:10px 12px;background:#fff;resize:vertical}
+.memory-form select {width:fit-content;max-width:100%}
+.memory-search {display:flex;align-items:center;position:relative;margin:20px 0 10px}
+.memory-search svg {position:absolute;left:12px;color:var(--muted)}
+.memory-search input {padding-left:36px!important}
+.memory-row {border-top:1px solid var(--hair);padding:18px 0 12px;overflow-wrap:anywhere}
+.memory-row small,.memory-evidence {color:var(--muted);font-size:12px}
+.memory-row .actions {margin-top:12px;gap:20px}
+.memory-row .actions button {font-size:13px}
+.memory-row .actions button:hover {text-decoration:underline}
+.memory-suggestion {margin:12px 0}
+.memory-suggestion strong {display:flex;align-items:center;gap:6px}
+.memory-form [role=alert],.settings-page [role=alert]{color:#b33225}

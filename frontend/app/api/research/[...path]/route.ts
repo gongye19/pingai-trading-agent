@@ -11,16 +11,26 @@ async function forward(req: NextRequest) {
   )
     return new Response(null, { status: 403 });
   const path = req.nextUrl.pathname.slice("/api/research/".length);
-  if (!/^(model|chat|runs\/[a-f0-9-]{36})$/.test(path)) return new Response(null, { status: 404 });
+  if (
+    !/^(identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|runs\/[a-f0-9-]{36})$/.test(
+      path,
+    )
+  )
+    return new Response(null, { status: 404 });
   const endpoint = new URL(
     "/api/v1/research/" + path,
     process.env.API_BASE_URL ?? "http://127.0.0.1:8000",
   );
   if (!["127.0.0.1", "localhost"].includes(endpoint.hostname))
     return new Response(null, { status: 403 });
-  const session = req.cookies.get("pingai_research")?.value;
+  const cookies = ["pingai_research", "pingai_user"].flatMap((name) => {
+    const value = req.cookies.get(name)?.value;
+    return value && /^[\w-]{43}$/.test(value) ? [name + "=" + value] : [];
+  });
   const headers = new Headers({ "Content-Type": "application/json", "X-PingAI": "workspace" });
-  if (session && /^[\w-]{43}$/.test(session)) headers.set("cookie", "pingai_research=" + session);
+  if (cookies.length) headers.set("cookie", cookies.join("; "));
+  const workspace = req.headers.get("x-workspace-id");
+  if (workspace) headers.set("x-workspace-id", workspace);
   try {
     const res = await fetch(endpoint, {
       method: req.method,

@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from . import agent
+from . import accounts, agent, database, memory
+from .context import assemble
 from .contracts import Chat, Plan
 from .replay import MissingData, history, replay
 from .sandbox import InvalidSignal
@@ -26,6 +27,8 @@ def local(request: Request):
 
 
 router = APIRouter(prefix="/api/v1/research", dependencies=[Depends(local)])
+router.include_router(accounts.router)
+router.include_router(memory.router)
 
 
 @dataclass
@@ -54,7 +57,12 @@ def cleanup():
 def owned(key: UUID, request: Request):
     cleanup()
     run = runs.get(key)
-    if not run or run.owner != request.cookies.get("pingai_research"):
+    uid = (
+        str(accounts.user(request))
+        if database.url()
+        else request.cookies.get("pingai_research")
+    )
+    if not run or run.owner != uid:
         raise HTTPException(404, "Expired or unavailable experiment")
     return run
 
@@ -71,9 +79,15 @@ async def chat(query: Chat, request: Request, response: Response):
         raise HTTPException(503, "GLM is not configured")
     if model_slot.locked():
         raise HTTPException(429, "GLM is busy")
+    uid = None
+    refs = []
+    context = None
+    if database.url():
+        uid = await asyncio.to_thread(accounts.user, request)
+        context, refs = await asyncio.to_thread(assemble, uid, query)
     try:
         async with model_slot:
-            reply = await agent.ask(query)
+            reply = await agent.ask(query, context) if uid else await agent.ask(query)
     except Exception as exc:
         if getattr(exc, "status_code", None) == 429:
             raise HTTPException(429, "GLM quota or rate limit") from None
@@ -83,14 +97,20 @@ async def chat(query: Chat, request: Request, response: Response):
         cleanup()
         if len(runs) >= 96:
             raise HTTPException(503, "Experiment capacity reached")
-        owner = request.cookies.get("pingai_research") or secrets.token_urlsafe(32)
-        response.set_cookie(
-            "pingai_research", owner, httponly=True, samesite="strict", path="/api"
-        )
+        if uid:
+            owner = str(uid)
+        else:
+            owner = request.cookies.get("pingai_research") or secrets.token_urlsafe(32)
+            response.set_cookie(
+                "pingai_research", owner, httponly=True, samesite="strict", path="/api"
+            )
         key = uuid4()
         runs[key] = Experiment(owner, reply.plan)
     return {
         "answer": reply.answer,
+        "recall": refs,
+        "earlier": len((context or {}).get("earlier", [])),
+        "suggestion": reply.suggestion if uid else None,
         "plan": reply.plan,
         "id": key,
         "model": agent.config()[0],

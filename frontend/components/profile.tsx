@@ -1,3 +1,4 @@
+import { MemoryPage, LocalAccount } from "./memory";
 import { useState, useTransition, useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -480,7 +481,12 @@ export function Account({ bell, tab, api, reset, value, save, storageError }: Pr
           </div>
         )}
         {tab === "profile" ? (
-          <Profile value={value} save={save} />
+          <>
+            <LocalAccount />
+            <Profile value={value} save={save} />
+          </>
+        ) : tab === "memory" ? (
+          <MemoryPage />
         ) : tab === "connections" ? (
           <Connections value={value} save={save} />
         ) : (

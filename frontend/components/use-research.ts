@@ -1,3 +1,4 @@
+import { flushSessions } from "../lib/persist";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { askModel, finishRemote, plannedTrial, pollRun, research, type Proposal } from "../lib/research";
 import { changeRun, type Studio, type Trial } from "../lib/studio";
@@ -66,6 +67,7 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
   async function reply(base: Session, turn: Turn, trials: Trial[]) {
     let result: Turn;
     try {
+      await flushSessions();
       const r = await askModel(base, turn.question, trials);
       const proposal = r.id && r.plan ? { id: r.id, plan: r.plan, model: r.model } : undefined;
       result = {
@@ -74,12 +76,12 @@ export function useResearch(running: Trial[], write: Dispatch<SetStateAction<Stu
         answer: r.answer,
         model: r.model,
         proposal,
+        recall: r.recall,
+        suggestion: r.suggestion ? { ...r.suggestion, id: crypto.randomUUID() } : undefined,
         evidence:
           r.model +
-          tr(
-            " · Conversation only, no live quotes or trading access.",
-            " · 仅当前会话，无实时行情和交易权限。",
-          ),
+          (r.earlier ? " · " + r.earlier + tr(" earlier excerpts", " 条早期对话") : "") +
+          tr(" · No live quotes or trading access.", " · 无实时行情和交易权限。"),
       };
     } catch (e) {
       const status = e instanceof Error ? e.message : "";

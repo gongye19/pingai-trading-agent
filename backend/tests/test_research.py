@@ -107,6 +107,8 @@ headers = {"x-pingai": "workspace"}
 
 @pytest.fixture
 def client(monkeypatch):
+    monkeypatch.setattr(research.database, "url", lambda: None)
+
     async def stub(query):
         return Reply(answer="review", plan=plan() if query.question == "run" else None)
 

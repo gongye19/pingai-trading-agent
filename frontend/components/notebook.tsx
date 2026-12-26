@@ -697,8 +697,8 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
           >
             <p>
               {tr(
-                "Only this statement will be available to general chats. It cannot change trading rules. Edit or remove it here.",
-                "仅将以下文字用于 AI 工作区的普通对话，不会修改交易规则。可在这里修改或撤回。",
+                "This preview stays in Notebook. Use Settings → Memory for AI Workspace.",
+                "此偏好仅用于笔记本本地预览。要在 AI 工作区使用，请在设置 → 记忆中保存。",
               )}
             </p>
             <textarea

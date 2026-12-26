@@ -95,7 +95,7 @@ export function combine(stocks: Studio, crypto: Studio): Studio {
   };
 }
 
-export const settingsTabs = ["profile", "connections", "workspace"] as const;
+export const settingsTabs = ["profile", "memory", "connections", "workspace"] as const;
 export type SettingsTab = (typeof settingsTabs)[number];
 export function settingsTab(route: string): SettingsTab | undefined {
   if (route === "settings") return "profile";

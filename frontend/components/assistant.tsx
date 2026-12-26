@@ -1,3 +1,5 @@
+import { IdentityContext, MemorySuggestion, MemoryEvidence } from "./memory";
+import { useContext } from "react";
 import { ResearchPlan } from "./research-plan";
 import type { Proposal } from "../lib/research";
 import { useEffect, useState, useRef } from "react";
@@ -28,6 +30,7 @@ import { Sheet } from "./panels";
 import { useText } from "./language";
 
 export function Assistant({
+  resolveMemory,
   session,
   sessions,
   running,
@@ -46,6 +49,7 @@ export function Assistant({
   confirmPlan,
   used,
 }: {
+  resolveMemory: (index: number, saved: boolean) => void;
   model?: string | null;
   confirmPlan: (p: Proposal, question: string) => void;
   used: Set<string>;
@@ -81,6 +85,7 @@ export function Assistant({
   const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
+  const identity = useContext(IdentityContext);
   const remembered = notes.filter((n) => n.memory);
   const idea =
     session?.scope.entry === "notebook" && source ? (session.scope.excerpt ?? source.text) : undefined;
@@ -211,7 +216,20 @@ export function Assistant({
                 </small>
               )}
               {turns.map(
-                ({ question, answer, evidence, proposal, error, pending, model: originModel }, i) => (
+                (
+                  {
+                    question,
+                    answer,
+                    evidence,
+                    proposal,
+                    error,
+                    pending,
+                    model: originModel,
+                    suggestion,
+                    recall,
+                  },
+                  i,
+                ) => (
                   <article key={i}>
                     <div className="question">{question}</div>
                     <div className="reply">
@@ -226,7 +244,15 @@ export function Assistant({
                             <ChevronDown size={14} />
                           </summary>
                           <small>{evidence}</small>
+                          {!!recall?.length && <MemoryEvidence refs={recall} />}
                         </details>
+                        {suggestion && identity.enabled && (
+                          <MemorySuggestion
+                            key={suggestion.id}
+                            draft={suggestion}
+                            resolve={(saved) => resolveMemory(i, saved)}
+                          />
+                        )}
                         {error && i === turns.length - 1 && (
                           <button className="subtle" disabled={busy} onClick={() => send(question)}>
                             {tr("Retry", "重试")}
@@ -242,7 +268,7 @@ export function Assistant({
                             }
                           />
                         )}
-                        {i === turns.length - 1 && !pending && !error && (
+                        {i === turns.length - 1 && !pending && !error && !suggestion && (
                           <div className="chat-actions">
                             <button
                               disabled={notes.some((n) => n.text === question)}
@@ -377,12 +403,21 @@ export function Assistant({
                     : tr("Read only", "只读")}
                 </small>
               )}
-              {!attached && (!session || session.scope.entry === "workspace") && !!remembered.length && (
-                <button className="memory-control" type="button" onClick={() => show(!context)}>
+              {identity.enabled && workspace && (
+                <button className="memory-control" type="button" onClick={() => go("settings/memory")}>
                   <Bookmark size={14} />
-                  {tr("Preferences", "偏好")} · {remembered.length}
+                  {tr("Memory", "记忆")}
                 </button>
               )}
+              {!identity.enabled &&
+                !attached &&
+                (!session || session.scope.entry === "workspace") &&
+                !!remembered.length && (
+                  <button className="memory-control" type="button" onClick={() => show(!context)}>
+                    <Bookmark size={14} />
+                    {tr("Preferences", "偏好")} · {remembered.length}
+                  </button>
+                )}
               <small className="chat-model">
                 {workspace && model
                   ? model

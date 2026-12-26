@@ -1,5 +1,7 @@
 "use client";
 
+import { bootstrap, syncSessions, type AccountData } from "../lib/persist";
+import { IdentityContext } from "./memory";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowLeft,
@@ -101,15 +103,42 @@ import { Confirm, EventDetail, Finder, Sheet, SignalEditor } from "./panels";
 type Api = "ready" | "offline" | "unexpected";
 
 export function Workspace({ api }: { api: Api }) {
+  const [identity, setIdentity] = useState<AccountData | undefined>(
+    api === "ready" ? undefined : { enabled: false },
+  );
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (e.key === "pingai-account-change") location.reload();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
+  const [unavailable, fail] = useState(false);
+  useEffect(() => {
+    if (api === "ready")
+      void bootstrap()
+        .then(setIdentity)
+        .catch(() => fail(true));
+  }, [api]);
+  const prefKey = identity?.id ? preferenceKey + ":" + identity.id : preferenceKey;
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [storageError, storageFail] = useState(false);
   useEffect(() => {
     try {
-      setPrefs(preferences(JSON.parse(localStorage.getItem(preferenceKey) ?? "null")));
+      if (identity)
+        setPrefs(
+          preferences(
+            JSON.parse(
+              localStorage.getItem(prefKey) ??
+                (identity.legacy ? localStorage.getItem(preferenceKey) : null) ??
+                "null",
+            ),
+          ),
+        );
     } catch {
       storageFail(true);
     }
-  }, []);
+  }, [identity, prefKey]);
   useEffect(() => {
     document.documentElement.lang = prefs.language;
     document.title =
@@ -118,7 +147,7 @@ export function Workspace({ api }: { api: Api }) {
   function update(next: Preferences) {
     setPrefs(next);
     try {
-      localStorage.setItem(preferenceKey, JSON.stringify(next));
+      localStorage.setItem(prefKey, JSON.stringify(next));
       storageFail(false);
       return true;
     } catch {
@@ -126,20 +155,42 @@ export function Workspace({ api }: { api: Api }) {
       return false;
     }
   }
+  if (!identity)
+    return (
+      <main data-state={api} className="padded">
+        {unavailable ? (
+          <button className="secondary" onClick={() => location.reload()}>
+            Workspace unavailable · Retry
+          </button>
+        ) : (
+          "PingAI …"
+        )}
+      </main>
+    );
   return (
-    <Language.Provider value={prefs.language}>
-      <WorkspaceView api={api} prefs={prefs} update={update} preferenceError={storageError} />
-    </Language.Provider>
+    <IdentityContext.Provider value={identity}>
+      <Language.Provider value={prefs.language}>
+        <WorkspaceView
+          identity={identity}
+          api={api}
+          prefs={prefs}
+          update={update}
+          preferenceError={storageError}
+        />
+      </Language.Provider>
+    </IdentityContext.Provider>
   );
 }
 
 function WorkspaceView({
+  identity,
   api,
   prefs,
   update,
   preferenceError,
 }: {
   api: Api;
+  identity: AccountData;
   prefs: Preferences;
   update: (next: Preferences) => boolean;
   preferenceError: boolean;
@@ -168,6 +219,8 @@ function WorkspaceView({
   }));
   const [example] = useState(() => combine(seeds.stocks, seeds.crypto));
   const [data, write] = useState<Studio>(example);
+  const [syncError, setSyncError] = useState(false);
+  const storageKey = identity.id ? workspaceKey + ":" + identity.id : workspaceKey;
   const [loaded, load] = useState(false);
   const [asOf, setTime] = useState(Date.UTC(2026, 11, 25));
 
@@ -202,12 +255,29 @@ function WorkspaceView({
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(workspaceKey);
-      function legacy(m: Market) {
-        const raw = localStorage.getItem(markets[m].storage);
-        return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
+      let initial: Studio;
+      try {
+        const saved =
+          localStorage.getItem(storageKey) ??
+          (identity.legacy ? localStorage.getItem(workspaceKey) : null);
+        function legacy(m: Market) {
+          const raw = identity.id && !identity.legacy ? null : localStorage.getItem(markets[m].storage);
+          return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
+        }
+        initial = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
+      } catch {
+        storageFail(true);
+        initial = { ...example };
       }
-      const initial: Studio = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
+      const savedHistory = identity.history;
+      if (savedHistory?.version) {
+        initial.sessions = [
+          ...(savedHistory.sessions ?? []),
+          ...(initial.sessions ?? []).filter((s) => s.scope.entry !== "workspace"),
+        ];
+        initial.activeSession = savedHistory.activeSession ?? undefined;
+        initial.trials = [...(savedHistory.trials ?? []), ...initial.trials.filter((t) => !t.remote)];
+      }
       write({
         ...initial,
         sessions: initial.sessions?.map((s) => ({
@@ -276,20 +346,32 @@ function WorkspaceView({
 
       window.removeEventListener("keydown", keys);
     };
-  }, [seeds]);
+  }, [seeds, storageKey, identity, example]);
   useEffect(() => {
     open("");
     menu(false);
     window.scrollTo(0, 0);
   }, [route, settings]);
   useEffect(() => {
+    if (loaded && identity.enabled) syncSessions(data, setSyncError);
     if (loaded && !storageError)
       try {
-        localStorage.setItem(workspaceKey, JSON.stringify(data));
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify(
+            identity.enabled
+              ? {
+                  ...data,
+                  sessions: data.sessions?.filter((s) => s.scope.entry !== "workspace"),
+                  trials: data.trials.filter((t) => !t.remote),
+                }
+              : data,
+          ),
+        );
       } catch {
         storageFail(true);
       }
-  }, [data, loaded, storageError]);
+  }, [data, loaded, storageError, identity, storageKey]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => notify(""), 3200);
@@ -481,6 +563,36 @@ function WorkspaceView({
       turns: [],
       scope: scope ?? { entry: "workspace" },
     };
+    if (identity.enabled && base.scope.entry === "workspace") {
+      const match = question.match(
+        /^(?:请|帮我)?(?:记住|请记住|记一下|remember(?: that)?)\s*[：:,，]?\s*(.{1,600})$/i,
+      );
+      if (
+        /^(?:请|帮我)?(?:忘掉|忘记|删除记忆|修改记忆|管理记忆|查看记忆|列出记忆|forget |list memories|manage memor|edit memor|delete memor)/i.test(
+          question,
+        )
+      ) {
+        account("memory");
+        return;
+      }
+      if (match && !/[?？]$/.test(question)) {
+        const next = appendTurn(base, {
+          question,
+          answer: tr(
+            "Review this memory before saving it for future chats.",
+            "请确认这条记忆，保存后可用于后续对话。",
+          ),
+          evidence: tr("Pending confirmation", "待你确认"),
+          suggestion: { id: crypto.randomUUID(), kind: "preference", body: match[1] },
+        });
+        write((prev) => ({
+          ...prev,
+          sessions: [next, ...(prev.sessions ?? []).filter((s) => s.id !== base.id)],
+          activeSession: base.id,
+        }));
+        return;
+      }
+    }
     const destination = base.scope.entry === "workspace" ? workspacePage(question) : undefined;
     const tracking =
       base.scope.entry === "workspace" &&
@@ -885,6 +997,14 @@ function WorkspaceView({
           </div>
         </header>
         <div className="content">
+          {syncError && (
+            <div role="alert">
+              {tr(
+                "Chat history could not sync. Reload before continuing.",
+                "会话同步失败，请刷新后再继续。",
+              )}
+            </div>
+          )}
           {(storageError || preferenceError) && (
             <div className="hint">
               {tr("Local storage unavailable. Changes will not persist after refresh.")}
@@ -1175,6 +1295,37 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
+              resolveMemory={(index, saved) =>
+                write((prev) => ({
+                  ...prev,
+                  sessions: prev.sessions?.map((s) =>
+                    s.id !== session?.id
+                      ? s
+                      : {
+                          ...s,
+                          turns: s.turns.map((t, i) =>
+                            i === index
+                              ? {
+                                  ...t,
+                                  suggestion: undefined,
+                                  evidence: saved
+                                    ? tr("Memory saved", "记忆已保存")
+                                    : tr("Not saved", "未保存"),
+                                  answer: t.model
+                                    ? t.answer
+                                    : saved
+                                      ? tr(
+                                          "Memory saved. Manage it in Settings → Memory.",
+                                          "记忆已保存，可在设置 → 记忆中管理。",
+                                        )
+                                      : tr("Memory dismissed.", "未保存这条记忆。"),
+                                }
+                              : t,
+                          ),
+                        },
+                  ),
+                }))
+              }
               model={ai.model}
               confirmPlan={(p, q) => {
                 if (session) ai.confirm(p, session.id, q);
@@ -1558,6 +1709,12 @@ function WorkspaceView({
                   }
                   write({
                     ...example,
+                    ...(identity.enabled
+                      ? {
+                          sessions: data.sessions?.filter((s) => s.scope.entry === "workspace"),
+                          trials: [...data.trials.filter((t) => t.remote), ...example.trials],
+                        }
+                      : {}),
                     events: [
                       {
                         id: id(),

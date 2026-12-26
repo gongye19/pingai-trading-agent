@@ -7,6 +7,8 @@ export type Scope =
   | { entry: "notebook"; note: string; excerpt?: string };
 
 export type Turn = {
+  recall?: { id: string; version: number; kind: string }[];
+  suggestion?: { body: string; kind: "preference" | "lesson" | "thesis"; id?: string };
   model?: string;
   pending?: string;
   error?: boolean;

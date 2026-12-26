@@ -66,12 +66,19 @@ class Plan(Strict):
         return self
 
 
+class Suggestion(Strict):
+    kind: Literal["preference", "thesis", "lesson"]
+    body: str = Field(min_length=1, max_length=600)
+
+
 class Reply(Strict):
+    suggestion: Suggestion | None = None
     answer: str = Field(min_length=1, max_length=4500)
     plan: Plan | None = None
 
 
 class Chat(Strict):
+    session_id: str | None = Field(default=None, max_length=100)
     question: str = Field(min_length=1, max_length=3000)
     history: list[tuple[str, str]] = Field(default_factory=list, max_length=8)
 

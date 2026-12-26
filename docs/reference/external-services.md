@@ -49,7 +49,8 @@
 | LangChain、Google ADK、Vercel AI SDK、Temporal、pydantic-graph | [编排方案对比](../design/agent-selection.md)，未选为首版独立依赖 |
 | Codex SDK / CLI、Claude Code / Agent SDK、OpenCode、DeepSeek Harness、Pi、Hermes Agent | 比较过工具执行、权限、记忆与隔离方式。没有将这些运行时嵌入应用 |
 | OpenAI、Anthropic、Google、Ollama 等其他模型服务 | 仅有[设置选项](../../frontend/lib/preferences.ts)，保存非敏感配置草稿。未验证模型连接 |
-| PostgreSQL、独立 Worker | [目标架构](../design/architecture.md)。目前任务在 API 进程内运行，已接收的报告保存在浏览器 |
+| PostgreSQL 17、[pgvector](https://github.com/pgvector/pgvector) | 本地 Docker 运行，保存账号、会话、历史实验、记忆修订和向量。独立 Worker 待实现 |
+| [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)、[Xenova ONNX](https://huggingface.co/Xenova/multilingual-e5-small) | 本地 CPU 生成记忆向量，固定模型版本并校验文件摘要。检索不调用外部向量服务 |
 | [GitHub](https://github.com/gongye19/pingai-trading-agent)、GitHub Actions | 已使用私有仓库，已配置[提交和 PR 检查](../../.github/workflows/checks.yml)。自动定时推送已暂停 |
 | [Railway](../development/railway.md) | 已准备 Web、API 独立部署配置。尚未创建云服务 |
 

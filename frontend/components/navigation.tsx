@@ -15,7 +15,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { IdentityContext } from "./memory";
+import { useContext, useState, useEffect, useRef } from "react";
 import type { Preferences, SettingsTab } from "../lib/preferences";
 import { Mark } from "./art";
 
@@ -70,6 +71,7 @@ export function SideNav({
   hide: () => void;
 }) {
   const tr = useText();
+  const { username } = useContext(IdentityContext);
   const [pop, show] = useState<"main" | "interest" | "language">();
   const area = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null);
@@ -127,6 +129,7 @@ export function SideNav({
               {(
                 [
                   ["profile", tr("Profile", "个人资料")],
+                  ["memory", tr("Memory", "记忆")],
                   ["connections", tr("Connections", "连接管理")],
                   ["workspace", tr("Workspace", "工作区")],
                 ] as const
@@ -197,7 +200,7 @@ export function SideNav({
             >
               <div className="user-id">
                 <button data-user="profile" onClick={() => openTab("profile")}>
-                  <b>{prefs.displayName || tr("My account", "我的账户")}</b>
+                  <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
                   <small>{tr("Personal workspace", "个人工作区")}</small>
                 </button>
                 <button
@@ -263,7 +266,7 @@ export function SideNav({
               onClick={() => show(pop ? undefined : "main")}
             >
               <Avatar prefs={prefs} />
-              <b>{prefs.displayName || tr("My account", "我的账户")}</b>
+              <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
               <span className="dock-icon">
                 <Ellipsis size={14} />
               </span>
