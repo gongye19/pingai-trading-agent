@@ -3,19 +3,15 @@ import {
   Activity,
   BookOpen,
   ChartNoAxesCombined,
-  ChevronsUpDown,
   Command,
   LayoutGrid,
   FlaskConical,
-  Plus,
   Radio,
   Search,
-  Settings2,
   Sparkles,
   X,
 } from "lucide-react";
-import { assets, type Data, type Asset } from "../lib/demo";
-import { Mark, Coin } from "./art";
+import { Mark } from "./art";
 
 export const nav = [
   ["overview", "Overview", LayoutGrid],
@@ -28,19 +24,15 @@ export const nav = [
 ] as const;
 
 export function SideNav({
-  data,
   route,
   go,
   open,
-  asset,
   mobile,
   hide,
 }: {
-  data: Pick<Data, "watch">;
   route: string;
   go: (s: string) => void;
   open: (s: string) => void;
-  asset: (a: Asset) => void;
   mobile: boolean;
   hide: () => void;
 }) {
@@ -79,39 +71,6 @@ export function SideNav({
             </button>
           ))}
         </nav>
-        <div className="watch">
-          <div className="line">
-            <span className="eyebrow">{tr("Watchlist")}</span>
-            <button className="icon-btn" aria-label={tr("Edit watchlist")} onClick={() => open("watch")}>
-              <Plus />
-            </button>
-          </div>
-          {data.watch.map((s) => (
-            <button key={s} onClick={() => asset(s)}>
-              <Coin asset={s} size={21} />
-              {s}
-              <span className={assets[s].move >= 0 ? "pos" : "neg"}>
-                {assets[s].move > 0 ? "+" : ""}
-                {assets[s].move.toFixed(2)}%
-              </span>
-            </button>
-          ))}
-          {!data.watch.length && <button onClick={() => open("watch")}>{tr("Add an asset")}</button>}
-        </div>
-        <div className="sidebar-end">
-          <button className="setting" onClick={() => open("settings")}>
-            <Settings2 />
-            {tr("Settings")}
-          </button>
-          <button className="profile" onClick={() => open("profile")}>
-            <span className="avatar">D</span>
-            <span>
-              <b>{tr("Demo user")}</b>
-              <small>{tr("Profile & preferences")}</small>
-            </span>
-            <ChevronsUpDown size={16} />
-          </button>
-        </div>
       </aside>
     </>
   );

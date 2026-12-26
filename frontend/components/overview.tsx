@@ -9,20 +9,9 @@ import {
   CirclePause,
   FileText,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
-import {
-  markets,
-  assets,
-  type Asset,
-  instrument,
-  type Market,
-  type Data,
-  type Item,
-  type Strategy,
-  money,
-} from "../lib/demo";
-import { Coin, Landscape } from "./art";
+import { instrument, type Data, type Item, type Strategy, money } from "../lib/demo";
+import { Coin } from "./art";
 import { Sparkline } from "./performance";
 
 export function Heading({
@@ -197,92 +186,5 @@ export function Composer({
         <ArrowUp size={18} />
       </button>
     </form>
-  );
-}
-
-export function Brief({
-  market,
-  data,
-  ask,
-  open,
-}: {
-  market: Market;
-  data: Pick<Data, "signals" | "strategies"> & { jobs?: { active: boolean }[] };
-  ask: (q: string) => void;
-  open: () => void;
-}) {
-  const tr = useText();
-  const active = data.strategies.filter((s) => s.active).length;
-  const best = data.strategies.reduce((a, b) => ((a.pnl ?? 0) > (b.pnl ?? 0) ? a : b));
-  return (
-    <section className="card brief">
-      <div className="brief-art">
-        <Landscape />
-        <h2>
-          <Sparkles size={18} /> {tr("Daily brief")}
-        </h2>
-      </div>
-      <div className="brief-content">
-        <p>
-          <b>{best.name}</b> {tr("leads your portfolio with")}{" "}
-          <strong className="pos">{money(best.pnl ?? 0, true)}</strong>
-          {tr(" in net gains.", "。")}
-        </p>
-        <p>
-          {active} {tr("of")} {data.strategies.length} {tr("strategies are running.")}{" "}
-          {data.signals.filter((s) => s.active).length +
-            (data.jobs?.filter((j) => j.active).length ?? 0)}{" "}
-          {tr("signals tracked.")}
-        </p>
-        <p>
-          {markets[market].highlight}{" "}
-          {tr("hit its daily buy limit, so the latest signal didn’t open a new position.")}
-        </p>
-        <button className="brief-link" onClick={open}>
-          {tr("Read full brief")} <ArrowRight size={15} />
-        </button>
-        <Composer ask={ask} placeholder={tr("Ask about your portfolio…")} />
-      </div>
-    </section>
-  );
-}
-
-const updates = {
-  stocks: [
-    ["NVDA", "NVIDIA rises more than 2% from the open", "英伟达较开盘价上涨逾 2%"],
-    ["AAPL", "Apple trades higher as Microsoft slips", "苹果走高，微软小幅下跌"],
-  ],
-  crypto: [
-    ["BTC", "Bitcoin advances more than 2% from the daily open", "比特币较日开盘价上涨逾 2%"],
-    ["ETH", "Ether moves higher while Solana retreats", "以太坊上涨，Solana 回落"],
-  ],
-} as const;
-
-export function MarketDigest({ selected, show }: { selected: Market[]; show: (s: Asset) => void }) {
-  const tr = useText();
-  return (
-    <section className="market-digest card">
-      <div className="line">
-        <h2>{tr("Market updates", "市场资讯")}</h2>
-        <small>{tr("Sample snapshot", "示例行情")}</small>
-      </div>
-      <div className="digest-items">
-        {selected.flatMap((m) =>
-          updates[m].slice(0, selected.length === 2 ? 1 : 2).map(([symbol, en, zh]) => (
-            <button key={symbol} onClick={() => show(symbol)}>
-              <Coin asset={symbol} size={34} />
-              <span>
-                <b>{tr(en, zh)}</b>
-                <small>
-                  {m === "stocks" ? tr("US Stocks", "美股") : tr("Digital Assets", "虚拟资产")} ·{" "}
-                  {symbol} <span className="pos">+{assets[symbol].move.toFixed(2)}%</span>
-                </small>
-              </span>
-              <ChevronRight size={16} />
-            </button>
-          )),
-        )}
-      </div>
-    </section>
   );
 }

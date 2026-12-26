@@ -1,5 +1,5 @@
 import { useText } from "./language";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   CalendarClock,
@@ -130,6 +130,17 @@ export function Signals({
 }) {
   const tr = useText();
   const [selected, select] = useState(focus || data.jobs[0].id);
+  useEffect(() => {
+    if (!focus) return;
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById("alert-" + focus);
+      row?.focus({ preventScroll: true });
+      if (row) row.scrollIntoView({ block: "center" });
+      else if (window.innerWidth <= 820)
+        document.querySelector(".report-card")?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
   const [history, setHistory] = useState(false);
   const [filter, change] = useState("All");
   const [index, setIndex] = useState(0);
@@ -235,7 +246,7 @@ export function Signals({
           {prices.map((s) => {
             const m = assets[s.symbol].move;
             return (
-              <div key={s.id} className="task-line price-line">
+              <div key={s.id} id={"alert-" + s.id} tabIndex={-1} className="task-line price-line">
                 <Coin asset={s.symbol} size={34} />
                 <span>
                   <b>{tr(label(s))}</b>

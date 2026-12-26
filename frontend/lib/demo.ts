@@ -240,7 +240,7 @@ export function makeRule(
     name: symbol + (direction === "drops" ? " Dip Buyer" : " Breakout"),
   };
 }
-export function interpret(text: string) {
+function mentionedAssets(text: string) {
   const aliases: Partial<Record<Asset, string>> = {
     NVDA: "英伟达|輝達",
     AAPL: "苹果|蘋果",
@@ -252,12 +252,16 @@ export function interpret(text: string) {
     BTC: "比特币|比特幣",
     ETH: "以太坊",
   };
-  const matches = symbols.filter((s) =>
+  return symbols.filter((s) =>
     new RegExp(
       "\\b(?:" + s + "|" + assets[s].name + ")\\b" + (aliases[s] ? "|" + aliases[s] : ""),
       "i",
     ).test(text),
   );
+}
+
+export function interpret(text: string) {
+  const matches = mentionedAssets(text);
   const asset = matches.length === 1 ? matches[0] : undefined;
   const percentages = Array.from(text.matchAll(/([\d.,]+)\s*[%％]/g));
   const amounts = Array.from(
@@ -351,8 +355,8 @@ export function replay(rule: Rule) {
   return { points, cost, fills, net: points[30] };
 }
 
-export function homeData<T extends Data & { jobs: { market?: Market; active: boolean }[] }>(
-  data: T,
+export function homeData<J extends { market?: Market; active: boolean }>(
+  data: Data & { jobs: J[] },
   selected: Market[],
 ) {
   const includes = (symbol: Asset) => selected.includes(marketOf(symbol));
@@ -363,4 +367,25 @@ export function homeData<T extends Data & { jobs: { market?: Market; active: boo
     jobs: data.jobs.filter((j) => j.market && selected.includes(j.market)),
     events: data.events.filter((e) => e.market && selected.includes(e.market)),
   };
+}
+
+// Answer only comparisons supported by the visible demo snapshot.
+export function marketQuestion(question: string, selected: Market[]): Asset[] {
+  if (!question) return [];
+  const scope = selected.flatMap(symbolsFor);
+  const mentioned = mentionedAssets(question);
+  if (!scope.length) return [];
+  if (mentioned.length) return mentioned.filter((s) => scope.includes(s)).slice(0, 3);
+  const sorted = scope.sort((a, b) => assets[b].move - assets[a].move);
+  if (/跌幅|跌得|下跌|落后|最弱|跌最多|loser|fell|fall|down|worst|drop/i.test(question))
+    return sorted.slice(-1);
+  if (
+    /涨幅|涨得|涨最多|上涨|领涨|最强|gainer|rose|rising|best|lead|top|highest|up the most/i.test(
+      question,
+    )
+  )
+    return sorted.slice(0, 1);
+  if (/行情|表现|涨跌|市场|更新|market|update|mover|perform/i.test(question))
+    return [sorted[0], sorted[sorted.length - 1]];
+  return [];
 }

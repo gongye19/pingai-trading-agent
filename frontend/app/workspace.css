@@ -488,9 +488,6 @@ select {
   .brief-content {
     padding-top: 6px;
   }
-  .dashboard:not(.detail) .brief {
-    grid-row: 3;
-  }
   .plot {
     height: 235px;
   }
@@ -521,17 +518,6 @@ select {
   }
   .mode svg {
     display: none;
-  }
-  .primary.create {
-    font-size: 0;
-    padding: 0;
-    gap: 0;
-    width: 34px;
-    min-height: 34px;
-  }
-  .primary.create svg {
-    width: 19px;
-    height: 19px;
   }
   .content {
     padding-top: 16px;
@@ -701,19 +687,6 @@ select {
   }
 }
 
-.sidebar-end {
-  position: sticky;
-  bottom: 0;
-  background: #f9f9f8;
-  padding-top: 6px;
-  box-shadow: 0 -8px 10px #f9f9f8ef;
-}
-.watch {
-  min-height: 92px;
-  overflow: auto;
-  flex-shrink: 1;
-}
-.sidebar-end,
 .sidebar nav,
 .sidebar .search {
   flex-shrink: 0;
@@ -813,71 +786,12 @@ select {
   min-width: 113px;
   font-size: 14px;
 }
-.market-digest {
-  grid-column: 1/-1;
-}
-.market-digest .line {
-  padding: 16px var(--inner) 10px;
-}
-.digest-items {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 0 var(--inner) 16px;
-  gap: 16px;
-}
-.digest-items button {
-  display: flex;
-  text-align: left;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.digest-items button + button {
-  border-left: 1px solid var(--hair);
-  padding-left: 22px;
-}
-.digest-items button:hover b {
-  color: var(--rust);
-}
-.digest-items b {
-  display: block;
-  font-size: 14px;
-  font-weight: 560;
-}
-.digest-items small {
-  font-size: 12px;
-  display: block;
-  margin-top: 3px;
-}
-.digest-items button > svg:last-child {
-  margin-left: auto;
-  color: var(--muted);
-  flex: none;
-}
 html[lang="zh-CN"] body {
   letter-spacing: 0;
   font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
-@media (max-width: 760px) {
-  .digest-items {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-  .digest-items button + button {
-    border-left: 0;
-    padding-left: 0;
-    border-top: 1px solid var(--hair);
-    padding-top: 12px;
-  }
-}
 dialog.center .sheet-inner {
   min-height: 0;
-}
-.sidebar .watch .line {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: #f9f9f8;
 }
 .shell[data-loading="true"] {
   visibility: hidden;

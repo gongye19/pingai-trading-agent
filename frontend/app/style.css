@@ -92,9 +92,6 @@ time {
 .brand-row,
 .search,
 nav button,
-.setting,
-.profile,
-.watch > button,
 .actions,
 .status,
 .mode,
@@ -147,16 +144,12 @@ nav button,
 }
 .icon-btn svg,
 nav svg,
-.setting svg,
 .search > svg {
   width: 18px;
   height: 18px;
 }
 .icon-btn:hover,
-.watch > button:hover,
-.setting:hover,
-nav button:hover,
-.profile:hover {
+nav button:hover {
   background: #ededeb;
   color: var(--ink);
 }
@@ -189,7 +182,6 @@ nav button:hover,
   border: 1px solid #dededb;
 }
 .secondary:hover:enabled,
-.mode:hover,
 .search:hover {
   background: #f5f5f3;
   border-color: #cececc;
@@ -271,10 +263,7 @@ nav {
   display: grid;
   gap: 4px;
 }
-nav button,
-.setting,
-.watch > button,
-.profile {
+nav button {
   width: 100%;
   border-radius: 9px;
   padding: 0 13px;
@@ -291,63 +280,12 @@ nav button[aria-current] {
 nav button[aria-current] svg {
   stroke-width: 2;
 }
-.watch {
-  margin: 26px 4px 20px;
-  border-top: 1px solid var(--hair);
-  padding-top: 19px;
-}
-.watch .line {
-  padding: 0 3px 6px 9px;
-}
-.watch .icon-btn {
-  height: 26px;
-  width: 26px;
-}
-.watch .icon-btn svg {
-  width: 16px;
-}
-.watch > button {
-  padding: 0 9px;
-  font-size: 13px;
-  min-height: 42px;
-  color: #36373a;
-  gap: 10px;
-}
-.watch > button span {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 510;
-}
-.sidebar-end {
-  margin-top: auto;
-  padding-bottom: 14px;
-}
-.profile {
-  border-top: 1px solid var(--hair);
-  margin-top: 13px;
-  padding: 17px 8px 7px;
-  text-align: left;
-  border-radius: 0;
-  gap: 10px;
-}
 .avatar {
   background: #f7decb;
   color: #8f4826;
   border-radius: 50%;
   width: 34px;
   height: 34px;
-}
-.profile b {
-  display: block;
-  font-size: 13px;
-  color: var(--ink);
-}
-.profile small {
-  display: block;
-  font-size: 11px;
-}
-.profile svg {
-  margin-left: auto;
 }
 main {
   margin-left: var(--side);

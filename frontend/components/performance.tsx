@@ -13,8 +13,16 @@ import {
   type Strategy,
 } from "../lib/demo";
 
-export function Sparkline({ value, seed }: { value: number; seed: number }) {
-  const pts = series(value, "30D", seed, 46);
+export function Sparkline({
+  value,
+  seed,
+  period = "30D",
+}: {
+  value: number;
+  seed: number;
+  period?: Period;
+}) {
+  const pts = series(value, period, seed, 46);
   const min = Math.min(...pts),
     max = Math.max(...pts);
   return (

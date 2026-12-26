@@ -14,7 +14,6 @@ import {
   Pencil,
   Play,
   Plus,
-  RotateCw,
   Trash2,
 } from "lucide-react";
 import {
@@ -50,10 +49,11 @@ import {
   type Preferences,
 } from "../lib/preferences";
 import { Language, useText } from "./language";
-import { Profile } from "./profile";
+import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { Performance, Replay } from "./performance";
-import { Heading, Brief, Events, Strategies, Status, MarketDigest } from "./overview";
+import { Heading, Events, Strategies, Status } from "./overview";
+import { Watchlist, MarketUpdates, DailyBrief, SignalPreview } from "./home";
 import { Assistant } from "./assistant";
 import { StrategyBoard } from "./board";
 import { ExperimentSheet, Experiments, TrialReport, propose } from "./experiments";
@@ -284,24 +284,11 @@ function WorkspaceView({
     open("asset");
   }
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
-  const add = (
-    <button className="primary create" onClick={() => explore()}>
-      <Plus /> {tr("New experiment")}
-    </button>
-  );
   const assetData = assets[asset];
   const totals = home.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
   return (
     <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
-      <SideNav
-        data={onHome ? home : data}
-        route={route}
-        go={go}
-        open={open}
-        asset={showItem}
-        mobile={mobile}
-        hide={() => menu(false)}
-      />
+      <SideNav route={route} go={go} open={open} mobile={mobile} hide={() => menu(false)} />
       <main inert={mobile}>
         <header className="topbar">
           <div className="title-group">
@@ -326,9 +313,9 @@ function WorkspaceView({
           </div>
 
           <div className="top-actions">
-            <button className="mode" data-state={api} onClick={() => open("settings")}>
-              <i /> {tr("Demo mode")} <ChevronDown size={13} />
-            </button>
+            <span className="mode" data-state={api}>
+              <i /> {tr("Demo mode")}
+            </span>
             <button
               className="icon-btn bell"
               aria-label={tr("Notifications")}
@@ -340,23 +327,15 @@ function WorkspaceView({
               <Bell />
               {!data.read && <i />}
             </button>
-            {view === "signals" ? (
-              <button className="primary create" onClick={() => startJob(jobFrom(""))}>
-                <Plus /> {tr("New signal")}
-              </button>
-            ) : view === "notebook" ? (
-              <button
-                className="primary create"
-                onClick={() => {
-                  setNote(undefined);
-                  open("note");
-                }}
-              >
-                <Plus /> {tr("New note")}
-              </button>
-            ) : (
-              add
-            )}
+            <button
+              className="account-trigger"
+              aria-label={tr("Profile and settings", "个人资料与设置")}
+              aria-haspopup="dialog"
+              onClick={() => open("account")}
+            >
+              <span className="avatar">D</span>
+              <ChevronDown size={15} />
+            </button>
           </div>
         </header>
         <div className="content">
@@ -366,23 +345,26 @@ function WorkspaceView({
             </div>
           )}
           {view === "overview" && (
-            <div className="dashboard">
-              <Performance
-                key={prefs.interest}
+            <div className="dashboard home-grid">
+              <Watchlist watch={home.watch} show={showItem} edit={() => open("watch")} />
+              <MarketUpdates key={prefs.interest} selected={selected} show={showItem} ask={ask} />
+              <DailyBrief
                 strategies={home.strategies}
-                seed={market === "stocks" ? 5 : 0}
-                asOf={asOf}
+                date={formatDate(asOf, prefs.language)}
+                open={() => open("brief")}
               />
-              <Brief market={market} data={home} ask={ask} open={() => open("brief")} />
-              <MarketDigest selected={selected} show={showItem} />
               <section className="card">
                 <Heading title={tr("Strategies")} action={() => go("strategies")} />
                 <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
               </section>
-              <section className="card">
-                <Heading title={tr("Recent activity")} action={() => go("activity")} />
-                {events(home.events.slice(0, 4))}
-              </section>
+              <SignalPreview
+                jobs={home.jobs}
+                signals={home.signals}
+                show={(ref) => {
+                  focusJob(ref);
+                  go("signals");
+                }}
+              />
             </div>
           )}
           {view === "strategies" && <StrategyBoard data={data} go={go} commit={save} />}
@@ -526,33 +508,47 @@ function WorkspaceView({
             </div>
           )}
           {view === "notebook" && (
-            <div className="notes">
-              {data.notes.map((n) => (
-                <section className="card padded stack" key={n.id}>
-                  <div className="line">
-                    <small>{n.date}</small>
-                    <button
-                      className="icon-btn"
-                      aria-label={tr("Edit note")}
-                      onClick={() => {
-                        setNote(n);
-                        open("note");
-                      }}
-                    >
-                      <Pencil />
+            <>
+              <div className="notebook-actions">
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setNote(undefined);
+                    open("note");
+                  }}
+                >
+                  <Plus />
+                  {tr("New note")}
+                </button>
+              </div>
+              <div className="notes">
+                {data.notes.map((n) => (
+                  <section className="card padded stack" key={n.id}>
+                    <div className="line">
+                      <small>{n.date}</small>
+                      <button
+                        className="icon-btn"
+                        aria-label={tr("Edit note")}
+                        onClick={() => {
+                          setNote(n);
+                          open("note");
+                        }}
+                      >
+                        <Pencil />
+                      </button>
+                    </div>
+                    <p>{n.text}</p>
+                    <button className="subtle" onClick={() => explore(n.text)}>
+                      {tr("Start experiment")} <ArrowRight />
                     </button>
-                  </div>
-                  <p>{n.text}</p>
-                  <button className="subtle" onClick={() => explore(n.text)}>
-                    {tr("Start experiment")} <ArrowRight />
-                  </button>
-                  <button className="subtle" onClick={() => ask(n.text)}>
-                    {tr("Explore with PingAI")} <ArrowRight />
-                  </button>
-                </section>
-              ))}
-              {!data.notes.length && <p>{tr("Save your first idea with New note.")}</p>}
-            </div>
+                    <button className="subtle" onClick={() => ask(n.text)}>
+                      {tr("Explore with PingAI")} <ArrowRight />
+                    </button>
+                  </section>
+                ))}
+                {!data.notes.length && <p>{tr("Save your first idea with New note.")}</p>}
+              </div>
+            </>
           )}
         </div>
       </main>
@@ -758,7 +754,7 @@ function WorkspaceView({
       {modal === "watch" && (
         <Sheet title={tr("Edit watchlist")} close={close} center>
           <div className="sheet-body stack">
-            <p>{tr("Select assets to show in the sidebar.")}</p>
+            <p>{tr("Select assets to show on your overview.", "选择要在首页自选列表中展示的标的。")}</p>
             {symbols
               .filter((s) => !onHome || selected.includes(marketOf(s)))
               .map((s) => (
@@ -841,65 +837,17 @@ function WorkspaceView({
           </div>
         </Sheet>
       )}
-      {modal === "profile" && (
-        <Profile
+      {modal === "account" && (
+        <Account
           value={prefs}
+          api={api}
+          reset={() => open("reset")}
           close={close}
           save={(next) => {
             update(next);
             close();
-            menu(false);
           }}
         />
-      )}
-      {modal === "settings" && (
-        <Sheet title={tr("Workspace settings")} close={close}>
-          <div className="sheet-body stack">
-            <button className="secondary" onClick={() => open("profile")}>
-              {tr("Profile & preferences")} <ChevronRight />
-            </button>
-            <h2>{tr("Demo mode")}</h2>
-            <p>
-              {tr(
-                "This is a local interface preview. Prices, performance, positions and activity are examples. No model, market feed or wallet is connected.",
-              )}
-            </p>
-            <div className="summary">
-              <div>
-                <span>{tr("API status")}</span>
-                {api === "ready"
-                  ? tr("Connected")
-                  : api === "offline"
-                    ? tr("Offline")
-                    : tr("Unexpected response")}
-              </div>
-              <div>
-                <span>{tr("API network")}</span>
-                {api === "ready" ? tr("Testnet") : tr("Unverified")}
-              </div>
-              <div>
-                <span>{tr("Order routing")}</span>
-                {tr("Disabled")}
-              </div>
-              <div>
-                <span>{tr("Display currency")}</span>
-                {tr("USD")}
-              </div>
-              <div>
-                <span>{tr("Rule time zone")}</span>
-                {tr("By instrument", "按交易标的确定")}
-              </div>
-            </div>
-            <p>{tr("Changes are stored in this browser. Avoid saving sensitive information here.")}</p>
-            <button className="secondary" onClick={() => location.reload()}>
-              <RotateCw />
-              {tr("Check connection")}
-            </button>
-            <button className="subtle" onClick={() => open("reset")}>
-              {tr("Reset demo data")}
-            </button>
-          </div>
-        </Sheet>
       )}
       {modal === "reset" && (
         <Sheet title={tr("Reset demo data?")} close={close} center>

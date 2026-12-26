@@ -16,18 +16,20 @@ cd pingai-trading-agent
 make install
 ```
 
-在仓库根目录打开两个终端，第一个执行 `make api`，第二个执行 `make web`。访问 [前端](http://localhost:3000) 可看到 Overview，点击 Demo mode 查看 API status，正常值为 Connected。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
+在仓库根目录打开两个终端，第一个执行 `make api`，第二个执行 `make web`。访问 [前端](http://localhost:3000) 可看到 Overview，点击右上角头像 → Settings 查看 API status，正常值为 Connected · Testnet。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
 
 默认端口为 3000 和 8000。若 3000 已占用，第二个终端改用 `PORT=3100 make web`，打开 [备用前端地址](http://localhost:3100)。若后端地址不同，将 `frontend/.env.example` 复制为 `frontend/.env.local` 并修改 API_BASE_URL，重启前端。仅服务端读取此变量。开发环境使用本地回环地址。退出各终端按 Ctrl+C。
 
 ## 体验工作区
 
-点击左下角用户资料，在 Profile & preferences 里选择美股、虚拟资产或两者，并可切换简体中文或 English。默认美股和英文。首页按偏好展示自选、盈亏、简报、资讯和动态。其他页面统一保留两个市场的记录，旧链接仍可打开。偏好仅在当前浏览器保存。
+点击右上角头像，在 Profile 里选择美股、虚拟资产或两者，并可切换简体中文或 English。默认美股和英文。首页按偏好展示自选、市场资讯、每日简报、策略和信号。点击策略可查看模拟盈亏曲线。其他页面统一保留两个市场的记录，旧链接仍可打开。偏好仅在当前浏览器保存。
 
 1. **Signals** 输入「每天从 X 找 AI 热点」。核对来源示例、时区和频率，预览后保存任务。可手动预览、暂停、改版、查历史或转入实验。价格提醒在 Add alert。
 2. **Experiments** 输入「Google 每次下跌 3% 就买入测试一下」。选择比较基准，或补充「和5天前比，回测一年，每笔200美元，持有5天」。确认后查看合成价格的回测、近 30 天对照及成交记录。用 Revise 保留原结果并开始下一次实验。其它研究问题可保存计划或输入事件发生后的收益做描述统计。
 3. **Strategies** 在完成的价格实验里选择 Publish to paper 并复核。新卡片从暂无成交开始。将运行中的虚拟资产模拟卡拖到 Testnet 或点击 Review for testnet。确认后保留左卡，右侧仅生成无交易权限的本地预览。美股仅支持模拟。
-4. 用 ⌘K 或 Ctrl+K 查找实验、任务和策略。Demo mode → Reset demo data 确认后重置两个市场的演示记录，保留个人偏好。请勿输入密钥和敏感信息。
+4. 用 ⌘K 或 Ctrl+K 查找实验、任务和策略。右上角头像 → Settings → Reset demo data 确认后重置两个市场的演示记录，保留个人偏好。请勿输入密钥和敏感信息。
+
+首页的 Market updates 可用中英文对比示例行情，或将问题带入 AI 工作区。Settings 可保存模型服务商、模型名称、钱包公开地址和 Hyperliquid 只读测试网配置草稿。没有实际授权或连接，勿填写凭据。
 
 三页共用浏览器本地数据，支持刷新恢复。自然语言由有限的本地规则解析。没有后台调度、真实 X 检索、远程沙箱或订单执行。
 

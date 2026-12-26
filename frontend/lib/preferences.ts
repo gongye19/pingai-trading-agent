@@ -1,7 +1,32 @@
 import type { Market } from "./demo";
 import type { Studio } from "./studio";
 
-export type Preferences = { interest: Market | "both"; language: "en" | "zh-CN" };
+export const providers = ["OpenAI", "Anthropic", "Google", "Ollama", "OpenAI-compatible"] as const;
+export type Connections = {
+  provider: (typeof providers)[number] | "";
+  model: string;
+  address: string;
+  testnet: boolean;
+};
+export const emptyConnections: Connections = { provider: "", model: "", address: "", testnet: false };
+export const publicAddress = (s: string) => /^0x[0-9a-f]{40}$/i.test(s);
+export const modelName = (s: string) =>
+  /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,79}$/.test(s) &&
+  !/^(sk-|AIza|0x|[a-f0-9]{40})|[A-Za-z0-9]{36}/i.test(s);
+export function connectionSettings(input?: Connections): Connections {
+  const provider = input?.provider && providers.includes(input.provider) ? input.provider : "";
+  const model =
+    provider && typeof input?.model === "string" && modelName(input.model) ? input.model : "";
+  const address =
+    typeof input?.address === "string" && publicAddress(input.address) ? input.address : "";
+  return { provider, model, address, testnet: !!address && input?.testnet === true };
+}
+
+export type Preferences = {
+  connections?: Connections;
+  interest: Market | "both";
+  language: "en" | "zh-CN";
+};
 export const preferenceKey = "pingai-preferences-v1";
 export const workspaceKey = "pingai-workspace-v1";
 export const defaults: Preferences = { interest: "stocks", language: "en" };
@@ -9,6 +34,7 @@ export const defaults: Preferences = { interest: "stocks", language: "en" };
 export function preferences(value: unknown): Preferences {
   const p = value as Partial<Preferences> | null;
   return {
+    ...(p?.connections ? { connections: connectionSettings(p.connections) } : {}),
     interest: p?.interest === "both" || p?.interest === "crypto" ? p.interest : "stocks",
     language: p?.language === "zh-CN" ? "zh-CN" : "en",
   };
