@@ -1,0 +1,238 @@
+import { useEffect, useRef, useState } from "react";
+import { Ellipsis, LoaderCircle, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import { sessionGroups, type Session } from "../lib/sessions";
+import { useText } from "./language";
+import { Sheet } from "./panels";
+
+type Props = {
+  sessions: Session[];
+  active?: string;
+  running: Set<string>;
+  choose: (id?: string) => void;
+  edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
+};
+export function SessionList({ sessions, active, running, choose, edit }: Props) {
+  const tr = useText();
+  const [query, search] = useState(""),
+    [searching, toggleSearch] = useState(false);
+  const [menu, showMenu] = useState<{ id: string; above: boolean }>();
+  const [editing, setEditing] = useState<{ target: Session; action: "rename" | "delete" }>();
+  const { pinned, recent } = sessionGroups(sessions, query);
+  const current = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    function outside(e: Event) {
+      if (!current.current?.contains(e.target as Node)) showMenu(undefined);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        current.current?.querySelector<HTMLButtonElement>(".session-more")?.focus();
+        showMenu(undefined);
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
+  function reset() {
+    search("");
+    toggleSearch(false);
+    showMenu(undefined);
+  }
+  function group(label: string, items: Session[]) {
+    if (!items.length) return null;
+    return (
+      <section className="session-group">
+        <h3>{label}</h3>
+        {items.map((s) => {
+          const expanded = menu?.id === s.id;
+          return (
+            <div
+              key={s.id}
+              className="session-item"
+              ref={expanded ? current : undefined}
+              data-active={active === s.id}
+            >
+              <button
+                type="button"
+                className="session-select"
+                aria-current={active === s.id ? "true" : undefined}
+                title={s.title}
+                onClick={() => {
+                  reset();
+                  choose(s.id);
+                }}
+              >
+                <span>{s.title}</span>
+                {running.has(s.id) && (
+                  <LoaderCircle
+                    size={15}
+                    role="img"
+                    aria-label={tr("Experiment running", "实验运行中")}
+                  />
+                )}
+              </button>
+              <button
+                className="session-more"
+                type="button"
+                aria-label={tr("Options for ", "会话选项 ") + s.title}
+                aria-expanded={expanded}
+                onClick={(e) =>
+                  showMenu(
+                    expanded
+                      ? undefined
+                      : {
+                          id: s.id,
+                          above:
+                            e.currentTarget.getBoundingClientRect().bottom > window.innerHeight - 155,
+                        },
+                  )
+                }
+              >
+                <Ellipsis size={16} />
+              </button>
+              {expanded && (
+                <div className={"session-pop" + (menu.above ? " above" : "")}>
+                  <button
+                    onClick={() => {
+                      showMenu(undefined);
+                      edit(s, { pinned: !s.pinned });
+                    }}
+                  >
+                    {s.pinned ? <PinOff /> : <Pin />}
+                    {s.pinned ? tr("Unpin", "取消置顶") : tr("Pin", "置顶")}
+                  </button>
+                  <button
+                    onClick={() => {
+                      showMenu(undefined);
+                      setEditing({ target: s, action: "rename" });
+                    }}
+                  >
+                    <Pencil />
+                    {tr("Rename", "重命名")}
+                  </button>
+                  <button
+                    onClick={() => {
+                      showMenu(undefined);
+                      setEditing({ target: s, action: "delete" });
+                    }}
+                  >
+                    <Trash2 />
+                    {tr("Delete", "删除")}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    );
+  }
+  return (
+    <aside className="session-list" id="chat-sessions" aria-label={tr("Sessions", "会话")}>
+      <div className="line session-heading">
+        <h2>{tr("AI Workspace")}</h2>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-expanded={searching}
+          aria-label={tr("Search conversations", "搜索会话")}
+          onClick={() => (searching ? reset() : toggleSearch(true))}
+        >
+          {searching ? <X /> : <Search />}
+        </button>
+      </div>
+      {searching && (
+        <input
+          autoFocus
+          className="session-search"
+          type="search"
+          value={query}
+          aria-label={tr("Search chats", "查找对话")}
+          placeholder={tr("Search chats…", "搜索标题和消息…")}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") reset();
+          }}
+        />
+      )}
+      <button
+        className="session-new"
+        type="button"
+        onClick={() => {
+          reset();
+          choose();
+        }}
+      >
+        <SquarePen size={17} />
+        {tr("New chat", "新对话")}
+      </button>
+      <div className="session-scroll">
+        {group(tr("Pinned", "置顶"), pinned)}
+        {group(tr("Recent", "最近会话"), recent)}
+        {!pinned.length && !recent.length && (
+          <p>
+            {query.trim()
+              ? tr("No matching conversations", "没有匹配的会话")
+              : tr("Your chats will appear here.", "开始对话后，会话会显示在这里。")}
+          </p>
+        )}
+      </div>
+      {editing && (
+        <Sheet
+          center
+          title={
+            editing.action === "rename"
+              ? tr("Rename session", "重命名会话")
+              : tr("Delete session", "删除会话")
+          }
+          close={() => setEditing(undefined)}
+        >
+          <form
+            className="sheet-body stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const title = String(new FormData(e.currentTarget).get("title") ?? "").trim();
+              if (editing.action === "rename" && !title) return;
+              edit(editing.target, editing.action === "rename" ? { title } : undefined);
+              setEditing(undefined);
+            }}
+          >
+            {editing.action === "rename" ? (
+              <input
+                name="title"
+                autoFocus
+                required
+                maxLength={80}
+                aria-label={tr("Session name", "会话名称")}
+                defaultValue={editing.target.title}
+              />
+            ) : (
+              <p>
+                {tr(
+                  "Delete this chat and its messages? Linked signals and experiments will remain.",
+                  "删除这条会话及其消息？关联的信号和实验会保留。",
+                )}
+                <br />
+                <b>{editing.target.title}</b>
+              </p>
+            )}
+            <div className="actions">
+              <button type="button" className="secondary" onClick={() => setEditing(undefined)}>
+                {tr("Cancel")}
+              </button>
+              <button className="primary">
+                {editing.action === "rename" ? tr("Save", "保存") : tr("Delete", "删除")}
+              </button>
+            </div>
+          </form>
+        </Sheet>
+      )}
+    </aside>
+  );
+}

@@ -96,7 +96,7 @@ export function SideNav({
       {mobile && <button aria-label={tr("Close navigation")} className="shade" onClick={hide} />}
       <aside className={"sidebar " + (mobile ? "shown" : "")}>
         <div className="brand-row">
-          <button className="brand" onClick={() => go("overview")}>
+          <button className="brand" aria-label="PingAI" onClick={() => go("overview")}>
             <Mark />
             PingAI
           </button>
@@ -109,6 +109,8 @@ export function SideNav({
             <button
               key={key}
               data-page={key}
+              title={route === "ai" ? tr(name) : undefined}
+              aria-label={tr(name)}
               onClick={() => go(key)}
               aria-current={
                 (/^(strategy\/|experiment|deployment\/)/.test(route)

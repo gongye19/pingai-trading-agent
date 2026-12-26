@@ -482,20 +482,20 @@ function WorkspaceView({
     );
     if (view !== "ai") go("ai");
   }
-  function editSession(title?: string) {
-    if (!session) return;
-    log(
-      title ? tr("Session renamed", "会话已重命名") : tr("Session deleted", "会话已删除"),
-      scopeName(session.scope, tr),
-      "AI Workspace",
-      "user",
-      {
-        sessions: title
-          ? sessions.map((s) => (s.id === session.id ? { ...s, title } : s))
-          : sessions.filter((s) => s.id !== session.id),
-        activeSession: title ? session.id : undefined,
-      },
-    );
+  function editSession(target: Session, patch?: { title: string } | { pinned: boolean }) {
+    const label = !patch
+      ? tr("Session deleted", "会话已删除")
+      : "title" in patch
+        ? tr("Session renamed", "会话已重命名")
+        : patch.pinned
+          ? tr("Session pinned", "会话已置顶")
+          : tr("Session unpinned", "已取消置顶");
+    log(label, scopeName(target.scope, tr), "AI Workspace", "user", {
+      sessions: patch
+        ? sessions.map((s) => (s.id === target.id ? { ...s, ...patch } : s))
+        : sessions.filter((s) => s.id !== target.id),
+      activeSession: !patch && target.id === session?.id ? undefined : session?.id,
+    });
   }
   function details(e: Item) {
     setEvent(e);
@@ -639,7 +639,10 @@ function WorkspaceView({
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
   const assetData = assets[asset];
   return (
-    <div className={"shell " + (collapsed ? "collapsed" : "")} data-loading={!loaded}>
+    <div
+      className={"shell " + (view === "ai" ? "ai-view" : collapsed ? "collapsed" : "")}
+      data-loading={!loaded}
+    >
       <SideNav
         account={(tab) => {
           menu(false);
@@ -1028,7 +1031,7 @@ function WorkspaceView({
                 )
               }
               openNote={(id) => go("notebook/" + id)}
-              key={session?.id ?? "new"}
+              running={new Set(running.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))}
               session={session}
               sessions={sessions}
               choose={choose}

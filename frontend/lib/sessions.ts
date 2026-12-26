@@ -8,6 +8,7 @@ export type Scope =
 
 export type Turn = { question: string; answer: string; symbol?: Asset; evidence: string };
 export type Session = {
+  pinned?: boolean;
   id: string;
   title: string;
   scope: Scope;
@@ -37,4 +38,14 @@ export function sessionFacts(scope: Scope, data: Data): Pick<Data, "strategies" 
       : data.strategies;
   const ids = new Set(strategies.map((s) => s.id));
   return { strategies, events: data.events.filter((e) => e.strategy && ids.has(e.strategy)) };
+}
+
+// Keep the original last-message order inside each group, including older local sessions.
+export function sessionGroups(sessions: Session[], query: string) {
+  const term = query.trim().toLowerCase();
+  const match = (value: string) => value.toLowerCase().includes(term);
+  const visible = sessions.filter(
+    (s) => !term || match(s.title) || s.turns.some((t) => match(t.question) || match(t.answer)),
+  );
+  return { pinned: visible.filter((s) => s.pinned), recent: visible.filter((s) => !s.pinned) };
 }

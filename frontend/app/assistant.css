@@ -26,17 +26,6 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.edit-session {
-  margin: 16px 0;
-  gap: 8px;
-}
-.edit-session input {
-  flex: 1;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--hair);
-  border-radius: 10px;
-}
 .scope-label {
   font-size: 12px;
 }

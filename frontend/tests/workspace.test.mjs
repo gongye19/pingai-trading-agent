@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { interpret } from "../lib/demo.ts";
-import { appendTurn, migrateEvents, sessionFacts } from "../lib/sessions.ts";
+import { appendTurn, migrateEvents, sessionFacts, sessionGroups } from "../lib/sessions.ts";
 import { parseCommand } from "../lib/commands.ts";
 
 test("session turns retain the original scope, without sharing history", () => {
@@ -69,4 +69,24 @@ test("market and notebook chats cannot read account activity or other sessions",
     { strategy: "a" },
     { strategy: "b" },
   ]);
+});
+
+test("chat sidebar keeps recent order and searches pinned titles, questions and replies", () => {
+  const chats = [
+    { id: "a", title: "Quarterly outlook", turns: [{ question: "NVDA", answer: "Revenue growth" }] },
+    {
+      id: "b",
+      pinned: true,
+      title: "Earnings",
+      turns: [{ question: "Which day?", answer: "Thursday" }],
+    },
+    { id: "c", title: "我的策略", turns: [] },
+  ];
+  const all = sessionGroups(chats, "");
+  assert.deepEqual(all.pinned, [chats[1]]);
+  assert.deepEqual(all.recent, [chats[0], chats[2]]);
+  assert.deepEqual(sessionGroups(chats, " nvda ").recent, [chats[0]]);
+  assert.deepEqual(sessionGroups(chats, "thursday").pinned, [chats[1]]);
+  assert.deepEqual(sessionGroups(chats, "策略").recent, [chats[2]]);
+  assert.equal(appendTurn(chats[1], { question: "Follow-up", answer: "reply" }).pinned, true);
 });
