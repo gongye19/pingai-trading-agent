@@ -1,6 +1,6 @@
 # 开发待办
 
-[文档首页](../README.md) · [变更记录](../../CHANGELOG.md) · [用户暂缓清单](../design/deferred.md)
+[文档首页](../README.md) · [周二交付讨论稿](delivery-scope.md) · [变更记录](../../CHANGELOG.md) · [用户暂缓清单](../design/deferred.md)
 
 2026-12-26 更新。当前只验收桌面 Web。勾选项表示本地演示已验证。
 

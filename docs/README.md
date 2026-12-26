@@ -4,7 +4,7 @@
 
 [产品流程与架构](design/architecture.md) · [暂缓范围](design/deferred.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
 
-[本地启动](../README.md) · [开发待办](development/todo.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
+[本地启动](../README.md) · [周二交付讨论稿](development/delivery-scope.md) · [开发待办](development/todo.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
 
 **当前可运行本地交互原型，后端仅提供状态检查。** 业务模块文档描述目标能力。 示例均不含交易授权。执行范围仅限 Hyperliquid 测试网，模拟结果单独标识。
 
