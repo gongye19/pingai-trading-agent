@@ -31,14 +31,25 @@ type Detail = { account: Account; order?: Order; position?: Position; fill?: Fil
 const qty = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 const tone = (v: number) => (v < 0 ? "neg" : v > 0 ? "pos" : "");
 const demoDate = "2026-12-26 14:00 HKT";
-function AccountTitle({ a }: { a: Account }) {
+function AccountTitle({ a }: { a: Pick<Account, "venue"> }) {
   const tr = useText(),
-    paper = a.venue === "paper";
+    local = a.venue === "local",
+    testnet = a.venue === "testnet";
   return (
     <div className="ledger-title">
-      <span className={"venue-icon " + a.venue}>{paper ? <FlaskConical /> : <ShieldCheck />}</span>
-      <h2>{paper ? tr("Paper trading", "模拟盘") : tr("Live trading", "实盘")}</h2>
-      {!paper && <span className="testnet-chip">Hyperliquid · {tr("Testnet", "测试网")}</span>}
+      <span className={"venue-icon " + a.venue}>{local ? <FlaskConical /> : <ShieldCheck />}</span>
+      <h2>
+        {local
+          ? tr("Local replay", "本地回放")
+          : testnet
+            ? tr("Paper trading", "模拟盘")
+            : tr("Live trading", "实盘")}
+      </h2>
+      {!local && (
+        <span className={"network-chip " + a.venue}>
+          Hyperliquid · {testnet ? "Testnet" : "Mainnet"}
+        </span>
+      )}
     </div>
   );
 }
@@ -96,7 +107,7 @@ function Summary({ a, inspect }: { a: Account; inspect: () => void }) {
               <small>{tr("7 days", "近 7 天")}</small>
             </div>
           ) : (
-            <small>{tr("Local paper ledger", "本地模拟账本")}</small>
+            <small>{tr("Local records only · No exchange fills", "仅本地记录，无交易所成交")}</small>
           )}
         </div>
         {!!a.history.length && <Trend a={a} />}
@@ -104,7 +115,7 @@ function Summary({ a, inspect }: { a: Account; inspect: () => void }) {
       <div className="ledger-metrics">
         <div>
           <small>
-            {a.venue === "paper"
+            {a.venue === "local"
               ? tr("Cash available", "可用现金")
               : tr("Available margin", "可用保证金")}
           </small>
@@ -112,7 +123,7 @@ function Summary({ a, inspect }: { a: Account; inspect: () => void }) {
         </div>
         <div>
           <small>
-            {a.venue === "paper"
+            {a.venue === "local"
               ? tr("Reserved for orders", "挂单占用")
               : tr("Margin used", "已用保证金")}
           </small>
@@ -175,7 +186,7 @@ function AccountRows({
 }) {
   const tr = useText(),
     t = useLabels(),
-    paper = a.venue === "paper",
+    paper = a.venue === "local",
     closing = view === "closed",
     fills = view === "fills";
   const position = view === "positions" || closing;
@@ -201,7 +212,7 @@ function AccountRows({
   return (
     <section className="card ledger-records" data-ledger={a.venue}>
       <div className="ledger-list-title">
-        <b>{paper ? tr("Paper", "模拟盘") : tr("Live · Testnet", "实盘 · 测试网")}</b>
+        <b>{paper ? tr("Local replay", "本地回放") : tr("Paper · Testnet", "模拟盘 · Testnet")}</b>
         <span>{results.length}</span>
         <small>{a.currency}</small>
       </div>
@@ -293,7 +304,7 @@ function Details({
   const { account: a, order: o, position: p, fill: f } = current,
     tr = useText(),
     t = useLabels(),
-    paper = a.venue === "paper";
+    paper = a.venue === "local";
   const row = (title: string, value: string, cls = "") => (
     <div className="line ledger-datum">
       <span>{title}</span>
@@ -358,7 +369,7 @@ function Details({
               {paper
                 ? tr(
                     "Equity includes positions at the last price and all cash, including order reserves.",
-                    "模拟盘权益包括按最新价计算的持仓市值、可用现金和挂单占用。",
+                    "本地回放权益包括按最新价计算的持仓市值、可用现金和挂单占用。",
                   )
                 : tr(
                     "Perpetuals only. Available margin and withdrawable balance are separate values.",
@@ -468,7 +479,7 @@ export function TradingAccounts({
 }) {
   const tr = useText(),
     t = useLabels();
-  const [demo, sample] = useState(!local.equity),
+  const [demo, sample] = useState(false),
     [view, select] = useState<View>("positions"),
     [term, find] = useState(""),
     [detail, inspect] = useState<Detail>();
@@ -497,68 +508,54 @@ export function TradingAccounts({
           <Settings2 />
         </button>
       </div>
-      {!demo && !local.equity ? (
-        <div className="ledger-pair">
-          {accounts.map((a) => (
-            <section key={a.venue} className="card ledger-summary">
-              <AccountTitle a={a} />
-              <div className="ledger-empty">
-                <Unplug />
-                <h2>
-                  {a.venue === "paper"
-                    ? tr("No paper ledger connected", "模拟账本尚未接入")
-                    : tr("Testnet not connected", "测试网未连接")}
-                </h2>
-                <p>
-                  {a.venue === "paper"
-                    ? tr(
-                        "Backtests are separate from forward trading. No account balance is available yet.",
-                        "历史回测与前向模拟分账，目前没有可读取的模拟盘余额。",
-                      )
-                    : configured
-                      ? tr(
-                          "Wallet preferences saved locally. No exchange data has been synced.",
-                          "钱包偏好仅保存在本机，尚未同步交易所数据。",
-                        )
-                      : tr(
-                          "Review your wallet settings. Real-time reads are not enabled in this preview.",
-                          "可查看钱包设置，本预览尚未启用交易所读取。",
-                        )}
-                </p>
-                <button
-                  className="secondary"
-                  onClick={a.venue === "paper" ? () => go("strategies") : settings}
-                >
-                  {a.venue === "paper" ? tr("Strategies") : tr("Connection settings", "连接设置")}
-                  <ArrowRight />
-                </button>
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <>
-          <div className="ledger-pair">
-            {!demo && (
-              <>
-                <Summary a={local} inspect={() => inspect({ account: local })} />
-                <section className="card ledger-summary">
-                  <AccountTitle a={accounts[1]} />
-                  <div className="ledger-empty">
-                    <Unplug />
-                    {tr("Testnet not connected", "测试网未连接")}
-                    <button className="secondary" onClick={settings}>
-                      {tr("Connection settings", "连接设置")}
-                    </button>
-                  </div>
-                </section>
-              </>
-            )}
-            {demo &&
-              accounts.map((a) => (
-                <Summary key={a.venue} a={a} inspect={() => inspect({ account: a })} />
-              ))}
+      <div className="ledger-pair">
+        {demo ? (
+          <Summary a={accounts[1]} inspect={() => inspect({ account: accounts[1] })} />
+        ) : (
+          <section className="card ledger-summary" data-account="testnet">
+            <AccountTitle a={{ venue: "testnet" }} />
+            <div className="ledger-empty">
+              <Unplug size={22} />
+              <h2>{tr("Testnet not connected", "Testnet 未连接")}</h2>
+              <p>
+                {configured
+                  ? tr(
+                      "Wallet saved. Testnet balances and orders have not synced.",
+                      "已保存钱包，尚未同步 Testnet 余额和订单。",
+                    )
+                  : tr(
+                      "Paper balances, positions and orders will appear here after sync.",
+                      "同步后，这里会显示模拟盘余额、持仓和订单。",
+                    )}
+              </p>
+              <button className="secondary" onClick={settings}>
+                {tr("Connection settings", "连接设置")}
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          </section>
+        )}
+        <section className="card ledger-summary" data-account="mainnet">
+          <AccountTitle a={{ venue: "mainnet" }} />
+          <div className="ledger-empty">
+            <Unplug size={22} />
+            <h2>{tr("Mainnet not connected", "Mainnet 未连接")}</h2>
+            <p>
+              {tr(
+                "Live trading is disabled. Testnet balances and orders stay on Testnet.",
+                "实盘交易未启用。模拟盘的余额和订单只保留在 Testnet。",
+              )}
+            </p>
           </div>
+        </section>
+      </div>
+      {(demo || !!local.equity) && (
+        <>
+          {!demo && (
+            <div className="replay-summary">
+              <Summary a={local} inspect={() => inspect({ account: local })} />
+            </div>
+          )}
           <div className="line ledger-switch">
             <div>
               {(["positions", "pending", "closed", "orders", "fills"] as const).map((k) => (
@@ -583,11 +580,13 @@ export function TradingAccounts({
               )}
             </label>
           </div>
-          <div className="ledger-pair">
-            {(demo ? accounts : [local]).map((a) => (
-              <AccountRows key={a.venue} a={a} view={view} inspect={inspect} term={term} />
-            ))}
-          </div>
+          <AccountRows
+            key={demo ? "testnet" : "local"}
+            a={demo ? accounts[1] : local}
+            view={view}
+            inspect={inspect}
+            term={term}
+          />
         </>
       )}
       {detail && <Details current={detail} close={() => inspect(undefined)} inspect={inspect} go={go} />}

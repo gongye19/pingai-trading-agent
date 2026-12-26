@@ -44,7 +44,7 @@
   position: fixed;
   left: 7px;
   bottom: 59px;
-  width: 286px;
+  width: 254px;
   padding: 6px;
   background: white;
   border-radius: 13px;
@@ -112,16 +112,6 @@
   padding-block: 5px;
   font-size: 13px;
 }
-.user-state i {
-  margin-left: auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #e0a12e;
-}
-.user-state i[data-ready="true"] {
-  background: var(--green);
-}
 .user-dock,
 .dock-icon,
 .settings-back,
@@ -164,45 +154,11 @@
 .dock-icon:hover {
   background: #eee;
 }
-.dock-icon i {
-  position: absolute;
-  right: -1px;
-  top: -1px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #0874ed;
-}
 .avatar {
   background-size: cover !important;
   background-position: center !important;
 }
 
-.user-pop .user-settings {
-  width: 100%;
-  min-height: 33px;
-  border-radius: 7px;
-  margin: 8px 0 4px;
-}
-.user-state {
-  border-top: 1px solid var(--hair);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: calc(100% + 12px);
-  margin: 6px -6px -6px;
-  padding: 14px 15px;
-  background: #fafafa;
-  color: #555;
-  font-size: 13px;
-}
-.user-state small {
-  color: inherit;
-  font-size: 13px;
-}
-.user-state:has([data-ready="true"]) {
-  color: #0068d8;
-}
 .settings-view .sidebar {
   display: flex;
   padding-inline: 8px;
@@ -233,11 +189,6 @@
 }
 .settings-view nav {
   gap: 2px;
-}
-.settings-view nav hr {
-  margin: 9px 12px;
-  border: 0;
-  border-top: 1px solid var(--hair);
 }
 .settings-group {
   background: #ebebeb;

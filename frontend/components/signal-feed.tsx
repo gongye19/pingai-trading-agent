@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, Newspaper, Radio } from "lucide-react";
 import { assets, money, type Asset, type Signal } from "../lib/demo";
+import { triggered } from "../lib/signal-inbox";
 import type { Job } from "../lib/studio";
 import { useText } from "./language";
 import { Coin } from "./art";
 import { Sheet } from "./panels";
 
-type Message = {
+export type Message = {
   key: string;
   time: number;
   source: string;
@@ -108,26 +109,9 @@ function relative(time: number, now: number, tr: ReturnType<typeof useText>) {
   if (mins < 1440) return tr(Math.floor(mins / 60) + "h ago");
   return tr(Math.floor(mins / 1440) + "d ago", Math.floor(mins / 1440) + " 天前");
 }
-export function SignalFeed({
-  jobs,
-  signals,
-  show,
-  asOf,
-  onArrival,
-  onRead,
-}: {
-  jobs: Job[];
-  signals: Signal[];
-  show: (ref: string) => void;
-  asOf: number;
-  onArrival: (items: Message[]) => void;
-  onRead: (key: string) => void;
-}) {
+export function useSignalMessages(jobs: Job[], signals: Signal[], asOf: number) {
   const tr = useText();
   const [now, tick] = useState(asOf);
-  const [reading, read] = useState<Message>();
-  const [held, hold] = useState<number>();
-  const feed = useRef<HTMLDivElement>(null);
   useEffect(() => {
     tick(Date.now());
     const timer = setInterval(() => {
@@ -174,9 +158,9 @@ export function SignalFeed({
     }
   }
   for (const signal of signals) {
-    const { symbol, pct, direction } = signal;
+    const { symbol, pct } = signal;
     const { price, move } = assets[symbol];
-    if (!signal.active || (direction === "rises" ? move < pct : move > -pct)) continue;
+    if (!triggered(signal, move)) continue;
     const percent = (move > 0 ? "+" : "") + move.toFixed(2) + "%";
     messages.push({
       key: "alert-" + signal.id,
@@ -196,14 +180,28 @@ export function SignalFeed({
     });
   }
   messages.sort((a, b) => b.time - a.time);
-  const delivered = useRef(new Set<string>());
-  useEffect(() => {
-    const pending = messages.filter((m) => m.time >= asOf && !delivered.current.has(m.key));
-    if (pending.length) {
-      pending.forEach((m) => delivered.current.add(m.key));
-      onArrival(pending);
-    }
-  }, [now, asOf, jobs, signals]);
+
+  return { messages, now };
+}
+
+export function SignalFeed({
+  jobs,
+  signals,
+  asOf,
+  show,
+  onRead,
+}: {
+  jobs: Job[];
+  signals: Signal[];
+  asOf: number;
+  show: (ref: string) => void;
+  onRead: (key: string) => void;
+}) {
+  const tr = useText();
+  const { messages, now } = useSignalMessages(jobs, signals, asOf);
+  const [reading, read] = useState<Message>();
+  const [held, hold] = useState<number>();
+  const feed = useRef<HTMLDivElement>(null);
   const visible = held === undefined ? messages : messages.filter((m) => m.time <= held);
   const unread = messages.length - visible.length;
   return (

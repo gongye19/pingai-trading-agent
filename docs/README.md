@@ -1,6 +1,6 @@
 # PingAI 投资策略工作空间
 
-记录想法，委托持续研究，或先在沙箱验证假设。用户确认后把选定版本发布到模拟盘，再独立申请测试网运行。
+记录想法，委托持续研究，或先在沙箱验证假设。用户确认后把选定版本发布到 Hyperliquid Testnet 模拟盘。Mainnet 实盘仅保留草稿。
 
 [产品流程与架构](design/architecture.md) · [暂缓范围](design/deferred.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
 
@@ -16,7 +16,7 @@
 | 怎样从零散笔记整理投资观点 | [知识、偏好与研究](modules/knowledge.md) |
 | 使用哪些免费来源，怎样授权付费请求 | [数据源网关](modules/sources/README.md) |
 | 怎样定时执行研究任务、产出信号 | [Signal 工作区](modules/signals/README.md) · [Signal DSL](modules/signals/dsl.md) |
-| 如何在四列看板发布模拟盘、申请测试网预览和跟踪盈亏 | [Strategy 工作区](modules/strategies/README.md) · [Strategy DSL](modules/strategies/dsl.md) |
+| 如何在四列看板发布模拟盘、复核实盘草稿和跟踪盈亏 | [Strategy 工作区](modules/strategies/README.md) · [Strategy DSL](modules/strategies/dsl.md) |
 | 如何澄清主观假设、留存沙箱结果和重跑 | [Experiments 与回测](modules/backtesting.md) |
 | 如何从条件命中走到测试网成交 | [风控与执行](modules/execution.md) |
 | AI 可以直接操作什么 | [操作权限与审计](modules/permissions.md) |

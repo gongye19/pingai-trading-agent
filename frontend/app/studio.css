@@ -524,27 +524,6 @@
 .trade-chart .ledger button[aria-pressed="true"] {
   background: var(--faint);
 }
-.signal-inbox {
-  padding: 15px 20px;
-}
-.signal-inbox summary {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  cursor: pointer;
-  font-weight: 550;
-  color: var(--rust);
-}
-.signal-inbox > .line {
-  padding: 12px 0;
-  width: 100%;
-  border-top: 1px solid var(--hair);
-  gap: 12px;
-  text-align: left;
-}
-.signal-inbox .subtle {
-  margin: 12px 0;
-}
 .run-card {
   padding: 17px 20px;
   margin: 14px 0;
@@ -587,14 +566,4 @@
   border-radius: 4px;
   padding: 1px 6px;
   background: var(--faint);
-}
-
-.list-tools {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.list-tools .primary {
-  min-height: 36px;
-  border-radius: 7px;
 }

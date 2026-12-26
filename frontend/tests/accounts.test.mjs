@@ -46,3 +46,7 @@ test("short returns and realized fees use the correct sign", () => {
     [4049, -2165],
   );
 });
+
+test("local replay and Testnet samples never provide Mainnet balances", () => {
+  assert.deepEqual(accounts.map(a => a.venue), ["local", "testnet"]);
+});

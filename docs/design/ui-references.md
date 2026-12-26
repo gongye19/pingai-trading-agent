@@ -16,9 +16,9 @@
 
 | 入口 | 已实现的交互 | 预览边界 |
 | --- | --- | --- |
-| [Signals](../modules/signals/README.md) | 输入任务，核对计划、频率、时区和通知偏好，预览后保存。研究任务与简单价格提醒分组，详情可查手动预览和修订历史 | X 与新闻展示样例，未知来源标记缺数据。未启用后台采集与通知 |
+| [Signals](../modules/signals/README.md) | 输入任务，核对计划、频率、时区和通知偏好，预览后保存。研究任务与简单价格提醒分组，详情可查手动预览和修订历史 | X 与新闻展示样例，未知来源标记缺数据。仅浏览器内通知，未启用后台采集 |
 | [Experiments](../modules/backtesting.md) | 澄清跌幅基准和区间，展开交易假设，确认后计算，保留取消、重跑和发布记录。研究问题可记录事件和观察值 | 有限本地解析。单标的价格实验采用固定合成日线，收盘判断、下次开盘模拟成交，忽略费用和滑点。手填事件收益只支持描述统计 |
-| [Strategies](../modules/strategies/README.md) | 实验、模拟盘、实盘、废弃四列共用拖放和菜单规则。只能从运行中的数字资产模拟盘申请测试网预览。原卡保留 | 无远程实例、账户连接或订单。美股卡片仅支持模拟 |
+| [Strategies](../modules/strategies/README.md) | 实验、模拟盘、实盘、废弃四列共用拖放和菜单规则。只能从运行中的数字资产 Testnet 模拟卡复核 Mainnet 草稿。原卡保留 | 无远程实例、账户连接或订单。美股卡片仅支持本地回放 |
 | Overview 与 Activity | 首页上方为 Watchlist 单标的曲线和可提问的 Market updates，下方等分给 Strategies 和可滚动的 Signals 消息流。盈亏曲线在策略详情，历史记录在 Activity | 行情和问题回答使用示例数据，未知问题可转入 AI 工作区。API 只用于连接状态 |
 
 Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换标的，显示所选区间的涨跌和开高低价格。移除当前标的后显示首个可见自选，清空后可直接添加。Signals 按时间展示研究结果和满足条件的提醒，向下浏览时暂缓插入新消息，点击提示回到最新。内置任务仅做有限回放，任务状态在管理页查看。
@@ -38,7 +38,7 @@ Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换�
 
 ## 列表搜索与悬浮助手
 
-参考用户的 Railway Projects 截图。Signals、实验库和看板沿用浅色主题，标题栏右侧共用 `ListTools`，搜索旁是新建按钮。按 `/` 聚焦，Esc 清空，⌘K 或 Ctrl+K 保留全局查找。搜索与状态过滤同时生效，清空后恢复当前筛选。无结果时保留新建入口。实验和信号分别复用现有向导，策略从实验发布。
+参考用户的 Railway Projects 截图。Signals、实验库和看板沿用浅色主题，标题栏右侧共用 `ListTools`，同组按钮按最长标签等宽排列，右上角是信号铃铛。按 `/` 聚焦，Esc 清空，⌘K 或 Ctrl+K 保留全局查找。搜索与状态过滤同时生效，清空后恢复当前筛选。实验与任务由 AI Workspace 发起，策略从实验发布。
 
 全局助手收起时可拖动按钮。轻点展开，拖动时不触发点击，切换页面保留位置，刷新后复位。展开后标题栏仍可拖动，缩小窗口后按钮保持可见。Notebook 和 AI Workspace 共用 `SessionList`，对话记录与引用范围分开。验收时切换会话后核对勾选来源，刷新再核对，检查删除来源后不再显示相应摘录。
 
@@ -46,7 +46,7 @@ Watchlist 复用盈亏图的区间选择、指针和键盘交互。下拉切换�
 
 | 参考与证据 | 当前交互 |
 | --- | --- |
-| [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 补充参考用户的三张 Vercel 截图。左下角头像、更多和信号铃铛。菜单上方是身份与齿轮，中间为偏好和快捷入口，底部是设置按钮和 API 状态。整页设置左侧有返回、个人资料、连接管理和工作区，右侧卡片分别保存。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
+| [Vercel 团队发布的新版菜单截图](https://community.vercel.com/t/how-to-log-out/1069) | 补充参考用户的三张 Vercel 截图。左下角显示头像与更多。菜单只保留身份、设置齿轮、市场和语言。整页设置左侧有返回、个人资料、连接管理和工作区，右侧卡片分别保存。点击外部或 Esc 关闭，方向键移动焦点。没有虚构退出、订阅或团队操作 |
 | [NotebookLM 的三栏设计](https://blog.google/innovation-and-ai/models-and-research/google-labs/notebooklm-new-features-december-2024/) · [Obsidian 编辑器](https://obsidian.md/)与[反向链接](https://help.obsidian.md/plugins/backlinks) | 按用户补充的两张截图，左侧在来源目录和会话间切换，可勾选资料，中间保留对话，写作时右侧展开文档。居中弹窗提供上传、链接和粘贴入口，保留反向链接 |
 | [Codex 的会话组织](https://openai.com/index/introducing-the-codex-app/) · [Claude Desktop 的新对话与最近记录](https://support.claude.com/en/articles/18694317-get-started-with-the-new-look-in-claude) | 按用户补充的两张桌面截图调整。切换到工作区不改变主导航状态。独立的左栏常驻置顶与最近会话，可搜索、折叠。右侧欢迎语居中，示例在底部输入框上方，选中后仅填入草稿。会话切换不改变实验归属 |
 

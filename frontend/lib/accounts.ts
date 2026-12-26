@@ -2,7 +2,7 @@ import type { Asset } from "./demo";
 
 // Read-only examples, independent of the strategy backtest and of any configured wallet.
 // One opening order per lot in these fixtures. A real account needs a reconciled position snapshot.
-export type Venue = "paper" | "testnet";
+export type Venue = "local" | "testnet" | "mainnet";
 export type OrderState = "waiting" | "open" | "partial" | "filled" | "canceled" | "rejected";
 export type Fill = { time: string; size: number; price: number; fee: number };
 export type Order = {
@@ -108,7 +108,7 @@ const exitEth = order("T-2082", "ETH", "buy", "12/25 09:20", 0.5, 3290, "filled"
 });
 export const accounts: Account[] = [
   {
-    venue: "paper",
+    venue: "local",
     currency: "USD",
     equity: 25842.36,
     available: 7486.84,
@@ -175,12 +175,12 @@ export const accounts: Account[] = [
   },
 ];
 
-// Local paper capital and explicitly simulated executions never enter the testnet fixture.
+// Local replay capital and explicitly simulated executions never enter the testnet fixture.
 export function localAccount(strategies: import("./studio").Paper[], orders: Order[]): Account {
   const capital = strategies.reduce((sum, s) => sum + (s.trialId ? (s.capital ?? 0) : 0), 0);
   const positions = orders.map((entry) => ({ entry, mark: average(entry)!, leverage: 1 }));
   return {
-    venue: "paper",
+    venue: "local",
     currency: "USD",
     equity: capital,
     margin: 0,

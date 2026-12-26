@@ -131,7 +131,12 @@ export function Assistant({
             <PanelLeft />
           </button>
           {!expanded && (
-            <button className="icon-btn" aria-label={tr("New chat", "新对话")} onClick={() => start()}>
+            <button
+              data-new-chat
+              className="icon-btn"
+              aria-label={tr("New chat", "新对话")}
+              onClick={() => start()}
+            >
               <SquarePen />
             </button>
           )}

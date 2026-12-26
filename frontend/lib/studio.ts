@@ -55,6 +55,7 @@ export type Job = {
   version: number;
 };
 export type Deployment = {
+  target?: "mainnet";
   previewId?: string;
   archived?: boolean;
   paperId: string;

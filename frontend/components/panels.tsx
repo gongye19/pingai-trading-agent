@@ -216,7 +216,7 @@ export function Finder({
     ...data.strategies.map((s) => [s.name, "Strategy", "strategy/" + s.id]),
     ...data.jobs.map((j) => [j.title, "Signal", "job/" + j.id]),
     ...data.trials.map((t) => [trialTitle(t), "Experiment", "experiment/" + t.id]),
-    ...data.signals.map((s) => [label(s), "Signal", "signals"]),
+    ...data.signals.map((s) => [label(s), "Signal", "job/" + s.id]),
     ...data.notes.map((n) => [
       [n.title, n.text, n.url].filter(Boolean).join(" · "),
       "Note",

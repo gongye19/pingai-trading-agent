@@ -6,6 +6,8 @@ import {
   ArrowRight,
   Check,
   Columns3,
+  Bell,
+  ListChecks,
   FlaskConical,
   CirclePause,
   Menu,
@@ -18,6 +20,7 @@ import {
   assets,
   cryptoExample,
   instrument,
+  isStock,
   markets,
   parseRoute,
   marketOf,
@@ -58,6 +61,8 @@ import { Performance, Replay } from "./performance";
 import { Heading, Events, Strategies, Status } from "./overview";
 import { MarketUpdates } from "./home";
 import { Watchlist } from "./watchlist";
+import { SignalBell } from "./signal-bell";
+import { appendDeliveries, markSignalsRead, signalTarget } from "../lib/signal-inbox";
 import { SignalFeed } from "./signal-feed";
 import { demoFill, localAccount } from "../lib/accounts";
 import { TradingAccounts } from "./accounts";
@@ -69,6 +74,7 @@ import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } fro
 import { ClarifyRun, PublishPaper, RunCard, Progress } from "./run-tools";
 import { Assistant } from "./assistant";
 import { respond, scopeName } from "../lib/chat";
+import { restoreDrafts } from "../lib/board";
 import { StrategyBoard, LiveDetail } from "./board";
 import { ExperimentPage, Experiments, TrialReport, propose } from "./experiments";
 import { Signals, JobEditor, jobFrom } from "./research";
@@ -168,10 +174,16 @@ function WorkspaceView({
   const [mobile, menu] = useState(false);
   const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [job, setJob] = useState<Job>();
-  const [jobTarget, setJobTarget] = useState<{ id: string; run?: number }>({ id: "" });
+  const [signalTab, switchSignals] = useState<"tasks" | "alerts">("tasks");
+  const [jobTarget, setJobTarget] = useState<{ id: string; run?: number; revision: number }>({
+    id: "",
+    revision: 0,
+  });
   const chosenJob = jobTarget.id;
   function focusJob(id: string, run?: number) {
-    setJobTarget({ id, run });
+    switchSignals(data.signals.some((s) => s.id === id) ? "alerts" : "tasks");
+    search("");
+    setJobTarget((prev) => ({ id, run, revision: prev.revision + 1 }));
   }
   const [asset, select] = useState<Asset>("NVDA");
   const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
@@ -192,7 +204,11 @@ function WorkspaceView({
         return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
       }
       const initial: Studio = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
-      write({ ...initial, events: migrateEvents(initial.events, initial.read) });
+      write({
+        ...initial,
+        deployments: restoreDrafts(initial.deployments),
+        events: migrateEvents(initial.events, initial.read),
+      });
     } catch {
       storageFail(true);
     }
@@ -679,11 +695,36 @@ function WorkspaceView({
     open("asset");
   }
   const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
+  const bell = loaded && (
+    <SignalBell
+      key={route + settings}
+      data={data}
+      asOf={asOf}
+      arrive={(entries) =>
+        write((prev) => {
+          const events = appendDeliveries(prev.events, entries);
+          return events === prev.events ? prev : { ...prev, events };
+        })
+      }
+      read={(item) => {
+        write((prev) => ({ ...prev, events: markSignalsRead(prev.events, item?.id) }));
+        if (!item) return;
+        const target = signalTarget(item, data.jobs, data.signals);
+        if (!target) {
+          details(item);
+          return;
+        }
+        focusJob(target.id, target.run);
+        go("signals");
+      }}
+    />
+  );
   const events = (list: Item[]) => <Events data={data} events={list} select={details} />;
   const assetData = assets[asset];
   return (
     <div
       className={"shell " + (settings ? "settings-view" : collapsed ? "collapsed" : "")}
+      data-state={api}
       data-loading={!loaded}
     >
       <SideNav
@@ -694,13 +735,13 @@ function WorkspaceView({
         go={go}
         prefs={prefs}
         change={savePreferences}
-        api={api}
         unread={unreadSignals.length}
         mobile={mobile}
         hide={() => menu(false)}
       />
       {settings && (
         <Account
+          bell={bell}
           tab={settings}
           api={api}
           reset={() => open("reset")}
@@ -731,6 +772,26 @@ function WorkspaceView({
             ) : (
               <h1>{inStudio ? tr("Strategies") : tr(currentPage?.[1] ?? "Overview")}</h1>
             )}
+            {view === "signals" && (
+              <div className="studio-tabs" role="group" aria-label={tr("Signal types", "信号类型")}>
+                {(["tasks", "alerts"] as const).map((key) => (
+                  <button
+                    key={key}
+                    data-tab={key}
+                    aria-pressed={signalTab === key}
+                    onClick={() => {
+                      if (key === signalTab) return;
+                      switchSignals(key);
+                      search("");
+                      setJobTarget((prev) => ({ id: "", revision: prev.revision + 1 }));
+                    }}
+                  >
+                    {key === "tasks" ? <ListChecks /> : <Bell />}
+                    {key === "tasks" ? tr("Tasks", "任务") : tr("Alerts", "价格提醒")}
+                  </button>
+                ))}
+              </div>
+            )}
             {inStudio && (
               <div className="studio-tabs" role="group" aria-label={tr("Strategy views", "策略视图")}>
                 <button
@@ -754,18 +815,10 @@ function WorkspaceView({
           </div>
 
           <div className="top-actions">
-            {view === "signals" || view === "experiments" || view === "strategies" ? (
-              <ListTools
-                view={view}
-                query={query}
-                search={search}
-                create={() => (view === "signals" ? startJob(jobFrom("")) : explore())}
-              />
-            ) : (
-              <span className="mode" data-state={api}>
-                <i /> {tr("Demo mode")}
-              </span>
+            {(view === "signals" || view === "experiments" || view === "strategies") && (
+              <ListTools view={view} query={query} search={search} />
             )}
+            {!settings && bell}
           </div>
         </header>
         <div className="content">
@@ -821,32 +874,8 @@ function WorkspaceView({
                   asOf={asOf}
                   jobs={home.jobs}
                   signals={home.signals}
-                  onArrival={(items) => {
-                    const entries = items.map((m): Item => ({
-                      id: "feed:" + m.key,
-                      signalRef: m.ref,
-                      title: m.title,
-                      detail: m.detail,
-                      area: "Signals",
-                      kind: "signal",
-                      actor: "system",
-                      seen: false,
-                      time: now(),
-                    }));
-                    write((prev) => {
-                      const fresh = entries.filter((e) => !prev.events.some((old) => old.id === e.id));
-                      return fresh.length
-                        ? { ...prev, read: false, events: [...fresh, ...prev.events] }
-                        : prev;
-                    });
-                  }}
                   onRead={(key) =>
-                    write((prev) => ({
-                      ...prev,
-                      events: prev.events.map((e) =>
-                        e.id === "feed:" + key ? { ...e, seen: true } : e,
-                      ),
-                    }))
+                    write((prev) => ({ ...prev, events: markSignalsRead(prev.events, "feed:" + key) }))
                   }
                   show={(ref) => {
                     focusJob(ref);
@@ -922,7 +951,7 @@ function WorkspaceView({
           {view === "experiment" && loaded && !selectedTrial && (
             <p className="empty">{tr("Experiment unavailable", "找不到这个实验")}</p>
           )}
-          {deployment && <LiveDetail data={data} deployment={deployment} go={go} commit={save} />}
+          {deployment && <LiveDetail deployment={deployment} go={go} />}
           {current && (
             <>
               <div className="line detail-title">
@@ -936,7 +965,10 @@ function WorkspaceView({
                       </button>
                     )}
                     <small>
-                      {instrument(current.symbol)} · v{current.version} {tr("· Simulation")}
+                      {instrument(current.symbol)} · v{current.version} ·{" "}
+                      {isStock(current.symbol)
+                        ? tr("Local replay", "本地回放")
+                        : tr("Paper · Testnet disconnected", "模拟盘 · Testnet 未连接")}
                     </small>
                   </span>
                   {current.archived ? (
@@ -1111,21 +1143,17 @@ function WorkspaceView({
           {view === "signals" && (
             <Signals
               query={query}
-              clearSearch={() => search("")}
+              tab={signalTab}
               go={bookNavigate}
-              key={chosenJob + "-" + data.jobs.find((j) => j.id === chosenJob)?.version}
-              focus={chosenJob}
+              key={
+                jobTarget.revision +
+                "-" +
+                chosenJob +
+                "-" +
+                data.jobs.find((j) => j.id === chosenJob)?.version
+              }
+              focus={settings ? "" : chosenJob}
               focusRun={jobTarget.run}
-              unread={unreadSignals}
-              markRead={(item) => {
-                write((prev) => ({
-                  ...prev,
-                  events: prev.events.map((e) =>
-                    e.id.startsWith("feed:") && (!item || item.id === e.id) ? { ...e, seen: true } : e,
-                  ),
-                }));
-                if (item) details(item);
-              }}
               market={market}
               data={data}
               start={startJob}
@@ -1138,7 +1166,6 @@ function WorkspaceView({
                   noteId: job.noteId,
                 })
               }
-              price={() => newSignal()}
             />
           )}
           {view === "accounts" && (
@@ -1250,10 +1277,11 @@ function WorkspaceView({
           close={close}
           save={(rule) => {
             const { symbol, direction, pct } = rule;
+            const alertId = id();
             save(
               {
                 signals: [
-                  { id: id(), symbol, direction, pct, active: true, createdAt: Date.now() },
+                  { id: alertId, symbol, direction, pct, active: true, createdAt: Date.now() },
                   ...data.signals,
                 ],
               },
@@ -1263,6 +1291,9 @@ function WorkspaceView({
               undefined,
               marketOf(rule.symbol),
             );
+            switchSignals("alerts");
+            search("");
+            setJobTarget((prev) => ({ id: alertId, revision: prev.revision + 1 }));
             go("signals");
           }}
         />

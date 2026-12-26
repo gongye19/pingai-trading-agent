@@ -117,21 +117,17 @@ export async function drive(
     }
     case "experiments":
     case "signals": {
-      await page(command.kind);
-      const signal = command.kind === "signals";
+      await page("ai");
+      if (document.querySelector(".chat-room.in-thread"))
+        await act("[data-new-chat]", tr("New chat", "新对话"));
+      if (document.querySelector(".chat-box .attached"))
+        throw Error(tr("Review the attached note first.", "请先核对已引用的笔记。"));
+      const prefix = command.kind === "signals" ? tr("Track ", "帮我关注 ") : tr("Backtest ", "回测 ");
       await act(
-        '[data-create="' + command.kind + '"]',
-        signal ? tr("New signal", "新建信号") : tr("New experiment", "新建实验"),
+        ".new-chat .chat-box textarea",
+        tr("Entering your idea", "填写想法"),
+        prefix + command.body,
       );
-      const selector = 'textarea[data-idea="' + command.kind + '"]';
-      await act(selector, tr("Entering your idea", "填写想法"), command.body);
-      await act(
-        signal ? "dialog[open] form .primary" : "[data-clarify]",
-        signal ? tr("Signal preview", "信号预览") : tr("Experiment preview", "实验预览"),
-        undefined,
-        () => document.querySelector<HTMLTextAreaElement>(selector)?.value === command.body,
-      );
-      await find(command.kind === "experiments" ? ".experiment-page" : "dialog[open]");
       return review;
     }
     case "note": {

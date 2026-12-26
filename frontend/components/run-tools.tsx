@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, FlaskConical } from "lucide-react";
-import { id, money } from "../lib/demo";
+import { id, money, isStock } from "../lib/demo";
 import {
   duration,
   paperLimits,
@@ -222,7 +222,15 @@ export function PublishPaper({
     !data.strategies.some((s) => s.trialId === t.id) &&
     !!(t.result ?? simulate(t)).fills.length;
   return (
-    <Sheet center title={tr("Publish to paper")} close={close}>
+    <Sheet
+      center
+      title={
+        isStock(r.symbol)
+          ? tr("Start local replay", "开始本地回放")
+          : tr("Paper trading · Hyperliquid Testnet", "模拟盘 · Hyperliquid Testnet")
+      }
+      close={close}
+    >
       <form
         className="sheet-body stack"
         data-step="5"
@@ -282,10 +290,15 @@ export function PublishPaper({
           <small role="alert">{tr("Order exceeds capital.", "每笔金额不能超过本金。")}</small>
         )}
         <p className="hint">
-          {tr(
-            "Starts with cash and no positions. The original backtest stays unchanged. Local simulation only.",
-            "以现金和空仓开始。原实验的本金、每笔金额和结果保持不变。仅限本地模拟。",
-          )}
+          {isStock(r.symbol)
+            ? tr(
+                "US stocks run locally only. No order will reach Hyperliquid.",
+                "美股仅支持本地回放，不向 Hyperliquid 发送订单。",
+              )
+            : tr(
+                "Testnet is disconnected. This saves the strategy locally with no open positions or exchange orders.",
+                "Testnet 未连接。策略仅保存在本地，初始为空仓，不会向交易所发单。",
+              )}
         </p>
         <div className="actions">
           <button type="button" className="secondary" onClick={close}>

@@ -73,3 +73,10 @@ export function setArchived(data: Studio, card: Card, archived: boolean): Partia
       };
   }
 }
+
+// Older drafts targeted Testnet. Never promote them to Mainnet on restore.
+export function restoreDrafts(records: Deployment[] = []): Deployment[] {
+  return records.map((d) =>
+    d.target === "mainnet" ? { ...d, active: false } : { ...d, archived: true, active: false },
+  );
+}

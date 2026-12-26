@@ -2,16 +2,12 @@ import { useText } from "./language";
 import {
   Activity,
   Wallet,
+  UserRound,
   BookOpen,
   ChartNoAxesCombined,
   Ellipsis,
   Settings,
-  History,
   ArrowLeft,
-  Cable,
-  Bell,
-  Home,
-  UserRound,
   Check,
   ChevronRight,
   LayoutGrid,
@@ -40,7 +36,11 @@ export function Avatar({ prefs }: { prefs: Preferences }) {
       aria-hidden="true"
       style={prefs.avatar ? { backgroundImage: "url(" + prefs.avatar + ")" } : undefined}
     >
-      {prefs.avatar ? null : Array.from(prefs.displayName || "D")[0].toUpperCase()}
+      {prefs.avatar ? null : prefs.displayName ? (
+        Array.from(prefs.displayName)[0].toUpperCase()
+      ) : (
+        <UserRound size="55%" />
+      )}
     </span>
   );
 }
@@ -53,7 +53,6 @@ export function SideNav({
   go,
   prefs,
   change,
-  api,
   unread,
   mobile,
   hide,
@@ -65,7 +64,6 @@ export function SideNav({
   go: (s: string) => void;
   prefs: Preferences;
   change: (next: Preferences) => void;
-  api: string;
   unread: number;
 
   mobile: boolean;
@@ -122,15 +120,6 @@ export function SideNav({
               {tr("Back", "返回")}
             </button>
             <nav aria-label={tr("Settings")}>
-              <button onClick={() => go("overview")}>
-                <LayoutGrid />
-                {tr("Overview")}
-              </button>
-              <button onClick={() => go("activity")}>
-                <Activity />
-                {tr("Activity")}
-              </button>
-              <hr />
               <div className="settings-group">
                 <Settings />
                 {tr("Settings")}
@@ -208,7 +197,7 @@ export function SideNav({
             >
               <div className="user-id">
                 <button data-user="profile" onClick={() => openTab("profile")}>
-                  <b>{prefs.displayName || tr("Demo user", "演示用户")}</b>
+                  <b>{prefs.displayName || tr("My account", "我的账户")}</b>
                   <small>{tr("Personal workspace", "个人工作区")}</small>
                 </button>
                 <button
@@ -220,10 +209,6 @@ export function SideNav({
                   <Settings />
                 </button>
               </div>
-              <button className="user-row" onClick={() => openTab("profile")}>
-                {tr("Profile", "个人资料")}
-                <UserRound />
-              </button>
               {(["interest", "language"] as const).map((key) => (
                 <div key={key}>
                   <button
@@ -257,42 +242,6 @@ export function SideNav({
                   )}
                 </div>
               ))}
-              <button
-                className="user-row"
-                onClick={() => {
-                  dismiss();
-                  go("overview");
-                }}
-              >
-                {tr("Home Page", "首页")}
-                <Home />
-              </button>
-              <button
-                className="user-row"
-                onClick={() => {
-                  dismiss();
-                  go("activity");
-                }}
-              >
-                {tr("Activity")}
-                <History />
-              </button>
-              <button className="user-row" onClick={() => openTab("connections")}>
-                {tr("Connections", "连接管理")}
-                <Cable />
-              </button>
-              <button className="primary user-settings" onClick={() => openTab("profile")}>
-                {tr("Account Settings", "账户设置")}
-              </button>
-              <button className="user-state" onClick={() => openTab("workspace")}>
-                <span>{tr("API status", "API 状态")}</span>
-                <small>
-                  {api === "ready"
-                    ? tr("Connected · Testnet", "已连接 · 测试网")
-                    : tr("Offline", "离线")}
-                </small>
-                <i data-ready={api === "ready"} />
-              </button>
             </div>
           )}
           <div className="user-dock">
@@ -314,22 +263,11 @@ export function SideNav({
               onClick={() => show(pop ? undefined : "main")}
             >
               <Avatar prefs={prefs} />
-              <b>{prefs.displayName || tr("Demo user", "演示用户")}</b>
+              <b>{prefs.displayName || tr("My account", "我的账户")}</b>
               <span className="dock-icon">
                 <Ellipsis size={14} />
               </span>
             </button>
-            {!settings && (
-              <button
-                className="dock-icon"
-                aria-label={tr("Signal updates", "信号消息")}
-                title={tr("Signal updates", "信号消息")}
-                onClick={() => go("signals")}
-              >
-                <Bell size={15} />
-                {unread > 0 && <i />}
-              </button>
-            )}
           </div>
         </div>
       </aside>

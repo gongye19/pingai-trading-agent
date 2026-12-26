@@ -26,6 +26,7 @@ import { Avatar } from "./navigation";
 import { useText } from "./language";
 
 type Props = {
+  bell: ReactNode;
   tab: SettingsTab;
   api: "ready" | "offline" | "unexpected";
   value: Preferences;
@@ -178,7 +179,7 @@ function Profile({ value, save }: Pick<Props, "value" | "save">) {
         <input
           aria-label={tr("Display Name", "显示名称")}
           value={draft.displayName ?? ""}
-          placeholder={tr("Demo user", "演示用户")}
+          placeholder={tr("My account", "我的账户")}
           maxLength={32}
           onChange={(e) => set({ ...draft, displayName: e.target.value })}
         />
@@ -298,7 +299,7 @@ function Connections({ value, save }: Pick<Props, "value" | "save">) {
                 ? links.address.slice(0, 6) + "…" + links.address.slice(-4)
                 : tr("Public address only", "仅填写公开地址"),
             ],
-            ["testnet", Cable, "Hyperliquid", tr("Testnet · Read only", "测试网 · 只读")],
+            ["testnet", Cable, "Hyperliquid", tr("Paper · Testnet", "模拟盘 · Testnet")],
           ] as const
         ).map(([key, Icon, title, detail]) => {
           const active = expanded === key;
@@ -414,8 +415,8 @@ function Connections({ value, save }: Pick<Props, "value" | "save">) {
                     <>
                       <p>
                         {tr(
-                          "Testnet only. No order routing or signing access.",
-                          "仅限测试网，禁止发送订单和签名。",
+                          "Paper trading uses Testnet. Live trading on Mainnet is disabled.",
+                          "模拟盘使用 Testnet，Mainnet 实盘交易未启用。",
                         )}
                       </p>
                       {publicAddress(links.address) ? (
@@ -462,7 +463,7 @@ function Connections({ value, save }: Pick<Props, "value" | "save">) {
   );
 }
 
-export function Account({ tab, api, reset, value, save, storageError }: Props) {
+export function Account({ bell, tab, api, reset, value, save, storageError }: Props) {
   const router = useRouter();
   const [checking, refresh] = useTransition();
   const tr = useText();
@@ -470,6 +471,7 @@ export function Account({ tab, api, reset, value, save, storageError }: Props) {
     <section className="settings-page">
       <header>
         <h1>{tr("Settings")}</h1>
+        <div className="settings-notices">{bell}</div>
       </header>
       <div className="settings-cards">
         {storageError && (
@@ -496,7 +498,7 @@ export function Account({ tab, api, reset, value, save, storageError }: Props) {
               </span>
               <small>
                 {api === "ready"
-                  ? tr("Connected · Testnet", "已连接 · 测试网")
+                  ? tr("Connected", "已连接")
                   : api === "offline"
                     ? tr("Offline")
                     : tr("Unexpected response")}

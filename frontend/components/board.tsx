@@ -7,8 +7,6 @@ import {
   Ellipsis,
   FlaskConical,
   GripVertical,
-  Play,
-  CirclePause,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
@@ -66,11 +64,11 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   const status =
     card.kind === "experiment"
       ? tr(card.value.state)
-      : card.value.active
-        ? card.kind === "live"
-          ? tr("Preview")
-          : tr("Running")
-        : tr("Paused");
+      : card.kind === "live"
+        ? tr("Draft", "草稿")
+        : card.value.active
+          ? tr("Running")
+          : tr("Paused");
   const summary =
     card.kind === "experiment"
       ? card.value.rule
@@ -113,11 +111,13 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
                 ? tr("Experiment")
                 : card.kind === "paper"
                   ? tr("Paper trading", "模拟盘")
-                  : tr("Testnet")
+                  : card.value.target === "mainnet"
+                    ? "Mainnet"
+                    : tr("Legacy Testnet preview", "旧版 Testnet 预览")
               : status}
           </span>
           {card.kind === "paper" && isStock(card.value.symbol) ? (
-            <small>{tr("Paper only")}</small>
+            <small>{tr("Local replay", "本地回放")}</small>
           ) : (
             <GripVertical size={14} />
           )}
@@ -156,8 +156,8 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
     experiment: tr("New experiments appear here.", "新实验会出现在这里。"),
     paper: tr("Drag a completed backtest here.", "拖入已完成的价格实验。"),
     live: tr(
-      "Drag a running crypto paper strategy here for review.",
-      "拖入运行中的虚拟资产模拟策略，复核后创建测试网预览。",
+      "Drag a running crypto paper strategy here to draft live limits.",
+      "拖入运行中的虚拟资产模拟策略，复核后保存实盘草稿。",
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
@@ -173,24 +173,24 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
     .filter(
       (c) =>
         filter === "All" ||
-        (c.kind !== "experiment" && !c.value.archived && c.value.active === (filter === "Running")),
+        (c.kind === "paper" && !c.value.archived && c.value.active === (filter === "Running")),
     );
   const blocked = {
     paperFirst: tr(
-      "Start in paper trading before requesting a testnet preview.",
-      "请先进入模拟盘，才能申请测试网预览。",
+      "Start in paper trading on Testnet before reviewing Mainnet limits.",
+      "请先进入模拟盘（Testnet），再复核实盘（Mainnet）配置。",
     ),
     finish: tr("Complete a price backtest with at least one fill first.", "请先完成有成交的价格回测。"),
-    paused: tr("Resume this paper strategy before requesting a preview.", "请先恢复模拟策略。"),
-    unsupported: tr("US stocks are available in paper trading only.", "美股目前仅支持模拟盘。"),
+    paused: tr("Resume this paper strategy before reviewing Mainnet limits.", "请先恢复模拟策略。"),
+    unsupported: tr("US stocks support local replay only.", "美股目前仅支持本地回放。"),
     liveExists: tr(
-      "Archive the existing testnet preview first. The paper strategy stays separate.",
-      "已有测试网副本，请先废弃该副本。模拟盘独立保留。",
+      "Archive the existing Mainnet draft first. The paper strategy stays separate.",
+      "已有实盘草稿，请先废弃该草稿。模拟盘独立保留。",
     ),
     restoreFirst: tr("Restore this card to its original stage first.", "请先将卡片恢复到原阶段。"),
     reviewAgain: tr(
-      "Use the original paper card to request a fresh testnet review.",
-      "请从原模拟卡片重新申请测试网复核。",
+      "Use the original paper card to request a new Mainnet draft.",
+      "请从原模拟卡片重新创建实盘草稿。",
     ),
   };
   function move(card: Card, to: Lane) {
@@ -231,7 +231,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   }
   const descriptions = {
     archive: tr(
-      "Archive this card? Any active preview on this card will stop. Its history will be preserved.",
+      "Archive this card and preserve its history?",
       "废弃该卡片并停止它的运行？历史记录会保留。",
     ),
     restore: tr(
@@ -243,8 +243,8 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       "废弃此模拟版本，并沿用它的规则新建实验草稿？",
     ),
     returnPaper: tr(
-      "Archive the testnet preview? The original paper strategy and its history will remain.",
-      "废弃测试网副本并返回模拟盘？原模拟策略及其历史会保留。",
+      "Archive the Mainnet draft? The original paper strategy and its history will remain.",
+      "废弃实盘草稿并返回模拟盘？原模拟策略及其历史会保留。",
     ),
   };
   function apply() {
@@ -307,7 +307,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         </div>
         <small>
           <ShieldCheck size={15} />
-          {tr("Live previews use Hyperliquid Testnet only", "实盘预览仅使用 Hyperliquid 测试网")}
+          {tr("Hyperliquid disconnected · Local records only", "Hyperliquid 未连接 · 仅本地记录")}
         </small>
       </div>
       {message && (
@@ -348,7 +348,9 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
                 <Icon size={16} />
                 <h2>{names[lane]}</h2>
                 <span className="count">{list.length}</span>
-                {lane === "live" && <small>{tr("Testnet")}</small>}
+                {(lane === "paper" || lane === "live") && (
+                  <small>{lane === "paper" ? "Testnet" : "Mainnet"}</small>
+                )}
               </div>
               {list.map((card) => (
                 <article
@@ -433,7 +435,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
                   ],
                 },
                 "update",
-                "Testnet preview created",
+                tr("Mainnet draft saved", "已保存实盘草稿"),
                 d.name + " · Separate local copy. No order sent.",
                 d.paperId,
               );
@@ -446,24 +448,23 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   );
 }
 
-export function LiveDetail({
-  deployment: d,
-  data,
-  go,
-  commit,
-}: Omit<BoardProps, "publish" | "query"> & { deployment: Deployment }) {
+export function LiveDetail({ deployment: d, go }: Pick<BoardProps, "go"> & { deployment: Deployment }) {
   const tr = useText();
   return (
     <section className="card padded stack live-detail">
       <div className="line">
         <h1>{d.name}</h1>
-        <span className="tag">{tr("Testnet preview")}</span>
+        <span className="tag">
+          {d.target === "mainnet"
+            ? tr("Mainnet · Draft", "Mainnet · 实盘草稿")
+            : tr("Legacy Testnet preview", "旧版 Testnet 预览")}
+        </span>
       </div>
       {d.archived && <small>{tr("Archived", "已废弃")}</small>}
       <p>
         {tr(
-          "No testnet fills. Open the paper strategy for its backtest chart.",
-          "暂无测试网成交，可在原模拟策略中查看回测 K 线。",
+          "No orders sent. Open the paper strategy for its backtest chart.",
+          "未发送订单，可在原模拟策略中查看回测 K 线。",
         )}
       </p>
       <div className="summary">
@@ -489,25 +490,6 @@ export function LiveDetail({
           <ArrowLeft />
           {tr("Paper trading")}
         </button>
-        {!d.archived && (
-          <button
-            className="secondary"
-            onClick={() =>
-              commit(
-                {
-                  deployments: data.deployments.map((x) => (x === d ? { ...x, active: !x.active } : x)),
-                },
-                "pause",
-                d.active ? "Testnet preview paused" : "Testnet preview resumed",
-                d.name + " · Paper unchanged.",
-                d.paperId,
-              )
-            }
-          >
-            {d.active ? <CirclePause /> : <Play />}
-            {d.active ? tr("Pause preview") : tr("Resume preview")}
-          </button>
-        )}
       </div>
     </section>
   );
@@ -528,7 +510,7 @@ function Approval({
     [expiry, setExpiry] = useState("7 days");
   const [checked, check] = useState(false);
   return (
-    <Sheet title={tr("Review testnet copy")} close={close}>
+    <Sheet title={tr("Review Mainnet draft", "复核实盘草稿 · Mainnet")} close={close}>
       <form
         className="sheet-body stack"
         onChange={(e) => {
@@ -547,7 +529,8 @@ function Approval({
               stop,
               expiry,
               date: now(),
-              active: true,
+              target: "mainnet",
+              active: false,
             });
         }}
       >
@@ -564,11 +547,11 @@ function Approval({
         <div className="summary">
           <div>
             <span>{tr("Target")}</span>
-            {tr("Hyperliquid Testnet")}
+            {"Hyperliquid Mainnet"}
           </div>
           <div>
             <span>{tr("Account")}</span>
-            {tr("Local preview · Disconnected")}
+            {tr("Disconnected", "未连接")}
           </div>
           <div>
             <span>{tr("Opening position")}</span>
@@ -635,7 +618,10 @@ function Approval({
         </p>
         <label className="checkline">
           <input required type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
-          {tr("I reviewed the limits and want a separate testnet preview.")}
+          {tr(
+            "I reviewed the limits. Save a local draft without enabling live trading.",
+            "我已核对限额，仅保存本地草稿，不启用实盘。",
+          )}
         </label>
         <div className="actions">
           <button className="secondary" type="button" onClick={close}>
@@ -643,7 +629,7 @@ function Approval({
           </button>
           <button disabled={!checked} className="primary">
             <Check />
-            {tr("Create preview")}
+            {tr("Save draft", "保存草稿")}
           </button>
         </div>
       </form>

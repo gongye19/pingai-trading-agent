@@ -11,6 +11,7 @@ import "./chat.css";
 import "./notebook.css";
 import "./accounts.css";
 import "./settings.css";
+import "./signals.css";
 
 export const metadata: Metadata = {
   title: "PingAI · Investment workspace",

@@ -23,7 +23,7 @@ import {
   id,
   label,
   now,
-  type Item,
+  money,
   type Market,
   type Signal,
 } from "../lib/demo";
@@ -37,6 +37,7 @@ import {
   type Trial,
 } from "../lib/studio";
 import { Sheet } from "./panels";
+import { triggered } from "../lib/signal-inbox";
 import { Steps } from "./studio-ui";
 import { Coin } from "./art";
 
@@ -124,7 +125,7 @@ function ResearchReport({ report }: { report: Report }) {
 
 export function Signals({
   query,
-  clearSearch,
+  tab,
   go,
   data,
   market,
@@ -133,18 +134,12 @@ export function Signals({
   experiment,
   focus,
   focusRun,
-  unread,
-  markRead,
-  price,
 }: {
   go: (path: string) => void;
   focus: string;
   query: string;
-  clearSearch: () => void;
+  tab: "tasks" | "alerts";
   focusRun?: number;
-  unread: Item[];
-  markRead: (e?: Item) => void;
-  price: () => void;
   data: Studio;
   market: Market;
   start: (job: Job) => void;
@@ -152,7 +147,7 @@ export function Signals({
   experiment: (idea: string, job: Job, source: NonNullable<Trial["signalSource"]>) => void;
 }) {
   const tr = useText();
-  const [selected, select] = useState(focus || data.jobs[0].id);
+  const [selected, select] = useState(focus || data.jobs[0]?.id);
   useEffect(() => {
     if (!focus) return;
     const frame = requestAnimationFrame(() => {
@@ -183,7 +178,7 @@ export function Signals({
       match(j.title, j.prompt, schedule(j, tr), ...j.reports.flatMap((r) => [r.headline, r.text])),
   );
   const job = tasks.find((j) => j.id === selected) ?? tasks[0] ?? data.jobs[0];
-  const report = job.reports[index] ?? job.reports[0];
+  const report = job?.reports[index] ?? job?.reports[0];
   function update(next: Job, title: string) {
     commit(
       { jobs: data.jobs.map((j) => (j.id === next.id ? next : j)) },
@@ -217,59 +212,90 @@ export function Signals({
   const prices = data.signals.filter(
     (j) => visible(j.active) && match(j.symbol, assets[j.symbol].name, label(j)),
   );
+  const filters = (
+    <div className="seg">
+      {["All", "Active", "Paused"].map((f) => (
+        <button
+          key={f}
+          aria-pressed={filter === f}
+          onClick={() => {
+            change(f);
+            setHistory(false);
+            setIndex(0);
+          }}
+        >
+          {tr(f)}
+        </button>
+      ))}
+    </div>
+  );
+  if (tab === "alerts")
+    return (
+      <section className="card alert-list">
+        <div className="line section-title">
+          <h2>{tr("Price alerts", "价格提醒")}</h2>
+          {filters}
+        </div>
+        <div className="alert-columns labels">
+          <span>{tr("Asset", "标的")}</span>
+          <span>{tr("From open", "相对开盘价")}</span>
+          <span>{tr("Last price", "最新价格")}</span>
+          <span>{tr("Change", "涨跌幅")}</span>
+          <span>{tr("Status", "状态")}</span>
+        </div>
+        {prices.map((s) => {
+          const { move, price, name } = assets[s.symbol];
+          const hit = triggered(s, move);
+          return (
+            <div className="alert-columns price-line" key={s.id} id={"alert-" + s.id} tabIndex={-1}>
+              <div className="entity">
+                <Coin asset={s.symbol} size={32} />
+                <span>
+                  <b>{s.symbol}</b>
+                  <small>{name}</small>
+                </span>
+              </div>
+              <span>
+                {s.direction === "rises" ? tr("Rises", "上涨") : tr("Drops", "下跌")} {s.pct}%
+              </span>
+              <span>{money(price)}</span>
+              <strong className={move < 0 ? "neg" : "pos"}>
+                {move > 0 ? "+" : ""}
+                {move.toFixed(2)}%
+              </strong>
+              <span className={"status " + (hit ? "running" : "")}>
+                <i />
+                {!s.active ? tr("Paused") : hit ? tr("Triggered") : tr("Watching")}
+              </span>
+              <button
+                className="icon-btn"
+                aria-label={(s.active ? tr("Pause ") : tr("Resume ")) + tr(label(s))}
+                onClick={() => toggle(s)}
+              >
+                {s.active ? <Pause /> : <Play />}
+              </button>
+            </div>
+          );
+        })}
+        {!prices.length && (
+          <p className="empty">{tr("No matching price alerts.", "没有匹配的价格提醒。")}</p>
+        )}
+        <small className="alert-note">
+          {tr(
+            "Sample prices · Changes are measured from the session open.",
+            "示例行情 · 涨跌幅以开盘价为基准。",
+          )}
+        </small>
+      </section>
+    );
   return (
     <div className="studio stack">
-      {!!unread.length && (
-        <details className="signal-inbox card">
-          <summary>
-            <Bell size={16} />
-            {tr("Unread updates", "未读信号")} · {unread.length}
-          </summary>
-          <button className="subtle" onClick={() => markRead()}>
-            {tr("Mark all as read", "全部标为已读")}
-          </button>
-          {unread.map((e) => (
-            <button
-              className="line"
-              key={e.id}
-              onClick={() => {
-                if (e.signalRef) {
-                  clearSearch();
-                  change("All");
-                  select(e.signalRef);
-                  setIndex(0);
-                  setHistory(false);
-                }
-                markRead(e);
-              }}
-            >
-              <span>{tr(e.title)}</span>
-              <small>{tr(e.time)}</small>
-            </button>
-          ))}
-        </details>
-      )}
       <div className="research-grid">
         <section className="card task-list">
           <div className="line section-title">
-            <h2>{tr("My signals")}</h2>
-            <div className="seg">
-              {["All", "Active", "Paused"].map((f) => (
-                <button
-                  key={f}
-                  aria-pressed={filter === f}
-                  onClick={() => {
-                    change(f);
-                    setHistory(false);
-                    setIndex(0);
-                  }}
-                >
-                  {tr(f)}
-                </button>
-              ))}
-            </div>
+            <h2>{tr("Research tasks", "研究任务")}</h2>
+            {filters}
           </div>
-          {!!tasks.length && <div className="eyebrow row-label">{tr("Research tasks")}</div>}
           {tasks.map((j) => (
             <button
               key={j.id}
@@ -298,43 +324,7 @@ export function Signals({
               <ChevronRight size={15} />
             </button>
           ))}
-          <div className="line row-label">
-            <span className="eyebrow">{tr("Price alerts")}</span>
-            <button className="subtle" onClick={price}>
-              <Bell /> {tr("Add alert")}
-            </button>
-          </div>
-          {prices.map((s) => {
-            const m = assets[s.symbol].move;
-            return (
-              <div key={s.id} id={"alert-" + s.id} tabIndex={-1} className="task-line price-line">
-                <Coin asset={s.symbol} size={34} />
-                <span>
-                  <b>{tr(label(s))}</b>
-                  <small>
-                    {!s.active
-                      ? tr("Paused")
-                      : (s.direction === "drops" ? m <= -s.pct : m >= s.pct)
-                        ? tr("Triggered")
-                        : tr("Watching")}{" "}
-                    {tr("· From open")}
-                  </small>
-                </span>
-                <strong className={m < 0 ? "neg" : "pos"}>
-                  {m > 0 ? "+" : ""}
-                  {m}%
-                </strong>
-                <button
-                  className="icon-btn"
-                  aria-label={(s.active ? tr("Pause ") : tr("Resume ")) + label(s)}
-                  onClick={() => toggle(s)}
-                >
-                  {s.active ? <Pause /> : <Play />}
-                </button>
-              </div>
-            );
-          })}
-          {!prices.length && !tasks.length && <p className="empty">{tr("No signals in this view.")}</p>}
+          {!tasks.length && <p className="empty">{tr("No matching tasks.", "没有匹配的任务。")}</p>}
         </section>
         {!tasks.length ? (
           <section className="card empty">
@@ -456,7 +446,10 @@ export function Signals({
       </div>
       <small className="demo-foot">
         <CalendarClock size={14} />
-        {tr("Schedules and previews are saved locally. No background collection or notifications.")}
+        {tr(
+          "Schedules are stored locally. Preview results appear in the notification bell.",
+          "计划保存在本地，预览结果会显示在右上角的通知里。",
+        )}
       </small>
     </div>
   );

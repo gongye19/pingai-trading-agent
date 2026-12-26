@@ -170,6 +170,7 @@ export function SessionList<T extends ChatSummary>({
         />
       )}
       <button
+        data-new-chat={!notebook || undefined}
         className="session-new"
         type="button"
         onClick={() => {
