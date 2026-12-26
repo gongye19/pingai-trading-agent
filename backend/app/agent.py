@@ -66,6 +66,17 @@ def config():
     def read(key, default=""):
         return os.getenv(key) or local.get(key) or shared.get(key) or default
 
+    profile = os.getenv("GLM_PROFILE") or local.get("GLM_PROFILE") or "standard"
+    if profile == "coding":
+        return (
+            os.getenv("LLM_MODEL")
+            or local.get("LLM_MODEL")
+            or read("LLM_CODING_MODEL", "glm-5.4"),
+            read("LLM_CODING_API_KEY"),
+            read("LLM_CODING_BASE_URL", "https://open.bigmodel.cn/api/coding/paas/v4"),
+        )
+    if profile != "standard":
+        raise ValueError("Unknown GLM_PROFILE")
     return (
         read("LLM_MODEL", "glm-4.7-flash"),
         read("LLM_API_KEY"),
@@ -101,17 +112,18 @@ def assistant():
     if not key:
         raise RuntimeError("GLM not configured")
     model = OpenAIChatModel(name, provider=OpenAIProvider(base_url=url, api_key=key))
+    reasoning = name.lower() == "glm-5.4"
     agent = Agent(
         model,
         instructions=PROMPT,
         output_type=PromptedOutput(Reply),
         retries=1,
         model_settings={
-            "temperature": 0.15,
-            "max_tokens": 2200,
-            "timeout": 50,
+            "temperature": 1.0 if reasoning else 0.15,
+            "max_tokens": 6400 if reasoning else 2200,
+            "timeout": 85 if reasoning else 50,
             "extra_body": {
-                "thinking": {"type": "disabled"},
+                "thinking": {"type": "enabled" if reasoning else "disabled"},
                 "response_format": {"type": "json_object"},
             },
         },

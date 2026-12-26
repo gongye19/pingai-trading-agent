@@ -24,6 +24,8 @@ make install
 
 从 [配置示例](backend/.env.example) 创建未跟踪的 `backend/.env`，通过 `LLM_API_KEY` 配置智谱通用 API，或只用 `GLM_ENV_FILE` 指向已有的共享配置文件。服务端按进程环境、项目配置、共享文件的顺序读取同名字段。在项目配置里指定 `LLM_MODEL=glm-4.7-flash` 可覆盖共享文件中的模型。修改后重启 API。密钥不要放入前端或对话。
 
+默认使用标准 API。此次本机联调通过 `GLM_PROFILE=coding` 和 `LLM_MODEL=glm-5.4` 单独读取共享文件的 `LLM_CODING_API_KEY`、`LLM_CODING_BASE_URL`。不回退到标准密钥。接口成功响应只验证技术连通性，[智谱套餐说明](https://docs.bigmodel.cn/cn/coding-plan/faq)要求自建应用使用标准 API。请勿将本机套餐配置部署到线上。
+
 打开 [AI Workspace](http://localhost:3000/#ai)，确认输入框显示模型名。问「Google 每次下跌 3% 就买，帮我回测」，再补充「相对前收盘，过去一年，本金 10000 美元，每次买 100 美元，持有 5 个交易日」。核对方案再确认。尝试把买入条件改成「高于此前三个交易日的收盘均价」，可展开检查生成的代码和样例。详见[回测范围](docs/modules/backtesting.md#本机实现)。
 
 仅支持回环地址。普通工作区提问与最近六轮模型对话摘要会发往配置的模型服务，历史报价按标的从 Yahoo Finance 获取。未配置时显示本地演示。模型调用失败不会生成示例回测。

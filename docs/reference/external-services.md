@@ -43,7 +43,7 @@
 | Next.js、React、TypeScript、Lucide、Inter | 已用于桌面前端。字体经 npm 包本地加载。见[前端依赖](../../frontend/package.json) |
 | Python、FastAPI、Uvicorn | 已用于后端状态服务。uv 管理依赖，Ruff、pytest 与 HTTP 测试客户端用于开发。见[后端依赖](../../backend/pyproject.toml) |
 | [Pydantic AI](https://ai.pydantic.dev/) | 后端已接入，负责对话、结构化方案及校验重试 |
-| [智谱 GLM](https://docs.bigmodel.cn/) | 通过 OpenAI 兼容接口使用通用 API，已验证 glm-4.7-flash。仅服务端加载凭据 |
+| [智谱 GLM](https://docs.bigmodel.cn/) | 标准 API 验证了 glm-4.7-flash。本机另行直连 Coding Plan 接口验证了 glm-5.4 的 DSL 与 Python 回测流程。服务端分开读取凭据。自建应用部署遵循[套餐使用范围](https://docs.bigmodel.cn/cn/coding-plan/faq) |
 | [Pydantic Monty](https://github.com/pydantic/monty) | 已用于隔离执行自定义 Python 信号函数，独立于行情下载、记账和策略发布 |
 | LangGraph、OpenAI Agents SDK | 与 Pydantic AI 做过[离线对照](../../experiments/agent-selection/README.md)。重放时都需要业务层去重 |
 | LangChain、Google ADK、Vercel AI SDK、Temporal、pydantic-graph | [编排方案对比](../design/agent-selection.md)，未选为首版独立依赖 |
