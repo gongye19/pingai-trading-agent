@@ -2,11 +2,11 @@
 
 [文档首页](../README.md) · [交付目标](delivery-scope.md) · [任务验收摘要](../reference/brief.md) · [明确暂缓](../design/deferred.md) · [变更记录](../../CHANGELOG.md)
 
-2026-12-26 核对。本机已验证公开数据和隔离交易流程。**尚未通过真实 Testnet 成交和线上交付验收。**
+2026-12-27 核对。已在 Hyperliquid Testnet 完成[小额往返交易和前端对账](../modules/execution.md#测试网验收记录)。线上交付尚未验收。
 
 | 模块 | 本机已验证 | 限制与后续 |
 | --- | --- | --- |
-| [交易账户](../modules/execution.md) | Testnet 公开报价、账户查询适配器、订单和撤单复核、签名、部分成交去重、超时对账 | 签名使用临时测试密钥和替身传输。待专用账户验收挂单撤销、成交、重登核对与长时补查 |
+| [交易账户](../modules/execution.md) | Testnet 公开报价、账户查询适配器、订单和撤单复核、签名、部分成交去重、超时对账 | 已实测挂单撤销、买入、只减仓卖出、前端回显。待补同一浏览器聊天确认全链路、重登核对和长时补查 |
 | [Agent Tools](../modules/agent/tools.md) | GLM 主 Agent 返回类型化意图，服务端按账号读取或创建待复核记录。支持实验、任务、提醒、策略与测试网交易 | 当前每轮一个意图。没有任意网页研究、自动执行授权或主网工具 |
 | [后台任务](../modules/backtesting.md) | PostgreSQL 持久化、独立 worker、租约过期重领、旧结果拒收、退避重试和取消 | 本机需同时运行 worker。补分页、运行健康监控与长期留存治理 |
 | [Signals](../modules/signals/README.md) | Yahoo、Hacker News 定时检索，价格和 UTC 开盘涨跌幅提醒，站内未读、历史报告和手动重跑 | X 仅验证模拟响应。尚无跨来源深度归纳和站外推送 |

@@ -25,8 +25,8 @@
 
 | 来源 | 当前状态 | 用途与边界 |
 | --- | --- | --- |
-| [官方 Python SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) 与社区 CLI / MCP | 已安装官方 SDK | SDK 在隔离传输下验证签名、撤单与幂等。社区工具仅供参考 |
-| [Hyperliquid Testnet](README.md) | 公开行情已实测 | 中间价、日内开盘价。账户、交易和对账使用隔离测试，未发送签名请求 |
+| [官方 Python SDK](https://github.com/hyperliquid-dex/hyperliquid-python-sdk) 与社区 CLI / MCP | 已安装官方 SDK | 已在 Testnet 验证签名和交易，隔离测试覆盖幂等。社区工具仅供参考 |
+| [Hyperliquid Testnet](README.md) | 已实测 | 公开行情、账户、签名下单、撤单、成交与平仓回查。详见[验收记录](../modules/execution.md#测试网验收记录) |
 | Fed RSS、FOMC 档案、美国财政部 | RSS 与收益率 XML 已抽查 | 政策更新、原文和利率。抽查结果与日期见[核查记录](source-notes.md) |
 | SEC EDGAR、FRED / ALFRED | 计划，未接入 | 公司披露与可追溯历史版本的宏观数据。FRED 需密钥，SEC 需合规联系标识 |
 | Yahoo Finance | 日线和新闻检索已接入 | 按标的读取日线 OHLC 或按主题取新闻链接。未验证商用授权与服务保障 |

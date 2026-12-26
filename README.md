@@ -2,7 +2,7 @@
 
 把市场观点整理成可验证的信号和策略，跟踪决策与盈亏。执行范围仅限 Hyperliquid 测试网。
 
-**本机可运行**　GLM 工作区支持行情、任务、提醒、日线回测和策略跟踪。PostgreSQL 保存账号、会话、长期记忆和执行记录。Hyperliquid 只接 Testnet，默认只读。签名、成交和撤单在隔离环境验证，尚未用有余额的测试账户验收。
+**本机可运行**　GLM 工作区支持行情、任务、提醒、日线回测和策略跟踪。PostgreSQL 保存账号、会话、长期记忆和执行记录。Hyperliquid 只接 Testnet，默认只读。已在有测试资金的账户上验证[挂单、撤单、成交与平仓](docs/modules/execution.md#测试网验收记录)。
 
 [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署](docs/development/railway.md)
 
@@ -17,7 +17,7 @@ make install
 make db
 ```
 
-在仓库根目录打开三个终端，依次运行 `make api`、`make web`、`make worker`。Worker 独立运行，停掉它会暂停任务领取与自动对账。访问 [前端](http://localhost:3000) 可看到 Overview，点击左下角账户 → 设置齿轮 → Workspace 查看 API status，正常值为 Connected · Testnet，仅表示应用 API 可用，未连接交易所。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
+在仓库根目录打开三个终端，依次运行 `make api`、`make web`、`make worker`。Worker 独立运行，停掉它会暂停任务领取与自动对账。访问 [前端](http://localhost:3000) 可看到 Overview，点击左下角账户 → 设置齿轮 → Workspace 查看 API status，正常值为 Connected · Testnet，仅表示应用 API 可用。按账户的签名权限与交易所授权需另行核对。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
 
 默认端口为 3000 和 8000。若 3000 已占用，第二个终端改用 `PORT=3100 make web`，打开 [备用前端地址](http://localhost:3100)。若后端地址不同，将 `frontend/.env.example` 复制为 `frontend/.env.local` 并修改 API_BASE_URL，重启前端。仅服务端读取此变量。开发环境使用本地回环地址。退出各终端按 Ctrl+C。
 
