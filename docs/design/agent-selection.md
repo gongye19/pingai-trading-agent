@@ -46,6 +46,21 @@
 | [Pi Agent Core](https://github.com/earendil-works/pi/tree/main/packages/agent) / [Pi 编程助手](https://github.com/earendil-works/pi) | 核心库可只装配自选工具，支持状态与事件流。完整助手另有 SDK 和 RPC | **若改为 TypeScript 后端，优先试核心库**。保留 Python 时需跨运行时调用，进程和租户隔离仍由宿主管理 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | [跨会话记忆](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory/)、技能、定时任务、消息入口 | 适合作为私人研究助手或通知入口。借鉴摘要和检索机制，交易偏好和授权保留在用户可审查的业务库 |
 
+## 直接交易与自定义实验需要编程 Agent 吗
+
+2026-12-26 复核建议。保留 Pydantic AI 主 Agent，按执行对象选择实现。此处记录设计判断，尚未接入交易所或独立编程运行时。
+
+| 场景 | 首版实现 | 工作量主要来自 |
+| --- | --- | --- |
+| 查账户、下单、改单、撤单 | Agent 查询和澄清，展示有类型的提案。确认后由 Python 执行服务调用官方 SDK，订阅和回查交易所状态 | 一次性授权、并发去重、部分成交、超时和断线对账 |
+| 定时信号、持续策略 | 数据库记录版本和下一次执行时间，独立 Worker 调度。需理解文本时才调用模型 | 重启恢复、数据时效、避免重复触发 |
+| 可组合的实验 | 主 Agent 将自然语言转成可验证的规则，回测器复用时间对齐、下单和记账逻辑 | 避免未来数据，保证回测与运行语义一致 |
+| 超出现有规则的研究 | 有数据时在独立沙箱计算自定义观测，返回带时间戳的结果和测试，交由统一回测器验证。缺数据则先保留假设和采集计划 | 代码隔离、历史证据和结果复现 |
+
+[Pydantic AI 延迟工具](https://pydantic.dev/docs/ai/tools-toolsets/deferred-tools/)可挂起等待确认。[Code Mode](https://pydantic.dev/docs/ai/harness/code-mode/)可作为组合只读工具的候选，项目尚未验证该能力及其版本兼容性。若新实验频繁需要多文件编写、运行、读报错和修复，再对照测试 Codex SDK 或 Claude Agent SDK。研究任务只获得脱敏的只读输入，无交易工具、钱包凭据和生产库写权限。生成的脚本不能直接成为在线策略。
+
+重跑[离线实验](../../experiments/agent-selection/README.md)确认，旧批准重放两次会两次进入业务函数，由业务去重后只生效一次。此实验使用模型替身和进程内状态，未测试交易所或两种编程 SDK。
+
 ## 什么情况下改变选择
 
 - 若研究任务需要按图节点恢复、调试和重放，且现有业务任务和 Pydantic 生态难以表达，再用 LangGraph 管理该子流程。检查点只保存引用，不接管策略发布或订单。
