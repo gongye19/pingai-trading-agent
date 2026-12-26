@@ -13,6 +13,8 @@
 | 持续研究 | signal.schedule、signal.pause、signal.run_once | 区分试跑、启用和暂停，在已批准的任务范围内调度 |
 | 实验 | experiment.propose、experiment.run、experiment.compare | 提案、确认后沙箱运行、按运行 ID 比较。仅传产物引用，宿主不执行研究代码 |
 | 发布 | strategy.prepare_paper、strategy.prepare_promotion | 创建可核对的申请。批准与实例启动独立于模型 |
+| 账户与订单查询 | account.get、order.list、order.status、order.fills | 按已授权账户和网络读取，返回交易所状态与更新时间 |
+| 对话交易 | order.prepare、order.prepare_cancel | 模型生成提案。用户明确确认后，由宿主调用执行服务真实提交 Testnet 下单或撤单并跟踪回执 |
 | 直接操作 | notes.append、preferences.set_display_timezone、signal.set_alert、strategy.pause_entries | 明确授权和对象，返回实际变更与回执 |
 | 修改规则 | signal.propose_change、strategy.propose_change | 只产生候选及实际差异，发布由独立审批服务负责 |
 
