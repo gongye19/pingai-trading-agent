@@ -4,6 +4,8 @@
 
 2026-12-25 · 第 08 轮比较，第 10 轮确认首版采用 Pydantic AI。按现有 Python 后端、多用户在线 Demo、独立 Signal 与交易策略的需求评估。文中的 dsh 指 DeepSeek Harness，Pi 分开考察核心库与编程助手。
 
+2026-12-26 · 针对定时研究、沙箱实验与双栏发布进行了[场景复核](../modules/agent/README.md)。保留当前选型，增加任务恢复和隔离执行要求。实际效果仍待验证。
+
 ## 首版选择
 
 首版采用 **Pydantic AI + Python 应用服务 + PostgreSQL + 独立 Worker**。模型生成可验证的提案，用户批准的是具体业务差异。长时间等待保存在业务表里，批准后无需再次运行模型。Agent 内部编排先用 Pydantic AI 与 Python，复杂分支可用同生态的 pydantic-graph。独立的图编排与编程运行时按需评估。

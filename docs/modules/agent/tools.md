@@ -9,7 +9,10 @@
 | 意图 | 可用工具 | 边界 |
 | --- | --- | --- |
 | 找依据 | knowledge.search、signal.dependencies、strategy.get、execution.explain | 只读，返回版本和证据 ID |
-| 补充资料 | research.query、backtest.compare | 先校验预算，长任务返回 job_id |
+| 补充资料 | research.query、signal.preview | 先校验来源和预算，长任务返回 job_id |
+| 持续研究 | signal.schedule、signal.pause、signal.run_once | 区分试跑、启用和暂停，在已批准的任务范围内调度 |
+| 实验 | experiment.propose、experiment.run、experiment.compare | 提案、确认后沙箱运行、按运行 ID 比较。仅传产物引用，宿主不执行研究代码 |
+| 发布 | strategy.prepare_paper、strategy.prepare_promotion | 创建可核对的申请。批准与实例启动独立于模型 |
 | 直接操作 | notes.append、preferences.set_display_timezone、signal.set_alert、strategy.pause_entries | 明确授权和对象，返回实际变更与回执 |
 | 修改规则 | signal.propose_change、strategy.propose_change | 只产生候选及实际差异，发布由独立审批服务负责 |
 
@@ -52,6 +55,6 @@
 
 若同一请求既改信号又改策略，先构造候选信号，再按其固定版本校验候选策略。预览列出直接与间接消费者、未改变对象、缺失数据和费用。审批绑定整组版本。提交时复核依赖并原子切换所选引用，失败保留旧绑定。任何其他订阅都不能自动迁移。
 
-## 三类后台事件
+## 后台事件
 
-新资料到达时，按已有信号定义生成观测。AI 分类任务仅获读取证据和返回候选标签的能力。历史观点被更正时，生成待复核清单。行情到达或规则时钟触发时，独立 Worker 运行已批准的确定性规则。三个流程均不需要重新打开用户聊天。
+计划到期时，按目标和版本重建任务上下文，执行获准的多步研究。新资料到达时，按已有信号定义生成观测。AI 分类任务仅获读取证据和返回候选标签的能力。历史观点被更正时，生成待复核清单。行情到达或规则时钟触发时，独立 Worker 运行已批准的确定性规则。这些流程均不需要重新打开用户聊天。

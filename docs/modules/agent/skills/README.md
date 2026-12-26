@@ -4,7 +4,7 @@
 
 Skill 描述一类任务的适用场景、输入、步骤、只读工具和输出要求。系统随代码发布。用户的分析偏好和观点沿用已有的记忆与笔记。
 
-内置目录先覆盖笔记整理、公司研究、Signal 设计、Strategy 设计和复盘。简单查询和暂停无须专业 Skill。目录采用 [Agent Skills](https://agentskills.io/specification) 的分层加载思路。下例是应用注册表字段，工具和输出只解析到代码中注册的对象。
+内置目录先覆盖笔记整理、公司研究、定时研究任务设计、主观策略实验、发布复核和复盘。未匹配专用 Skill 时，主 Agent 仍可在授权内拆解问题、取证并提出实验。简单查询和暂停无须专业 Skill。目录采用 [Agent Skills](https://agentskills.io/specification) 的分层加载思路。下例是应用注册表字段，工具和输出只解析到代码中注册的对象。
 
 ```yaml
 id: equity-review

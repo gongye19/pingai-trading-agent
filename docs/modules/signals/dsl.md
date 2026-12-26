@@ -2,7 +2,7 @@
 
 [工作区](README.md) · [JSON Schema](signal.schema.json) · [观测样例](examples/fed-observation.json)
 
-一份定义回答「观测什么、怎样计算、何时可用」。提醒属于 Watch，动作和金额属于 [Strategy DSL](../strategies/dsl.md)。以下是首版契约提案。
+一份定义回答「观测什么、怎样计算、何时可用」。提醒属于 Watch，动作和金额属于 [Strategy DSL](../strategies/dsl.md)。下文是首版观测契约提案。[定时研究任务](README.md)的自然语言目标、执行步骤、报告和运行历史另存。研究产出只有通过类型、证据、权限与时点校验后才可作为观测供策略引用。
 
 ## 定义
 

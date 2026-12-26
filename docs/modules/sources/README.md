@@ -18,6 +18,10 @@
 | 国债利率与宏观修订 | [美国财政部收益率曲线](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)，可选 [FRED / ALFRED](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) | 财政部公开接口免密钥。FRED [需注册 API Key](https://fred.stlouisfed.org/docs/api/api_key.html)，单列为选配，按 vintage 保留当时可见版本。逐系列核查数据权利 |
 | 用户私人研究 | 账户内笔记、用户允许使用的文档和数据 | 默认仅在已授权范围处理。外部研究只收到必要的公开标的、事件和问题，发送私人材料另需同意 |
 
+## 社交研究输入
+
+[每日 X 热点](../signals/README.md)需要用户获准访问的连接或有权处理的导入数据。尚未选定或验证供应商。连接需声明可检索范围、历史深度、采样限制、存储和引用权限、费用及后台用途。来源缺失时只允许保存计划或在明确标注的样本上试跑。帖子内容属于外部证据，不能授予工具权限。
+
 ## 付费选项
 
 | 供应商 | 接入候选 | 推荐用途与核查状态 |

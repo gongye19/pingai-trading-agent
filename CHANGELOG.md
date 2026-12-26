@@ -4,6 +4,12 @@
 
 ## 2026-12-26
 
+### 持续研究、主观策略实验与双栏发布
+
+- 改动　重新梳理 [Signals](docs/modules/signals/README.md)、[Experiments](docs/modules/backtesting.md) 和 [Strategies](docs/modules/strategies/README.md)。记录定时研究、假设澄清、沙箱验证、模拟盘发布和独立测试网实例的边界。新建[用户暂缓清单](docs/design/deferred.md)，把 Agent 能力复核纳入开发规范。
+- 原因　让用户从任意想法开始，保留每轮实验依据，并避免混淆研究结果、模拟表现与交易授权。
+- 验证　核对 X 热点、Google 跌幅和 ETH 测试网三条目标路径及文档链接。现有代码在临时副本通过安装、构建、测试与 API 在线离线检查。本次只修改设计与规范，未新增运行能力。
+
 ### 美股优先，数字资产独立成栏
 
 - 改动　新增 US Stocks 和 Digital Assets 顶部切换，默认展示美股。各自保存策略、信号、笔记、关注列表及活动。兼容原数字资产本地记录和详情链接。跨市场想法可手动转入相应栏。
