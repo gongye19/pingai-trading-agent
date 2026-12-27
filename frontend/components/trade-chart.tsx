@@ -28,9 +28,15 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
   const slice = candles.slice(first, first + count);
   const low = Math.min(...slice.map((c) => c.low)),
     high = Math.max(...slice.map((c) => c.high));
-  const step = 608 / count;
+  // At the narrow breakpoint a tabular digit can take 12 SVG units at 17px.
+  // Reserve a separate axis gutter beyond both the selection and the trade marker.
+  const axisX = 686;
+  const digits = Math.max(low.toFixed(2).length, high.toFixed(2).length);
+  const right = axisX - Math.max(72, digits * 12 + 16);
+  const step = (right - 8) / count;
   const x = (i: number) => 8 + (i + 0.5) * step;
-  const y = (price: number) => 222 - ((price - low) / (high - low || 1)) * 178;
+  const y = (price: number) => high === low ? 133 : 222 - ((price - low) / (high - low)) * 178;
+  const ticks = high === low ? [low] : [0, 1, 2, 3, 4].map((i) => low + ((high - low) * i) / 4);
   const buys = entries.filter((e) => e.trade.side === "buy").length;
   const prev = entries.findLast((e) => e.index < pinned),
     next = entries.find((e) => e.index > pinned);
@@ -95,17 +101,14 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
           }
         }}
       >
-        {[0, 1, 2, 3, 4].map((i) => {
-          const value = low + ((high - low) * i) / 4;
-          return (
-            <g key={i}>
-              <line x1={8} x2={619} y1={y(value)} y2={y(value)} stroke="#e6e6e5" strokeDasharray="4 4" />
-              <text x={686} y={y(value) + 4} textAnchor="end">
-                {value.toFixed(2)}
-              </text>
-            </g>
-          );
-        })}
+        {ticks.map((value, i) => (
+          <g key={i}>
+            <line x1={8} x2={right} y1={y(value)} y2={y(value)} stroke="#e6e6e5" strokeDasharray="4 4" />
+            <text x={axisX} y={y(value) + 4} textAnchor="end">
+              {value.toFixed(2)}
+            </text>
+          </g>
+        ))}
         {slice.map((bar, i) => {
           const index = i + first,
             mid = x(i),
