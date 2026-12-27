@@ -1,4 +1,5 @@
 import time
+from threading import Barrier
 
 import httpx
 import pytest
@@ -164,3 +165,18 @@ def test_orders_separate_venue_gaps_from_product_gaps(venue):
     with pytest.raises(VenueUnsupported):
         t.perp("Anthropic")
     assert t.perp("xyz:NVDA")["dex"] == "xyz"
+
+
+def test_independent_public_reads_overlap(venue, monkeypatch):
+    read = hyperliquid.info
+    pair = Barrier(2, timeout=2)
+
+    def paired(*args, **kwargs):
+        pair.wait()
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(hyperliquid, "info", paired)
+    # Directory, top of book with prices, then two distinct builder dexes.
+    assert markets.market("ETH")["markPx"] == "100"
+    assert markets.find("NVDA")["matches"][0]["coin"] == "xyz:NVDA"
+    assert len(venue) == 6
