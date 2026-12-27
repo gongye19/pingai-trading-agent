@@ -64,7 +64,7 @@ export function TradingAccounts({ settings }: { settings: () => void }) {
       {(!enabled || offline) && <ConnectionStatus />}
       {loading && <AccountSkeleton />}
       {account && enabled && !offline && !loading && (
-        <AccountControls reader={account} key={account.key} />
+        <AccountControls reader={account} key={`controls-${account.key}`} />
       )}
       {account ? (
         <TestnetPanel key={account.key} reader={account} />
