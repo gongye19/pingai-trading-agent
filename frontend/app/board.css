@@ -509,3 +509,11 @@
     display: none;
   }
 }
+main[data-view="experiments"] .view-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+main[data-view="experiments"] .view-tabs button {
+  min-width: 96px;
+  justify-content: center;
+}

@@ -390,8 +390,8 @@ function WorkspaceView({
                     }}
                   >
                     {key === "ideas"
-                      ? tr("Ideas", "想法实验")
-                      : tr("Strategy experiments", "策略实验")}
+                      ? tr("Ideas", "想法")
+                      : tr("Strategies", "策略")}
                     <span>
                       {key === "ideas"
                         ? remote.items.filter((i) => i.kind === "idea" && i.state !== "draft")

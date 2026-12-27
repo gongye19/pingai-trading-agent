@@ -1,13 +1,11 @@
 .strategy-view,
-.strategy-lane,
-.running-summary,
-.candidate {
+.strategy-lane {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
-.strategy-view :is(h2, h3) {
+.strategy-lane h2 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -15,31 +13,13 @@
   letter-spacing: -0.015em;
   margin: 0;
 }
-.strategy-view h2 span {
+.strategy-lane h2 span {
   border-radius: 6px;
   background: #e6eaf1;
   color: #485063;
   padding: 2px 7px;
   font-size: 12px;
   font-weight: 500;
-}
-.running-summary {
-  padding: 20px;
-  gap: 12px;
-}
-.running-summary button {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 2fr auto;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  text-align: left;
-  border-top: 1px solid var(--hair);
-  padding-top: 12px;
-  overflow-wrap: anywhere;
-}
-.running-summary button:hover {
-  color: var(--blue);
 }
 .strategy-columns {
   display: grid;
@@ -71,58 +51,61 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.strategy-lane :is(.candidate, .op-card) {
+.strategy-lane .strategy-ticket {
+  display: grid;
+  grid-template-rows: 26px 38px 42px 29px;
+  width: 100%;
+  text-align: left;
+  gap: 8px;
   padding: 15px;
-  gap: 9px;
-  --stage: #8390a7;
-  font-size: 13px;
-  min-width: 0;
+  border-radius: 12px;
   background: white;
+  --stage: #8390a7;
 }
-.strategy-lane .op-card:focus {
+.strategy-ticket:hover,
+.strategy-ticket:focus-visible {
+  border-color: #b4c6e5;
+  box-shadow: 0 2px 8px #2139510a;
+}
+.strategy-ticket:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-.strategy-lane .actions {
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.strategy-lane .actions button {
-  font-size: 12px;
-  padding-inline: 9px;
-}
-.candidate[draggable="true"] {
+.strategy-ticket[draggable="true"] {
   cursor: grab;
 }
-.candidate .ticket-asset > svg:last-child,
-.strategy-lane .ticket-asset button {
-  margin-left: auto;
-  color: var(--muted);
+.strategy-ticket .ticket-asset b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.strategy-lane .ticket-value strong {
+.strategy-ticket .ticket-asset small {
+  margin-left: auto;
+  background: #eff3f9;
+  color: #425778;
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.strategy-ticket .ticket-name {
+  align-self: start;
+}
+.strategy-ticket .ticket-value strong {
   display: block;
   margin-top: 4px;
 }
-.strategy-lane :is(.candidate, .op-card[data-state="active"]) {
+.strategy-lane :is(.candidate, [data-state="active"]) {
   --stage: var(--green);
 }
-.strategy-lane .op-card[data-state="failed"] {
+.strategy-lane [data-state="failed"] {
   --stage: var(--red);
 }
-.strategy-lane small {
-  line-height: 1.55;
-}
-@container workspace (max-width:1000px) {
+@container workspace (max-width: 840px) {
   .strategy-columns {
     grid-template-columns: minmax(0, 1fr);
   }
   .strategy-lane {
     min-height: 0;
-  }
-  .running-summary button {
-    grid-template-columns: 1fr 1fr;
-  }
-  .running-summary button svg {
-    display: none;
   }
 }
