@@ -1,13 +1,10 @@
-import { id, interpret, type Item, type Market } from "../lib/demo";
-import { localIntent, memoryIntent } from "../lib/ask-intent";
-import { workspacePage } from "../lib/commands";
+import { id, type Item } from "../lib/demo";
+import { offlineReply } from "../lib/commands";
 import { approvedContext } from "../lib/notebook";
 import { respond, scopeName } from "../lib/chat";
 import { appendTurn, sessionFacts, type Scope, type Session } from "../lib/sessions";
-import { canPublish, refine, type Job, type Studio, type Trial } from "../lib/studio";
-import { propose } from "./experiments";
 import { useText } from "./language";
-import { jobFrom } from "./research";
+import type { Studio } from "../lib/studio";
 import type { useResearch } from "./use-research";
 
 type Log = (
@@ -18,61 +15,25 @@ type Log = (
   values?: Partial<Studio>,
 ) => void;
 
-// Routes each chat message: memory review, a workspace page, a local shortcut, the
-// model (with server tools), or the offline demo answer. Owns no state of its own.
 export function useChat({
   data,
-  write,
   log,
-  enabled,
   ai,
   view,
-  market,
   go,
   choose,
-  startJob,
-  clarify,
-  publish,
 }: {
   data: Studio;
-  write: (update: (prev: Studio) => Studio) => void;
   log: Log;
-  enabled: boolean;
   ai: ReturnType<typeof useResearch>;
   view: string;
-  market: Market;
   go: (to: string) => void;
   choose: (sessionId?: string) => void;
-  startJob: (j: Job) => void;
-  clarify: (t: Trial) => void;
-  publish: (p: { trial: Trial; text?: string }) => void;
 }) {
   const tr = useText();
   const sessions = data.sessions ?? [];
   const session = sessions.find((s) => s.id === data.activeSession);
   const linkedTrials = session ? data.trials.filter((t) => t.sessionId === session.id) : [];
-
-  // A follow-up such as "make it 5 days" refines the most recent priced idea in the chat.
-  function draftFromChat(q: string, turns: Session["turns"]) {
-    const draft = propose(q, market);
-    if (
-      draft.rule ||
-      !turns.length ||
-      !refine(draft, q) ||
-      /不要|停止|取消|暂停|cancel|stop/i.test(q)
-    )
-      return draft;
-    for (let i = turns.length - 1; i >= 0; i--) {
-      let prior = propose(turns[i].question, market);
-      if (prior.rule) {
-        if (interpret(q).asset && interpret(q).asset !== prior.rule.symbol) return draft;
-        for (const turn of turns.slice(i + 1)) prior = refine(prior, turn.question) ?? prior;
-        return refine(prior, q) ?? draft;
-      }
-      if (!refine(prior, turns[i].question)) break;
-    }
-    return draft;
-  }
 
   function ask(question: string, scope?: Scope) {
     if (!question) {
@@ -86,30 +47,8 @@ export function useChat({
       scope: scope ?? { entry: "workspace" },
     };
     const workspace = base.scope.entry === "workspace";
-    const memory = enabled && workspace ? memoryIntent(question) : undefined;
-    if (memory && !ai.model) {
-      const next = appendTurn(base, {
-        question,
-        answer: tr(
-          "The Agent is offline. No memories were changed.",
-          "Agent 未连接，记忆没有更改。",
-        ),
-        evidence: tr("Offline", "离线"),
-      });
-      write((prev) => ({
-        ...prev,
-        sessions: [next, ...(prev.sessions ?? []).filter((s) => s.id !== base.id)],
-        activeSession: base.id,
-      }));
-      return;
-    }
-    const destination = workspace && !ai.model ? workspacePage(question) : undefined;
-    const { tracking, wantsPaper, requestRun } = workspace
-      ? localIntent(question, enabled && !!ai.model)
-      : { tracking: false, wantsPaper: false, requestRun: false };
-    if (tracking) startJob({ ...jobFrom(question), sessionId: base.id });
     const others = sessions.filter((s) => s.id !== base.id);
-    if (workspace && !destination && !tracking && !wantsPaper && ai.model) {
+    if (workspace && ai.model) {
       if (base.turns.some((t) => t.pending)) return;
       const turn = {
         question,
@@ -127,65 +66,23 @@ export function useChat({
       if (view !== "ai") go("ai");
       return;
     }
-    const requested = requestRun ? draftFromChat(question, base.turns) : undefined;
-    if (requested?.rule) clarify({ ...requested, sessionId: base.id });
-    const candidates = linkedTrials.filter((t) => canPublish(t, data.strategies));
-    if (wantsPaper && candidates.length === 1) publish({ trial: candidates[0], text: question });
     const next = appendTurn(
       base,
-      destination
-        ? {
+      workspace
+        ? offlineReply(question, tr)
+        : respond(
+            base,
             question,
-            answer: tr(
-              "Open the linked page to review its current records.",
-              "可以打开下方页面查看当前记录。",
-            ),
-            evidence: tr("Workspace", "工作区"),
-          }
-        : tracking
-          ? {
-              question,
-              answer: tr(
-                "I prepared a signal. Review its schedule and delivery preferences before saving.",
-                "已整理成信号草稿，请核对执行频率和提醒条件后保存。",
-              ),
-              evidence: tr("Signals"),
-            }
-          : wantsPaper
-            ? {
-                question,
-                answer:
-                  linkedTrials.some((t) => t.remote) && !candidates.length
-                    ? tr(
-                        "Historical experiments are research only. Testnet is not connected.",
-                        "历史回测仅用于研究，当前未连接测试网。",
-                      )
-                    : candidates.length === 1
-                      ? tr(
-                          "Review the paper settings before publishing.",
-                          "已预填模拟盘参数，请核对后发布。",
-                        )
-                      : tr(
-                          "Choose a completed experiment with fills to publish.",
-                          "请从有成交的已完成实验中选择要发布的版本。",
-                        ),
-                evidence: tr("Experiments"),
-              }
-            : respond(
-                base,
-                question,
-                sessionFacts(base.scope, data),
-                tr,
-                approvedContext(data.notes, base.scope),
-              ),
+            sessionFacts(base.scope, data),
+            tr,
+            approvedContext(data.notes, base.scope),
+          ),
     );
     log(
-      base.turns.length
-        ? tr("Follow-up answered", "已回复追问")
-        : tr("Session started", "已创建会话"),
+      workspace ? tr("Agent offline", "Agent 离线") : tr("Local preview", "本地预览"),
       scopeName(base.scope, tr),
       "AI Workspace",
-      "ai",
+      "system",
       { sessions: [next, ...others], activeSession: next.id },
     );
     if (view !== "ai") go("ai");

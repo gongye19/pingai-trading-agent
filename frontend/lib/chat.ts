@@ -1,6 +1,5 @@
 import { info, interpret, label, money, marketQuestion, mentionedAssets, type Data } from "./demo";
 import type { Session, Turn, Scope } from "./sessions";
-import { eventTime } from "./events";
 type Translate = (en: string, zh?: string) => string;
 export function scopeName(scope: Scope, tr: Translate) {
   switch (scope.entry) {
@@ -32,19 +31,6 @@ export function respond(
     evidence,
     symbol,
   });
-  if (
-    scope.entry === "workspace" &&
-    /我的偏好|记得我|我的投资风格|my preferences|remember about me|my investing style/i.test(question)
-  )
-    return answer(
-      context.preferences?.length
-        ? context.preferences.map((p) => "• " + p).join("\n")
-        : tr(
-            "No preferences confirmed yet. Save one from Notebook.",
-            "还没有确认过的偏好，可以在笔记里添加。",
-          ),
-      tr("Confirmed in Notebook", "已在笔记中确认"),
-    );
   if (scope.entry === "notebook" && context.note) {
     const excerpt = context.note.trim().split(/\n+/)[0].slice(0, 180);
     const tickers = mentionedAssets(context.note);
@@ -82,41 +68,6 @@ export function respond(
         (event ? tr(event.detail) : tr("No activity for this strategy yet.")),
       tr(label(strategy)),
     );
-  }
-  if (scope.entry === "workspace") {
-    if (
-      /daily|weekly|every (morning|day|week)|weekdays|每天|每日|每周|工作日|定时/i.test(question) &&
-      /summari[sz]e|track|monitor|topics?|discussions?|news|earnings|提醒|整理|跟踪|追踪|热点|收集|搜集|财报/i.test(
-        question,
-      ) &&
-      !/backtest|回测|买入|卖出|\b(buy|sell)\b/i.test(question)
-    ) {
-      return answer(
-        tr(
-          "Which sources should count, and what should trigger an alert? No background task has started.",
-          "要跟踪哪些来源？什么变化值得提醒你？当前尚未启动后台任务。",
-        ),
-        tr("Research task · Local preview", "研究任务 · 本地预览"),
-      );
-    }
-    if (/portfolio|brief|盈亏|组合/i.test(question)) {
-      const total = data.strategies.reduce((t, s) => t + (s.pnl ?? 0), 0);
-      return answer(
-        tr(
-          `Net P&L across ${data.strategies.length} simulated strategies is ${money(total, true)}.`,
-          `${data.strategies.length} 个模拟策略合计净盈亏为 ${money(total, true)}。`,
-        ),
-        tr("Strategies"),
-      );
-    }
-    if (symbol && /why|为何|为什么/i.test(question)) {
-      const item = data.strategies.find((s) => s.symbol === symbol);
-      const related = item && data.events.filter((e) => e.strategy === item.id);
-      const event = related?.find((e) => e.kind === "signal") ?? related?.[0];
-      const language = /[\u4e00-\u9fff]/.test(question) ? "zh-CN" : "en";
-      if (item && event)
-        return answer(event.detail, item.name + " · " + eventTime(event.time, tr, language));
-    }
   }
   if (scope.entry !== "market" && (rule || /backtest|回测|买入|\bbuy\b/i.test(question))) {
     return answer(

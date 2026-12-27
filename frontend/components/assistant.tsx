@@ -418,7 +418,7 @@ export function Assistant({
                       ? identity.enabled
                         ? tr("Orders require approval", "交易需审批")
                         : tr("Research only", "仅研究")
-                      : tr("Local actions", "本地操作")
+                      : tr("Read only", "只读")
                     : tr("Read only", "只读")}
                 </small>
               )}
@@ -427,7 +427,9 @@ export function Assistant({
                   ? model
                   : workspace && model === undefined
                     ? "…"
-                    : tr("Local demo", "本地演示")}
+                    : workspace
+                      ? tr("Agent offline", "Agent 离线")
+                      : tr("Local demo", "本地演示")}
               </small>
               <button
                 className="chat-send"

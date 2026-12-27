@@ -12,7 +12,6 @@ import {
   research,
   type Approval,
   type ChatReply,
-  type Proposal,
   type RunReport,
 } from "../lib/research";
 import { changeRun, type Studio, type Trial } from "../lib/studio";
@@ -118,10 +117,6 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     };
   }, [keys, write]);
 
-  function confirm(proposal: Proposal, sessionId: string, question: string) {
-    const t = plannedTrial(proposal, sessionId, question);
-    write((prev) => (prev.trials.some((x) => x.id === t.id) ? prev : changeRun(prev, t)));
-  }
   function toTurn(r: ChatReply, turn: Turn): Turn {
     const proposal = r.id && r.plan ? { id: r.id, plan: r.plan, model: r.model } : undefined;
     const tools = r.actions.flatMap((a) => ("id" in a ? (reviewLink(a) ?? []) : []));
@@ -254,5 +249,5 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     place(sessionId, pending, result, approval.run);
     void refresh();
   }
-  return { model, reply, confirm, decide };
+  return { model, reply, decide };
 }

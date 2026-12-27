@@ -78,6 +78,7 @@ test("local profile rejects remote avatars and preserves known settings links", 
   assert.equal(preferences({ displayName: "a".repeat(60) }).displayName.length, 32);
   assert.equal(settingsTab("settings"), "profile");
   assert.equal(settingsTab("settings/connections"), "connections");
-  assert.equal(settingsTab("settings/workspace"), "workspace");
+  assert.equal(settingsTab("settings/workspace"), "profile");
+  assert.equal(settingsTab("settings/memory"), "profile");
   assert.equal(settingsTab("ai"), undefined);
 });

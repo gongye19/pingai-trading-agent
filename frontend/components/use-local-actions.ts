@@ -40,12 +40,10 @@ export function useTrialActions({
   notify,
   route,
   setRoute,
-  started,
   published,
 }: Context & {
   route: string;
   setRoute: (route: string) => void;
-  started: () => void;
   published: () => void;
 }) {
   const tr = useText();
@@ -62,7 +60,6 @@ export function useTrialActions({
       recent: undefined,
     };
     write((prev) => changeRun(prev, next));
-    started();
     if (view !== "ai") go("experiment/" + next.id);
   }
   function stopRun(t: Trial) {

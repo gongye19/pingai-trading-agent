@@ -48,7 +48,7 @@ test("new paper capital starts empty, simulated fills affect paper only", () => 
 });
 
 test("server experiments never settle on the sample clock or publish via the board", async () => {
-  const { transition } = await import("../lib/board.ts");
+  const { boardCards } = await import("../lib/board.ts");
   const { trialTape } = await import("../lib/studio.ts");
   const pending = { ...trial, remote: { plan: { mode: "python" } } };
   const waiting = { ...data, trials: [pending] };
@@ -57,7 +57,7 @@ test("server experiments never settle on the sample clock or publish via the boa
   const completed = { ...pending, state: "Completed", result };
   assert.equal(trialTape(completed).candles, result.candles);
   assert.throws(() => trialTape(pending));
-  assert.equal(transition(data, { kind: "experiment", value: completed }, "paper", true), "research");
+  assert.deepEqual(boardCards({ trials: [completed], strategies: [], deployments: [] }), []);
 });
 
 import { withoutReports, restoreReport } from "../lib/report-facts.ts";

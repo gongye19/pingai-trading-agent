@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowUpRight, Bot, CircleUserRound, Radio, Wallet, Layers, Clock3 } from "lucide-react";
 import type { Data, Item } from "../lib/demo";
 import { useText, useTime } from "./language";
+import { userSignal } from "../lib/signal-inbox";
 import { useOps } from "./operations";
 
 type Props = {
@@ -23,7 +24,7 @@ export function Activity({ data, select, open }: Props) {
     idea: tr("Ideas", "想法"),
   };
   const local = data.events
-    .filter((e) => !e.sample)
+    .filter((e) => !e.sample && (!e.id.startsWith("feed:") || userSignal(e.signalRef)))
     .map((e) => ({
       id: e.id,
       actor: e.actor ?? "system",
@@ -34,7 +35,7 @@ export function Activity({ data, select, open }: Props) {
       click: () => select(e),
     }));
   const records = ops.events.map((e) => ({
-    id: "server-" + e.id,
+    id: "event-" + e.id,
     actor: "system",
     title: tr(e.title),
     detail: titles[e.kind] ?? e.kind,
@@ -62,7 +63,7 @@ export function Activity({ data, select, open }: Props) {
       {ops.offline && <p role="alert">{tr("Server sync interrupted", "服务端同步中断")}</p>}
       <div className="timeline" key={filter}>
         {list.map(({ id, actor, title, detail, date, icon: Icon, click }) => (
-          <button className="activity-row" key={id} onClick={click}>
+          <button className="activity-row" id={id} key={id} onClick={click}>
             <span data-actor={actor}>
               <Icon size={17} />
             </span>
