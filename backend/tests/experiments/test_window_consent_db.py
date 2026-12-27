@@ -2,8 +2,11 @@
 
 import pytest
 
-from tests.support.models import call, returns
-from tests.support.workspace import model, op, post
+from app import database
+from app.automation import work
+from app.market import market_data
+from tests.support.models import bars, call, feed, plan, returns
+from tests.support.workspace import P, model, op, post
 
 BIOTECH = "生物科技会有很大机会"
 COMPARE = "比较XBI和SPY过去90天的涨幅"
@@ -61,6 +64,8 @@ def test_view_alone_does_not_accept_a_proxy_or_default(
         ("验证买入后持有期为3天的收益", 3, "3天", ()),
         ("只看持有3天的收益", 3, "3天", ()),
         ("今天想验证生物科技会有很大机会", 30, "今天", ()),
+        ("按默认", 30, "按默认", ("比较XBI和SPY的涨幅",)),
+        ("比较XBI和SPY过去三个月的涨幅", 120, "三个月", ()),
     ],
     ids=[
         "corrected",
@@ -73,6 +78,8 @@ def test_view_alone_does_not_accept_a_proxy_or_default(
         "holding-period",
         "hold",
         "today-is-not-a-lookback",
+        "no-actual-offer",
+        "wrong-month-conversion",
     ],
 )
 def test_stale_or_unconfirmed_window_never_starts(
@@ -89,7 +96,6 @@ def test_stale_or_unconfirmed_window_never_starts(
     [
         (COMPARE + "，改成14天", 14, "14天", ()),
         ("改为近两周", 14, "近两周", (COMPARE,)),
-        ("按默认", 30, "按默认", ("比较XBI和SPY的涨幅",)),
         (COMPARE, 90, "过去90天", ()),
         ("比较XBI近两周涨幅，持有3天", 14, "近两周", ()),
     ],
@@ -103,3 +109,102 @@ def test_only_the_selected_window_is_queued(
     assert item["id"] == reply["actions"][0]["id"] == results[0]["id"]
     assert item["kind"] == "idea" and item["state"] == "active"
     assert item["spec"]["days"] == days and not op(b)["items"]
+
+
+@pytest.mark.parametrize(
+    "question,days,quote",
+    [
+        ("回测这条策略", 120, ""),
+        ("用你推荐的时间回测", 30, ""),
+        ("用过去三个月回测", 120, "三个月"),
+        ("回测过去90天，改为两周", 90, "过去90天"),
+        ("每隔14天买入，持有7天", 14, "14天"),
+        ("每隔14天买入，持有7天", 7, "7天"),
+        ("Backtest over 2 weeks", 14, "2 months"),
+    ],
+)
+def test_unconfirmed_strategy_never_reads_prices_or_runs(
+    clients, monkeypatch, question, days, quote
+):
+    a, _ = clients
+    monkeypatch.setattr(market_data, "series", lambda *a: pytest.fail("read prices"))
+    seen = model(
+        monkeypatch,
+        call("propose_strategy", plan=plan(days=days).model_dump(), window_quote=quote),
+        "请确认区间。",
+    )
+    reply = post(a, "chat", question=question, session_id="s")
+    assert returns(seen)[0]["error"] == "clarification_required"
+    assert not reply["id"] and not reply["actions"] and not op(a)["events"]
+
+
+def test_only_confirmed_strategy_window_in_this_chat_is_accepted(clients, monkeypatch):
+    a, b = clients
+    monkeypatch.setattr(market_data, "series", feed(bars))
+    turn = dict(
+        question="帮我回测策略", answer="建议回测近45天，可以吗？", model="test"
+    )
+    chat = dict(id="s", title="Test", scope=dict(entry="workspace"), turns=[turn])
+    post(a, "sessions", version=0, sessions=[chat], trials=[])
+
+    def submit(client, session, days):
+        seen = model(
+            monkeypatch,
+            call(
+                "propose_strategy", plan=plan(days=days).model_dump(), window_quote="好"
+            ),
+            "收到。",
+        )
+        reply = post(client, "chat", question="好", session_id=session)
+        if reply["id"]:
+            assert reply["plan"]["days"] == days
+        return returns(seen)[0]
+
+    assert submit(a, "other", 45)["error"] == "clarification_required"
+    assert submit(b, "s", 45)["error"] == "clarification_required"
+    assert submit(a, "s", 120)["error"] == "clarification_required"
+    assert not op(a)["events"] and not op(b)["events"]
+    result = submit(a, "s", 45)
+    path = P + "runs/" + result["id"]
+    assert a.get(path).json()["status"] == "Running"
+    assert b.get(path).status_code == 404
+
+
+def test_upgrade_keeps_unknown_questions_and_separates_new_ones(
+    request, tmp_path, monkeypatch
+):
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for path in (database.ROOT / "migrations").glob("00[1-8]_*.sql"):
+        (migrations / path.name).symlink_to(path)
+    migrate = database.migrate
+
+    def upgrade_to_eight():
+        with monkeypatch.context() as root:
+            root.setattr(database, "ROOT", tmp_path)
+            migrate()
+
+    with monkeypatch.context() as previous:
+        previous.setattr(database, "migrate", upgrade_to_eight)
+        a, b = request.getfixturevalue("clients")
+        owner = post(a, "identity")["id"]
+        old = work.add(owner, "idea", {"title": "Old"}, session="legacy")
+    database.migrate()
+    database.migrate()
+    (row,) = op(a)["items"]
+    assert row["id"] == str(old["id"]) and "question" not in row
+    source = "比较 XBI 和 SPY 的涨幅，原始假设保留在本人的列表。"
+    chat = dict(
+        id="idea",
+        title="Compare",
+        scope={"entry": "workspace"},
+        turns=[
+            dict(question=source, answer="建议验证过去45天，确认吗？", model="test")
+        ],
+    )
+    post(a, "sessions", version=0, sessions=[chat], trials=[])
+    reply, _ = check(a, monkeypatch, "好", 45, "好")
+    (card,) = reply["actions"]
+    assert card["question"] == source and "question" not in card["spec"]
+    assert op(a)["items"][0]["question"] == source and not op(b)["items"]
+    assert work.claim()["spec"] == card["spec"]

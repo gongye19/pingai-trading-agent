@@ -83,6 +83,8 @@ PUBLIC = (
 
 def public(row):
     data = {k: row[k] for k in PUBLIC}
+    if row["kind"] == "idea" and row.get("idea_question"):
+        data["question"] = row["idea_question"]
     if row["kind"] in ("task", "alert") and "startedAt" in row:
         data.update(created=row["created"], startedAt=row["startedAt"])
     if "observations" in row["result"]:
@@ -176,7 +178,7 @@ def start_observation(owner, kind, spec, session):
         return row
 
 
-def start_idea(owner, spec, session):
+def start_idea(owner, spec, session, question=None):
     """Start an idea check, or return the same check still running in this
     conversation, so a retried reply cannot start it twice. The title is only a
     label. A completed, failed or cancelled check can run again."""
@@ -195,9 +197,9 @@ def start_idea(owner, spec, session):
         if running:
             return running, False
         row = db.execute(
-            """INSERT INTO work_items(owner,id,kind,spec,session_id,state)
-            VALUES(%s,%s,'idea',%s,%s,'active') RETURNING *""",
-            (owner, uuid4(), Jsonb(spec), session),
+            """INSERT INTO work_items(owner,id,kind,spec,session_id,state,idea_question)
+            VALUES(%s,%s,'idea',%s,%s,'active',%s) RETURNING *""",
+            (owner, uuid4(), Jsonb(spec), session, question),
         ).fetchone()
         public_access.remember(db, row["id"])
         event(db, owner, row["id"], "idea", "start")

@@ -1,100 +1,148 @@
-"""Verify the proposed lookback against user choices, never assistant suggestions."""
+"""Only a chosen lookback can start an Idea or a strategy backtest."""
 
 import re
 
-HOLDING = re.compile(
-    r"(?:持有|持仓|\bhold(?:ing)?(?:\s+period)?)\s*"
-    r"(?:期|时间)?\s*(?:为|是|:|：|for|of|is)?\s*"
-    r"[\d一二两三四五六七八九十百半]+\s*个?(?:天|日|周|月|年|days?|weeks?|months?|years?)",
-    re.I,
-)
 CORRECTION = re.compile(
     r"改成|改为|换成|换为|更正为|\b(?:change|switch)(?: it)? to\b", re.I
 )
 WAIT = re.compile(
     r"等我|等一下|稍后|暂停|暂缓|取消验证|先(?:确认|讨论|澄清|问)|"
-    r"怎么定义|如何定义|合适吗|可以吗|好吗|是否合适|建议用|"
+    r"怎么定义|如何定义|合适吗|可以吗|好吗|是否合适|建议用|推荐用|"
+    r"(?:天|周|月|年)(?:合适|够|行|可以)?吗|"
     r"\b(?:should (?:we|i)|how (?:to|do we) define|clarify first)\b|"
-    r"(?:别|不(?:用|要|必)?|勿|无需)\s*(?:先|再|用|按|选|开始|马上|现在|执行|做|跑|验证|默认)|"
+    r"(?:别|不(?:用|要|必)?|勿|无需)\s*"
+    r"(?:先|再|用|按|选|开始|马上|现在|执行|做|跑|验证|默认|回测|改|换)|"
     r"\b(?:wait|hold off|not yet|do not|don['’]t|no default)\b",
     re.I,
 )
-WINDOW = re.compile(
-    r"[\d一二两三四五六七八九十百半上本去]\s*个?(?:天|日|周|星期|月|季|年)"
-    r"|今(?:周|月|年)|\b(?:days?|weeks?|months?|quarters?|years?|ytd)\b",
+OFFER = re.compile(
+    r"建议|推荐|默认|可以吗|好吗|是否用|要不要|确认吗|(?:天|周|月|年)如何|"
+    r"(?:验证|回测|区间|窗口|使用)[^。！？\n]{0,48}吗|"
+    r"\b(?:recommend|suggest|propose|default|shall we|how about|would you like)\b",
     re.I,
 )
-DEFAULT = re.compile(
-    r"默认|\bdefault\b|你(?:来)?(?:决定|定|选)|你看着办|\byou (?:choose|decide)\b",
+CONFIRM = re.compile(
+    r"(?:好[的啊]?|行|可以|确认|同意|是的?|"
+    r"(?:好[的啊]?[，, ]*)?就?(?:按|用|采用)(?:你的?)?(?:默认|建议|推荐|这个)"
+    r"的?(?:区间|时间|时长|窗口)?(?:来|跑|回测|验证)?吧?|"
+    r"ok(?:ay)?|yes(?:,? (?:please|go ahead))?|sure|confirm(?:ed)?|go ahead|"
+    r"use (?:the |your )?(?:default|suggested|recommended)(?: window| period)?)"
+    r"[。.!！]?",
     re.I,
 )
+
+WORDS = "zero one two three four five six seven eight nine ten eleven twelve".split()
+NUMERALS = "零一二三四五六七八九十"
 LENGTH = re.compile(
-    r"(?<![\d.一二两三四五六七八九十百零])"
-    r"([0-9]{1,4}|[一二两三四五六七八九十])\s*[-个 ]?"
-    r"(天|日|周|星期|days?\b|d\b|weeks?\b)",
+    rf"(?<![\d.两百半{NUMERALS}])"
+    rf"(\d{{1,4}}|[两{NUMERALS}]{{1,3}}|\b(?:{'|'.join(WORDS)}|an?))"
+    r"\s*[-个]?\s*(天|日|周|星期|月|季度|年|days?\b|d\b|weeks?\b|w\b|"
+    r"months?\b|quarters?\b|years?\b)",
     re.I,
+)
+FACTORS = {
+    "周": 7,
+    "星期": 7,
+    "week": 7,
+    "w": 7,
+    "月": 30,
+    "month": 30,
+    "季度": 90,
+    "quarter": 90,
+    "年": 365,
+    "year": 365,
+}
+# Time spent holding a position, cadence and indicator inputs are not lookbacks.
+RULE_BEFORE = re.compile(
+    r"(?:持有|持仓|持股|每隔?|间隔|频率|调仓周期|"
+    r"\bhold(?:ing)?(?:\s+(?:period|it))?|\bevery|\binterval)\s*"
+    r"(?:期|时间)?\s*(?:为|是|:|：|for|of|is)?\s*(?:至少|最多)?\s*$",
+    re.I,
+)
+RULE_AFTER = re.compile(
+    r"\s*(?:均线|移动平均|一次|调仓|持有期|后卖出|"
+    r"moving average|holding|interval|SMA|EMA)",
+    re.I,
+)
+ALTERNATIVES = re.compile(
+    r"[\d两一二三四五六七八九十]\s*(?:或|到|至|[-~/]\s*\d)|还是|或者|\bor\b", re.I
 )
 
 
-def selected(text):
-    """A correction replaces the original interval, even within the same turn."""
-    return CORRECTION.split(HOLDING.sub(" ", text))[-1].strip()
+def number(text):
+    if text.isdecimal():
+        return int(text)
+    if text in ("a", "an"):
+        return 1
+    if text in WORDS:
+        return WORDS.index(text)
+    text = text.replace("两", "二")
+    if len(text) == 1:
+        return NUMERALS.index(text)
+    tens, ten, ones = text.partition("十")
+    if ten and len(tens) <= 1 and len(ones) <= 1 and ones != "十":
+        return NUMERALS.index(tens or "一") * 10 + NUMERALS.index(ones or "零")
+    return 0
+
+
+def intervals(text):
+    days = set()
+    for match in LENGTH.finditer(text):
+        if RULE_BEFORE.search(text[: match.start()]) or RULE_AFTER.match(
+            text[match.end() :]
+        ):
+            continue
+        count, unit = match.groups()
+        days.add(number(count.lower()) * FACTORS.get(unit.lower().removesuffix("s"), 1))
+    return days
 
 
 def chosen_window(deps, days: int, quote: str) -> bool:
-    question = selected(deps.question)
-    if not question or WAIT.search(question):
-        return False
-    if len(LENGTH.findall(question)) > 1 and re.search(
-        r"还是|或者|\bor\b", question, re.I
+    """A quote is supporting evidence, never a way to select part of a request."""
+    if re.search(
+        r"(?:别|不(?:要|用)?|勿)\s*(?:改|换)|\bnot (?:change|switch)\b",
+        deps.question,
+        re.I,
     ):
         return False
+    question = CORRECTION.split(deps.question)[-1].strip()
+    if not question or WAIT.search(question):
+        return False
+    source = question
     quote = quote.strip()
-    if quote and quote not in question:
-        # Reject a stale quote even if it really occurred in the original question.
+    if CONFIRM.fullmatch(question):
+        source = getattr(deps, "window_offer", "")
+        # A recommendation elsewhere in a report cannot authorize its past period.
+        sentences = re.split(r"[。！？!?\n]|\.\s+", source)
         if (
-            quote in deps.question
-            or WINDOW.search(question)
-            or LENGTH.search(question)
-            or DEFAULT.search(question)
+            source.lstrip().startswith("{")
+            or not any(OFFER.search(s) and intervals(s) == {days} for s in sentences)
+            or re.search(r"不(?:建议|推荐)|\b(?:not|don't)\b", source, re.I)
         ):
             return False
-        prior = next(
-            (
-                q
-                for text in reversed(deps.prior_questions)
-                if WINDOW.search(q := selected(text))
-                or DEFAULT.search(q)
-                or LENGTH.search(q)
-                or WAIT.search(q)
-            ),
-            "",
-        )
-        if quote not in prior or WAIT.search(prior):
+        if quote in question:
+            quote = ""
+    elif quote and quote in deps.question:
+        quote = CORRECTION.split(quote)[-1].strip()
+        if not quote:
             return False
-    choice = quote or question
-    lengths = set()
-    for count, unit in LENGTH.findall(choice):
-        n = (
-            int(count)
-            if count.isdecimal()
-            else "零一二三四五六七八九十".index(count.replace("两", "二"))
-        )
-        lengths.add(n * (7 if unit.lower() in {"week", "weeks", "周", "星期"} else 1))
-    if lengths:
-        return lengths == {days}
-    if DEFAULT.search(choice):
-        return days == 30
-    if WINDOW.search(choice):
-        return True
-    # Bare acknowledgements only accept the proposed default, never arbitrary days.
-    return bool(
-        deps.prior_questions
-        and days == 30
-        and quote == question
-        and re.fullmatch(
-            r"(?:好[的啊]?|行|可以|确认|同意|是的?|ok(?:ay)?|yes|sure)[。.!！]?",
-            quote,
+    if ALTERNATIVES.search(source) or intervals(source) != {days}:
+        return False
+    return not quote or (quote in source and intervals(quote) == {days})
+
+
+def original_question(deps):
+    """For a duration-only reply keep the user's preceding hypothesis."""
+    question = deps.question.strip()
+    if deps.prior_questions and (
+        CONFIRM.fullmatch(question)
+        or re.fullmatch(
+            r"(?:选|用|按|改为|改成|近|过去|最近|最后|验证|开始|这个想法|这个区间|"
+            r"现在|请|就|来|吧|的|内|时间|天数|"
+            r"the|last|past|use|please|go ahead|[，,。.!！\s])*",
+            LENGTH.sub("", question),
             re.I,
         )
-    )
+    ):
+        return deps.prior_questions[-1]
+    return deps.question

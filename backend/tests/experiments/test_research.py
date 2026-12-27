@@ -161,7 +161,7 @@ def test_strategy_backtest_is_checked_created_once_and_started(monkeypatch):
         call("propose_strategy", plan=plan().model_dump()),
         "Backtest card ready. I compared with the previous close by default.",
     )
-    done = ask("Google每次下跌3%就买，回测一下", owner="u", session="s")
+    done = ask("Google每次下跌3%就买，回测近45天", owner="u", session="s")
     # Invalid code goes back to the model to fix; only one card per reply.
     assert done.plan == python_plan() and done.plan_id == "exp-1"
     assert len(added) == 1 and added[0][1:] == (
@@ -191,7 +191,7 @@ def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
         call("propose_strategy", plan=eth.model_dump() | {"missing": "skip"}),
         "Yahoo had an empty row on 2026-12-26, so I skipped it. Card ready.",
     )
-    done = ask("Backtest buying ETH after a 3% drop", owner="u")
+    done = ask("Backtest buying ETH after a 3% drop over the past 45 days", owner="u")
     first, second = returns(seen)
     assert first["error"] == "data_issue" and "2026-12-26" in first["detail"]
     assert "No card" in first["note"] and second["id"] == "exp-2"
@@ -544,7 +544,10 @@ def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
     )
     done = ask("生物科技会大涨吗？验证一下过去三个月", owner="u", session="s")
     assert returns(seen)[0] == {"status": "running_in_background", "id": "idea-1"}
-    assert added[0][1:] == (idea, "s") and done.actions[0]["kind"] == "idea"
+    assert (
+        added[0][1:] == (idea, "s", "生物科技会大涨吗？验证一下过去三个月")
+        and done.actions[0]["kind"] == "idea"
+    )
     # The checker fetches, computes in the sandbox and returns a structured finding.
     monkeypatch.setattr(tools.market_data, "series", feed(recent))
     finding = {

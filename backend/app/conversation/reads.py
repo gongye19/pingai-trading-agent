@@ -67,6 +67,8 @@ class Deps:
     series: dict[str, list[float]] = field(default_factory=dict)
     # Successful reads by call, so a repeated search costs no time or money.
     seen: dict[tuple, dict] = field(default_factory=dict)
+    window_offer: str = ""
+    needs_window: bool = False
     prior_questions: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None

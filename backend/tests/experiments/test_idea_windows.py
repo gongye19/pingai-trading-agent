@@ -21,19 +21,20 @@ IDEA = dict(
 )
 
 
-def test_missing_period_asks_before_starting_and_accepts_default(monkeypatch):
+def test_missing_period_asks_then_accepts_a_specific_offer(monkeypatch):
     started = []
 
-    def start(owner, spec, session):
+    def start(owner, spec, session, source):
+        assert source == question
         started.append(spec)
         return {"kind": "idea", "id": "i"}, True
 
     monkeypatch.setattr(agent.work, "start_idea", start)
     monkeypatch.setattr(agent.work, "public", lambda row: row)
     question = "帮我验证生物科技板块有没有上涨"
-    ask = "想验证多长时间？默认近 30 天，也可以指定其他时长。"
-    idea = IDEA | {"days": 30}
-    for quote in ("", "近 30 天", "生物科技"):
+    ask = "建议验证近 60 天，可以吗？"
+    idea = IDEA | {"days": 60}
+    for quote in ("", "近 60 天", "生物科技"):
         seen = use(
             monkeypatch, call("validate_idea", idea=idea, window_quote=quote), ask
         )
@@ -41,9 +42,9 @@ def test_missing_period_asks_before_starting_and_accepts_default(monkeypatch):
         assert returns(seen)[0]["error"] == "clarification_required"
         assert not result.actions and not started
     use(
-        monkeypatch, call("validate_idea", idea=idea, window_quote="按默认"), "已开始。"
+        monkeypatch, call("validate_idea", idea=idea, window_quote="按建议"), "已开始。"
     )
-    asyncio.run(agent.ask("按默认", [(question, ask)], owner="u", session="s"))
+    asyncio.run(agent.ask("按建议", [(question, ask)], owner="u", session="s"))
     assert started == [idea]
 
 
@@ -57,15 +58,69 @@ def test_missing_period_asks_before_starting_and_accepts_default(monkeypatch):
         ("过去三个月验证跌 5% 后持有 3 天", 90, "过去三个月", True),
         ("改成 14 天", 30, "14 天", False),
         ("改成 14 天", 14, "14 天", True),
+        ("改成 14 天", 14, "改成 14 天", True),
         ("过去三个月", 90, "三个月", True),
         ("use the default", 90, "default", False),
-        ("use the default", 30, "default", True),
+        ("use the default", 30, "default", False),
+        ("你来定", 30, "", False),
+        ("过去三个月", 30, "三个月", False),
+        ("回测周期为30天", 30, "", True),
+        ("过去十二周", 84, "", True),
+        ("过去两年", 720, "两年", False),
+        ("过去两年", 730, "两年", True),
+        ("over the last three months", 90, "three months", True),
+        ("over the last 2 years", 365, "2 years", False),
+        ("over the last 2 years", 730, "2 years", True),
+        ("过去120天", 20, "20天", False),
+        ("过去120天", 120, "20天", False),
+        ("每隔7天买入，回测一下", 7, "7天", False),
+        ("rebalance every 30 days", 30, "", False),
+        ("用30日均线回测", 30, "", False),
+        ("backtest a 20-day moving average for 3 months", 90, "", True),
+        ("回测近90天，每周买入，持仓7天", 90, "", True),
+        ("回测近90天，每7天买入，持仓7天", 7, "7天", False),
+        ("近30或90天", 90, "90天", False),
+        ("过去30天还是三个月", 30, "30天", False),
+        ("改为90天吗？", 90, "", False),
+        ("不要改为近90天", 90, "近90天", False),
+        ("过去1.5个月", 150, "", False),
         ("last 45 days", 45, "", True),
         ("last 45 days", 30, "30 days", False),
     ],
 )
 def test_window_choice(question, days, quote, allowed):
     assert agent.chosen_window(reads.Deps(question), days, quote) is allowed
+
+
+@pytest.mark.parametrize(
+    "offer,question,days,quote,allowed",
+    [
+        ("", "确认", 30, "确认", False),
+        ("", "继续", 90, "过去90天", False),
+        ("已回测过去30天。", "可以", 30, "", False),
+        ("已回测过去30天。建议验证另一策略。", "好", 30, "", False),
+        ('{"plan": {"condition": "建议用近30天"}}', "好", 30, "", False),
+        ("不建议用近30天。", "好", 30, "", False),
+        ("用近30天回测吗？", "可以", 30, "", True),
+        ("建议验证近30天还是60天？", "好", 30, "好", False),
+        ("建议验证近30天。", "等一下", 30, "", False),
+        ("建议验证近30天。", "按你推荐的来", 30, "", True),
+        ("建议验证近30天。", "确认", 120, "确认", False),
+        ("建议验证近30天。", "确认", 30, "近30天", True),
+        ("建议验证近30天。", "改为近两周", 14, "两周", True),
+        ("建议持有30天。", "可以", 30, "", False),
+        ("I suggest the last 3 months.", "Yes", 90, "Yes", True),
+        ("I suggest the last 3 months.", "Yes", 30, "", False),
+        ("I suggest 30 or 60 days.", "OK", 60, "", False),
+    ],
+)
+def test_consent_requires_the_last_reply_to_offer_one_window(
+    offer, question, days, quote, allowed
+):
+    deps = SimpleNamespace(
+        question=question, window_offer=offer, prior_questions=("验证过去90天",)
+    )
+    assert agent.chosen_window(deps, days, quote) is allowed
 
 
 def test_correction_overrides_prior_choice():
