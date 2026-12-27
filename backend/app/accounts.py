@@ -11,8 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
 from pydantic import Field, SecretStr, model_validator
 
-from . import database
-from .contracts import Strict
+from app import database
+from app.contracts import Strict
 
 router = APIRouter()
 hasher = PasswordHasher()

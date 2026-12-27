@@ -2,11 +2,27 @@
 
 [首页](../README.md) · [决策记录](decisions.md)
 
+## 代码导航
+
+[后端](../../backend/app)保留三个可执行入口。 `app.main` 组装 HTTP 服务，`app.worker` 轮询任务和回执，`app.database` 管理连接与迁移。账号身份、公共契约和错误类型由各模块共用。
+
+| 业务 | 代码职责 |
+| --- | --- |
+| [api](../../backend/app/api) | 对话、审批、运行记录和工作区操作路由。账号、记忆、只读行情的路由随各自模块注册 |
+| [conversation](../../backend/app/conversation) | 对话编排、上下文、流式输出、中止、审批与工具调用。通过业务接口读取任务和订单 |
+| [market](../../backend/app/market) | 只读行情、历史数据、标的目录和 Testnet 查询传输，不导入签名代码 |
+| [execution](../../backend/app/execution) | 账户绑定、交易请求、风控、Testnet 签名和回执核对 |
+| [automation](../../backend/app/automation) | 任务租约、提醒、事件、研究数据源与持续策略 |
+| [experiments](../../backend/app/experiments) | 想法验证、规则回放和受限计算 |
+| [knowledge](../../backend/app/knowledge) | 记忆、撤回和本地向量检索 |
+
+[后端测试](../../backend/tests)按同名目录定位。共享替身、HTTP 调用、工作区和发布样本放在 `tests/support`，数据库用例以 `_db.py` 结尾，统一使用隔离 schema。新增任务不另建守护进程。
+
 ## 当前请求流程
 
 下图对应基线 `f9a37b6` 的[对话流程](../development/delivery-scope.md#从请求到回执)。Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
 
-Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
+Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/conversation/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
 
 ```mermaid
 flowchart TD
@@ -27,7 +43,7 @@ flowchart TD
     Venue --> Receipt["订单回执与后续对账"]
 ```
 
-[审批](../../backend/app/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/execution.md#本机签名配置)。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+[审批](../../backend/app/conversation/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/execution.md#本机签名配置)。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
 
 ## 产品目标
 

@@ -14,7 +14,7 @@
 - `validate_idea`：交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
 
-`prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/reads.py) 和 [ideas.py](../../../backend/app/ideas.py) 设定。主 Agent 读取预算耗尽后隐藏读工具，最后一次请求关闭 GLM 思考并移除历史推理。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。下表为当前接口。
+`prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/conversation/reads.py) 和 [ideas.py](../../../backend/app/experiments/ideas.py) 设定。主 Agent 读取预算耗尽后隐藏读工具，最后一次请求关闭 GLM 思考并移除历史推理。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。下表为当前接口。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |

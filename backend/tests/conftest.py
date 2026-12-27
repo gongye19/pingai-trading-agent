@@ -11,8 +11,10 @@ from hyperliquid.api import API
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from app import database, markets, testnet
+from app import database
+from app.execution import testnet
 from app.main import app
+from app.market import hyperliquid, markets
 
 prefix = "/api/v1/"
 PERPS = ("BTC", "ETH", "SOL", "HYPE", "AVAX")
@@ -116,7 +118,9 @@ def exchange(monkeypatch):
         return {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
 
     monkeypatch.setattr(API, "post", fake)
-    monkeypatch.setattr(testnet, "info", lambda name, **kw: read(name, kw.get("dex")))
+    monkeypatch.setattr(
+        hyperliquid, "info", lambda name, **kw: read(name, kw.get("dex"))
+    )
     cfg = {}
     monkeypatch.setattr(testnet, "credentials", lambda *args: cfg or None)
     return address, cfg, info, submitted

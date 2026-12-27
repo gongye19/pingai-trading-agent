@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | 1、5、6 | [Workspace](../../frontend/components/workspace.tsx) → [Sessions](../../frontend/components/session-list.tsx) → [对话区](../../frontend/components/assistant.tsx) | 会话栏默认 170px，最窄 90px。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
 | 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和耗时，旧记录保留原阶段名。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
-| 2 | [Agent](../../backend/app/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
+| 2 | [Agent](../../backend/app/conversation/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
 | 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 展示定时任务、报告和纯价格提醒。Tracking 只展示带单条件任务。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
 | 9 | [想法实验](../../frontend/components/ideas.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。[看板](../modules/strategies/README.md#三列看板)只保留 Experiments、Testnet、Archived 三列，移除运行概览 |

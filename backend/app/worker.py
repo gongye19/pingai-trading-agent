@@ -4,10 +4,13 @@ import logging
 import time
 from threading import Event, Thread
 
-from . import ideas, market_data, orders, signals, strategies, work
-from .contracts import Plan
-from .replay import replay
-from .sandbox import InvalidSignal
+from app.automation import signals, strategies, work
+from app.contracts import Plan
+from app.execution import orders
+from app.experiments import ideas
+from app.experiments.replay import replay
+from app.experiments.sandbox import InvalidSignal
+from app.market import market_data
 
 
 def once(ideas_only=None):

@@ -8,7 +8,7 @@ db:
 	python3 scripts/local-db.py
 
 db-test:
-	cd backend && PINGAI_TEST_DB=1 uv run --locked pytest -q tests/test_*_db.py
+	cd backend && PINGAI_TEST_DB=1 uv run --locked pytest -q tests/*/test_*_db.py
 
 api:
 	cd backend && uv run --locked uvicorn app.main:app --reload --port 8000

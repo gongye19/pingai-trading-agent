@@ -6,8 +6,11 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import accounts, embeddings, memory, operations, quotes, research
-from .errors import Problem
+from app import accounts
+from app.api import operations, research
+from app.errors import Problem
+from app.knowledge import embeddings, memory
+from app.market import quotes
 
 
 @asynccontextmanager
