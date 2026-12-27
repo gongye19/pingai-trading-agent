@@ -1,3 +1,4 @@
+import re
 from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -177,6 +178,32 @@ ACTIONS = {
 TRADES = frozenset(
     {"order", "close", "tpsl", "modify", "cancel", "cancel_all", "leverage"}
 )
+
+
+_NOTICE = re.compile(
+    r"提醒|通知|告诉我|发消息|发个消息|预警|跟踪|监控|"
+    r"\b(?:alerts?|notify|ping|tell me|remind|track|watch)\b",
+    re.I,
+)
+_ORDER = re.compile(
+    r"买|卖|下单|交易(?!日|所|时间)|开仓|平仓|加仓|减仓|做多|做空|止盈|止损|"
+    r"\b(?:buy|sell|trade|order|long|short|close|reduce|enter|exit)\b",
+    re.I,
+)
+_NEGATED_ORDER = re.compile(
+    r"(?:不(?:要|用|需要|必|想)?|别|无需|勿)(?:再|自动|帮我|替我|给我|直接|\s)*"
+    r"(?:买|卖|交易|下单|开仓|平仓|加仓|减仓|做多|做空|止盈|止损)|"
+    r"\b(?:do not|don['’]t|never|no)\s+(?:place an? )?"
+    r"(?:buy|sell|trad(?:e|ing)|orders?)\b",
+    re.I,
+)
+
+
+def notification_only(question: str) -> bool:
+    """A proposed alert must not inherit order terms from a notification request."""
+    return bool(_NOTICE.search(question)) and not _ORDER.search(
+        _NEGATED_ORDER.sub("", question)
+    )
 
 
 def dangerous(action):

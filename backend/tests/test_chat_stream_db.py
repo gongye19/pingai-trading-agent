@@ -103,3 +103,33 @@ def test_stream_needs_a_configured_model_before_it_starts(clients, monkeypatch):
     monkeypatch.setattr(agent, "config", lambda: ("test", "", ""))
     res = a.post(P + "chat", json={"question": "ETH?"}, headers=NDJSON)
     assert res.status_code == 503 and res.json() == {"detail": "GLM is not configured"}
+
+
+def test_notification_progress_and_persisted_action_agree(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    monkeypatch.setattr(agent, "config", lambda: ("test", "fixture", ""))
+    action = dict(
+        kind="alert",
+        symbol="ETH",
+        direction="below",
+        threshold=5,
+        basis="utc_open",
+        side="buy",
+        usd=100,
+    )
+    for q, expected in [
+        ("ETH 跌 5% 提醒我，先不买", "start_alert"),
+        ("ETH 跌 5% 买 100 美元并提醒我", "prepare_order_alert"),
+    ]:
+        streamed(monkeypatch, [tool("prepare_action", action=action)], ["OK."])
+        lines = stream(a, "chat", question=q, session_id="eth")
+        assert [line["action"] for line in lines if "step" in line] == [
+            expected,
+            expected,
+        ]
+        assert bool(lines[-1]["reply"]["approval"]) == (
+            expected == "prepare_order_alert"
+        )
+        assert not signed_exchange[-1]

@@ -31,6 +31,7 @@ import json
 import logging
 import re
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -46,7 +47,7 @@ from pydantic_ai.messages import (
     TextPartDelta,
 )
 
-from .contracts import TRADES, dangerous
+from .contracts import TRADES, dangerous, notification_only
 from .errors import Problem
 
 MEDIA = "application/x-ndjson"
@@ -255,6 +256,22 @@ def relay(*steps):
 
     async def handle(ctx, events):
         async for event in events:
+            # Describe the permitted notification, not an invented order. Only
+            # change the progress copy, leaving the model transcript intact.
+            if (
+                isinstance(event, FunctionToolCallEvent)
+                and event.part.tool_name == "prepare_action"
+                and notification_only(
+                    getattr(getattr(ctx, "deps", None), "question", "")
+                )
+            ):
+                args = arguments(event.part)
+                action = args.get("action")
+                if isinstance(action, dict) and action.get("kind") == "alert":
+                    part = replace(
+                        event.part, args=args | {"action": action | {"side": None}}
+                    )
+                    event = replace(event, part=part)
             for step in steps:
                 step(event)
 

@@ -100,6 +100,11 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
         [
             "帮我跟踪英伟达价格，跌了5%告诉我",
             "跌了5%告诉我，不要自动买入",
+            "英伟达跌5%只提醒，不买",
+            "英伟达跌5%告诉我，不要替我买",
+            "英伟达跌5%给我发个通知",
+            "英伟达跌5%时提醒一下，不要买",
+            "英伟达跌5%告诉我，先不下单",
             "Tell me if NVDA falls 5%, don't buy",
         ]
     ):

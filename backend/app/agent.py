@@ -38,7 +38,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
 from . import approvals, chat_turns, market_data, memory, orders, reads, tools, work
-from .contracts import Action, Idea, Plan, Suggestion, dangerous
+from .contracts import Action, Idea, Plan, Suggestion, dangerous, notification_only
 from .errors import Conflict
 from .explanations import explaining
 from .reads import BUDGET, TOOL_BUDGET, Deps, failure
@@ -178,23 +178,6 @@ WATCH_REQUEST = re.compile(
     r"提醒我|通知我|告诉我|帮我(?:设|建|创建|加|盯|跟踪|监控)|给我(?:设|建|加)|设(?:一个|个)?提醒|"
     r"盯着|盯一下|\b(?:remind|alert|notify|ping)\s+me\b|"
     r"\b(?:set\s+up|create|add|start)\s+(?:an?\s+)?(?:alert|watch|reminder)\b",
-    re.I,
-)
-
-
-NOTIFICATION = re.compile(
-    r"提醒我|通知我|告诉我|只(?:要|需)?(?:提醒|通知)|\b(?:alert|notify|ping|tell|remind)\s+me\b",
-    re.I,
-)
-ORDER_INTENT = re.compile(
-    r"买|卖|下单|交易|开仓|平仓|加仓|减仓|做多|做空|止盈|止损|"
-    r"\b(?:buy|sell|trade|order|long|short|close|reduce|enter|exit)\b",
-    re.I,
-)
-NO_ORDER = re.compile(
-    r"(?:不要|别|不用|不需要|无需|勿)(?:自动|帮我)?(?:买|卖|交易|下单|开仓)|"
-    r"\b(?:do not|don['’]t|never|no)\s+(?:place an? )?"
-    r"(?:buy|sell|trad(?:e|ing)|orders?)\b",
     re.I,
 )
 
@@ -373,14 +356,7 @@ def build(model, model_settings=None):
                 "Explain without creating it.",
             }
         # A notification request cannot gain order terms from a tool suggestion.
-        if (
-            action.kind == "alert"
-            and action.side
-            and NOTIFICATION.search(deps.question)
-            and (
-                NO_ORDER.search(deps.question) or not ORDER_INTENT.search(deps.question)
-            )
-        ):
+        if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
         if len(deps.actions) >= MAX_CARDS:
             return {"error": "policy_blocked", "detail": "Card limit for one reply"}
