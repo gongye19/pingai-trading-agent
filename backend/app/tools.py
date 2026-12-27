@@ -28,6 +28,17 @@ def daily_closes(symbol, sessions=10):
     }
 
 
+def read_text(data):
+    """A host-written line for a model tool read, shown when model wording is not."""
+    if "price" in data:
+        return f"{data['symbol']} · {data['price']} USD · {data['source']}"
+    last = data["bars"][-1] if data["bars"] else None
+    if not last:
+        return f"{data['symbol']} · no completed bars · {data['source']}"
+    close = f"close {last['close']} USD on {last['day']}"
+    return f"{data['symbol']} · {close} · {data['source']}"
+
+
 def overview(owner):
     with connect() as db:
         items = db.execute(

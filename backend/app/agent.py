@@ -182,7 +182,7 @@ def ask_reference(question):
 class Deps:
     question: str
     said: str
-    sources: list[str] = field(default_factory=list)
+    reads: list[dict] = field(default_factory=list)
 
 
 async def read(ctx: RunContext[Deps], fn, *args):
@@ -190,7 +190,7 @@ async def read(ctx: RunContext[Deps], fn, *args):
         data = await asyncio.to_thread(fn, *args)
     except Exception:
         return {"error": "Data unavailable. Say so instead of estimating."}
-    ctx.deps.sources.append(data["source"])
+    ctx.deps.reads.append(data)
     return data
 
 
@@ -263,7 +263,7 @@ def assistant():
 
 
 async def ask(question, history, context=None):
-    """Return the validated reply and the public sources its tools read."""
+    """Return the validated reply and the public market data its tools read."""
     deps = Deps(question, " ".join([q for q, _ in history] + [question]))
     async with asyncio.timeout(95):
         result = await assistant().run(
@@ -274,4 +274,4 @@ async def ask(question, history, context=None):
             deps=deps,
             usage_limits=LIMITS,
         )
-    return result.output, list(dict.fromkeys(deps.sources))
+    return result.output, deps.reads

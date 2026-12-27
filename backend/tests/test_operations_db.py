@@ -85,7 +85,14 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
     monkeypatch.setattr(signals, "x_token", lambda owner: None)
     alert = Action(kind="alert", symbol="BTC", threshold=90000, direction="below")
     news = Action(kind="task", query="BTC ETF", source="X")
-    model(monkeypatch, Reply(answer="done", actions=[alert, news, Action(kind="list")]))
+    reply = Reply(answer="done", actions=[alert, news, Action(kind="list")])
+    price = dict(symbol="BTC", price="91000", source="fixture mid")
+
+    async def fake(question, history, context):
+        return reply, [price]
+
+    monkeypatch.setattr(agent, "ask", fake)
+    monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
     reply = post(a, "chat", question="BTC alert, X news and my tasks", session_id="s")
     card, refused, listing = reply["actions"]
     assert card["kind"] == "alert" and card["state"] == "draft"
@@ -93,6 +100,9 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
     # Drafts are not active records yet, and the model's own wording is replaced.
     assert listing == dict(kind="list", text="No active records")
     assert "done" not in reply["answer"] and "Review" in reply["answer"]
+    # The price the model read stays visible, written by the host from tool data.
+    assert reply["answer"].startswith("BTC · 91000 USD · fixture mid")
+    assert reply["sources"] == ["fixture mid"]
     assert [x["kind"] for x in op(a)["items"]] == ["alert"]
 
 

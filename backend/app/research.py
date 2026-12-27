@@ -41,7 +41,7 @@ async def chat(query: Chat, request: Request):
     context, refs, history = await asyncio.to_thread(assemble, uid, query)
     try:
         async with agent.turn(uid):
-            reply, sources = await agent.ask(query.question, history, context)
+            reply, reads = await agent.ask(query.question, history, context)
     except agent.Busy as exc:
         raise HTTPException(429, str(exc)) from None
     except Exception as exc:
@@ -52,9 +52,12 @@ async def chat(query: Chat, request: Request):
         await asyncio.to_thread(act, uid, a, query.session_id) for a in reply.actions
     ]
     if actions:
-        # Host results replace the model's wording so it cannot claim a write.
-        texts = [a["text"] for a in actions if "text" in a]
-        reply.answer = "\n\n".join(texts + [REVIEW] * (len(texts) < len(actions)))
+        # Host-written lines replace the model's wording so it cannot claim a write.
+        # Prices the model read stay visible through the tool data itself.
+        texts = [tools.read_text(r) for r in reads]
+        texts += [a["text"] for a in actions if "text" in a]
+        cards = any("text" not in a for a in actions)
+        reply.answer = "\n\n".join(texts + [REVIEW] * cards)
     key = None
     if reply.plan:
         row = await asyncio.to_thread(
@@ -64,7 +67,7 @@ async def chat(query: Chat, request: Request):
     return {
         "answer": reply.answer,
         "actions": actions,
-        "sources": sources,
+        "sources": list(dict.fromkeys(r["source"] for r in reads)),
         "recall": refs,
         "earlier": len(context.get("earlier", [])),
         "suggestion": reply.suggestion,

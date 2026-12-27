@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from app import agent, database, signals, strategies, worker
+from app import agent, database, signals, strategies, tools, worker
 from app.contracts import ACTIONS, Action, Plan, Reply
 from app.main import app
 from app.market_data import Bar, MissingData
@@ -200,9 +200,12 @@ def test_model_reads_public_prices_through_tools(monkeypatch):
         ToolCallPart("daily_closes", {"symbol": "ETH", "sessions": 99}),
         {"answer": "ETH 3500, flat versus yesterday."},
     )
-    reply, sources = ask("ETH 多少钱，比昨天涨了吗")
+    reply, reads = ask("ETH 多少钱，比昨天涨了吗")
     assert reply.answer.startswith("ETH 3500")
-    assert sources == ["fixture mid", "Yahoo Finance · completed daily bars"]
+    assert [tools.read_text(r) for r in reads] == [
+        "ETH · 3500 USD · fixture mid",
+        "ETH · close 95 USD on 2025-06-09 · Yahoo Finance · completed daily bars",
+    ]
     # The model saw the tool results, capped at 30 sessions.
     returns = [
         p.content
@@ -251,8 +254,8 @@ def test_unavailable_price_is_reported_to_the_model(monkeypatch):
         ToolCallPart("quote", {"symbol": "BTC"}),
         {"answer": "Price unavailable."},
     )
-    reply, sources = ask("BTC price?")
-    assert reply.answer == "Price unavailable." and sources == []
+    reply, reads = ask("BTC price?")
+    assert reply.answer == "Price unavailable." and reads == []
 
 
 def test_schema_drives_actions_and_limits_trades():
