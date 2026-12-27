@@ -93,6 +93,26 @@ def iso(ms):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000))
 
 
+def spot_rows(spot):
+    """Token indices are sparse. Pair indices are a separate namespace."""
+    tokens = {t["index"]: t for t in spot["tokens"]}
+    for pair in spot["universe"]:
+        base, quote = (tokens.get(i, {}) for i in pair["tokens"])
+        yield dict(
+            coin=pair["name"],
+            base=base.get("name", ""),
+            quote=quote.get("name", ""),
+            kind="spot",
+            dex="spot",
+            szDecimals=base.get("szDecimals"),
+            canonical=bool(pair.get("isCanonical")),
+            delisted=bool(pair.get("isDelisted")),
+            index=pair.get("index"),
+            baseToken=base.get("index"),
+            quoteToken=quote.get("index"),
+        )
+
+
 def directory():
     """Every listed market, refreshed every 10 minutes with two independent requests."""
 
@@ -121,20 +141,7 @@ def directory():
                         delisted=bool(a.get("isDelisted")),
                     )
                 )
-        for pair in spot["universe"]:
-            base, quote = (tokens.get(i, {}) for i in pair["tokens"])
-            rows.append(
-                dict(
-                    coin=pair["name"],
-                    base=base.get("name", ""),
-                    quote=quote.get("name", ""),
-                    kind="spot",
-                    dex="spot",
-                    szDecimals=base.get("szDecimals"),
-                    canonical=bool(pair.get("isCanonical")),
-                    delisted=False,
-                )
-            )
+        rows.extend(spot_rows(spot))
         return rows
 
     return cached("directory", 600, load)
@@ -206,7 +213,15 @@ def find(query):
     exact = [r for r in rows if r["coin"].upper() == q]
     named = [r for r in rows if r["base"].upper() in {q, "K" + q}]
     loose = [r for r in rows if len(q) >= 3 and q in r["base"].upper()]
-    matches = exact or named or loose
+    # An exact perp ticker must not hide a listed spot pair of the same name.
+    pairs = [
+        r
+        for r in rows
+        if r["kind"] == "spot" and (r["base"] + "/" + r["quote"]).upper() == q
+    ]
+    matches = pairs or (
+        exact + [r for r in named if r["kind"] == "spot"] if exact else named or loose
+    )
     active = [r for r in matches if not r["delisted"]]
     if not active:
         raise VenueUnsupported(

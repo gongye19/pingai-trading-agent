@@ -50,10 +50,9 @@ from app.contracts import (
     Plan,
     Suggestion,
     dangerous,
-    direct_order_requested,
     notification_only,
 )
-from app.conversation import approvals, chat_turns, reads, tools
+from app.conversation import approvals, chat_turns, reads, tools, trade_intent
 from app.conversation.explanations import explaining
 from app.conversation.idea_window import chosen_window
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
@@ -66,7 +65,9 @@ from app.market import market_data
 
 __all__ = ["BUDGET", "TOOL_BUDGET", "Deps"]
 
-PROMPT = """
+PROMPT = (
+    trade_intent.CAPABILITIES
+    + """
 You are PingAI, an investment research assistant for Hyperliquid Testnet and simulated
 research. Reply in the language of the user's latest message and keep it concise:
 plain text, short paragraphs, '-' bullets and **bold** only, no tables or headings. The
@@ -182,6 +183,7 @@ for a close above the previous 3-session mean: def signal(closes): return
 len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true and
 [4,3,2,1] false.
 """
+)
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
 # A claim that a card exists must match a card this reply actually created.
 CLAIM = re.compile(
@@ -395,7 +397,8 @@ def build(model, model_settings=None):
 
     @agent.tool
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:
-        """Trades (order, close, tpsl, modify, cancel, cancel_all, leverage), alerts
+        """Trades (order, close, tpsl, modify, cancel, cancel_all, leverage,
+        twap, twap_cancel), alerts
         with an order and publish pause for the user's approval in chat and
         return the outcome. Plain alerts and research tasks start in the background.
         Pause, resume and run show controls for the user."""
@@ -411,17 +414,11 @@ def build(model, model_settings=None):
                 "detail": "The user declined this watch or only asked what it means. "
                 "Explain without creating it.",
             }
-        if action.kind in ("order", "close") and not direct_order_requested(
-            deps.question
-        ):
-            return {
-                "error": "policy_blocked",
-                "detail": "No direct order requested. Preserve conditions with an "
-                "alert, never add a trade to a reminder. If unclear, ask first.",
-            }
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
+        if reason := trade_intent.refusal(deps.question, action):
+            return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
             return {"error": "policy_blocked", "detail": "Card limit for one reply"}
         armed = dangerous(action)

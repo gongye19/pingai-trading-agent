@@ -22,6 +22,7 @@ STATES = (
     "cancel_incomplete",
     "triggered",
     "applied",
+    "twap_active",
     "running_in_background",
     "already_running",
     "backtest_running_in_experiments",
@@ -68,7 +69,7 @@ def requested(name, args):
             return facts(
                 intervalSeconds=bounded(action.get("interval", 300), 604800, 60)
             )
-        if action.get("kind") in ("order", "modify", "alert", "publish"):
+        if action.get("kind") in ("order", "twap", "modify", "alert", "publish"):
             side = action.get("side")
             if action.get("kind") == "alert":
                 direction = action.get("direction")
@@ -84,6 +85,9 @@ def requested(name, args):
                 side=side if side in ("buy", "sell") else None,
                 usd=number(action.get("usd")),
                 price=number(action.get("limit")),
+                minutes=bounded(action.get("minutes"), 1440, 5)
+                if action.get("kind") == "twap"
+                else None,
             )
         return {}
     if name == "validate_idea":
