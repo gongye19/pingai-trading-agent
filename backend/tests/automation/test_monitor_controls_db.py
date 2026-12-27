@@ -142,3 +142,33 @@ def test_task_lease_revoked_and_stale_review_rejected(clients):
         ).status_code
         == 409
     )
+
+
+def test_count_cannot_override_unknown_symbols_negation_or_questions(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    pair = [command(a, start(a, s), "pause") for s in ("BTC", "ETH")]
+    for question in (
+        "暂时不删这两个 Tracking 了，保留原样。",
+        "删掉 sol 和 doge 这两个 tracking。",
+        "把这两个Tracking删了，算了，改成恢复运行。",
+        "能删除这两个 Tracking 吗？",
+        "把这两个 tracking 删了？我只问问。",
+        "删除苹果和微软这两个Tracking",
+        "delete both sol and doge tracking",
+        "Can I delete both tracking items?",
+        "Delete both tracking and resume them",
+        "删掉这两个已暂停的 Tracking",
+        "delete both btc and eth tracking",
+    ):
+        model(
+            monkeypatch,
+            [prepare(kind="delete", target=r["id"]) for r in pair],
+            "已删除。",
+        )
+        reply = post(a, "chat", question=question, session_id="new")
+        expected = question.startswith(("删掉这两个已暂停", "delete both btc"))
+        assert len(reply["actions"]) == (2 if expected else 0), question
+        assert "已删除" not in reply["answer"] and not reply["approval"]
+    assert len(op(a)["items"]) == 2 and not signed_exchange[-1]
