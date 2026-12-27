@@ -462,3 +462,16 @@ main[data-view="notebook"] .content {
 .research-plan small {overflow-wrap:anywhere;color:var(--muted)}
 .research-plan summary {cursor:pointer}
 .reply .research-plan {margin:12px 0 0}
+
+/* A narrow workspace shows either the session list or the thread, never both squeezed. */
+@container workspace (max-width: 775px) {
+  .chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chat-layout:not(.sessions-hidden) .chat-room {
+    display: none;
+  }
+  .chat-layout .session-list {
+    border-right: 0;
+  }
+}

@@ -70,8 +70,10 @@ export function Assistant({
   openNote: (id: string) => void;
 }) {
   const tr = useText();
+  // On a narrow workspace the session list replaces the thread instead of squeezing it.
+  const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [mode, setMode] = useState<"notes">(),
-    [expanded, expand] = useState(true);
+    [expanded, expand] = useState(() => !narrow());
   const [filter, search] = useState(""),
     [drafts, setDrafts] = useState<Record<string, string>>({}),
     [reference, attach] = useState<Note>();
@@ -98,6 +100,7 @@ export function Assistant({
   function start(id?: string) {
     close();
     show(false);
+    if (narrow()) expand(false);
     choose(id);
     input.current?.focus();
   }
