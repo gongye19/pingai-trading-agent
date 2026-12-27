@@ -2,9 +2,38 @@
 
 适用于本仓库所有贡献者和 AI 编程助手。先读 [README](README.md)、[架构边界](docs/design/architecture.md)和本次涉及的模块。按一个可验证的用户行为拆分改动，不为未使用的功能增加框架、进程或空模块。
 
-## 文档分支
+## 分支与协作
 
-仅在 `feat/ideas-and-code-alignment` 分支，先核对[产品范围与验收](docs/development/delivery-scope.md)、[用户暂缓清单](docs/design/deferred.md)和[实现状态](docs/development/todo.md)。负责[整理用户想法](docs/design/ideas.md)和核对文档与实现。同步重构分支已提交的代码，保留对方工作树中的未提交修改。此分支自己的提交只维护文档。发现实现缺口时，记录证据、影响和验收条件，代码重构、优化和修复交给开发分支。
+每次接手先运行 `git status -sb` 和 `git branch --show-current`，按下表打开本分支手册。工作区显示名可以改，职责以 Git 分支为准。若处于分离 HEAD，先核对待验收的提交和来源分支，不移动其他工作区的引用。
+
+| Orca 工作区 | 分支 | 必读手册 | 默认产出 |
+| --- | --- | --- | --- |
+| 00 主分支集成 | `main` | [集成](docs/development/roles/integration.md) | 审查、集成测试、合并记录 |
+| 01 产品与需求 | `team/product` | [产品](docs/development/roles/product.md) | 用户故事、验收条件、文档 |
+| 02 核心开发 | `team/core` | [核心](docs/development/roles/core.md) | 后端、Agent、API、迁移和测试 |
+| 03 前端体验 | `team/frontend` | [前端](docs/development/roles/frontend.md) | HTTP 客户端、交互、浏览器验证 |
+| 04 测试与安全 | `team/qa` | [测试](docs/development/roles/qa.md) | 独立回归、缺陷复现、安全验证 |
+
+### 从需求到合并
+
+1. 产品记录想法，用户明确优先级和范围后拆成可验收的任务。使用 GitHub Issue 追踪，已有授权时创建或更新。尚未获准对外写入时先在本地交付草稿，用文档路径或提交号交接。创建 Issue 不会自动启动工作区。
+2. 开工前确认负责人、任务状态和依赖。干净的角色分支执行 `git merge --ff-only main` 同步本地基线。若存在独立提交或无法快进，先核对 `git log --left-right --oneline main...HEAD`，保留分支历史，交给集成负责人处理。不要覆盖在途修改。
+3. 每个 Issue 指定一个主责分支。跨端任务先约定接口、失败语义和文件归属，拆分关联任务。开发提交引用已有编号，例如 `fix: reject stale approvals (#42)`。本地共享仓库可用完整提交号交接，远程评审需要另行推送。
+4. 测试按提交号验收。有缺陷时交回主责分支，修复后复测。仅集成负责人在用户明确要求合并后更新 main。合并后产品核验文档，记录合并提交、验证结果和限制，再关闭已交付的 Issue。各角色下次开工前同步 main。
+
+### 任务交接
+
+可在 Issue 正文中记录状态，无需预装标签。正常顺序为 `proposal → ready → in-progress → testing → ready-to-merge → closed`。遇阻标记 `blocked`，写清缺少的条件和恢复方式。测试失败回到 `in-progress`。提交内容变化后需要复验受影响的行为。
+
+每次交接写明以下信息，缺少的证据明确标记为未验证。
+
+```text
+任务编号或文档链接 / 当前状态 / 下一位负责人
+用户目标与不在本次范围内的事项
+验收步骤和预期结果
+基线 SHA / 候选 SHA / 依赖提交
+已执行的检查、结果、失败复现和剩余限制
+```
 
 ## 模块职责
 
