@@ -74,7 +74,7 @@ flowchart LR
 
 ## 建议部署
 
-当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。单个 Worker 串行处理研究与条件检查，存在[长任务阻塞和租约风险](../development/todo.md#交给重构分支核对)。线上部署还需处理[回环限制、服务鉴权和数据库迁移](../development/railway.md)。
+当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。Worker 内一个独立线程串行处理想法验证，主循环继续检查条件和对账。其他任务仍共享主循环。线上部署还需处理[回环限制、服务鉴权和数据库迁移](../development/railway.md)。
 
 目标是让长研究不占用交易检查与对账时间，业务写入与待投递事件同事务提交，消费者按事件 ID 去重。
 

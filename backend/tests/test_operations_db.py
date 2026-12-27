@@ -721,3 +721,65 @@ def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, chang
             cancel_after_draft="cancelled",
         )[change]
     )
+
+
+def test_long_idea_keeps_lease_while_worker_checks_alerts(clients, monkeypatch):
+    from threading import Event, Thread
+
+    a, _ = clients
+    owner = UUID(post(a, "identity")["id"])
+    job = work.add(owner, "idea", {})
+    work.change(owner, job["id"], "start")
+    running, release, checked, reconciled, stop = (Event() for _ in range(5))
+    claims = []
+
+    def slow_idea(row):
+        claims.append(row)
+        running.set()
+        release.wait(15)
+        return {"verdict": "mixed"}, "Finished idea", {}
+
+    def quote(symbol):
+        checked.set()
+        return "2000", "fixture"
+
+    def reconcile():
+        if running.is_set() and not release.is_set():
+            reconciled.set()
+
+    monkeypatch.setattr(worker.ideas, "run", slow_idea)
+    monkeypatch.setattr(signals, "quote", quote)
+    monkeypatch.setattr(orders, "due_reconciliation", reconcile)
+    thread = Thread(target=worker.run, args=(stop,))
+    thread.start()
+    try:
+        assert running.wait(5)
+        # Simulate 150 seconds elapsed on the lease without a wall-clock sleep.
+        with database.connect() as db:
+            db.execute(
+                "UPDATE work_items SET lease_until=lease_until-interval '150 seconds' "
+                "WHERE id=%s",
+                (job["id"],),
+            )
+        assert work.claim() is None
+        command(
+            a,
+            post(
+                a,
+                "prepare",
+                kind="alert",
+                symbol="ETH",
+                threshold=100,
+                direction="above",
+            ),
+        )
+        assert checked.wait(5) and reconciled.wait(7)
+    finally:
+        release.set()
+        stop.set()
+        thread.join(10)
+    assert not thread.is_alive() and len(claims) == 1
+    with database.connect() as db:
+        row = work.item(db, owner, job["id"])
+    assert row["state"] == "completed" and row["result"]["verdict"] == "mixed"
+    assert not work.finish(claims[0], {}, "late")

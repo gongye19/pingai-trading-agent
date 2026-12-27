@@ -203,14 +203,17 @@ def experiment(owner, key, action=None):
     }
 
 
-def claim():
+def claim(ideas_only=None):
     with connect() as db:
         return db.execute(
-            """UPDATE work_items SET lease=%s,lease_until=now()+interval '120 seconds'
+            """UPDATE work_items SET lease=%s,lease_until=now()+
+        CASE WHEN kind='idea' THEN interval '300 seconds'
+             ELSE interval '120 seconds' END
         WHERE id=(SELECT id FROM work_items WHERE state='active' AND due<=now()
+        AND (%s::boolean IS NULL OR (kind='idea')=%s)
         AND (lease_until IS NULL OR lease_until<now()) ORDER BY due
         LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *""",
-            (uuid4(),),
+            (uuid4(), ideas_only, ideas_only),
         ).fetchone()
 
 

@@ -2,6 +2,7 @@
 
 import logging
 import time
+from threading import Event, Thread
 
 from . import ideas, market_data, orders, signals, strategies, work
 from .contracts import Plan
@@ -9,8 +10,8 @@ from .replay import replay
 from .sandbox import InvalidSignal
 
 
-def once():
-    job = work.claim()
+def once(ideas_only=None):
+    job = work.claim(ideas_only)
     if not job:
         return False
     kind = job["kind"]
@@ -89,18 +90,30 @@ def once():
     return True
 
 
-def run():
+def poll(stop, ideas_only):
     next_check = 0
-    while True:
+    while not stop.is_set():
         try:
-            if time.monotonic() >= next_check:
+            if not ideas_only and time.monotonic() >= next_check:
                 next_check = time.monotonic() + 5
                 orders.due_reconciliation()
-            if not once():
-                time.sleep(1)
+            if not once(ideas_only):
+                stop.wait(1)
         except Exception as exc:
             logging.warning("Worker unavailable: %s", type(exc).__name__)
-            time.sleep(5)
+            stop.wait(5)
+
+
+def run(stop=None):
+    # One bounded research slot. Keep reconciliation and alerts on the main loop.
+    stop = stop or Event()
+    research = Thread(target=poll, args=(stop, True), name="idea-check", daemon=True)
+    research.start()
+    try:
+        poll(stop, False)
+    finally:
+        stop.set()
+        research.join(timeout=5)
 
 
 if __name__ == "__main__":
