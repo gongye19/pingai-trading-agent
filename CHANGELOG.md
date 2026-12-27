@@ -26,6 +26,12 @@
 
 make check（前端 100 通过，后端 170 通过、102 跳过）和 make smoke 通过。隔离 Chrome 1440px 英文、375px 中文触屏验证列卡等高、等宽标签、拖放、键盘和触摸进入、账户换绑拦截、冲突后重新复核、防重复确认、暂停恢复和归档。使用固定 HTTP 替身，未连接真实账户。
 
+### 聊天流逐次工具步骤（#28 后端）
+
+用户反馈进度只显示"Responding 14s · Account"，看不出在做什么。NDJSON 流在原有阶段事件之外，为每次工具调用发出不带 `stage` 的进度行：`{"type":"progress","step":1,"action":"check_price","status":"start","symbol":"ETH"}`，随后同一 `step` 的 `done` 或 `failed`。旧前端按 `stage` 过滤会跳过这些行，原阶段事件不变。`action` 取自白名单 `streaming.ACTIONS`（如 read_testnet_account、read_price_history、prepare_trade、start_idea_check），不是工具名；下单类按动作区分 prepare_trade、prepare_publish、prepare_order_alert、start_alert、start_task、control_task，批准后继续的流里被批准的那次为 send_trade、start_publish、start_order_alert。`symbol` 只在调用参数含代码且通过 `TICKER` 校验时出现，最多 3 个；自由文本查询、金额、方向、记忆内容、报错详情和推理都不发出。读取报错、被策略拦截、重试或被时限截断记为 failed；等待用户复核的 prepare_* 记为 done；用户拒绝不算失败。
+
+新增 2 项离线测试覆盖每类动作、代码校验、敏感参数不外泄、失败判定、截断收尾和批准后只标记第一次调用，并更新原有流式测试的事件序列。后端离线 172 项和相关数据库测试 11 项通过。未调用模型。
+
 ### 会话与后台任务集成验收（#24–26）
 
 从 `3d9ff53` 集成至 `cfd666f`。会话可置顶和直接删除，当前对话显示正在验证的想法和回测，助手完成后简短回复一次。长会话自动摘录早期内容，优先保留更正。为防止关键词追问只看到旧金额，增加长消息中段、换行和小数回归。make check 前端 100 项、后端离线 170 项通过，make smoke 和 make db-test 105 项通过。另跑 7 项历史与隔离复测，Chrome 联调确认断流重试、后台回复、刷新不重复和窄屏操作。固定模型、空记忆账号的本机样本中，首次流式文本从约 587 ms 降至 42 ms，热态基本持平。早期摘要比简单丢弃历史可能多占输入，未测真实模型耗时。无新依赖、数据库迁移或真实交易。代码可回退至上版服务文件，任务数据恢复需使用单独的本机备份。

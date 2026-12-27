@@ -288,6 +288,96 @@ def progress(stage, status):
     return {"type": "progress", "stage": stage, "status": status}
 
 
+def step(number, action, status):
+    return {"type": "progress", "step": number, "action": action, "status": status}
+
+
+def test_steps_name_each_call_in_safe_words_only():
+    out = []
+    steps = streaming.Steps(out.append)
+    calls = [
+        ("quote", {"symbol": "ETH"}),
+        ("news", {"query": "Nvidia earnings call"}),
+        ("web_search", {"query": "my secret plan"}),
+        ("find_market", {"query": "xyz:NVDA"}),
+        ("candles", {"coin": "ETH<script>"}),
+        ("fundamentals", {"ticker": "A" * 25}),
+        ("validate_idea", {"idea": {"symbols": ["BTC", "ETH", "ETH", "x y", "SOL"]}}),
+        ("propose_strategy", {"plan": {"symbol": "^NDX", "code": "secret"}}),
+        ("prepare_action", {"action": ORDER}),
+        ("prepare_action", {"action": dict(kind="alert", symbol="ETH", side="buy")}),
+        ("prepare_action", {"action": dict(kind="alert", symbol="ETH")}),
+        ("prepare_action", {"action": dict(kind="task", query="private")}),
+        ("prepare_action", {"action": dict(kind="pause", target="t")}),
+        ("prepare_action", {"action": dict(kind="publish", target="t")}),
+        ("prepare_action", {"action": dict(kind="made_up")}),
+        ("prepare_action", "{not json"),
+        ("made_up", {"symbol": "ETH"}),
+        ("suggest_memory", {"suggestion": {"body": "I like ETH"}}),
+    ]
+    for i, (name, args) in enumerate(calls):
+        steps(FunctionToolCallEvent(ToolCallPart(name, args, tool_call_id=f"c{i}")))
+    starts = [(e["action"], e.get("symbol")) for e in out]
+    assert starts == [
+        ("check_price", "ETH"),
+        ("read_news", None),
+        ("search_web", None),
+        ("find_hyperliquid_market", "xyz:NVDA"),
+        ("read_candles", None),
+        ("read_fundamentals", None),
+        ("start_idea_check", "BTC · ETH"),
+        ("start_backtest", "^NDX"),
+        ("prepare_trade", "ETH"),
+        ("prepare_order_alert", "ETH"),
+        ("start_alert", "ETH"),
+        ("start_task", None),
+        ("control_task", None),
+        ("prepare_publish", None),
+        ("save_memory", None),
+    ]
+    assert [e["step"] for e in out] == list(range(1, 16))
+    assert {e["action"] for e in out} <= streaming.ACTIONS
+    shown = json.dumps(out)
+    assert not any(w in shown for w in ("secret", "private", "Nvidia", "like", "c1"))
+
+    out.clear()
+    fail = {"error": "unavailable", "detail": "provider said something private"}
+    steps(FunctionToolResultEvent(ToolReturnPart("quote", {"price": 1}, "c0")))
+    steps(FunctionToolResultEvent(ToolReturnPart("news", fail, tool_call_id="c1")))
+    retry = ToolReturnPart("web_search", "bad", tool_call_id="c2", outcome="retried")
+    steps(FunctionToolResultEvent(retry))
+    steps(FunctionToolResultEvent(ToolReturnPart("quote", {"price": 1}, "c0")))
+    steps(FunctionToolResultEvent(ToolReturnPart("made_up", "ok", "c16")))
+    assert out == [
+        {"step": 1, "action": "check_price", "status": "done"},
+        {"step": 2, "action": "read_news", "status": "failed"},
+        {"step": 3, "action": "search_web", "status": "failed"},
+    ]
+    out.clear()
+    steps.finish()
+    steps.finish()
+    # Prepared for review counts as done; a read cut off by the time limit failed.
+    done = {e["action"]: e["status"] for e in out}
+    assert done["prepare_trade"] == done["prepare_publish"] == "done"
+    assert done["find_hyperliquid_market"] == done["start_alert"] == "failed"
+    assert "check_price" not in done and len(out) == 12
+
+
+def test_an_approved_stream_sends_only_the_approved_call():
+    out = []
+    steps = streaming.Steps(out.append, approved=True)
+    for i, action in enumerate(
+        [dict(kind="publish", target="t"), dict(kind="alert", symbol="ETH")]
+    ):
+        call = ToolCallPart("prepare_action", {"action": action}, tool_call_id=str(i))
+        steps(FunctionToolCallEvent(call))
+    assert [e["action"] for e in out] == ["start_publish", "start_alert"]
+    again = streaming.Steps(out.append, approved=True)
+    call = ToolCallPart("prepare_action", {"action": ORDER}, tool_call_id="x")
+    again(FunctionToolCallEvent(call))
+    assert out[-1]["action"] == "send_trade"
+
+
 def test_every_agent_tool_has_a_progress_stage(monkeypatch):
     names = []
 
@@ -362,32 +452,42 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
         ["Filled."],
     )
 
-    async def turn(run):
+    async def turn(run, approved=False):
         async def work(events):
             done = await run(events)
             return {"answer": done.answer, "waiting": bool(done.approval)}
 
-        return await lines(streaming.ndjson(work))
+        return await lines(streaming.ndjson(work, approved))
 
     asked = asyncio.run(
         turn(
             lambda e: agent.ask("buy $100 of ETH", [], owner="u", session="s", events=e)
         )
     )
+    eth = {"symbol": "ETH"}
     assert asked == [
         progress("market", "start"),
+        step(1, "check_price", "start") | eth,
         progress("market", "done"),
+        step(1, "check_price", "done"),
         {"type": "delta", "text": "I'll place "},
         {"type": "delta", "text": "the order."},
         progress("review", "start"),
+        step(2, "prepare_trade", "start") | eth,
+        # Paused for review: the order was prepared, nothing was sent.
         progress("review", "done"),
+        step(2, "prepare_trade", "done"),
         {"type": "done", "reply": {"answer": "I'll place the order.", "waiting": True}},
     ]
     assert not sent
-    resumed = asyncio.run(turn(lambda e: agent.resume("u", "run-0", True, events=e)))
+    resumed = asyncio.run(
+        turn(lambda e: agent.resume("u", "run-0", True, events=e), approved=True)
+    )
     assert resumed == [
         progress("review", "start"),
+        step(1, "send_trade", "start") | eth,
         progress("review", "done"),
+        step(1, "send_trade", "done"),
         {"type": "delta", "text": "Filled."},
         {"type": "done", "reply": {"answer": "Filled.", "waiting": False}},
     ]
