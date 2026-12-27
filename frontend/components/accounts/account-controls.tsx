@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpFromLine,
+  ChevronDown,
   ExternalLink,
   Layers3,
   ShieldCheck,
@@ -129,12 +130,54 @@ export function AccountControls({ reader }: { reader: AccountReader }) {
         className="owner-shortcuts"
         aria-label={tr("Testnet account actions", "Testnet 账户操作")}
       >
-        {pages.map(([id, Icon, label]) => (
-          <button key={id} onClick={() => open(id)}>
-            <Icon size={18} />
-            {label}
-          </button>
-        ))}
+        <p>
+          {tr(
+            "Public addresses are read-only. Trading requires separate API Wallet authorization.",
+            "公开地址仅供查看。交易需单独授权 API Wallet。",
+          )}
+        </p>
+        <button className="owner-access" onClick={() => open("agents")}>
+          <ShieldCheck size={16} />
+          API Wallet
+        </button>
+        <details
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget))
+              event.currentTarget.open = false;
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !event.currentTarget.open) return;
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector("summary")?.focus();
+          }}
+        >
+          <summary>
+            {tr("Account actions", "账户操作")}
+            <span>{tr("Optional", "按需使用")}</span>
+            <ChevronDown size={15} />
+          </summary>
+          <div>
+            {pages.map(
+              ([id, Icon, label]) =>
+                id !== "agents" && (
+                  <button
+                    key={id}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest("details");
+                      if (menu) {
+                        menu.open = false;
+                        menu.querySelector("summary")?.focus();
+                      }
+                      open(id);
+                    }}
+                  >
+                    <Icon size={16} />
+                    {label}
+                  </button>
+                ),
+            )}
+          </div>
+        </details>
       </section>
       {page && (
         <Sheet
