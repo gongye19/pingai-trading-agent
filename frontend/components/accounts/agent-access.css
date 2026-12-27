@@ -1,0 +1,61 @@
+.exchange .agent-panel,
+.exchange .agent-review,
+.agent-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.exchange .agent-panel {
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+  font-size: 14px;
+}
+.agent-panel > .line {
+  position: static;
+  justify-content: space-between;
+  height: auto;
+  border: 0;
+  background: none;
+}
+.agent-panel .line strong, .agent-panel .line button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-panel p, .exchange .signing-guide small {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.agent-panel .agent-review {
+  background: #f4f7fc;
+  padding: 14px;
+  border: 1px solid #dde6f5;
+  border-radius: 12px;
+  justify-items: start;
+}
+.agent-review > span, .agent-identity > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.exchange .agent-review .actions {
+  flex-wrap: wrap;
+}
+.exchange .op-fields {
+  align-items: end;
+}
+.exchange .op-fields label {
+  flex-basis: 260px;
+  font-size: 13px;
+}
+.exchange .op-fields input {
+  min-height: 40px;
+}
+.exchange .op-fields button {
+  min-height: 40px;
+}
+.exchange .agent-panel [role="alert"] {
+  color: #a33324;
+}

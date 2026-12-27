@@ -1,3 +1,4 @@
+import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { accountSnapshot, lostBinding } from "../../lib/accounts/account-snapshot";
 import { monitorPage } from "../../lib/signals/monitors";
@@ -18,7 +19,12 @@ import {
 } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { RecordCard } from "../chat/record-card";
-import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../../lib/accounts/execution";
+import {
+  executionNotice,
+  fillNotice,
+  hasExecutionMode,
+  receiptState,
+} from "../../lib/accounts/execution";
 import { ApiError, research } from "../../lib/api/research";
 import {
   command,
@@ -47,7 +53,7 @@ export function useOperations(enabled: boolean, owner?: string) {
   const binding = useRef(0);
   const forgetAccount = useCallback(() => {
     binding.current++;
-    set((prev) => ({ ...prev, address: undefined, signing: false, trades: [] }));
+    set((prev) => ({ ...prev, address: undefined, signing: false, agentId: null, trades: [] }));
   }, []);
   const inFlight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
@@ -182,7 +188,7 @@ const settling = ["unknown", "resting", "open", "partial", "triggered"];
 export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { signing, address } = useOps(),
+    { signing, address, agentId } = useOps(),
     s = item.spec,
     r = item.result;
   const pending = item.state === "review",
@@ -213,6 +219,14 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
           {!signing && (
             <small>{tr("Read only · Testnet signing disabled", "只读 · 测试网签名未启用")}</small>
           )}
+          {changedAgent(s, agentId) && (
+            <small role="alert">
+              {tr(
+                "Signing authority changed. Request a new review.",
+                "签名授权已变更，请重新申请复核。",
+              )}
+            </small>
+          )}
           {inDialog ? (
             <small>
               {tr("Review is managed in this chat.", "审批状态以本会话的复核记录为准。")}
@@ -220,7 +234,9 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
           ) : (
             <button
               className="primary"
-              disabled={!signing || address !== item.address || expired || busy}
+              disabled={
+                !signing || changedAgent(s, agentId) || address !== item.address || expired || busy
+              }
               onClick={() =>
                 void act(() => research("trade", "POST", { id: item.id, operation: "confirm" }))
               }
@@ -277,7 +293,7 @@ export function WorkCard({
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { events, trades, offline, address, signing } = useOps();
+    { events, trades, offline, address, signing, agentId } = useOps();
   const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
@@ -289,7 +305,7 @@ export function WorkCard({
     hi = Math.max(0, ...points);
   const history = events.filter((e) => e.ref === item.id && e.detail.items);
   const receipts = strategy ? trades.filter((trade) => trade.strategy === item.id) : [];
-  const blocked = strategy && !ended ? reviewBlock(s, address, tr) : undefined;
+  const blocked = strategy && !ended ? reviewBlock(s, address, tr, agentId) : undefined;
   const status = draft
     ? tr("Review", "待确认")
     : active
@@ -493,7 +509,7 @@ export function WorkCard({
             disabled={
               busy ||
               offline ||
-              (op !== "pause" && (!!blocked || cannotActivate(item, address, signing)))
+              (op !== "pause" && (!!blocked || cannotActivate(item, address, signing, agentId)))
             }
             onClick={() => void act(() => command(item, op))}
           >
@@ -563,7 +579,7 @@ export function ChatOperation({
   link: OpLink;
   openServer: (kind: string, id: string) => void;
 }) {
-  const { items, trades, refresh, address } = useOps(),
+  const { items, trades, refresh, address, agentId } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
   const item: Op | undefined = [...items, ...trades].find((x) => x.id === link.id);
@@ -617,7 +633,7 @@ export function ChatOperation({
           {s.reduce && tr("· Reduce only", "· 仅减仓")}
         </>
       ) : kind === "strategy" ? (
-        (reviewBlock(s, address, tr) ??
+        (reviewBlock(s, address, tr, agentId) ??
         (s.executionMode === "simulation"
           ? tr("Local simulation", "本地模拟")
           : s.executionMode === "testnet" && s.account
@@ -632,9 +648,9 @@ export function ChatOperation({
 
 export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
   const tr = useText(),
-    { address, signing, loading, offline } = useOps();
+    { address, signing, loading, offline, agentId } = useOps();
   if (spec?.executionMode === "simulation") return null;
-  const blocked = spec && reviewBlock(spec, address, tr);
+  const blocked = spec && reviewBlock(spec, address, tr, agentId);
   const mask = (value?: string | null) =>
     value
       ? value.length > 10
@@ -669,7 +685,7 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
 
 export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
   const tr = useText(),
-    { items, enabled, loading, offline, address, signing } = useOps(),
+    { items, enabled, loading, offline, address, signing, agentId } = useOps(),
     [mode, setMode] = useState("simulation"),
     { busy, error, act } = useAction(),
     [preview, setPreview] = useState<WorkItem>(),
@@ -682,7 +698,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
   if (!enabled || !trial.remote || !eligibleExperiment(trial)) return null;
   if (active) return <WorkCard item={active} />;
   const p = trial.remote.plan;
-  const blocked = preview && reviewBlock(preview.spec, address, tr);
+  const blocked = preview && reviewBlock(preview.spec, address, tr, agentId);
   const stale =
     preview &&
     items.some(
@@ -817,7 +833,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                 offline ||
                 !!blocked ||
                 !!stale ||
-                cannotActivate(preview, address, signing) ||
+                cannotActivate(preview, address, signing, agentId) ||
                 !hasExecutionMode(preview.spec)
               }
               onClick={() =>
@@ -831,7 +847,8 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                       started.source_id !== trial.id ||
                       started.spec.executionMode !== preview.spec.executionMode ||
                       (preview.spec.executionMode === "testnet" &&
-                        (started.spec.account !== preview.spec.account ||
+                        (changedAgent(started.spec, preview.spec.agentId) ||
+                          started.spec.account !== preview.spec.account ||
                           started.spec.amount !== preview.spec.amount ||
                           started.spec.capital !== preview.spec.capital))
                     )

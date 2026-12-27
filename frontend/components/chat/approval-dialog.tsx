@@ -1,3 +1,4 @@
+import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { reviewBlock } from "../../lib/strategies/strategy-board";
 import { ShieldCheck } from "lucide-react";
@@ -19,13 +20,15 @@ export function ApprovalCard({
   decide: (approve: boolean) => void;
 }) {
   const tr = useText(),
-    { items, trades, signing, address, offline, loading } = useOps();
+    { items, trades, signing, address, offline, loading, agentId } = useOps();
   const item = [...items, ...trades].find((x) => x.id === approval.id && x.kind === approval.kind);
   if (!item) return null;
   const trade = item.kind === "trade" ? item : undefined;
   const mismatch = trade
     ? trade.address !== address
     : item.kind === "alert" && (!item.spec.account || item.spec.account !== address);
+  const replaced =
+    (trade || (item.kind === "alert" && item.spec.side)) && changedAgent(item.spec, agentId);
   const title =
     item.kind === "strategy"
       ? tr("Publish this strategy?", "确认发布策略？")
@@ -49,6 +52,14 @@ export function ApprovalCard({
       {trade && !signing && (
         <p role="alert">{tr("Testnet signing is disabled.", "测试网签名未启用。")}</p>
       )}
+      {replaced && (
+        <p role="alert">
+          {tr(
+            "Signing authority changed. Decline and request a new review.",
+            "签名授权已变更，请拒绝后重新复核。",
+          )}
+        </p>
+      )}
       {mismatch && (
         <p role="alert">
           {tr(
@@ -68,12 +79,13 @@ export function ApprovalCard({
             busy ||
             offline ||
             loading ||
-            (item.kind === "trade" ? !signing : cannotActivate(item, address, signing)) ||
+            (item.kind === "trade" ? !signing : cannotActivate(item, address, signing, agentId)) ||
             mismatch ||
+            !!replaced ||
             (item.kind === "strategy" &&
               (offline ||
                 loading ||
-                !!reviewBlock(item.spec, address, tr) ||
+                !!reviewBlock(item.spec, address, tr, agentId) ||
                 !hasExecutionMode(item.spec)))
           }
           onClick={() => decide(true)}
@@ -143,7 +155,7 @@ function TradeLines({ trade }: { trade: Trade }) {
 
 function WorkLines({ item }: { item: WorkItem }) {
   const tr = useText(),
-    { address } = useOps(),
+    { address, agentId } = useOps(),
     s = item.spec;
   if (item.kind === "strategy")
     return (
@@ -162,7 +174,7 @@ function WorkLines({ item }: { item: WorkItem }) {
         </dd>
         <dt>{tr("Execution mode", "执行模式")}</dt>
         <dd>
-          {reviewBlock(s, address, tr)
+          {reviewBlock(s, address, tr, agentId)
             ? tr("Testnet · Approval blocked", "Testnet · 无法批准")
             : executionNotice(s.executionMode, tr, s.account)}
         </dd>
