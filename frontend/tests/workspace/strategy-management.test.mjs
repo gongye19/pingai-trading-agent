@@ -158,18 +158,12 @@ test("reject mismatched rules, account, agent, expiry of authority, offline or s
   );
   assert.equal(values.length, 0);
 });
-test("fallback never starts. Cancel only a fresh fallback and leave a previous review alone", async (t) => {
-  const calls = fixture(t, [
-    ops(),
-    simulated,
-    { ...simulated, state: "cancelled" },
-    ops([simulated]),
-    simulated,
-  ]);
+test("simulation fallback never starts or cancels a concurrent or previously seen draft", async (t) => {
+  const calls = fixture(t, [ops(), simulated, ops([simulated]), simulated]);
   await assert.rejects(publish(), { status: 422 });
   await assert.rejects(publish({ ...binding, previous: simulated }), { status: 422 });
   assert.deepEqual(
-    calls.filter(([path]) => path.endsWith("/command")),
-    [["/api/v1/command", { action: "cancel", id: draft.id, revision: 1 }]],
+    calls.map(([path]) => path),
+    ["/api/v1/operations", "/api/v1/prepare", "/api/v1/operations", "/api/v1/prepare"],
   );
 });

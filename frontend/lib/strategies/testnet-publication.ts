@@ -116,14 +116,9 @@ export async function publishTestnet(
   )
     throw conflict();
 
-  if (draft.spec.executionMode === "simulation") {
-    // Older APIs may return a fallback. Never cancel an existing review.
-    if (!previous && draft.revision === 1) {
-      const cancelled = await command(draft, "cancel");
-      if (cancelled.id !== draft.id || cancelled.state !== "cancelled") throw conflict();
-    }
+  // A concurrent review can also return revision 1. Never mutate a fallback draft.
+  if (draft.spec.executionMode === "simulation")
     throw new ApiError(422, "unsupported-perpetual");
-  }
   const authorized = (item: WorkItem) =>
     item.spec.executionMode === "testnet" &&
     item.spec.account?.toLowerCase() === review.address?.toLowerCase() &&
