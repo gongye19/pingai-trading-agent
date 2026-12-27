@@ -39,17 +39,33 @@ NO_WRITE = re.compile(
     rf"\b(?:do not|don['’]t|never|without) {WRITE_EN}(?: or {WRITE_EN})*\b",
     re.I,
 )
-OTHER_REQUEST = re.compile(
-    rf"(?:不要|无需|别|勿|禁止)(?:再)?(?:{REVIEW.pattern}|读取)|"
-    rf"{WRITE_ZH}|\b(?:do not|don['’]t|never|{WRITE_EN})\b",
+DECLINE = re.compile(
+    r"(?:本次?|当前|这个|这次|本轮|这条)(?:的)?(?:会话|对话|聊天)|"
+    r"不(?:要|用|必|许|需|想|能)?|无需|禁止|别|勿|拒绝|仅解释|只解释|"
+    r"\b(?:this|current|same) (?:session|conversation|chat|thread)\b|"
+    r"\b(?:do not|don['’]t|never|without|avoid|skip|ignore|no|not|only explain)\b",
     re.I,
 )
+OTHER_REQUEST = re.compile(rf"{WRITE_ZH}|\b{WRITE_EN}\b", re.I)
+
+
+def declined(question: str) -> bool:
+    """Treat explicit limits as authoritative even when a tool guesses a record ID."""
+    return bool(
+        re.search(
+            r"实验|回测|想法|跨会话|experiment|backtest|idea|session|conversation|chat",
+            question,
+            re.I,
+        )
+        and DECLINE.search(NO_WRITE.sub(" ", question))
+    )
 
 
 def requested(question: str) -> bool:
     return bool(
         REVIEW.search(question)
         and HISTORY.search(question)
+        and not declined(question)
         and not OTHER_REQUEST.search(NO_WRITE.sub(" ", question))
     )
 

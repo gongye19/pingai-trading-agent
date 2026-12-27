@@ -790,6 +790,7 @@ async def ask(
     deps = Deps(question, owner, session)
     if history and not (context or {}).get("skipWindowOffer"):
         deps.window_offer = history[-1][1]
+    deps.local_only = bool((context or {}).get("localOnly"))
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
         deps.reads.append(deps.workspace_experiments)

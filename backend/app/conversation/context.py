@@ -181,12 +181,15 @@ def assemble(owner, query):
     """Return model context, memory references and history from server records."""
     if library.requested(query.question):
         return {"workspaceExperiments": library.snapshot(owner)}, [], []
-    memories = recall(owner, query.question, True)
+    local_only = library.declined(query.question)
+    memories = [] if local_only else recall(owner, query.question, True)
     refs = [
         {"id": str(m["id"]), "version": m["version"], "kind": m["kind"]}
         for m in memories
     ]
     context = {"memories": [{"kind": m["kind"], "body": m["body"]} for m in memories]}
+    if local_only:
+        context["localOnly"] = True
     if getattr(query, "prior_questions", None):
         context["interruptedQuestions"] = query.prior_questions
     if explanations.explaining(query.question):
