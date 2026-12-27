@@ -13,6 +13,7 @@ P = "/api/v1/account/"
 USER = "0x" + "1" * 40
 VALIDATOR = "0x" + "2" * 40
 SIG = "0x" + "12" * 64 + "1b"
+WITHDRAW = {"kind": "withdraw", "amount": "2"}
 MOVE = {"kind": "toPerp", "amount": "1.01"}
 
 
@@ -23,7 +24,10 @@ def venue(clients, monkeypatch):
         client.post("/api/v1/wallet", json={"address": USER}).raise_for_status()
     info = {
         "spotClearinghouseState": {
-            "balances": [dict(coin="USDC", total="4", hold="2")]
+            "balances": [
+                dict(coin="USDC", total="4", hold="2"),
+                dict(coin="HYPE", token=1105, total="1.1", hold="0.1"),
+            ]
         },
         "clearinghouseState": {"withdrawable": "3"},
         "userAbstraction": "unifiedAccount",
@@ -50,7 +54,7 @@ def venue(clients, monkeypatch):
 
     def exchange(url, json, **kw):
         assert url == TESTNET_API_URL + "/exchange" and not kw["follow_redirects"]
-        assert json["nonce"] == json["action"]["nonce"]
+        assert json["nonce"] == json["action"].get("nonce", json["action"].get("time"))
         calls.append(json["action"])
         return httpx.Response(
             200,
@@ -73,6 +77,9 @@ def prepare(a, intent=MOVE):
 @pytest.mark.parametrize(
     "intent,wire",
     [
+        (WITHDRAW, dict(type="withdraw3", amount="2", destination=USER)),
+        (dict(kind="stake", amount="1"), dict(type="cDeposit", wei=100000000)),
+        (dict(kind="unstake", amount="0.00000001"), dict(type="cWithdraw", wei=1)),
         (MOVE, dict(type="usdClassTransfer", amount="1.01", toPerp=True)),
         (
             dict(kind="toSpot", amount="0.000001"),
@@ -117,7 +124,7 @@ def test_testnet_only_exact_payload_once(venue, intent, wire):
             **wire,
             signatureChainId="0x66eee",
             hyperliquidChain="Testnet",
-            nonce=draft["nonce"],
+            **{"time" if intent == WITHDRAW else "nonce": draft["nonce"]},
         )
     ]
     assert actions.typed(calls[0])["domain"]["chainId"] == 421614
@@ -150,6 +157,11 @@ def test_replaced_rebound_expired_and_bad_signer(venue, monkeypatch):
 def test_invalid_intent_and_unavailable_balance(venue):
     a, _, info, calls = venue
     for intent in [
+        WITHDRAW | {"destination": VALIDATOR},
+        WITHDRAW | {"amount": "1"},
+        WITHDRAW | {"time": 123},
+        WITHDRAW | {"hyperliquidChain": "Mainnet"},
+        WITHDRAW | {"signatureChainId": "0x1"},
         MOVE | {"destination": VALIDATOR},
         MOVE | {"amount": "0"},
         MOVE | {"amount": "1e3"},
@@ -176,7 +188,8 @@ def test_invalid_intent_and_unavailable_balance(venue):
     assert not calls
 
 
-def test_timeout_blocks_resubmission(venue, monkeypatch):
+@pytest.mark.parametrize("intent", [MOVE, WITHDRAW])
+def test_timeout_blocks_resubmission(venue, monkeypatch, intent):
     a, _, _, calls = venue
 
     def timeout(*args, **kwargs):
@@ -184,7 +197,7 @@ def test_timeout_blocks_resubmission(venue, monkeypatch):
         raise httpx.ReadTimeout("timeout")
 
     monkeypatch.setattr(actions.httpx, "post", timeout)
-    body = dict(id=prepare(a)["id"], signature=SIG)
+    body = dict(id=prepare(a, intent)["id"], signature=SIG)
     assert a.post(P + "confirm", json=body).json()["state"] == "unknown"
     assert a.post(P + "confirm", json=body).status_code == 409
     assert (
@@ -214,3 +227,53 @@ def test_vault_reads_only(venue):
         == 409
     )
     assert not calls
+
+
+def test_native_balance_and_withdrawal_reserve(venue):
+    a, _, info, calls = venue
+    assert a.post(P + "inspect", json=dict(address=USER, section="withdraw")).json()[
+        "data"
+    ] == {"perp": "3"}
+    assert a.post(P + "inspect", json=dict(address=USER, section="funding")).json()[
+        "data"
+    ] == {"spot": "1.0", "available": "5.2"}
+    for kind, amount in [
+        ("stake", "1.00000001"),
+        ("unstake", "5.20000001"),
+        ("withdraw", "2.000001"),
+    ]:
+        assert (
+            a.post(
+                P + "prepare",
+                json=dict(address=USER, intent=dict(kind=kind, amount=amount)),
+            ).status_code
+            == 409
+        )
+    draft = prepare(a, WITHDRAW)
+    info["clearinghouseState"]["withdrawable"] = "2.999999"
+    assert (
+        a.post(P + "confirm", json=dict(id=draft["id"], signature=SIG)).status_code
+        == 409
+    )
+    info["spotClearinghouseState"]["balances"][1]["token"] = 150
+    assert (
+        a.post(P + "inspect", json=dict(address=USER, section="funding")).status_code
+        == 503
+    )
+    assert not calls
+
+
+def test_rejected_withdrawal_never_resends(venue, monkeypatch):
+    a, _, _, calls = venue
+
+    def reject(url, json, **kwargs):
+        calls.append(json["action"])
+        return httpx.Response(
+            200, request=httpx.Request("POST", url), json={"status": "err"}
+        )
+
+    monkeypatch.setattr(actions.httpx, "post", reject)
+    request = dict(id=prepare(a, WITHDRAW)["id"], signature=SIG)
+    assert a.post(P + "confirm", json=request).json()["state"] == "rejected"
+    assert a.post(P + "confirm", json=request).status_code == 409
+    assert len(calls) == 1 and calls[0]["destination"] == USER

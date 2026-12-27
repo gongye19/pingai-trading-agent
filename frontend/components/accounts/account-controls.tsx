@@ -36,7 +36,7 @@ import { AgentAccess } from "./agent-access";
 import "./account-controls.css";
 
 type Tr = ReturnType<typeof useText>;
-type Page = Section | "deposit" | "withdraw" | "agents";
+type Page = Section | "deposit" | "agents";
 const short = (s: string) => s.slice(0, 6) + "…" + s.slice(-4);
 const site = "https://app.hyperliquid-testnet.xyz/";
 function Official({ path, label }: { path: string; label: string }) {
@@ -58,12 +58,23 @@ function modeName(mode: string, tr: Tr) {
 }
 function describe(intent: Intent, tr: Tr) {
   if (intent.kind === "mode") return modeName(intent.mode, tr);
+  if (intent.kind === "withdraw")
+    return tr("Testnet withdrawal", "Testnet 提现") + " · " + intent.amount + " USDC";
+  if (intent.kind === "stake" || intent.kind === "unstake")
+    return (
+      (intent.kind === "stake"
+        ? tr("Spot → Staking", "现货 → 质押余额")
+        : tr("Staking → Spot", "质押余额 → 现货")) +
+      " · " +
+      intent.amount +
+      " HYPE"
+    );
   if ("validator" in intent)
     return (
       (intent.kind === "delegate" ? tr("Delegate", "委托") : tr("Undelegate", "解委托")) +
       " · " +
       intent.amount +
-      " TESTH"
+      " HYPE"
     );
   return (
     (intent.kind === "toPerp"
@@ -126,7 +137,11 @@ export function AccountControls({ reader }: { reader: AccountReader }) {
         ))}
       </section>
       {page && (
-        <Sheet center title={pages.find(([id]) => page === id)![2]} close={() => open(undefined)}>
+        <Sheet
+          center
+          title={pages.find(([id]) => (page === "funding" ? "staking" : page) === id)![2]}
+          close={() => open(undefined)}
+        >
           <div className="sheet-body owner-tools">
             <div className="owner-binding">
               <strong>Testnet</strong>
@@ -144,23 +159,10 @@ export function AccountControls({ reader }: { reader: AccountReader }) {
                 </p>
                 <Official path="drip" label={tr("Open Testnet faucet", "打开 Testnet 水龙头")} />
               </>
-            ) : page === "withdraw" ? (
-              <>
-                <p>
-                  {tr(
-                    "Use the official Testnet portfolio to check withdrawal options. This app cannot bridge or send assets to another address.",
-                    "请在官方 Testnet 资产页查看可用的提现选项。本应用不发起跨链或向其他地址转账。",
-                  )}
-                </p>
-                <Official
-                  path="portfolio"
-                  label={tr("Open Testnet portfolio", "打开 Testnet 资产页")}
-                />
-              </>
             ) : page === "vaults" ? (
               <Vaults owner={owner} />
             ) : (
-              <OwnerAction section={page} reader={reader} />
+              <OwnerAction key={page + owner} section={page} reader={reader} open={open} />
             )}
           </div>
         </Sheet>
@@ -281,7 +283,9 @@ function Vaults({ owner }: { owner: string }) {
 function OwnerAction({
   reader,
   section,
+  open,
 }: {
+  open: (page: Page) => void;
   reader: AccountReader;
   section: Exclude<Section, "vaults">;
 }) {
@@ -347,11 +351,15 @@ function OwnerAction({
   }, [review]);
   const pending = latest?.state === "submitting" || latest?.state === "unknown";
   const intent: Intent =
-    section === "transfer"
-      ? { kind: reverse ? "toPerp" : "toSpot", amount }
-      : section === "staking"
-        ? { kind: reverse ? "undelegate" : "delegate", validator, amount }
-        : { kind: "mode", mode };
+    section === "withdraw"
+      ? { kind: "withdraw", amount }
+      : section === "funding"
+        ? { kind: reverse ? "unstake" : "stake", amount }
+        : section === "transfer"
+          ? { kind: reverse ? "toPerp" : "toSpot", amount }
+          : section === "staking"
+            ? { kind: reverse ? "undelegate" : "delegate", validator, amount }
+            : { kind: "mode", mode };
   async function handle() {
     if (lock.current || !current() || pending || !details || latest === undefined) return;
     lock.current = true;
@@ -392,21 +400,47 @@ function OwnerAction({
   const positions = details?.positions ?? [];
   const lockedUntil = positions.find((v) => v.validator === validator)?.lockedUntil;
   const available =
-    section === "transfer"
-      ? reverse
-        ? details?.spot
-        : details?.perp
-      : reverse
-        ? positions.find((v) => v.validator === validator)?.amount
-        : details?.available;
+    section === "withdraw"
+      ? details?.perp
+      : section === "funding"
+        ? reverse
+          ? details?.available
+          : details?.spot
+        : section === "transfer"
+          ? reverse
+            ? details?.spot
+            : details?.perp
+          : reverse
+            ? positions.find((v) => v.validator === validator)?.amount
+            : details?.available;
   const valid =
     validIntent(intent) &&
     (section === "mode"
       ? details?.mode !== mode
-      : Number(amount) <= Number(available) &&
+      : Number(amount) + (section === "withdraw" ? 1 : 0) <= Number(available) &&
         !(section === "staking" && reverse && lockedUntil && lockedUntil > Date.now()));
   return (
     <>
+      {(section === "staking" || section === "funding") && !review && !pending && (
+        <div className="owner-tabs">
+          <button
+            className="secondary"
+            disabled={busy}
+            aria-pressed={section === "staking"}
+            onClick={() => open("staking")}
+          >
+            {tr("Delegate", "委托管理")}
+          </button>
+          <button
+            className="secondary"
+            disabled={busy}
+            aria-pressed={section === "funding"}
+            onClick={() => open("funding")}
+          >
+            {tr("Staking balance", "质押余额")}
+          </button>
+        </div>
+      )}
       {latest && (
         <div className="owner-review" role="status">
           <strong>{describe(latest.intent, tr)}</strong>
@@ -455,29 +489,35 @@ function OwnerAction({
             </>
           ) : (
             <>
-              <label>
-                {tr("Direction", "方向")}
-                <select
-                  disabled={busy}
-                  value={reverse ? "back" : "forward"}
-                  onChange={(e) => {
-                    flip(e.target.value === "back");
-                    choose("");
-                    change("");
-                  }}
-                >
-                  <option value="forward">
-                    {section === "transfer"
-                      ? tr("Perps → Spot", "合约 → 现货")
-                      : tr("Delegate", "委托")}
-                  </option>
-                  <option value="back">
-                    {section === "transfer"
-                      ? tr("Spot → Perps", "现货 → 合约")
-                      : tr("Undelegate", "解委托")}
-                  </option>
-                </select>
-              </label>
+              {section !== "withdraw" && (
+                <label>
+                  {tr("Direction", "方向")}
+                  <select
+                    disabled={busy}
+                    value={reverse ? "back" : "forward"}
+                    onChange={(e) => {
+                      flip(e.target.value === "back");
+                      choose("");
+                      change("");
+                    }}
+                  >
+                    <option value="forward">
+                      {section === "transfer"
+                        ? tr("Perps → Spot", "合约 → 现货")
+                        : section === "funding"
+                          ? tr("Spot → Staking", "现货 → 质押余额")
+                          : tr("Delegate", "委托")}
+                    </option>
+                    <option value="back">
+                      {section === "transfer"
+                        ? tr("Spot → Perps", "现货 → 合约")
+                        : section === "funding"
+                          ? tr("Staking → Spot", "质押余额 → 现货")
+                          : tr("Undelegate", "解委托")}
+                    </option>
+                  </select>
+                </label>
+              )}
               {section === "staking" && (
                 <>
                   <label>
@@ -505,7 +545,8 @@ function OwnerAction({
                 </>
               )}
               <label>
-                {tr("Amount", "数量")} · {section === "transfer" ? "USDC" : "TESTH"}
+                {tr("Amount", "数量")} ·{" "}
+                {section === "transfer" || section === "withdraw" ? "USDC" : "HYPE"}
                 <input
                   disabled={busy}
                   inputMode="decimal"
@@ -516,7 +557,7 @@ function OwnerAction({
               </label>
               <small>
                 {tr("Available", "可用")} · {available ?? "—"}{" "}
-                {section === "transfer" ? "USDC" : "TESTH"}
+                {section === "transfer" || section === "withdraw" ? "USDC" : "HYPE"}
               </small>
             </>
           )}
@@ -529,11 +570,36 @@ function OwnerAction({
           </button>
         </>
       )}
+      {section === "withdraw" && !pending && (
+        <>
+          <p>
+            {tr(
+              "Testnet mock USDC to this wallet only. Enter more than 1 USDC and leave 1 USDC available for fees. Verify settlement separately.",
+              "仅向本钱包提取测试网模拟 USDC。输入金额须大于 1 USDC，并额外保留 1 USDC 作为费用预留。到账请另行核实。",
+            )}
+          </p>
+          <Official path="portfolio" label={tr("Open Testnet portfolio", "打开 Testnet 资产页")} />
+        </>
+      )}
+      {section === "funding" && reverse && (
+        <p>
+          {tr(
+            "Withdrawals from staking pass through a seven-day queue before reaching spot.",
+            "退出质押需排队七天后转回现货。",
+          )}
+        </p>
+      )}
       {review && (
         <>
           <div className="owner-review">
             <small>{tr("Action", "操作")}</small>
             <strong>{describe(review.intent, tr)}</strong>
+            {review.intent.kind === "withdraw" && (
+              <>
+                <small>{tr("Recipient · your own wallet", "收款地址 · 本人钱包")}</small>
+                <code>{owner.toLowerCase()}</code>
+              </>
+            )}
             {"validator" in review.intent && <code>{review.intent.validator}</code>}
             <small>Arbitrum Sepolia · 421614 · Hyperliquid Testnet</small>
           </div>
@@ -559,14 +625,16 @@ function OwnerAction({
           )}
         </p>
       )}
-      {section === "staking" && (
+      {(section === "staking" || section === "funding") && (
         <>
-          <p>
-            {tr(
-              "Delegation locks stake for one day. Undelegating returns it to your staking balance.",
-              "委托有一天锁定期。解委托后资产回到质押余额。",
-            )}
-          </p>
+          {section === "staking" && (
+            <p>
+              {tr(
+                "Delegation locks stake for one day. Undelegating returns it to your staking balance.",
+                "委托有一天锁定期。解委托后资产回到质押余额。",
+              )}
+            </p>
+          )}
           <Official
             path="staking"
             label={tr("Manage Testnet staking balance", "管理 Testnet 质押余额")}

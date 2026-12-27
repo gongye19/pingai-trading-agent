@@ -9,7 +9,7 @@ import {
 } from "./browser-wallet";
 import { reviewed, type Intent, type Review } from "./account-intent";
 
-export type Section = "transfer" | "mode" | "staking" | "vaults";
+export type Section = "withdraw" | "funding" | "transfer" | "mode" | "staking" | "vaults";
 export type State = "accepted" | "rejected" | "unknown" | "submitting";
 export type Latest = { id: string; state: State; intent: Intent; nonce: number };
 export type VaultInfo = {

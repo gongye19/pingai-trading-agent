@@ -18,7 +18,9 @@ router = APIRouter(prefix="/account")
 
 class Section(Strict):
     address: Address
-    section: Literal["transfer", "staking", "mode", "vaults", "vault"]
+    section: Literal[
+        "transfer", "withdraw", "funding", "staking", "mode", "vaults", "vault"
+    ]
     vault: Address | None = None
 
 
