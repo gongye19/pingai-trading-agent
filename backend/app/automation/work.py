@@ -92,34 +92,8 @@ def public(row):
     return data
 
 
-def mark_read(owner, key=None):
-    with connect() as db:
-        db.execute(
-            "UPDATE work_events SET unread=false WHERE owner=%s AND unread "
-            "AND notification IS NOT NULL AND "
-            "(%s::bigint IS NULL OR id=%s)",
-            (owner, key, key),
-        )
-
-
-def require(row):
-    if not row:
-        raise NotFound("Unknown item")
-    return row
-
-
-def item(db, owner, key, lock=False):
-    return require(
-        db.execute(
-            "SELECT * FROM work_items WHERE owner=%s AND id=%s"
-            + (" FOR UPDATE" if lock else ""),
-            (owner, key),
-        ).fetchone()
-    )
-
-
-# Work that can place an order. Research-only hosts never create, start, run or
-# show it. Rows saved before that mode stay in the database untouched.
+# Work that can place an order. A research-only host leaves such rows as they were:
+# lists and claims skip them, and opening one by id is refused without its content.
 ORDERS = "({0}kind='strategy' OR ({0}kind='alert' AND {0}spec->>'side' IS NOT NULL))"
 
 
@@ -142,6 +116,34 @@ def events_without_orders():
 def check_orders(kind, spec):
     if kind == "strategy" or (kind == "alert" and spec.get("side")):
         public_access.require_accounts()
+
+
+def mark_read(owner, key=None):
+    with connect() as db:
+        db.execute(
+            "UPDATE work_events SET unread=false WHERE owner=%s AND unread "
+            "AND notification IS NOT NULL AND "
+            "(%s::bigint IS NULL OR id=%s)" + events_without_orders(),
+            (owner, key, key),
+        )
+
+
+def require(row):
+    if not row:
+        raise NotFound("Unknown item")
+    return row
+
+
+def item(db, owner, key, lock=False):
+    row = require(
+        db.execute(
+            "SELECT * FROM work_items WHERE owner=%s AND id=%s"
+            + (" FOR UPDATE" if lock else ""),
+            (owner, key),
+        ).fetchone()
+    )
+    check_orders(row["kind"], row["spec"])
+    return row
 
 
 def add(owner, kind, spec, session=None, source=None):
@@ -271,8 +273,6 @@ def change(owner, key, action, revision=None):
     with connect() as db:
         row = item(db, owner, key, True)
         kind, state = row["kind"], row["state"]
-        if action in ("start", "resume", "run"):
-            check_orders(kind, row["spec"])
         if revision is not None and row["revision"] != revision:
             raise Conflict("Refresh before confirming")
         if action == "delete":
@@ -535,12 +535,12 @@ def monitor_jobs(owner, ended=False):
     """Count against the workspace, never just the first page of chat context."""
     with connect() as db:
         rows = db.execute(
-            """SELECT id::text AS target,kind,state,revision,spec->>'symbol' AS symbol,
+            f"""SELECT id::text AS target,kind,state,revision,spec->>'symbol' AS symbol,
                 spec->>'side' AS side,spec->>'direction' AS direction,
                 spec->>'threshold' AS threshold
                FROM work_items WHERE owner=%s AND kind IN ('alert','task')
                AND state NOT IN ('draft','deleted')
-               AND (%s OR state IN ('active','paused'))
+               AND (%s OR state IN ('active','paused')){without_orders()}
                ORDER BY created DESC LIMIT 201""",
             (owner, ended),
         ).fetchall()
@@ -551,12 +551,13 @@ def session_jobs(owner, session):
     # Do not include account snapshots, research results or trading credentials.
     with connect() as db:
         return db.execute(
-            """SELECT id::text AS target,kind,state,spec->>'symbol' AS symbol,
+            f"""SELECT id::text AS target,kind,state,spec->>'symbol' AS symbol,
         spec->>'query' AS query, CASE WHEN kind='alert' AND spec->>'side' IS NOT NULL
         THEN 'tracking' WHEN kind IN ('task','alert') THEN 'signal' ELSE kind
         END AS category
         FROM work_items WHERE owner=%s AND session_id=%s
         AND kind NOT IN ('experiment','idea') AND state IN ('active','paused')
+        {without_orders()}
         ORDER BY created DESC LIMIT 12""",
             (owner, session),
         ).fetchall()
