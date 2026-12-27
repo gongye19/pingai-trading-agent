@@ -1,4 +1,7 @@
-"""Hyperliquid perps. No configurable network, arbitrary signing or mainnet calls."""
+"""Hyperliquid Testnet perps, main and builder-deployed. No mainnet or free signing.
+
+Every order is reviewed by a person first. Spot and isolated-only markets are not built.
+"""
 
 import json
 import time
@@ -12,9 +15,9 @@ from hyperliquid.exchange import Exchange
 from hyperliquid.utils.constants import TESTNET_API_URL
 from hyperliquid.utils.types import Cloid
 
-from .contracts import CRYPTO
+from . import markets
 from .database import ROOT
-from .errors import Invalid
+from .errors import Invalid, NotBuilt
 
 D = Decimal
 
@@ -34,13 +37,22 @@ def info(kind, **params):
     return response.json()
 
 
+def perp(symbol):
+    """The live perp for an exact coin; venue gaps and product gaps stay distinct."""
+    row = markets.lookup(symbol)
+    if row["kind"] != "perp":
+        raise NotBuilt("Spot orders are not implemented yet")
+    if row["isolatedOnly"]:
+        raise NotBuilt(f"{row['coin']} is isolated-margin only, not implemented yet")
+    return row
+
+
+def scope(dex):
+    return {"dex": dex} if dex else {}
+
+
 def midpoint(symbol):
-    if symbol not in CRYPTO:
-        raise Refused("Unsupported Testnet contract")
-    value = D(info("allMids").get(symbol, "0"))
-    if not value.is_finite() or value <= 0:
-        raise Refused("No Testnet quote")
-    return value
+    return markets.mid(perp(symbol))
 
 
 def account(address):
@@ -49,6 +61,15 @@ def account(address):
         state, orders, fills, history = pool.map(
             lambda name: info(name, user=address), names
         )
+    # Builder-deployed dexes keep separate margin; read those this wallet traded.
+    dexes = sorted({f["coin"].split(":")[0] for f in fills if ":" in f["coin"]})[:4]
+    extra = ([], [])
+    for dex in dexes:
+        extra[0].extend(
+            v["position"]
+            for v in info("clearinghouseState", user=address, dex=dex)["assetPositions"]
+        )
+        extra[1].extend(info("openOrders", user=address, dex=dex))
     return dict(
         address=address,
         network="testnet",
@@ -56,8 +77,8 @@ def account(address):
         equity=state["marginSummary"]["accountValue"],
         margin=state["marginSummary"]["totalMarginUsed"],
         available=state["withdrawable"],
-        positions=[v["position"] for v in state["assetPositions"]],
-        orders=orders,
+        positions=[v["position"] for v in state["assetPositions"]] + extra[0],
+        orders=orders + extra[1],
         fills=fills[:100],
         history=history[:100],
     )
@@ -81,22 +102,15 @@ def credentials(owner, address):
     return None
 
 
-def build_order(symbol, side, usd, limit=None, exit_quantity=None):
-    if symbol not in CRYPTO or side not in {"buy", "sell"}:
-        raise Refused("Only Testnet perpetuals are supported")
-    mid = midpoint(symbol)
-    meta = next(
-        (
-            a
-            for a in info("meta")["universe"]
-            if a["name"] == symbol and not a.get("isDelisted")
-        ),
-        None,
-    )
-    if not meta:
-        raise Refused("Contract unavailable")
-    digits = meta["szDecimals"]
+def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
+    if side not in {"buy", "sell"}:
+        raise Refused("Side must be buy or sell")
+    row = perp(symbol)
+    mid = markets.mid(row)
+    digits = row["szDecimals"]
     buy = side == "buy"
+    # Sells reduce a long unless the reviewer asked to open a short.
+    reduce_only = (not buy) if reduce is None else reduce
     px = D(str(limit)) if limit else mid * (D("1.005") if buy else D("0.995"))
     tick = D(10) ** -max(0, min(6 - digits, 4 - px.adjusted()))
     price = px.quantize(tick, rounding=ROUND_DOWN if buy else ROUND_UP)
@@ -104,7 +118,7 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None):
         raise Refused("Invalid limit price or tick size")
     quantity = (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
     if exit_quantity is not None:
-        if buy or exit_quantity.quantize(D(10) ** -digits) != exit_quantity:
+        if not reduce_only or exit_quantity.quantize(D(10) ** -digits) != exit_quantity:
             raise Refused("Invalid exit quantity")
         quantity = exit_quantity
     notional = quantity * price
@@ -112,26 +126,34 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None):
         raise Refused("Rounded order must be between 10 and 1000 USD")
     return dict(
         action="order",
-        symbol=symbol,
+        symbol=row["coin"],
+        dex="" if row["dex"] == "main" else row["dex"],
         side=side,
         quantity=str(quantity),
         price=str(price),
         mid=str(mid),
         notional=str(notional),
         tif="Gtc" if limit else "Ioc",
-        reduceOnly=not buy,
+        reduceOnly=reduce_only,
     )
 
 
-def build_cancel(address, oid):
+def build_cancel(address, oid, symbol=None):
+    dex = symbol.split(":")[0] if symbol and ":" in symbol else ""
     order = next(
-        (x for x in info("openOrders", user=address) if str(x["oid"]) == str(oid)), None
+        (
+            x
+            for x in info("openOrders", user=address, **scope(dex))
+            if str(x["oid"]) == str(oid)
+        ),
+        None,
     )
-    if not order or order["coin"] not in CRYPTO:
+    if not order:
         raise Refused("No matching open Testnet order")
     return dict(
         action="cancel",
         symbol=order["coin"],
+        dex=dex,
         oid=str(oid),
         quantity=order["sz"],
         price=order["limitPx"],
@@ -149,13 +171,14 @@ def validate(row):
     if role.get("role") != "agent" or role["data"]["user"].lower() != address.lower():
         raise Refused("Testnet agent authorization missing or revoked")
     draft = row["draft"]
+    dex = draft.get("dex", "")
     if draft["action"] == "cancel":
-        if build_cancel(address, draft["oid"]) != draft:
+        if build_cancel(address, draft["oid"], draft["symbol"]) != draft:
             raise Refused("Order changed. Review again")
     else:
         if D(draft["notional"]) > D(str(cfg.get("maxOrderUsd", 100))):
             raise Refused("Above Testnet order cap")
-        state = info("clearinghouseState", user=address)
+        state = info("clearinghouseState", user=address, **scope(dex))
         pos = next(
             (
                 v["position"]
@@ -164,11 +187,21 @@ def validate(row):
             ),
             None,
         )
+        size = D(pos["szi"]) if pos else D(0)
         if draft["reduceOnly"]:
-            if not pos or D(pos["szi"]) < D(draft["quantity"]):
-                raise Refused("Insufficient long position to reduce")
+            held = size if draft["side"] == "sell" else -size
+            if held < D(draft["quantity"]):
+                raise Refused("Insufficient position to reduce")
         elif D(state["withdrawable"]) < D(draft["notional"]):
-            raise Refused("Insufficient available balance")
+            raise Refused(
+                "Insufficient available balance"
+                + (
+                    f" on the {dex} dex. Hyperliquid keeps separate margin per "
+                    "builder-deployed dex; transfer USDC there first"
+                    if dex
+                    else ""
+                )
+            )
         mid = midpoint(draft["symbol"])
         if abs(mid / D(draft["mid"]) - 1) > D("0.01"):
             raise Refused("Quote changed. Review again")
@@ -179,7 +212,11 @@ def submit(row):
     signer = validate(row)
     d = row["draft"]
     client = Exchange(
-        signer, TESTNET_API_URL, account_address=row["address"], timeout=8
+        signer,
+        TESTNET_API_URL,
+        account_address=row["address"],
+        perp_dexs=["", d["dex"]] if d.get("dex") else None,
+        timeout=8,
     )
     expiry = int(row["expires"].timestamp() * 1000)
     if expiry <= int(time.time() * 1000):

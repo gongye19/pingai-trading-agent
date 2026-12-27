@@ -8,7 +8,17 @@ from eth_account import Account
 from hyperliquid.api import API
 from test_research import bars, call, feed, python_plan, scripted
 
-from app import agent, database, market_data, signals, strategies, testnet, work, worker
+from app import (
+    agent,
+    database,
+    market_data,
+    markets,
+    signals,
+    strategies,
+    testnet,
+    work,
+    worker,
+)
 
 P = "/api/v1/"
 
@@ -232,10 +242,14 @@ def exchange(monkeypatch):
     }
     submitted = []
 
+    def read(name, dex=None):
+        # Builder-dex reads fall back to the main-dex fixture unless set per dex.
+        return info.get((name, dex), info[name])
+
     def fake(self, url_path, payload=None):
         assert self.base_url == "https://api.hyperliquid-testnet.xyz"
         if url_path == "/info":
-            return info[payload["type"]]
+            return read(payload["type"], payload.get("dex") or None)
         assert (
             url_path == "/exchange" and payload["signature"] and payload["expiresAfter"]
         )
@@ -245,7 +259,7 @@ def exchange(monkeypatch):
         return {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
 
     monkeypatch.setattr(API, "post", fake)
-    monkeypatch.setattr(testnet, "info", lambda name, **kwargs: info[name])
+    monkeypatch.setattr(testnet, "info", lambda name, **kw: read(name, kw.get("dex")))
     cfg = {}
     monkeypatch.setattr(testnet, "credentials", lambda *args: cfg or None)
     return address, cfg, info, submitted
@@ -294,6 +308,54 @@ def test_sdk_signing_timeout_partial_duplicate_and_cancellation(
     )
     assert [s["type"] for s in submitted] == ["order", "cancel"]
     assert not op(b)["trades"]
+
+
+def test_shorts_and_builder_dex_orders(clients, exchange, monkeypatch):
+    a, _ = clients
+    address, cfg, info, submitted = exchange
+    cfg["agentKey"] = Account.create().key
+    post(a, "wallet", address=address)
+    nvda = dict(
+        coin="xyz:NVDA",
+        base="NVDA",
+        kind="perp",
+        dex="xyz",
+        collateral="USDC",
+        maxLeverage=20,
+        szDecimals=3,
+        isolatedOnly=False,
+        delisted=False,
+    )
+    rows = markets.directory() + [nvda]
+    monkeypatch.setattr(markets, "directory", lambda: rows)
+
+    def confirm(**order):
+        row = post(a, "prepare", kind="order", usd=20, **order)
+        return row, post(a, "trade", operation="confirm", id=row["id"])
+
+    # A sell with reduce false opens a short; it is not a reduce-only exit.
+    short, result = confirm(symbol="ETH", side="sell", reduce=False)
+    assert short["spec"]["reduceOnly"] is False and result["state"] == "unknown"
+    sent = submitted[-1]["orders"][0]
+    assert sent["b"] is False and sent["r"] is False
+    # Closing a short needs a short position.
+    _, result = confirm(symbol="ETH", side="buy", reduce=True)
+    assert result["state"] == "rejected" and "position" in result["result"]["reason"]
+    # Builder-dex margin is separate, and the SDK maps the coin to its own asset id.
+    info["allMids"] = info["allMids"] | {"xyz:NVDA": "200"}
+    info[("meta", "xyz")] = {"universe": [{"name": "xyz:NVDA", "szDecimals": 3}]}
+    info["perpDexs"] = [None, {"name": "xyz"}]
+    info[("clearinghouseState", "xyz")] = info["clearinghouseState"] | {
+        "withdrawable": "0"
+    }
+    order, result = confirm(symbol="xyz:NVDA", side="buy")
+    assert order["spec"]["dex"] == "xyz" and result["state"] == "rejected"
+    assert "xyz dex" in result["result"]["reason"]
+    info[("clearinghouseState", "xyz")]["withdrawable"] = "500"
+    count = len(submitted)
+    _, result = confirm(symbol="xyz:NVDA", side="buy")
+    assert result["state"] == "unknown" and len(submitted) == count + 1
+    assert submitted[-1]["orders"][0]["a"] == 110000
 
 
 def test_revoked_changed_expired_and_risk_checks(clients, exchange):

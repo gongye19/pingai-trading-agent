@@ -122,10 +122,16 @@ ACTIONS = {
     ),
     "order": Need(
         ("symbol", "side", "usd"),
-        "Only an explicit immediate Testnet order. Never guess the amount, side, "
-        "symbol or limit. Omit limit for IOC with a price guard. Sell reduces only.",
+        "Only an explicit immediate Testnet perp order on an exact coin from "
+        "find_market (main or builder dex, such as xyz:NVDA). Never guess the amount, "
+        "side, coin or limit. Omit limit for IOC with a price guard. sell reduces a "
+        "long unless reduce is false, which opens a short; buy with reduce true "
+        "closes a short.",
     ),
-    "cancel": Need(("oid",), "Cancel one explicit Testnet order id."),
+    "cancel": Need(
+        ("oid",),
+        "Cancel one explicit Testnet order id. Give symbol for builder-dex orders.",
+    ),
     "publish": Need(
         ("capital", "usd"),
         "Forward-track the latest completed experiment in this conversation. "
@@ -176,6 +182,9 @@ class Action(Strict):
         default=None, ge=1, le=10000000, multiple_of=0.01, description="Initial cash"
     )
     limit: float | None = Field(default=None, gt=0, le=1e9)
+    reduce: bool | None = Field(
+        default=None, description="Orders only: true closes or reduces a position"
+    )
     oid: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
     target: UUID | None = Field(default=None, description="Exact id from context.jobs")
     strategy: UUID | None = Field(

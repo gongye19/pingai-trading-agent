@@ -126,10 +126,15 @@ def prepare(owner, action, session=None):
                 db, job, address, action.side, action.symbol
             )
     if action.kind == "cancel":
-        draft = testnet.build_cancel(address, action.oid)
+        draft = testnet.build_cancel(address, action.oid, action.symbol)
     else:
         draft = testnet.build_order(
-            action.symbol, action.side, action.usd, action.limit, quantity
+            action.symbol,
+            action.side,
+            action.usd,
+            action.limit,
+            quantity,
+            action.reduce,
         )
     with connect() as db:
         key = uuid4()

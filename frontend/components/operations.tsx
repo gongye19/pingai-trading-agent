@@ -119,8 +119,12 @@ export function TradeReview({ item }: { item: Trade }) {
           {cancel
             ? tr("Cancel order", "撤单")
             : s.side === "buy"
-              ? tr("Buy", "买入")
-              : tr("Sell · reduce only", "卖出 · 只减仓")}
+              ? s.reduceOnly
+                ? tr("Buy · close short", "买入 · 平空")
+                : tr("Buy", "买入")
+              : s.reduceOnly === false
+                ? tr("Sell · open short", "卖出 · 开空")
+                : tr("Sell · reduce only", "卖出 · 只减仓")}
         </strong>
         <small>
           {pending && expired

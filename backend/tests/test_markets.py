@@ -151,3 +151,16 @@ def test_rate_limit_is_reported_as_temporary(monkeypatch):
     monkeypatch.setattr(testnet, "info", limited)
     with pytest.raises(Unavailable, match="rate limit"):
         markets.find("BTC")
+
+
+def test_orders_separate_venue_gaps_from_product_gaps(venue):
+    from app import testnet as t
+    from app.errors import NotBuilt
+
+    with pytest.raises(NotBuilt, match="Spot"):
+        t.perp("PURR/USDC")
+    with pytest.raises(NotBuilt, match="isolated"):
+        t.perp("thin:NVDA")
+    with pytest.raises(VenueUnsupported):
+        t.perp("Anthropic")
+    assert t.perp("xyz:NVDA")["dex"] == "xyz"
