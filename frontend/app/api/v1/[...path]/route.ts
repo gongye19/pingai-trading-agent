@@ -12,24 +12,33 @@ async function forward(req: NextRequest) {
     return new Response(null, { status: 403 });
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart)$/.test(
+    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
       path,
     )
   )
     return new Response(null, { status: 404 });
   if (path === "chat/stop" && req.method !== "POST") return new Response(null, { status: 405 });
-  // Only the market chart takes a query, and only a ticker and a known range.
+  // Only market reads take a query: a Yahoo ticker or hl:<Testnet coin> with a known
+  // range, or short search text.
   let query = "";
   if (path === "market/chart") {
     const symbol = req.nextUrl.searchParams.get("symbol") ?? "";
     const range = req.nextUrl.searchParams.get("range") ?? "1D";
     if (
       req.method !== "GET" ||
-      !/^\^?[A-Za-z0-9][A-Za-z0-9.=-]{0,14}$/.test(symbol) ||
+      !(
+        /^\^?[A-Za-z0-9][A-Za-z0-9.=-]{0,14}$/.test(symbol) ||
+        /^hl:[A-Za-z0-9@][A-Za-z0-9:/._-]{0,39}$/.test(symbol)
+      ) ||
       !["1D", "7D", "30D", "90D", "5Y"].includes(range)
     )
       return new Response(null, { status: 422 });
     query = "?" + new URLSearchParams({ symbol, range });
+  } else if (path === "market/search") {
+    const q = req.nextUrl.searchParams.get("q") ?? "";
+    if (req.method !== "GET" || !q.trim() || !/^[A-Za-z0-9 .:/@_-]{1,40}$/.test(q))
+      return new Response(null, { status: 422 });
+    query = "?" + new URLSearchParams({ q });
   }
   const endpoint = new URL(
     "/api/v1/" + path + query,
