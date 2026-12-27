@@ -40,6 +40,8 @@ export type Turn = {
   model?: string;
   pending?: string;
   error?: boolean;
+  // Only an explicit rejection of a regular chat request enables a manual retry.
+  retryable?: boolean;
   proposal?: import("./research").Proposal;
   // A paused agent run waiting for the person's decision in chat.
   approval?: import("./research").Approval & {
@@ -62,6 +64,35 @@ export type Session = {
   scope: Scope;
   turns: Turn[];
 };
+
+// The server can finish a turn even if the connection drops. A partial stream,
+// a conflict, or a gateway error is not proof that the request was rejected.
+export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
+  const retryable =
+    !turn.decision &&
+    !turn.approval &&
+    !partial &&
+    [400, 401, 403, 404, 413, 422, 429].includes(status);
+  let answer = "Reply interrupted. The request may still complete. Check Activity for the result.";
+  if (status === 409)
+    answer =
+      "This request may already have been handled or expired. Check Activity for the result.";
+  else if (turn.decision)
+    answer = "The review result is unknown. Check Activity before making another request.";
+  else if (retryable) {
+    if (status === 429) answer = "The service is busy or out of quota. Try again later.";
+    else if (status === 401) answer = "Session expired. Reload to sign in again.";
+    else answer = "The server rejected this request. Check your message and permissions.";
+  }
+  return { ...turn, pending: undefined, error: true, retryable, answer };
+}
+
+export function restoreChatTurn(turn: Turn): Turn {
+  // Older snapshots used this placeholder for a request interrupted by a reload.
+  if (turn.pending || (turn.error && turn.answer === "Request interrupted. Please try again."))
+    return failedChatTurn(turn);
+  return turn;
+}
 
 // A saved chat link is not proof that the exchange request is still pending.
 export function approvalState(

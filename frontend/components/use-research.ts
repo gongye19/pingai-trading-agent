@@ -18,6 +18,7 @@ import { changeRun, type Studio, type Trial } from "../lib/studio";
 import {
   approvalState,
   createPreview,
+  failedChatTurn,
   finishTurn,
   preview,
   type Session,
@@ -143,29 +144,6 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
             ].join(" · ") + tr(" · Research only.", " · 仅供研究。"),
     };
   }
-  function failed(e: unknown, turn: Turn): Turn {
-    const status = e instanceof ApiError ? e.status : 0;
-    const answer =
-      status === 429
-        ? tr("GLM is busy or out of quota. Try again later.", "GLM 繁忙或额度不足，请稍后重试。")
-        : status === 401
-          ? tr("Session expired. Reload to sign in again.", "登录已过期，请刷新后重新登录。")
-          : status === 409
-            ? tr(
-                "This request was already decided or has expired. Nothing new was sent.",
-                "该请求已处理或已过期，未重复提交。",
-              )
-            : turn.decision
-              ? tr(
-                  "Review result unavailable. Check the activity log before making another request.",
-                  "未能核实审批结果，请先查看活动记录，再决定是否重新发起。",
-                )
-              : tr(
-                  "Reply interrupted. Check the activity log before retrying.",
-                  "回复中断，请核对活动记录后再重试。",
-                );
-    return { ...turn, pending: undefined, error: true, answer };
-  }
   function place(sessionId: string, pending: string, result: Turn, run?: string) {
     write((prev) => {
       // A clarified strategy starts its backtest on the server; track it here too.
@@ -191,7 +169,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       await flushSessions();
       result = toTurn(await askModel(base, turn.question, live.append), turn);
     } catch (e) {
-      result = failed(e, turn);
+      result = failedChatTurn(turn, e instanceof ApiError ? e.status : 0, !!live.read());
     }
     // A follow-up may supersede an order, alert or strategy before the next poll.
     const reviewing = base.turns.some(({ approval, tool, tools = tool ? [tool] : [] }) => {
@@ -243,7 +221,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
         question: approve ? tr("Approved", "已批准") : tr("Declined", "已拒绝"),
       });
     } catch (e) {
-      result = failed(e, shell);
+      result = failedChatTurn(shell, e instanceof ApiError ? e.status : 0);
       if (e instanceof ApiError && e.status === 409) result.decision = "conflict";
     }
     place(sessionId, pending, result, approval.run);

@@ -66,7 +66,7 @@ export function Assistant({
 }) {
   const tr = useText(),
     time = useTime(),
-    { trades, items, offline } = useOps();
+    { trades, items, offline, refresh } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [mode, setMode] = useState<"notes">(),
@@ -238,6 +238,7 @@ export function Assistant({
                     tool,
                     tools = tool ? [tool] : [],
                     error,
+                    retryable,
                     pending,
                     [preview]: live,
                     memorySaved,
@@ -257,9 +258,11 @@ export function Assistant({
                         {pending && live ? (
                           <PendingAnswer live={live} fallback={answer} />
                         ) : (
-                          <p role={error ? "alert" : undefined}>{bold(answer)}</p>
+                          <p role={error ? "alert" : undefined}>
+                            {bold(error ? tr(answer) : answer)}
+                          </p>
                         )}
-                        {!pending && !approval && session.scope.entry === "workspace" && (
+                        {!pending && !error && !approval && session.scope.entry === "workspace" && (
                           <PageLink text={question} go={go} />
                         )}
                         {!pending && (
@@ -295,11 +298,29 @@ export function Assistant({
                             {tr("Old suggestion · No memory saved", "历史建议 · 未保存为记忆")}
                           </small>
                         )}
-                        {error && !decision && i === turns.length - 1 && (
-                          <button className="subtle" disabled={busy} onClick={() => send(question)}>
-                            {tr("Retry", "重试")}
-                          </button>
-                        )}
+                        {error &&
+                          !pending &&
+                          (retryable === true && !decision && !approval ? (
+                            i === turns.length - 1 && (
+                              <button
+                                className="subtle"
+                                disabled={busy || !model}
+                                onClick={() => send(question)}
+                              >
+                                {tr("Retry", "重试")}
+                              </button>
+                            )
+                          ) : (
+                            <button
+                              className="subtle"
+                              onClick={() => {
+                                go("activity");
+                                void refresh();
+                              }}
+                            >
+                              {tr("View activity", "查看活动记录")} <ArrowUpRight size={15} />
+                            </button>
+                          ))}
                         {tools.map((link) => {
                           if (approval?.id === link.id && statusOf(approval, i) === "ready")
                             return null;
