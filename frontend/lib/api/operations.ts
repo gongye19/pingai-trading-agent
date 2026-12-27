@@ -18,6 +18,7 @@ type Detail = {
   points?: [string, number][];
   changes?: { day: string; side: string; price: string }[];
   oid?: string | number;
+  twapId?: string;
   reason?: string;
   totalSz?: string;
   avgPx?: string;
@@ -86,7 +87,14 @@ export type Trade = Base & {
   operation?: undefined;
   spec: {
     agentId?: string | null;
-    action: "order" | "cancel" | "modify" | "cancel_all" | "leverage";
+    action: "order" | "cancel" | "modify" | "cancel_all" | "leverage" | "twap" | "twap_cancel";
+    market?: "perp" | "spot";
+    asset?: number;
+    base?: string;
+    quote?: string;
+    minutes?: number;
+    randomize?: boolean;
+    twapId?: string;
     symbol: string;
     side?: string;
     quantity?: string;
@@ -192,21 +200,4 @@ export function itemName(i: WorkItem) {
     );
   return s.name || s.symbol || i.id;
 }
-// One plain line for what a Testnet request will do, shared by the card and the dialog.
-export function tradeLabel(s: Trade["spec"], tr: (en: string, zh?: string) => string) {
-  if (s.action === "cancel") return tr("Cancel order", "撤单") + " #" + s.oid;
-  if (s.action === "cancel_all") return tr("Cancel all open orders", "撤销全部挂单") + " · " + s.quantity;
-  if (s.action === "leverage")
-    return tr("Set leverage", "设置杠杆") + " " + s.leverage + "x · " + (s.cross ? tr("cross", "全仓") : tr("isolated", "逐仓"));
-  if (s.action === "modify") return tr("Modify order", "改单") + " #" + s.oid;
-  if (s.trigger)
-    return (s.tpsl === "tp" ? tr("Take-profit", "止盈") : tr("Stop-loss", "止损")) + " @ " + s.trigger;
-  if (s.close) return tr("Close position", "平仓");
-  return s.side === "buy"
-    ? s.reduceOnly
-      ? tr("Buy · close short", "买入 · 平空")
-      : tr("Buy", "买入")
-    : s.reduceOnly === false
-      ? tr("Sell · open short", "卖出 · 开空")
-      : tr("Sell · reduce only", "卖出 · 只减仓");
-}
+export { tradeLabel } from "../accounts/execution";

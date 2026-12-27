@@ -22,6 +22,12 @@ import { RecordCard } from "../chat/record-card";
 import {
   executionNotice,
   fillNotice,
+  tradeSize,
+  tradeSymbol,
+  canCheckReceipt,
+  tradeTerms,
+  tradeReceipt,
+  incompleteTrade,
   hasExecutionMode,
   receiptState,
 } from "../../lib/accounts/execution";
@@ -195,40 +201,42 @@ export const verdicts: Record<string, [string, string]> = {
   inconclusive: ["Inconclusive", "无法判断"],
 };
 // Only these states can still change on the exchange. Submitting is left to the worker.
-const settling = ["unknown", "resting", "open", "partial", "triggered"];
 export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
     { signing, address, agentId } = useOps(),
-    s = item.spec,
-    r = item.result;
+    s = item.spec;
   const pending = item.state === "review",
-    expired = Date.parse(item.expires ?? "") <= Date.now(),
-    cancel = s.action === "cancel" || s.action === "cancel_all",
-    order = s.action === "order" || s.action === "modify";
+    expired = !(Date.parse(item.expires ?? "") > Date.now()),
+    cancel = s.action === "cancel" || s.action === "cancel_all" || s.action === "twap_cancel",
+    size = tradeSize(s),
+    terms = tradeTerms(s, tr);
   return (
     <section className="op-card card">
       <div className="line">
         <strong>
-          Testnet · {s.symbol || tr("all markets", "全部市场")} · {tradeLabel(s, tr)}
+          Testnet · {tradeSymbol(s) || tr("all markets", "全部市场")} · {tradeLabel(s, tr)}
         </strong>
         <small>{pending && expired ? tr("Expired", "已过期") : receiptState(item.state, tr)}</small>
       </div>
       <small>{item.address}</small>
-      {order && (
-        <div>
-          {s.quantity} {s.symbol} × ${s.price} · {s.tif}{" "}
-          {s.notional && " · $" + Number(s.notional).toFixed(2)} {s.oid && "#" + s.oid}
-        </div>
-      )}
+      {size && <div>{size}</div>}
+      {terms && <small>{terms}</small>}
       {pending ? (
         <>
           <small>
-            {tr("Valid until", "有效期至")} {stamp(item.expires!)}{" "}
-            {s.tif === "Ioc" ? " · IOC ±0.5%" : ""}
+            {tr("Valid until", "有效期至")} {item.expires ? stamp(item.expires) : "—"}
           </small>
           {!signing && (
             <small>{tr("Read only · Testnet signing disabled", "只读 · 测试网签名未启用")}</small>
+          )}
+          {incompleteTrade(s) && (
+            <small role="alert">
+              {tr(
+                "Incomplete order details. Request a new review.",
+                "订单信息不完整，请重新复核。",
+              )}
+            </small>
           )}
           {changedAgent(s, agentId) && (
             <small role="alert">
@@ -246,7 +254,13 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
             <button
               className="primary"
               disabled={
-                !signing || changedAgent(s, agentId) || address !== item.address || expired || busy
+                !signing ||
+                !address ||
+                incompleteTrade(s) ||
+                changedAgent(s, agentId) ||
+                address !== item.address ||
+                expired ||
+                busy
               }
               onClick={() =>
                 void act(() => research("trade", "POST", { id: item.id, operation: "confirm" }))
@@ -260,11 +274,8 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
         </>
       ) : (
         <>
-          <span>
-            {r.oid && "#" + r.oid} {r.reason}{" "}
-            {r.count != null && r.count + tr(" cancelled", " 笔已撤")} {order && fillNotice(r, tr)}
-          </span>
-          {(settling.includes(item.state) || (item.state === "filled" && !r.fills)) && (
+          <span>{tradeReceipt(item, tr)}</span>
+          {canCheckReceipt(item) && (
             <button
               className="secondary"
               disabled={busy}
@@ -620,10 +631,17 @@ export function ChatOperation({
         open={open}
         state={item.state}
         status={status}
-        title={[s.symbol, tradeLabel(s, tr), s.notional && "$" + s.notional]
+        title={[
+          tradeSymbol(s),
+          tradeLabel(s, tr),
+          s.action === "twap" && s.minutes && s.minutes + tr(" min", " 分钟"),
+          s.notional && "≈ $" + s.notional,
+        ]
           .filter(Boolean)
           .join(" · ")}
-      />
+      >
+        {tradeReceipt(item, tr)}
+      </RecordCard>
     );
   }
   const { kind, spec: s } = item;

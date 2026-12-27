@@ -101,6 +101,7 @@ export function NotificationDetail({
             <small>
               {tr("Request", "交易请求")} · {event.ref}
             </small>
+            {d.twapId && <span>TWAP #{d.twapId}</span>}
             {d.oid != null && (
               <span>
                 {tr("Order", "委托")} #{d.oid}

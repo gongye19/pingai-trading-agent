@@ -1,10 +1,17 @@
-import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { reviewBlock } from "../../lib/strategies/strategy-board";
 import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../../lib/api/operations";
 import type { Approval } from "../../lib/api/research";
-import { executionNotice, hasExecutionMode } from "../../lib/accounts/execution";
+import {
+  changedAgent,
+  executionNotice,
+  hasExecutionMode,
+  incompleteTrade,
+  tradeSize,
+  tradeSymbol,
+  tradeTerms,
+} from "../../lib/accounts/execution";
 import { AlertHistory } from "../signals/alert-history";
 import { PublicationAccount, useOps } from "../operations/operations";
 import { useText } from "../shared/language";
@@ -25,7 +32,7 @@ export function ApprovalCard({
   if (!item) return null;
   const trade = item.kind === "trade" ? item : undefined;
   const mismatch = trade
-    ? trade.address !== address
+    ? !trade.address || trade.address !== address
     : item.kind === "alert" && (!item.spec.account || item.spec.account !== address);
   const replaced =
     (trade || (item.kind === "alert" && item.spec.side)) && changedAgent(item.spec, agentId);
@@ -48,6 +55,14 @@ export function ApprovalCard({
             "仅限 Hyperliquid Testnet。批准时会再次核验订单。",
           )}
         </small>
+      )}
+      {trade && incompleteTrade(trade.spec) && (
+        <p role="alert">
+          {tr(
+            "Incomplete order details. Decline and request a new review.",
+            "订单信息不完整，请拒绝后重新复核。",
+          )}
+        </p>
       )}
       {trade && !signing && (
         <p role="alert">{tr("Testnet signing is disabled.", "测试网签名未启用。")}</p>
@@ -79,7 +94,9 @@ export function ApprovalCard({
             busy ||
             offline ||
             loading ||
-            (item.kind === "trade" ? !signing : cannotActivate(item, address, signing, agentId)) ||
+            (item.kind === "trade"
+              ? !signing || incompleteTrade(item.spec)
+              : cannotActivate(item, address, signing, agentId)) ||
             mismatch ||
             !!replaced ||
             (item.kind === "strategy" &&
@@ -99,40 +116,40 @@ export function ApprovalCard({
 
 function TradeLines({ trade }: { trade: Trade }) {
   const tr = useText(),
-    s = trade.spec;
+    s = trade.spec,
+    size = tradeSize(s),
+    terms = tradeTerms(s, tr);
   return (
     <dl className="approval-lines">
       <dt>{tr("Request", "请求")}</dt>
       <dd>
-        {s.symbol || tr("All markets", "全部市场")} · {tradeLabel(s, tr)}
+        {tradeSymbol(s) || tr("All markets", "全部市场")} · {tradeLabel(s, tr)}
       </dd>
-      {s.side && (
+      {s.asset != null && (
+        <>
+          <dt>{tr("Asset ID", "资产编号")}</dt>
+          <dd>{s.asset}</dd>
+        </>
+      )}
+      {s.side && (s.action === "modify" || s.trigger || s.close) && (
         <>
           <dt>{tr("Side", "方向")}</dt>
-          <dd>{s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")}</dd>
+          <dd>
+            {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")}
+            {s.reduceOnly && " · " + tr("Reduce only", "只减仓")}
+          </dd>
         </>
       )}
-      {s.quantity && s.action !== "cancel_all" && (
+      {size && (
         <>
           <dt>{tr("Size", "数量")}</dt>
-          <dd>
-            {s.quantity} {s.symbol}
-            {s.price && " × $" + s.price}
-            {s.notional && " ≈ $" + Number(s.notional).toFixed(2)}
-          </dd>
+          <dd>{size}</dd>
         </>
       )}
-      {s.tif && (
+      {terms && (
         <>
           <dt>{tr("Execution", "执行方式")}</dt>
-          <dd>
-            {s.tif === "Ioc"
-              ? tr("Market, limited to 0.5% from the mid", "市价，偏离中间价不超过 0.5%")
-              : s.tif === "Trigger"
-                ? tr("Market order when the mark crosses the trigger", "标记价格触及时提交市价单")
-                : tr("Limit, rests on the book", "限价挂单")}
-            {s.reduceOnly && " · " + tr("reduce only", "只减仓")}
-          </dd>
+          <dd>{terms}</dd>
         </>
       )}
       {s.action === "cancel_all" && (
