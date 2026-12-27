@@ -1,7 +1,7 @@
 """Hyperliquid Testnet perps and USDC spot. No mainnet or free signing.
 
 A person approves every request, or approved the tracked task or strategy that placed
-it. No isolated-only markets or fund transfers.
+it. Isolated-only markets require an explicit isolated tracking review.
 """
 
 import time
@@ -17,7 +17,7 @@ from hyperliquid.utils.types import Cloid
 
 from app.contracts import reduce_only as should_reduce
 from app.errors import NotBuilt
-from app.execution import agent_approval, agent_keys, native
+from app.execution import agent_approval, agent_keys, native, tracking
 from app.execution.native import Refused as Refused
 from app.market import hyperliquid, markets
 
@@ -116,6 +116,7 @@ def build_order(
     post_only=False,
     minutes=None,
     randomize=False,
+    tracked=None,
 ):
     if side not in {"buy", "sell"}:
         raise Refused("Side must be buy or sell")
@@ -126,7 +127,12 @@ def build_order(
         or (spot and (reduce is not None or exit_quantity is not None))
     ):
         raise Refused("Incompatible Testnet order flags")
-    row = native.spot(symbol) if spot else perp(symbol)
+    if tracked is not None:
+        if spot or minutes or limit or post_only or exit_quantity is not None:
+            raise Refused("Only IOC perpetual orders can be tracked")
+        row = tracking.market(tracked)
+    else:
+        row = native.spot(symbol) if spot else perp(symbol)
     mid = markets.mid(row)
     digits = row["szDecimals"]
     buy = side == "buy"
@@ -135,7 +141,12 @@ def build_order(
     price = mid if minutes else rounded(px, digits, buy, spot)
     if not price.is_finite() or price <= 0 or (limit and price != px):
         raise Refused("Invalid limit price or tick size")
-    quantity = (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
+    if tracked is not None and tracked.get("quantity") is not None:
+        if usd is not None:
+            raise Refused("Specify quantity or USD, not both")
+        quantity = tracking.size(tracked["quantity"], digits)
+    else:
+        quantity = (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
     if exit_quantity is not None:
         if not reduce_only or exit_quantity.quantize(D(10) ** -digits) != exit_quantity:
             raise Refused("Invalid exit quantity")
@@ -152,6 +163,10 @@ def build_order(
             "Testnet maximum. Use a smaller amount."
         )
     market_info = native.identity(row) if spot or minutes else {"market": "perp"}
+    if tracked is not None:
+        market_info.update(tracking=True, szDecimals=digits, signer=tracked["signer"])
+        if tracked.get("leverage") is not None:
+            market_info.update(leverage=tracked["leverage"], cross=tracked["cross"])
     execution = (
         dict(minutes=minutes, randomize=randomize)
         if minutes
@@ -380,6 +395,8 @@ def validate(row):
     if draft.pop("agentId", None) != agent_id(cfg):
         raise Refused("Testnet agent changed. Review again.")
     signer = Account.from_key(cfg["agentKey"])
+    if draft.get("tracking") and signer.address.lower() != draft["signer"]:
+        raise Refused("Testnet signing key changed. Review again")
     if cfg.get("managed"):
         valid = managed_authorized(cfg, address, signer)
     else:
@@ -425,7 +442,9 @@ def validate(row):
     if action in ("order", "modify", "twap"):
         spot = draft.get("market") == "spot"
         mid = (
-            markets.mid(native.spot(draft["symbol"]))
+            markets.mid(tracking.market(draft))
+            if draft.get("tracking")
+            else markets.mid(native.spot(draft["symbol"]))
             if spot
             else midpoint(draft["symbol"])
         )
@@ -436,7 +455,11 @@ def validate(row):
             risk = max(risk, mid * D(draft["quantity"]))
             if risk > MAX_ORDER_USD:
                 raise Refused("Above Testnet TWAP cap")
-        if not draft["reduceOnly"] and risk > D(str(cfg.get("maxOrderUsd", 100))):
+        if draft.get("tracking"):
+            risk = max(risk, mid * D(draft["quantity"]))
+            if risk > MAX_ORDER_USD:
+                raise Refused("Above Testnet order limit")
+        if not draft["reduceOnly"] and risk > tracking.cap(cfg):
             raise Refused("Above Testnet order cap")
         if spot:
             native.check_balance(address, draft, risk)
@@ -451,12 +474,16 @@ def validate(row):
             None,
         )
         size = D(pos["szi"]) if pos else D(0)
+        if draft.get("tracking"):
+            tracking.check_exposure(address, draft, size, scope(dex))
         if draft["reduceOnly"]:
             # Exits lower risk, so the per-order cap applies only to new exposure.
             held = size if draft["side"] == "sell" else -size
             if held < D(draft["quantity"]):
                 raise Refused("Insufficient position to reduce")
-        elif D(state["withdrawable"]) < risk:
+        elif (
+            not D(state["withdrawable"]).is_finite() or D(state["withdrawable"]) < risk
+        ):
             raise Refused(
                 "Insufficient available balance"
                 + (
@@ -486,12 +513,11 @@ def _checked_client(row):
         perp_dexs=["", d["dex"]] if d.get("dex") and not spot else None,
         timeout=8,
     )
-    if "asset" in d:
+    if "asset" in d or d.get("tracking"):
         asset = client.info.name_to_asset(d["symbol"])
-        if (
-            asset != d["asset"]
-            or client.info.asset_to_sz_decimals[asset] != d["szDecimals"]
-        ):
+        if ("asset" in d and asset != d["asset"]) or client.info.asset_to_sz_decimals[
+            asset
+        ] != d["szDecimals"]:
             raise Refused("Testnet market changed. Review again")
     expiry = int(row["expires"].timestamp() * 1000)
     if expiry <= int(time.time() * 1000):
@@ -508,11 +534,41 @@ def _checked_client(row):
     return client
 
 
+def configure_tracking(row, guard):
+    """One authorized leverage write at most. A missing ack never permits an order."""
+    d = row["draft"]
+    try:
+        client = _checked_client(row)
+        if tracking.matches(row["address"], d):
+            return "unchanged"
+    except Refused:
+        raise
+    except Exception:
+        raise Refused("Cannot verify leverage. Request not sent.") from None
+    with guard:
+        try:
+            reply = client.update_leverage(d["leverage"], d["symbol"], d["cross"])
+            if reply["status"] == "err":
+                return "rejected"
+            if reply["status"] == "ok" and reply["response"]["type"] == "default":
+                return "acknowledged"
+        except Exception:
+            pass
+        return "unknown"
+
+
 def submit(row, *, guard=None):
     # Before any signed operation, failure is definitive. Once a write starts,
     # transport failures must bubble up for reconciliation, never a blind retry.
     try:
         client = _checked_client(row)
+        d = row["draft"]
+        if (
+            d.get("tracking")
+            and "leverage" in d
+            and not tracking.matches(row["address"], d)
+        ):
+            raise Refused("Testnet leverage or mode not verified. No order sent")
     except Refused:
         raise
     except Exception:
