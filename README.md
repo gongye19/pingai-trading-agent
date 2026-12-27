@@ -1,10 +1,18 @@
 # PingAI Trading Agent
 
-用自己的话表达市场观点，选择如何验证、调整和跟踪它。可以只做研究或设置提醒，也可以批准一次交易或持续策略。交易仅限 Hyperliquid 测试网。
+用自己的话提出市场观点，先研究、验证或设置提醒。**需要查看账户时再绑定钱包。** 当前仅在本机使用，暂不开放公网，交易仅限 Hyperliquid Testnet。
 
-**本机可运行**　GLM 工作区支持研究问答、想法验证、定时检索、条件跟踪和策略回测。签名默认关闭，只支持 Hyperliquid Testnet。**批准带订单的跟踪任务或允许 Testnet 执行的策略后，满足条件时可自动送单。** [历史实测](docs/modules/execution.md#测试网验收记录)覆盖脚本复核、测试网成交与账户页回显。聊天审批到成交的整条路径仍待[本轮验收](docs/development/todo.md#交付前)。
+| 你想做什么 | 需要准备什么 |
+| --- | --- |
+| AI 研究、定时任务、价格提醒、想法验证、历史回测、本地模拟策略 | 无需钱包。AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
+| 查看余额、持仓、委托和成交 | 在设置 → Connections 填写 Testnet **主账户公开地址**，选择只读连接。可在 Trading Account 查看，不能签名 |
+| 下单、撤单、按条件下单或让策略自动交易 | 还需主账户已授权的 Testnet API Wallet 和[本机签名配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。条件订单和自动策略在启动前审批，触发后可在批准范围内自动送单 |
 
-[产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署](docs/development/railway.md)
+**不要在聊天或网页中发送任何密钥、私钥或助记词。** PingAI 不代办钱包授权。测试网代理密钥仅由本机操作者写入后端私有文件 `backend/.local/testnet.json`。签名默认关闭，授权和审批缺一不可。
+
+**[本轮待验收](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的、发布时主动选择仅模拟。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
+
+[产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署准备](docs/development/railway.md)
 
 ## 本机双环境
 
@@ -46,7 +54,7 @@ make db
 
 默认使用标准 API。此次本机联调通过 `GLM_PROFILE=coding` 和 `LLM_MODEL=glm-5.4` 单独读取共享文件的 `LLM_CODING_API_KEY`、`LLM_CODING_BASE_URL`。不回退到标准密钥。接口成功响应只验证技术连通性，[智谱套餐说明](https://docs.bigmodel.cn/cn/coding-plan/faq)要求自建应用使用标准 API。请勿将本机套餐配置部署到线上。
 
-打开 [AI Workspace](http://localhost:3000/#ai)，确认输入框显示模型名。问「Google 每次下跌 3% 就买，帮我回测」，再补充「相对前收盘，过去一年，本金 10000 美元，每次买 100 美元，持有 5 个交易日」。条件明确后会自动开始回测，结果在原会话和 Experiments 中查看。尝试把买入条件改成「高于此前三个交易日的收盘均价」，可展开检查生成的代码和样例。详见[回测范围](docs/modules/backtesting.md#本机实现)。
+打开 [AI Workspace](http://localhost:3000/#ai)，问「Google 每次下跌 3% 就买，帮我回测」，再补充「相对前收盘，过去一年，本金 10000 美元，每次买 100 美元，持有 5 个交易日」。条件明确后会自动开始回测，结果在原会话和 Experiments 中查看。尝试把买入条件改成「高于此前三个交易日的收盘均价」，可展开检查生成的代码和样例。详见[回测范围](docs/modules/backtesting.md#本机实现)。
 
 自定义 Python 仅在本机 Monty 内执行，简单百分比条件由 DSL 计算。两者共用回测账本。未接入云沙箱。
 
@@ -58,16 +66,14 @@ make db
 
 ### 服务端使用示例
 
-以下是操作示例。3100 已完成的[现场核验](docs/development/todo.md#3100-真实数据验收)无需重复执行。
+先用前三个例子体验研究和提醒，无需连接钱包。[现场核验](docs/development/todo.md#3100-真实数据验收)无需重复执行。
 
-1. 输入「比较过去 90 天 BTC 和 ETH 的涨幅」。若以想法验证方式运行，可继续聊天，完成后回到原会话或 Experiments 的想法验证区查看结论、数字和来源。
+1. 输入「比较过去 90 天 BTC 和 ETH 的涨幅」。想法验证期间可继续聊天。原会话收到简短结论，数字和来源见 Experiments → Ideas。
 2. 输入「每天香港时间 09:00 在 Hacker News 搜索 NVDA」。委托明确且来源可用时任务在后台启动。回到 Signals 核对来源、计划和历史报告。
 3. 输入「每 60 秒检查 ETH，价格高于 1 美元就提醒我」。在 Tracking 查看条件和状态。持续满足条件时不会重复通知，纯提醒不会下单。
-4. 「ETH 今天相对 UTC 开盘跌 3% 就买 100 美元」会生成带订单的一次性跟踪任务。批准后若触发，系统会尝试提交一笔测试网订单，随后结束任务。只想查看流程时请拒绝审批。
-5. 策略实验条件明确后自动回测。本人已完成且有回测成交的策略实验可申请发布。复核规则、本金、单笔金额及模式。仅模拟不会自动升级为 Testnet 送单。在 Strategies 中将实验拖到中列或点击复核发布，预览后另行确认。参见[发布流程](docs/modules/strategies/README.md#从拖动到持续监控)。
-6. 在 Connections 查看已有 Testnet 连接，在 Trading accounts 核对余额、委托、持仓和成交。账户查询不授予交易权限，详见[交易边界](docs/modules/execution.md)。
+4. 若要持续模拟，在 Strategies 打开有回测成交的策略实验，或将卡片拖至中列。复核规则、本金、单笔金额和执行模式，确认显示**仅模拟**后再启动。看不到该模式就取消复核。模拟不会自动转为 Testnet 下单。详见[发布流程](docs/modules/strategies/README.md#从拖动到持续监控)。
 
-**审批提醒**　在原会话追问「为什么没买」可查看决策依据。发送任何新消息（包括追问）都会使该会话待批的直接订单、带单条件和策略发布审批失效，需重新复核。已启动的任务继续运行，已提交的订单须另行撤单。
+**审批提醒**　「ETH 今天相对 UTC 开盘跌 3% 就买 100 美元」是一次性带单条件，批准后触发时可能自动下单。只想了解流程请拒绝审批。在原会话追问「为什么没买」可查看决策依据。发送任何新消息（包括追问）都会使该会话待批的直接订单、带单条件和策略发布审批失效，需重新复核。已启动的任务继续运行，已提交的订单须另行撤单。
 
 ### 页面与记录
 
