@@ -2,7 +2,6 @@ import { id, interpret, type Item, type Market } from "../lib/demo";
 import { localIntent, memoryIntent } from "../lib/ask-intent";
 import { workspacePage } from "../lib/commands";
 import { approvedContext } from "../lib/notebook";
-import { latestFigures } from "../lib/report-facts";
 import { respond, scopeName } from "../lib/chat";
 import { appendTurn, sessionFacts, type Scope, type Session } from "../lib/sessions";
 import { canPublish, refine, type Job, type Studio, type Trial } from "../lib/studio";
@@ -89,7 +88,8 @@ export function useChat({
       openMemory();
       return;
     }
-    if (memory?.kind === "remember") {
+    // With a model, saving memories, page questions and ledger figures go to the agent.
+    if (memory?.kind === "remember" && !ai.model) {
       const next = appendTurn(base, {
         question,
         answer: tr(
@@ -106,7 +106,7 @@ export function useChat({
       }));
       return;
     }
-    const destination = workspace ? workspacePage(question) : undefined;
+    const destination = workspace && !ai.model ? workspacePage(question) : undefined;
     const { tracking, wantsPaper, requestRun } = workspace
       ? localIntent(question, enabled && !!ai.model)
       : { tracking: false, wantsPaper: false, requestRun: false };
@@ -114,16 +114,6 @@ export function useChat({
     const others = sessions.filter((s) => s.id !== base.id);
     if (workspace && !destination && !tracking && !wantsPaper && ai.model) {
       if (base.turns.some((t) => t.pending)) return;
-      // Saved ledger figures answer "what was the drawdown" without model arithmetic.
-      const figures = latestFigures(question, linkedTrials);
-      if (figures) {
-        const next = appendTurn(base, figures);
-        log(tr("Backtest results", "回测结果"), figures.evidence, "AI Workspace", "system", {
-          sessions: [next, ...others],
-          activeSession: next.id,
-        });
-        return;
-      }
       const turn = {
         question,
         model: ai.model,

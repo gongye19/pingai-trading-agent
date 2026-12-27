@@ -103,10 +103,8 @@ class Need(NamedTuple):
     use: str
 
 
-# One table drives validation and the schema the model reads. Prices are model tools.
+# One table drives validation and the schema the model reads. Reads are model tools.
 ACTIONS = {
-    "account": Need((), "Show the bound Testnet wallet, positions, orders and fills."),
-    "list": Need((), "Show this account's scheduled tasks, alerts and strategies."),
     "alert": Need(
         ("symbol", "direction", "threshold"),
         "Price alert. For a crypto percent move from the UTC daily open set "
@@ -192,30 +190,6 @@ class Action(Strict):
             ZoneInfo(self.zone)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("Use an IANA time zone") from None
-        return self
-
-
-class Reply(Strict):
-    answer: str = Field(min_length=1, max_length=4500)
-    actions: list[Action] = Field(
-        default_factory=list,
-        max_length=3,
-        description="Operational intents. The host shows reads; writes become review "
-        "cards that need human confirmation. Never claim a write happened.",
-    )
-    suggestion: Suggestion | None = Field(
-        default=None, description="A new durable preference, view or lesson to review"
-    )
-    plan: Plan | None = Field(
-        default=None, description="One historical test proposed for review"
-    )
-
-    @model_validator(mode="after")
-    def one_kind_of_work(self):
-        if self.actions and (self.plan or self.suggestion):
-            raise ValueError("Return actions or one experiment, not both")
-        if sum(a.kind in TRADES for a in self.actions) > 1:
-            raise ValueError("Review one Testnet order at a time")
         return self
 
 

@@ -10,8 +10,8 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from app import agent, database, signals, strategies, tools, worker
-from app.contracts import ACTIONS, Action, Plan, Reply
+from app import agent, database, signals, strategies, worker
+from app.contracts import ACTIONS, Action, Plan
 from app.errors import VenueUnsupported
 from app.main import app
 from app.market_data import Bar, MissingData
@@ -89,12 +89,12 @@ def test_no_synthetic_results_on_missing_data():
 )
 def test_reject_unsafe_or_wrong_code(body):
     with pytest.raises(InvalidSignal):
-        agent.verify(Reply(answer="test", plan=python_plan(body)))
+        agent.verify(python_plan(body))
 
 
 def test_dont_turn_days_into_percent():
     with pytest.raises(InvalidSignal):
-        agent.verify(Reply(answer="test", plan=plan(condition="高于过去3日均价")))
+        agent.verify(plan(condition="高于过去3日均价"))
     with pytest.raises(ValidationError):
         plan(amount=1001)
     with pytest.raises(ValidationError):
@@ -160,7 +160,7 @@ def test_worker_never_stores_synthetic_results(monkeypatch, history, state, mess
 
 
 def scripted(*replies):
-    """A stand-in model: tool calls first, then the JSON reply. No provider requests."""
+    """A stand-in model: tool calls first, then the text answer. No provider calls."""
     seen = []
 
     def respond(messages, info):
@@ -168,9 +168,23 @@ def scripted(*replies):
         step = replies[min(len(seen), len(replies)) - 1]
         if isinstance(step, ToolCallPart):
             return ModelResponse(parts=[step])
-        return ModelResponse(parts=[TextPart(json.dumps(step, ensure_ascii=False))])
+        return ModelResponse(parts=[TextPart(step)])
 
     return FunctionModel(respond), seen
+
+
+def call(tool, **args):
+    return ToolCallPart(tool, json.loads(json.dumps(args, default=str)))
+
+
+def returns(seen):
+    """What the tools gave back to the model in the last request."""
+    return [
+        p.content
+        for m in seen[-1]
+        for p in getattr(m, "parts", [])
+        if isinstance(p, ToolReturnPart)
+    ]
 
 
 def use(monkeypatch, *replies):
@@ -179,17 +193,33 @@ def use(monkeypatch, *replies):
     return seen
 
 
-def ask(question, history=()):
-    return asyncio.run(agent.ask(question, list(history)))
+def ask(question, history=(), **kw):
+    return asyncio.run(agent.ask(question, list(history), **kw))
 
 
-def test_ambiguous_reference_does_not_authorize_a_default(monkeypatch):
-    proposal = {"answer": "review", "plan": plan().model_dump()}
-    use(monkeypatch, proposal)
-    reply, _ = ask("Google每次下跌3%就买，回测一下")
-    assert reply.plan is None and "前一交易日" in reply.answer
-    reply, _ = ask("和前收比", [("Google每次下跌3%就买", "reference?")])
-    assert reply.plan == plan()
+def test_backtest_card_is_checked_and_created_once(monkeypatch):
+    added = []
+    monkeypatch.setattr(
+        agent.work, "add", lambda *a: added.append(a) or {"id": "exp-1"}
+    )
+    broken = python_plan("return closes.pop()").model_dump()
+    seen = use(
+        monkeypatch,
+        call("propose_backtest", plan=broken),
+        call("propose_backtest", plan=python_plan().model_dump()),
+        call("propose_backtest", plan=plan().model_dump()),
+        "Backtest card ready. I compared with the previous close by default.",
+    )
+    done = ask("Google每次下跌3%就买，回测一下", owner="u", session="s")
+    # Invalid code goes back to the model to fix; only one card per reply.
+    assert done.plan == python_plan() and done.plan_id == "exp-1"
+    assert len(added) == 1 and added[0][1:] == (
+        "experiment",
+        done.plan.model_dump(),
+        "s",
+    )
+    assert returns(seen)[-1]["error"] == "policy_blocked"
+    assert done.answer.startswith("Backtest card ready")
 
 
 def test_model_reads_public_prices_through_tools(monkeypatch):
@@ -199,22 +229,18 @@ def test_model_reads_public_prices_through_tools(monkeypatch):
         monkeypatch,
         ToolCallPart("quote", {"symbol": "ETH"}),
         ToolCallPart("daily_closes", {"symbol": "ETH", "sessions": 99}),
-        {"answer": "ETH 3500, flat versus yesterday."},
+        "ETH 3500, flat versus yesterday.",
     )
-    reply, reads = ask("ETH 多少钱，比昨天涨了吗")
-    assert reply.answer.startswith("ETH 3500")
-    assert [tools.read_text(r) for r in reads] == [
-        "ETH · 3500 USD · fixture mid",
-        "ETH · close 95 USD on 2025-06-09 · Yahoo Finance · completed daily bars",
+    done = ask("ETH 多少钱，比昨天涨了吗")
+    assert done.answer.startswith("ETH 3500")
+    assert [r["source"] for r in done.reads] == [
+        "fixture mid",
+        "Yahoo Finance · completed daily bars",
     ]
     # The model saw the tool results, capped at 30 sessions.
-    returns = [
-        p.content
-        for m in seen[-1]
-        for p in getattr(m, "parts", [])
-        if isinstance(p, ToolReturnPart)
-    ]
-    assert returns[0]["price"] == "3500" and len(returns[1]["bars"]) == 30
+    price, closes = returns(seen)
+    assert price["price"] == "3500" and len(closes["bars"]) == 30
+    assert closes["bars"][-1] == {"day": "2025-06-09", "open": "95", "close": "95"}
 
 
 def test_glm_request_keeps_price_tools_callable(monkeypatch):
@@ -223,7 +249,7 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
 
     def glm_api(request):
         sent.append(json.loads(request.content))
-        message = {"role": "assistant", "content": json.dumps({"answer": "ok"})}
+        message = {"role": "assistant", "content": "ok"}
         return httpx2.Response(
             200,
             json={
@@ -239,7 +265,7 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
     model = agent.glm("glm-test", "key", "https://glm.invalid/v4", client)
     built = agent.build(model, agent.settings("glm-test"))
     monkeypatch.setattr(agent, "assistant", lambda: built)
-    assert ask("ETH?")[0].answer == "ok"
+    assert ask("ETH?").answer == "ok"
     (body,) = sent
     assert "response_format" not in body and body["tool_choice"] == "auto"
     assert {t["function"]["name"] for t in body["tools"]} == {
@@ -250,6 +276,11 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "candles",
         "funding_history",
         "order_book",
+        "testnet_account",
+        "workspace_records",
+        "prepare_action",
+        "propose_backtest",
+        "suggest_memory",
     }
 
 
@@ -266,32 +297,49 @@ def test_unavailable_price_is_reported_to_the_model(monkeypatch):
         monkeypatch,
         ToolCallPart("quote", {"symbol": "BTC"}),
         ToolCallPart("find_market", {"query": "Anthropic"}),
-        {"answer": "Price unavailable."},
+        "Price unavailable.",
     )
-    reply, reads = ask("BTC price?")
-    assert reply.answer == "Price unavailable." and reads == []
+    done = ask("BTC price?")
+    assert done.answer == "Price unavailable." and done.reads == []
     # The model learns why each read failed: flawed data versus a venue limit.
-    returns = [
-        p.content
-        for m in seen[-1]
-        for p in getattr(m, "parts", [])
-        if isinstance(p, ToolReturnPart)
-    ]
-    assert [r["error"] for r in returns] == ["data_issue", "venue_unsupported"]
+    assert [r["error"] for r in returns(seen)] == ["data_issue", "venue_unsupported"]
 
 
-def test_schema_drives_actions_and_limits_trades():
-    described = json.dumps(Reply.model_json_schema())
-    assert all(kind + ": needs" in described for kind in ACTIONS)
-    assert "quote" not in ACTIONS and '{"kind":"alert"' not in agent.PROMPT
-    with pytest.raises(ValidationError):
-        Action(kind="quote", symbol="ETH")
-    order = Action(kind="order", symbol="ETH", side="buy", usd=20)
-    with pytest.raises(ValidationError):
-        Reply(answer="x", actions=[order, order])
-    with pytest.raises(ValidationError):
-        Reply(answer="x", actions=[order], plan=plan())
-    assert len(Reply(answer="x", actions=[order, Action(kind="list")]).actions) == 2
+def test_write_tools_only_create_cards_and_limit_trades(monkeypatch):
+    described = json.dumps(Action.model_json_schema())
+    assert all(k in described for k in ACTIONS) and "account" not in ACTIONS
+    cards = []
+
+    def dispatch(owner, action, session):
+        if action.kind == "task":
+            raise agent.Problem("X access is not configured")
+        card = {
+            "id": len(cards),
+            "kind": "trade" if action.kind == "order" else "alert",
+        }
+        cards.append(card)
+        return card
+
+    monkeypatch.setattr(agent.tools, "dispatch", dispatch)
+    order = dict(kind="order", symbol="ETH", side="buy", usd=100)
+    seen = use(
+        monkeypatch,
+        call("prepare_action", action=order),
+        call("prepare_action", action=order),
+        call("prepare_action", action=dict(kind="task", query="ETH", source="X")),
+        call(
+            "prepare_action",
+            action=dict(kind="alert", symbol="BTC", threshold=1, direction="below"),
+        ),
+        "One order and one alert are ready for review.",
+    )
+    done = ask("buy ETH twice, X news, BTC alert", owner="u")
+    assert [c["kind"] for c in done.actions] == ["trade", "alert"]
+    first, second, refused, alert = returns(seen)
+    assert first["status"] == "awaiting_user_confirmation"
+    assert second["error"] == "policy_blocked"
+    assert refused["error"] == "invalid" and "No card" in refused["note"]
+    assert alert["card"]["kind"] == "alert"
 
 
 def test_one_reply_per_account_and_bounded_queue(monkeypatch):
@@ -331,7 +379,7 @@ def test_signal_signature_rejects_annotations():
     python = python_plan()
     python.code = python.code.replace("signal(closes):", "signal(closes) -> bool:")
     with pytest.raises(InvalidSignal, match="annotations"):
-        agent.verify(Reply(answer="test", plan=python))
+        agent.verify(python)
 
 
 def test_failed_forward_run_keeps_the_stored_ledger(monkeypatch):

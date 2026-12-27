@@ -1,10 +1,10 @@
-"""Allow-listed Agent tools.
+"""Allow-listed Agent tools. No FastAPI here.
 
-Public market reads are model tools: their results return to the model. Account and
-record reads are rendered by the host only. Writes return human review cards.
+Reads return data to the model. Writes only create cards a human must confirm.
 """
 
 from . import market_data, orders, signals, strategies, testnet, work
+from .context import facts
 from .database import connect
 from .errors import Conflict, Unavailable
 
@@ -26,21 +26,6 @@ def daily_closes(symbol, sessions=10):
             for b in bars
         ],
     }
-
-
-def read_text(data):
-    """A host-written line for a price read, shown when model wording is not."""
-    if "price" in data:
-        return f"{data['symbol']} · {data['price']} USD · {data['source']}"
-    if data.get("markPx") and "coin" in data:
-        return f"{data['coin']} · mark {data['markPx']} USD · {data['source']}"
-    if "bars" not in data:
-        return None
-    last = data["bars"][-1] if data["bars"] else None
-    if not last:
-        return f"{data['symbol']} · no completed bars · {data['source']}"
-    close = f"close {last['close']} USD on {last['day']}"
-    return f"{data['symbol']} · {close} · {data['source']}"
 
 
 def overview(owner):
@@ -85,34 +70,54 @@ def account(owner):
         raise Unavailable("Testnet account unavailable") from None
 
 
-def account_text(data):
-    return "\n".join(
-        [
-            f"Testnet · equity {data['equity']} USD · "
-            f"available {data['available']} USD",
-            f"{len(data['positions'])} positions · {len(data['orders'])} orders",
-            *[
-                f"{v['coin']} × {v['szi']} · P&L {v['unrealizedPnl']}"
-                for v in data["positions"][:10]
-            ],
-            *[
-                f"#{v['oid']} {v['coin']} {v['side']} {v['sz']} @ {v['limitPx']}"
-                for v in data["orders"][:10]
-            ],
-            *[
-                f"Fill #{v['oid']} {v['coin']} {v['dir']} {v['sz']} @ {v['px']}"
-                for v in data["fills"][:5]
-            ],
-        ]
+def account_view(owner):
+    data = account(owner)
+    return {k: data[k] for k in ("address", "network", "equity", "margin")} | dict(
+        available=data["available"],
+        positions=data["positions"][:20],
+        orders=data["orders"][:20],
+        fills=data["fills"][:20],
+        source="Hyperliquid Testnet · account",
     )
 
 
-def records_text(owner):
-    items = [x for x in overview(owner)["items"] if x["state"] != "draft"]
-    return "\n".join(
-        f"{x['kind']} · {x['spec'].get('query') or x['spec']['symbol']}"
-        f" · {x['state']} · {x['id']}"
-        for x in items
+def summary(row):
+    """Small result fields only; ledgers stay out of the model context."""
+    result = row["result"] or {}
+    if "result" in result:
+        try:
+            return facts(row)
+        except (KeyError, TypeError, ZeroDivisionError):
+            return {"state": row["state"]}
+    return {k: v for k, v in result.items() if k not in {"seen", "items", "curve"}}
+
+
+def records(owner):
+    data = overview(owner)
+    return dict(
+        source="PingAI workspace",
+        wallet=data["address"],
+        items=[
+            dict(
+                id=x["id"],
+                kind=x["kind"],
+                state=x["state"],
+                error=x["error"],
+                spec={
+                    k: v for k, v in x["spec"].items() if k not in {"code", "checks"}
+                },
+                result=summary(x),
+            )
+            for x in data["items"][:40]
+        ],
+        trades=[
+            {k: t[k] for k in ("id", "state", "spec", "result", "strategy")}
+            for t in data["trades"][:10]
+        ],
+        events=[
+            {k: e.get(k) for k in ("id", "kind", "title", "created", "unread")}
+            for e in data["events"][:20]
+        ],
     )
 
 
@@ -131,10 +136,6 @@ def latest_experiment(owner, session):
 
 def dispatch(owner, a, session=None):
     k = a.kind
-    if k == "account":
-        return {"kind": k, "text": account_text(account(owner))}
-    if k == "list":
-        return {"kind": k, "text": records_text(owner) or "No active records"}
     if k in {"order", "cancel"}:
         return orders.prepare(owner, a, session)
     if k == "publish":

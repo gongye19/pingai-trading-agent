@@ -60,21 +60,7 @@ test("server experiments never settle on the sample clock or publish via the boa
   assert.equal(transition(data, { kind: "experiment", value: completed }, "paper", true), "research");
 });
 
-test("a percentage-point drawdown is displayed once and stays tied to the latest run", async () => {
-  const { latestFigures } = await import("../lib/report-facts.ts");
-  const t = {
-    ...trial,
-    remote: { plan: { name: "GOOGL" } },
-    state: "Completed",
-    result: { net: 5.23, drawdown: 0.2443, fills: [{}], exits: 1 },
-  };
-  const q = "刚才回测的买入次数和最大回撤是多少？";
-  assert.match(latestFigures(q, [t]).answer, /最大回撤 0\.24%/);
-  assert.equal(latestFigures(q, [{ ...t, state: "Running" }, t]), undefined);
-  assert.equal(latestFigures("解释这次回测的最大回撤", [t]), undefined);
-});
-
-import { latestFigures, withoutReports, restoreReport } from "../lib/report-facts.ts";
+import { withoutReports, restoreReport } from "../lib/report-facts.ts";
 test("account snapshots omit report bodies and restore them from the server once", () => {
   const report = { fills: [{ day: 1 }], net: 12, exits: 1, drawdown: 2, candles: [] };
   const remote = { ...trial, state: "Completed", remote: { id: "run1" }, result: report, recent: report };
@@ -89,17 +75,4 @@ test("account snapshots omit report bodies and restore them from the server once
   });
   assert.equal(restored.trials[0].result, report);
   assert.equal(restoreReport(restored, "run1", { status: "Completed", result: {} }), restored);
-});
-test("latest backtest figures follow the run started last, not the one changed last", () => {
-  const run = (id, started, net) => ({
-    ...trial,
-    id,
-    started,
-    state: "Completed",
-    remote: { id, plan: { name: id } },
-    result: { fills: [{}], exits: 0, net, drawdown: 1 },
-  });
-  // B started later but A finished later, so A sits first in the list.
-  const answer = latestFigures("上次回测的最大回撤是多少", [run("A", 1, 5), run("B", 2, 9)]);
-  assert.match(answer.answer, /^B/);
 });

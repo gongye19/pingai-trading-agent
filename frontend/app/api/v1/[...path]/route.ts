@@ -35,7 +35,7 @@ async function forward(req: NextRequest) {
       body: req.method === "POST" ? await req.text() : undefined,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(140000),
     });
     const out = new Headers({ "Cache-Control": "no-store", "Content-Type": "application/json" });
     const cookie = res.headers.get("set-cookie");

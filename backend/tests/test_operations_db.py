@@ -6,10 +6,9 @@ from uuid import UUID
 import pytest
 from eth_account import Account
 from hyperliquid.api import API
-from test_research import bars, python_plan
+from test_research import bars, call, python_plan, scripted
 
 from app import agent, database, market_data, signals, strategies, testnet, work, worker
-from app.contracts import Action, Reply
 
 P = "/api/v1/"
 
@@ -37,18 +36,26 @@ def force_due():
         )
 
 
-def model(monkeypatch, reply):
-    async def fake(question, history, context):
-        return reply, []
-
-    monkeypatch.setattr(agent, "ask", fake)
+def model(monkeypatch, *steps):
+    """The real agent and tools behind a scripted model: tool calls, then text."""
+    fn, seen = scripted(*steps)
+    monkeypatch.setattr(agent, "assistant", lambda: agent.build(fn))
     monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
+    return seen
+
+
+def prepare(**action):
+    return call("prepare_action", action=action)
+
+
+def backtest():
+    return call("propose_backtest", plan=python_plan().model_dump())
 
 
 def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     a, b = clients
-    action = Action(kind="alert", symbol="ETH", threshold=100, direction="above")
-    model(monkeypatch, Reply(answer="review", actions=[action]))
+    alert = prepare(kind="alert", symbol="ETH", threshold=100, direction="above")
+    model(monkeypatch, alert, "Alert card ready")
     (draft,) = post(a, "chat", session_id="signal", question="ETH")["actions"]
     assert draft["state"] == "draft" and not work.claim()
     body = dict(action="start", revision=1, id=draft["id"])
@@ -83,26 +90,31 @@ def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
 def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
     a, _ = clients
     monkeypatch.setattr(signals, "x_token", lambda owner: None)
-    alert = Action(kind="alert", symbol="BTC", threshold=90000, direction="below")
-    news = Action(kind="task", query="BTC ETF", source="X")
-    reply = Reply(answer="done", actions=[alert, news, Action(kind="list")])
-    price = dict(symbol="BTC", price="91000", source="fixture mid")
-
-    async def fake(question, history, context):
-        return reply, [price]
-
-    monkeypatch.setattr(agent, "ask", fake)
-    monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
+    monkeypatch.setattr(signals, "quote", lambda s: ("91000", "fixture mid"))
+    seen = model(
+        monkeypatch,
+        call("quote", symbol="BTC"),
+        prepare(kind="alert", symbol="BTC", threshold=90000, direction="below"),
+        prepare(kind="task", query="BTC ETF", source="X"),
+        call("workspace_records"),
+        "BTC is 91000 (fixture mid). Alert card ready; X is not authorized.",
+    )
     reply = post(a, "chat", question="BTC alert, X news and my tasks", session_id="s")
-    card, refused, listing = reply["actions"]
+    (card,) = reply["actions"]
     assert card["kind"] == "alert" and card["state"] == "draft"
-    assert refused == dict(kind="task", text=refused["text"]) and "X" in refused["text"]
-    # Drafts are not active records yet, and the model's own wording is replaced.
-    assert listing == dict(kind="list", text="No active records")
-    assert "done" not in reply["answer"] and "Review" in reply["answer"]
-    # The price the model read stays visible, written by the host from tool data.
-    assert reply["answer"].startswith("BTC · 91000 USD · fixture mid")
-    assert reply["sources"] == ["fixture mid"]
+    # The model keeps its own wording, and the host adds the review reminder.
+    assert reply["answer"].startswith("BTC is 91000") and "Review" in reply["answer"]
+    assert reply["sources"] == ["fixture mid", "PingAI workspace"]
+    _, alert, refused, records = (
+        p.content
+        for m in seen[-1]
+        for p in getattr(m, "parts", [])
+        if p.part_kind == "tool-return"
+    )
+    assert alert["status"] == "awaiting_user_confirmation"
+    assert refused["error"] == "conflict" and "X" in refused["detail"]
+    # The model sees this account's own records, including the new draft.
+    assert [x["kind"] for x in records["items"]] == ["alert"]
     assert [x["kind"] for x in op(a)["items"]] == ["alert"]
 
 
@@ -133,7 +145,7 @@ def test_report_and_x_policy(clients, monkeypatch):
 
 def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     a, b = clients
-    model(monkeypatch, Reply(answer="review", plan=python_plan()))
+    model(monkeypatch, backtest(), "Backtest card ready")
     monkeypatch.setattr(market_data, "history", lambda symbol: bars())
     key = post(a, "chat", question="experiment", session_id="one")["id"]
     path = "runs/" + key
@@ -156,10 +168,11 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     post(a, "sessions", version=0, sessions=[s], trials=[])
     seen = []
 
-    async def capture(question, history, context):
+    async def capture(question, history, context, **kw):
         seen.append(history)
-        return Reply(answer="ok"), []
+        return agent.Deps(question, answer="ok")
 
+    real = agent.ask
     monkeypatch.setattr(agent, "ask", capture)
     post(a, "chat", question="上次回测买了几次", session_id="one")
     summary = json.loads(seen[-1][0][1])["summary"]
@@ -171,7 +184,8 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     post(b, "chat", question="上次回测买了几次", session_id="one")
     # Another account cannot read this experiment through a copied proposal id.
     assert json.loads(seen[-1][0][1])["summary"] is None
-    model(monkeypatch, Reply(answer="review", plan=python_plan()))
+    monkeypatch.setattr(agent, "ask", real)
+    model(monkeypatch, backtest(), "Backtest card ready")
     assert b.post(P + "prepare", json=publish).status_code == 404
     old = post(a, "prepare", **publish)
     fresh = post(a, "prepare", **(publish | dict(capital=2000)))
@@ -245,15 +259,8 @@ def test_sdk_signing_timeout_partial_duplicate_and_cancellation(
     post(a, "wallet", address=address)
     assert a.get(P + "account").json()["equity"] == "500"
     assert b.get(P + "account").status_code == 409
-    model(
-        monkeypatch,
-        Reply(
-            answer="review",
-            actions=[
-                Action(kind="order", symbol="ETH", side="buy", usd=20, limit=2000)
-            ],
-        ),
-    )
+    order = prepare(kind="order", symbol="ETH", side="buy", usd=20, limit=2000)
+    model(monkeypatch, order, "Order card ready")
     (draft,) = post(a, "chat", question="Prepare a Testnet ETH buy")["actions"]
     assert draft["state"] == "review" and not submitted
     approval = dict(id=draft["id"], operation="confirm")
@@ -378,7 +385,7 @@ def test_strategy_order_attribution_exit_and_pause(clients, exchange, monkeypatc
 
 def test_worker_failures_recover_and_stop(clients, monkeypatch):
     a, _ = clients
-    model(monkeypatch, Reply(answer="review", plan=python_plan()))
+    model(monkeypatch, backtest(), "Backtest card ready")
     key = post(a, "chat", question="experiment")["id"]
     path = "runs/" + key
     post(a, path)

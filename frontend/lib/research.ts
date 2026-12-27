@@ -53,7 +53,7 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "chat" ? 125000 : path === "trade" ? 65000 : 20000),
+    signal: AbortSignal.timeout(path === "chat" ? 145000 : path === "trade" ? 65000 : 20000),
     cache: "no-store",
   });
   if (!res.ok) {

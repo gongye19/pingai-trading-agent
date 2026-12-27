@@ -241,7 +241,7 @@ export function Assistant({
                     <div className="reply">
                       <Mark size={25} />
                       <div>
-                        <p>{answer}</p>
+                        <p>{bold(answer)}</p>
                         {session.scope.entry === "workspace" && <PageLink text={question} go={go} />}
                         <details>
                           <summary>
@@ -458,6 +458,11 @@ export function Assistant({
       </section>
     </div>
   );
+}
+
+// Model answers are plain text; only **bold** is rendered. React escapes the rest.
+function bold(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }
 
 function PageLink({ text, go }: { text: string; go: (path: string) => void }) {

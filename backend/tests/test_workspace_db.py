@@ -1,7 +1,6 @@
 from uuid import uuid4
 
 from app import agent, database
-from app.contracts import Reply
 
 prefix = "/api/v1/"
 headers = {"x-pingai": "workspace"}
@@ -31,9 +30,9 @@ def test_recall_isolation_update_pause_delete_and_conflicts(clients, monkeypatch
     assert a.get(item).json()["revisions"][0]["body"] == m["body"]
     contexts = []
 
-    async def fake(question, history, context):
+    async def fake(question, history, context, **kw):
         contexts.append((context, history))
-        return Reply(answer="recorded"), []
+        return agent.Deps(question, answer="recorded")
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(agent, "config", lambda: ("fake", "test", ""))
@@ -128,9 +127,9 @@ def test_server_assembles_only_active_owner_and_chat(clients, monkeypatch):
     )
     captured = []
 
-    async def fake(question, history, context):
+    async def fake(question, history, context, **kw):
         captured.append((history, context))
-        return Reply(answer="ok"), []
+        return agent.Deps(question, answer="ok")
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(agent, "config", lambda: ("test", "test", ""))
