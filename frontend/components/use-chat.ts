@@ -30,7 +30,6 @@ export function useChat({
   market,
   go,
   choose,
-  openMemory,
   startJob,
   clarify,
   publish,
@@ -44,7 +43,6 @@ export function useChat({
   market: Market;
   go: (to: string) => void;
   choose: (sessionId?: string) => void;
-  openMemory: () => void;
   startJob: (j: Job) => void;
   clarify: (t: Trial) => void;
   publish: (p: { trial: Trial; text?: string }) => void;
@@ -57,7 +55,12 @@ export function useChat({
   // A follow-up such as "make it 5 days" refines the most recent priced idea in the chat.
   function draftFromChat(q: string, turns: Session["turns"]) {
     const draft = propose(q, market);
-    if (draft.rule || !turns.length || !refine(draft, q) || /不要|停止|取消|暂停|cancel|stop/i.test(q))
+    if (
+      draft.rule ||
+      !turns.length ||
+      !refine(draft, q) ||
+      /不要|停止|取消|暂停|cancel|stop/i.test(q)
+    )
       return draft;
     for (let i = turns.length - 1; i >= 0; i--) {
       let prior = propose(turns[i].question, market);
@@ -84,20 +87,14 @@ export function useChat({
     };
     const workspace = base.scope.entry === "workspace";
     const memory = enabled && workspace ? memoryIntent(question) : undefined;
-    if (memory?.kind === "manage") {
-      openMemory();
-      return;
-    }
-    // With a model, saving memories, page questions and ledger figures go to the agent.
-    if (memory?.kind === "remember" && !ai.model) {
+    if (memory && !ai.model) {
       const next = appendTurn(base, {
         question,
         answer: tr(
-          "Review this memory before saving it for future chats.",
-          "请确认这条记忆，保存后可用于后续对话。",
+          "The Agent is offline. No memories were changed.",
+          "Agent 未连接，记忆没有更改。",
         ),
-        evidence: tr("Pending confirmation", "待你确认"),
-        suggestion: { id: crypto.randomUUID(), kind: "preference", body: memory.body },
+        evidence: tr("Offline", "离线"),
       });
       write((prev) => ({
         ...prev,
@@ -183,7 +180,9 @@ export function useChat({
               ),
     );
     log(
-      base.turns.length ? tr("Follow-up answered", "已回复追问") : tr("Session started", "已创建会话"),
+      base.turns.length
+        ? tr("Follow-up answered", "已回复追问")
+        : tr("Session started", "已创建会话"),
       scopeName(base.scope, tr),
       "AI Workspace",
       "ai",
@@ -208,36 +207,5 @@ export function useChat({
     });
   }
 
-  // A saved memory suggestion resolves in place; local answers also say where it went.
-  function resolveMemory(index: number, saved: boolean) {
-    write((prev) => ({
-      ...prev,
-      sessions: prev.sessions?.map((s) =>
-        s.id !== session?.id
-          ? s
-          : {
-              ...s,
-              turns: s.turns.map((t, i) =>
-                i !== index
-                  ? t
-                  : {
-                      ...t,
-                      suggestion: undefined,
-                      evidence: saved ? tr("Memory saved", "记忆已保存") : tr("Not saved", "未保存"),
-                      answer: t.model
-                        ? t.answer
-                        : saved
-                          ? tr(
-                              "Memory saved. Manage it in Settings → Memory.",
-                              "记忆已保存，可在设置 → 记忆中管理。",
-                            )
-                          : tr("Memory dismissed.", "未保存这条记忆。"),
-                    },
-              ),
-            },
-      ),
-    }));
-  }
-
-  return { session, sessions, linkedTrials, ask, editSession, draftFromChat, resolveMemory };
+  return { session, sessions, linkedTrials, ask, editSession };
 }

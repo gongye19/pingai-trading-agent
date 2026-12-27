@@ -2,7 +2,7 @@ import { ChatOperation, useOps } from "./operations";
 import { IdentityContext, MemoryEvidence } from "./memory";
 import { useContext, useEffect, useState, useRef, useSyncExternalStore } from "react";
 import { ResearchPlan } from "./research-plan";
-import type { Approval, Proposal } from "../lib/research";
+import type { Approval } from "../lib/research";
 import { ApprovalCard } from "./approval-dialog";
 import {
   ArrowUp,
@@ -49,11 +49,8 @@ export function Assistant({
   model,
   decide,
 }: {
-  resolveMemory?: (index: number, saved: boolean) => void;
   model?: string | null;
-  confirmPlan?: (p: Proposal, question: string) => void;
   decide: (index: number, approval: Approval, approve: boolean) => void;
-  used?: Set<string>;
   go: (path: string) => void;
   taskUpdate?: string;
   linked?: import("react").ReactNode;
@@ -64,8 +61,6 @@ export function Assistant({
   edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
   send: (q: string, scope?: Scope) => void;
   note: (q: string) => void;
-  explore?: (q: string) => void;
-  signal?: (q: string) => void;
   notes: Data["notes"];
   openNote: (id: string) => void;
 }) {

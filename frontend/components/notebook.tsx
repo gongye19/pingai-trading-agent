@@ -53,12 +53,21 @@ type Props = {
 
   remove: (note: Note) => void;
   save: (note: Note, label?: string) => void;
-  handoff: (action: "signal" | "experiment" | "chat", text: string, note: Note) => void;
+  handoff: (text: string, note: Note) => void;
 };
-export function Notebook({ data, changeChats, selected, go, newNote, remove, save, handoff }: Props) {
+export function Notebook({
+  data,
+  changeChats,
+  selected,
+  go,
+  newNote,
+  remove,
+  save,
+  handoff,
+}: Props) {
   const tr = useText();
   const [q, search] = useState(""),
-    [panel, show] = useState<"add" | "link" | "memory">();
+    [panel, show] = useState<"add" | "link">();
   const [file, setFile] = useState<File>();
   const [query, filter] = useState("");
   const [selection, select] = useState("");
@@ -199,7 +208,9 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
             aria-label={tr("Include ", "引用 ") + heading(x)}
             checked={!excluded.includes(x.id)}
             onChange={() =>
-              exclude(excluded.includes(x.id) ? excluded.filter((k) => k !== x.id) : [...excluded, x.id])
+              exclude(
+                excluded.includes(x.id) ? excluded.filter((k) => k !== x.id) : [...excluded, x.id],
+              )
             }
           />
         </div>
@@ -232,14 +243,71 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
       }}
     >
       <div className="book-rail">
+        <div className="library">
+          <div className="book-heading">
+            <h2>{tr("Library", "资料库")}</h2>
+            <label className="entity">
+              {tr("All", "全选")}
+              <input
+                type="checkbox"
+                checked={!!chosen.length && chosen.length === data.notes.length}
+                onChange={(e) => exclude(e.target.checked ? [] : data.notes.map((x) => x.id))}
+              />
+            </label>
+          </div>
+          <div className="book-buttons">
+            <button className="add-source" onClick={() => add()}>
+              <Plus />
+              {tr("Source", "来源")}
+            </button>
+            <button className="add-source" data-new-note onClick={newNote}>
+              <SquarePen />
+              {tr("Note", "笔记")}
+            </button>
+          </div>
+          <label className="chat-search">
+            <Search size={16} />
+            <input
+              value={q}
+              onChange={(e) => search(e.target.value)}
+              aria-label={tr("Search notebook", "搜索笔记和资料")}
+              placeholder={tr("Search notebook", "搜索笔记和资料")}
+            />
+          </label>
+          <div className="group-name">
+            {tr("Notes", "观点笔记")}
+            <small>{notes.length}</small>
+          </div>
+          {list(notes)}
+          {!notes.length && (
+            <button className="subtle" onClick={newNote}>
+              <Plus />
+              {tr("New note")}
+            </button>
+          )}
+          <div className="group-name">
+            {tr("Sources", "参考资料")}
+            <small>{sources.length}</small>
+          </div>
+          {list(sources)}
+          {!sources.length && (
+            <button className="file-hint" onClick={() => add()}>
+              <Upload size={18} />
+              {q
+                ? tr("No matching sources", "没有匹配的资料")
+                : tr("Drop a file, save a link or paste text", "拖入文件、保存链接或粘贴文本")}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="book-conversations">
         <div className="book-switch" role="group" aria-label={tr("Notebook views", "笔记本视图")}>
           <button aria-pressed={!history} onClick={() => showHistory(false)}>
-            <BookOpen size={15} />
-            {tr("Sources", "来源")}
+            <MessageSquare size={15} />
+            {tr("Chat", "对话")}
           </button>
           <button aria-pressed={history} onClick={() => showHistory(true)}>
-            <MessageSquare size={15} />
-            {tr("Sessions", "会话")}
+            {tr("Sessions", "会话")} · {chats.items.length}
           </button>
         </div>
         {history ? (
@@ -255,7 +323,7 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
             active={current?.id}
             choose={(active) => {
               changeChats({ ...chats, active });
-              if (!active) showHistory(false);
+              showHistory(false);
             }}
             edit={(target, patch) =>
               changeChats({
@@ -267,78 +335,22 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
             }
           />
         ) : (
-          <div className="library">
-            <div className="book-heading">
-              <h2>{tr("Library", "资料库")}</h2>
-              <label className="entity">
-                {tr("All", "全选")}
-                <input
-                  type="checkbox"
-                  checked={!!chosen.length && chosen.length === data.notes.length}
-                  onChange={(e) => exclude(e.target.checked ? [] : data.notes.map((x) => x.id))}
-                />
-              </label>
-            </div>
-            <div className="book-buttons">
-              <button className="add-source" onClick={() => add()}>
-                <Plus />
-                {tr("Source", "来源")}
-              </button>
-              <button className="add-source" data-new-note onClick={newNote}>
-                <SquarePen />
-                {tr("Note", "笔记")}
-              </button>
-            </div>
-            <label className="chat-search">
-              <Search size={16} />
-              <input
-                value={q}
-                onChange={(e) => search(e.target.value)}
-                aria-label={tr("Search notebook", "搜索笔记和资料")}
-                placeholder={tr("Search notebook", "搜索笔记和资料")}
-              />
-            </label>
-            <div className="group-name">
-              {tr("Notes", "观点笔记")}
-              <small>{notes.length}</small>
-            </div>
-            {list(notes)}
-            {!notes.length && (
-              <button className="subtle" onClick={newNote}>
-                <Plus />
-                {tr("New note")}
-              </button>
-            )}
-            <div className="group-name">
-              {tr("Sources", "参考资料")}
-              <small>{sources.length}</small>
-            </div>
-            {list(sources)}
-            {!sources.length && (
-              <button className="file-hint" onClick={() => add()}>
-                <Upload size={18} />
-                {q
-                  ? tr("No matching sources", "没有匹配的资料")
-                  : tr("Drop a file, save a link or paste text", "拖入文件、保存链接或粘贴文本")}
-              </button>
-            )}
-          </div>
+          <NotebookChat
+            sources={chosen}
+            notes={data.notes}
+            chat={current}
+            showSources={() => showHistory(false)}
+            send={(question) => {
+              changeChats(askNotebook(chats, chosen, question, id()));
+              omit([]);
+              showHistory(false);
+            }}
+            open={open}
+            add={() => add()}
+            write={create}
+          />
         )}
       </div>
-      <NotebookChat
-        sources={chosen}
-        notes={data.notes}
-        chat={current}
-        showSources={() => showHistory(false)}
-        send={(question) => {
-          changeChats(askNotebook(chats, chosen, question, id()));
-          omit([]);
-          showHistory(true);
-        }}
-        open={open}
-        add={() => add()}
-        write={create}
-      />
       {n ? (
         <aside className="book-writing">
           <div className="note-page" key={n.id}>
@@ -363,7 +375,11 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
                 >
                   <X />
                 </button>
-                <button className="icon-btn" aria-label={tr("Delete note")} onClick={() => remove(n)}>
+                <button
+                  className="icon-btn"
+                  aria-label={tr("Delete note")}
+                  onClick={() => remove(n)}
+                >
                   <Trash2 />
                 </button>
               </div>
@@ -533,32 +549,15 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
               )}
             </div>
             <div className="note-actions">
-              {(
-                [
-                  ["chat", MessageSquare, tr("Discuss in AI Workspace", "在 AI 工作区讨论")],
-                  ["signal", Radio, tr("Create signal", "创建信号")],
-                  ["experiment", FlaskConical, tr("Test as a strategy", "发起策略实验")],
-                ] as const
-              ).map(([action, Icon, label]) => (
-                <button
-                  key={action}
-                  data-handoff={action}
-                  disabled={!subject || subject.length > 1500}
-                  onClick={() => handoff(action, subject, n)}
-                >
-                  <Icon />
-                  {label}
-                  <ArrowUpRight />
-                </button>
-              ))}
-              {subject.length > 1500 && (
-                <small>
-                  {tr(
-                    "Select up to 1,500 characters to continue.",
-                    "请在正文中选择不超过 1500 字的片段。",
-                  )}
-                </small>
-              )}
+              <button
+                data-handoff="chat"
+                disabled={!subject || subject.length > 1500}
+                onClick={() => handoff(subject, n)}
+              >
+                <MessageSquare />
+                {tr("Discuss in AI Workspace", "在 AI 工作区讨论")}
+                <ArrowUpRight />
+              </button>
             </div>
             <div className="relation-head">
               <b>{tr("Connections", "关联")}</b>
@@ -612,16 +611,18 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
                 {tr("Link related research or another idea", "关联支持或反驳这条观点的资料")}
               </button>
             )}
-            <div className="memory-block">
-              <button onClick={() => show("memory")}>
-                <Bookmark size={16} fill={n.memory ? "currentColor" : "none"} />
-                {n.memory
-                  ? tr("Saved preference", "已确认的偏好")
-                  : tr("Save as preference", "记为个人偏好")}
-                <ChevronRight size={15} />
-              </button>
-              {n.memory && <p>{n.memory}</p>}
-            </div>
+            {n.memory && (
+              <div className="memory-block">
+                <p>{n.memory}</p>
+                <button
+                  onClick={() =>
+                    save({ ...n, memory: undefined }, tr("Preference removed", "偏好已撤回"))
+                  }
+                >
+                  {tr("Forget", "撤回")}
+                </button>
+              </div>
+            )}
           </details>
         </aside>
       ) : selected ? (
@@ -680,51 +681,6 @@ export function Notebook({ data, changeChats, selected, go, newNote, remove, sav
               {tr("No other matching notes or sources.", "没有其他匹配的笔记或资料。")}
             </p>
           </div>
-        </Sheet>
-      )}
-      {panel === "memory" && n && (
-        <Sheet center title={tr("Personal preference", "个人偏好")} close={close}>
-          <form
-            className="sheet-body stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const memory = String(new FormData(e.currentTarget).get("memory")).trim();
-              if (memory) {
-                save({ ...n, memory }, tr("Preference confirmed", "偏好已确认"));
-                close();
-              }
-            }}
-          >
-            <p>
-              {tr(
-                "This preview stays in Notebook. Use Settings → Memory for AI Workspace.",
-                "此偏好仅用于笔记本本地预览。要在 AI 工作区使用，请在设置 → 记忆中保存。",
-              )}
-            </p>
-            <textarea
-              name="memory"
-              required
-              rows={4}
-              maxLength={300}
-              defaultValue={n.memory ?? subject.slice(0, 300)}
-              aria-label={tr("Personal preference", "个人偏好")}
-            />
-            <div className="actions">
-              {n.memory && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    save({ ...n, memory: undefined }, tr("Preference removed", "偏好已撤回"));
-                    close();
-                  }}
-                >
-                  {tr("Forget", "撤回")}
-                </button>
-              )}
-              <button className="primary">{tr("Confirm preference", "确认偏好")}</button>
-            </div>
-          </form>
         </Sheet>
       )}
     </div>

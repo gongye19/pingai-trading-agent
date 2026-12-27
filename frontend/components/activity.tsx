@@ -1,32 +1,86 @@
 import { useState } from "react";
-
+import { ArrowUpRight, Bot, CircleUserRound, Radio, Wallet, Layers, Clock3 } from "lucide-react";
 import type { Data, Item } from "../lib/demo";
-import { useText } from "./language";
-import { Events } from "./overview";
+import { useText, useTime } from "./language";
+import { useOps } from "./operations";
 
-export function Activity({ data, select }: { data: Data; select: (item: Item) => void }) {
-  const tr = useText();
+type Props = {
+  data: Data;
+  select: (item: Item) => void;
+  open: (kind: string, ref: string) => void;
+};
+export function Activity({ data, select, open }: Props) {
+  const tr = useText(),
+    time = useTime(),
+    ops = useOps();
   const [filter, set] = useState("all");
-  const list = data.events.filter((e) => filter === "all" || (e.actor ?? "system") === filter);
-
+  const titles: Record<string, string> = {
+    task: tr("Signals"),
+    alert: tr("Tracking"),
+    trade: "Testnet",
+    account: "Hyperliquid",
+    strategy: tr("Strategies"),
+    idea: tr("Ideas", "想法"),
+  };
+  const local = data.events
+    .filter((e) => !e.sample)
+    .map((e) => ({
+      id: e.id,
+      actor: e.actor ?? "system",
+      title: tr(e.title),
+      detail: e.area ? tr(e.area) : tr(e.kind),
+      date: e.time,
+      icon: e.actor === "ai" ? Bot : e.actor === "user" ? CircleUserRound : Layers,
+      click: () => select(e),
+    }));
+  const records = ops.events.map((e) => ({
+    id: "server-" + e.id,
+    actor: "system",
+    title: tr(e.title),
+    detail: titles[e.kind] ?? e.kind,
+    date: e.created,
+    icon: ["trade", "account"].includes(e.kind) ? Wallet : Radio,
+    click: () => open(e.kind, e.ref),
+  }));
+  const list = [...local, ...records]
+    .filter((e) => filter === "all" || filter === e.actor)
+    .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
   return (
-    <section className="card inbox">
-      <div className="line inbox-tools">
-        <div className="seg" role="group" aria-label={tr("Filter activity", "筛选动态")}>
-          {[
-            ["all", tr("All", "全部")],
-
-            ["ai", "AI"],
-            ["user", tr("You", "我的")],
-            ["system", tr("System", "系统")],
-          ].map(([key, name]) => (
-            <button key={key} aria-pressed={filter === key} onClick={() => set(key)}>
-              {name}
-            </button>
-          ))}
-        </div>
+    <section className="activity-log">
+      <div className="view-tabs" role="group" aria-label={tr("Filter activity", "筛选动态")}>
+        {[
+          ["all", tr("All", "全部")],
+          ["ai", "AI"],
+          ["user", tr("You", "我的")],
+          ["system", tr("System", "系统")],
+        ].map(([key, label]) => (
+          <button key={key} aria-pressed={filter === key} onClick={() => set(key)}>
+            {label}
+          </button>
+        ))}
       </div>
-      <Events data={data} events={list} select={select} />
+      {ops.offline && <p role="alert">{tr("Server sync interrupted", "服务端同步中断")}</p>}
+      <div className="timeline" key={filter}>
+        {list.map(({ id, actor, title, detail, date, icon: Icon, click }) => (
+          <button className="activity-row" key={id} onClick={click}>
+            <span data-actor={actor}>
+              <Icon size={17} />
+            </span>
+            <span>
+              <b>{title}</b>
+              <small>{detail}</small>
+            </span>
+            <time title={time(date)}>{time(date, true)}</time>
+            <ArrowUpRight size={15} />
+          </button>
+        ))}
+        {!list.length && (
+          <div className="empty-surface">
+            <Clock3 />
+            {ops.loading ? tr("Loading…", "正在加载…") : tr("No activity yet", "暂无动态")}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

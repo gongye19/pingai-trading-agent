@@ -1,6 +1,9 @@
 import { useText } from "./language";
 import {
   Activity,
+  FlaskConical,
+  PanelLeftClose,
+  PanelLeftOpen,
   Wallet,
   UserRound,
   BookOpen,
@@ -26,6 +29,7 @@ export const nav = [
   ["ai", "AI Workspace", Sparkles],
   ["signals", "Signals", Radio],
   ["tracking", "Tracking", Crosshair],
+  ["experiments", "Experiments", FlaskConical],
   ["strategies", "Strategies", ChartNoAxesCombined],
   ["accounts", "Trading accounts", Wallet],
   ["notebook", "Notebook", BookOpen],
@@ -50,6 +54,8 @@ export function Avatar({ prefs }: { prefs: Preferences }) {
 
 export function SideNav({
   settings,
+  collapsed,
+  toggle,
   back,
   account,
   route,
@@ -61,6 +67,8 @@ export function SideNav({
   hide,
 }: {
   settings?: SettingsTab;
+  collapsed: boolean;
+  toggle: () => void;
   back: () => void;
   account: (tab: SettingsTab) => void;
   route: string;
@@ -130,10 +138,8 @@ export function SideNav({
               </div>
               {(
                 [
-                  ["profile", tr("Profile", "个人资料")],
-                  ["memory", tr("Memory", "记忆")],
+                  ["profile", tr("Preferences", "偏好设置")],
                   ["connections", tr("Connections", "连接管理")],
-                  ["workspace", tr("Workspace", "工作区")],
                 ] as const
               ).map(([key, title]) => (
                 <button
@@ -152,7 +158,19 @@ export function SideNav({
             <div className="brand-row">
               <button className="brand" aria-label="PingAI" onClick={() => go("overview")}>
                 <Mark />
-                PingAI
+                <span>PingAI</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn desktop rail-toggle"
+                onClick={toggle}
+                aria-label={tr("Toggle sidebar")}
+                aria-expanded={!collapsed}
+                title={
+                  collapsed ? tr("Expand sidebar", "展开侧栏") : tr("Collapse sidebar", "折叠侧栏")
+                }
+              >
+                {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
               </button>
               <button className="icon-btn mobile" onClick={hide} aria-label={tr("Close menu")}>
                 <X />
@@ -164,17 +182,20 @@ export function SideNav({
                   key={key}
                   data-page={key}
                   aria-label={tr(name)}
+                  title={tr(name)}
                   onClick={() => go(key)}
                   aria-current={
-                    (/^(strategy\/|experiment|deployment\/)/.test(route)
-                      ? "strategies"
-                      : route.split("/")[0]) === key
+                    (route.startsWith("experiment/")
+                      ? "experiments"
+                      : /^(strategy|deployment)\//.test(route)
+                        ? "strategies"
+                        : route.split("/")[0]) === key
                       ? "page"
                       : undefined
                   }
                 >
                   <Icon />
-                  {tr(name)}
+                  <span className="nav-label">{tr(name)}</span>
                   {key === "signals" && unread > 0 && <span className="inbox-count">{unread}</span>}
                 </button>
               ))}
@@ -204,7 +225,7 @@ export function SideNav({
                 {/* One entry point: settings open on the profile tab. */}
                 <button data-user="profile" onClick={() => openTab("profile")}>
                   <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
-                  <small>{tr("Profile and settings", "个人资料与设置")}</small>
+                  <small>{tr("Preferences and connections", "偏好与连接")}</small>
                 </button>
               </div>
               {(["interest", "language"] as const).map((key) => (
@@ -246,7 +267,7 @@ export function SideNav({
             <button
               className="account-trigger"
               ref={trigger}
-              aria-label={tr("Profile and settings", "个人资料与设置")}
+              aria-label={tr("Preferences and connections", "偏好与连接")}
               aria-expanded={!!pop}
               aria-controls={pop ? "user-menu" : undefined}
               onKeyDown={(e) => {

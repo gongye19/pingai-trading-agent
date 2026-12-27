@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Ellipsis, LoaderCircle, Pencil, Pin, PinOff, Search, SquarePen, Trash2, X } from "lucide-react";
+import {
+  Ellipsis,
+  LoaderCircle,
+  Pencil,
+  Pin,
+  PinOff,
+  Search,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
 import { sessionGroups, type ChatSummary } from "../lib/sessions";
 import { useText } from "./language";
 import { Sheet } from "./panels";
@@ -97,7 +107,8 @@ export function SessionList<T extends ChatSummary>({
                       : {
                           id: s.id,
                           above:
-                            e.currentTarget.getBoundingClientRect().bottom > window.innerHeight - 155,
+                            e.currentTarget.getBoundingClientRect().bottom >
+                            window.innerHeight - 155,
                         },
                   )
                 }
@@ -143,6 +154,7 @@ export function SessionList<T extends ChatSummary>({
   }
   return (
     <aside className="session-list" id="chat-sessions" aria-label={tr("Sessions", "会话")}>
+      {!notebook && <SessionResize />}
       <div className="line session-heading">
         <h2>{tr("Sessions", "会话")}</h2>
         <button
@@ -248,5 +260,75 @@ export function SessionList<T extends ChatSummary>({
         </Sheet>
       )}
     </aside>
+  );
+}
+
+function SessionResize() {
+  const tr = useText();
+  const bar = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(258);
+  const [max, setMax] = useState(460);
+  useEffect(() => {
+    const grid = bar.current?.closest<HTMLElement>(".chat-layout");
+    if (!grid) return;
+    try {
+      const saved = Number(localStorage.getItem("pingai-session-width"));
+      if (saved >= 205 && saved <= 460) setWidth(saved);
+    } catch {
+      /* Storage may be disabled. */
+    }
+    const observer = new ResizeObserver(([entry]) =>
+      setMax(Math.max(205, Math.min(460, Math.floor(entry.contentRect.width * 0.44)))),
+    );
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
+  const value = Math.min(max, width);
+  useEffect(() => {
+    bar.current
+      ?.closest<HTMLElement>(".chat-layout")
+      ?.style.setProperty("--sessions", value + "px");
+  }, [value]);
+  function resize(size: number) {
+    const next = Math.max(205, Math.min(max, Math.round(size)));
+    setWidth(next);
+    try {
+      localStorage.setItem("pingai-session-width", String(next));
+    } catch {
+      /* Session only. */
+    }
+  }
+  return (
+    <div
+      ref={bar}
+      className="session-resize"
+      tabIndex={0}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={tr("Resize sessions", "调整会话栏宽度")}
+      aria-valuenow={value}
+      aria-valuemin={205}
+      aria-valuemax={max}
+      onPointerDown={(e) => {
+        if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId))
+          resize(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left);
+      }}
+      onDoubleClick={() => resize(258)}
+      onKeyDown={(e) => {
+        const next: Record<string, number> = {
+          Home: 205,
+          End: max,
+          ArrowLeft: value - 16,
+          ArrowRight: value + 16,
+        };
+        if (Object.hasOwn(next, e.key)) {
+          e.preventDefault();
+          resize(next[e.key]);
+        }
+      }}
+    />
   );
 }

@@ -93,8 +93,8 @@ export function respond(
     ) {
       return answer(
         tr(
-          "Which sources should count, and what should trigger an alert? Create a signal to review the schedule and preview a sample report. No background task has started.",
-          "要跟踪哪些来源？什么变化值得提醒你？点击「创建信号」可以确认频率并预览示例报告。当前尚未启动后台任务。",
+          "Which sources should count, and what should trigger an alert? No background task has started.",
+          "要跟踪哪些来源？什么变化值得提醒你？当前尚未启动后台任务。",
         ),
         tr("Research task · Local preview", "研究任务 · 本地预览"),
       );
@@ -121,8 +121,8 @@ export function respond(
   if (scope.entry !== "market" && (rule || /backtest|回测|买入|\bbuy\b/i.test(question))) {
     return answer(
       tr(
-        "Which reference price should we use? Choose Start experiment to confirm the lookback, holding period and amount here.",
-        "要相对哪天的价格计算涨跌？点「开始实验」即可在这里确认回测区间、持有期和金额。",
+        "Which reference price should we use? What lookback, holding period and amount do you have in mind?",
+        "要相对哪天的价格计算涨跌？请告诉我回测区间、持有期和金额。",
       ),
       rule ? tr(label(rule)) : tr("Experiment idea"),
     );

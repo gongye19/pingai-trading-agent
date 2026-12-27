@@ -50,10 +50,14 @@ export function useSignalsView({
   }
   // Server cards live on the board (strategies) or the signal tabs (tasks and alerts).
   function showServer(kind: string, ref: string) {
+    search("");
+    setTarget((prev) => ({ id: "", revision: prev.revision + 1 }));
     if (kind === "strategy") go("strategies");
+    else if (kind === "alert") go("tracking");
+    else if (kind === "trade" || kind === "account") go("accounts");
+    else if (kind === "idea" || kind === "experiment") go("experiments");
     else {
-      switchTab(kind === "alert" ? "alerts" : "tasks");
-      search("");
+      switchTab("tasks");
       go("signals");
     }
     setTimeout(
@@ -93,7 +97,19 @@ export function useSignalsView({
     switchTab("alerts");
     search("");
     setTarget((prev) => ({ id: alertId, revision: prev.revision + 1 }));
-    go("signals");
+    go("tracking");
   }
-  return { tab, target, job, draft, focus, changeTab, startJob, newAlert, showServer, saveJob, createAlert };
+  return {
+    tab,
+    target,
+    job,
+    draft,
+    focus,
+    changeTab,
+    startJob,
+    newAlert,
+    showServer,
+    saveJob,
+    createAlert,
+  };
 }

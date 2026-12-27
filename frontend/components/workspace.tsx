@@ -1,19 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { useOps, useOperations, OpsContext, Audit, ServerSignals, Tracking, IdeaList } from "./operations";
+import { useOps, useOperations, OpsContext, IdeaList } from "./operations";
 import { bootstrap, type AccountData } from "../lib/persist";
 import { IdentityContext } from "./memory";
-import {
-  markets,
-  marketOf,
-  type Market,
-  id,
-  type Asset,
-  type Item,
-  type Note,
-} from "../lib/demo";
+import { markets, marketOf, type Market, type Asset, type Item, type Note } from "../lib/demo";
 import { followed, type SettingsTab, type Preferences } from "../lib/preferences";
 import { usePreferences } from "./use-preferences";
 import { Language, useText } from "./language";
@@ -23,10 +15,9 @@ import { SideNav, nav } from "./navigation";
 import { HomeOverview } from "./home";
 import { SignalBell } from "./signal-bell";
 import { appendDeliveries, markSignalsRead, signalTarget } from "../lib/signal-inbox";
-import { localAccount } from "../lib/accounts";
 import { TradingAccounts } from "./accounts";
+import { WatchList } from "./watch-list";
 import { Activity } from "./activity";
-import { Operator } from "./operator";
 import { localEvent } from "../lib/events";
 import { ClarifyRun, PublishPaper, RunCard } from "./run-tools";
 import { useResearch } from "./use-research";
@@ -34,7 +25,7 @@ import { reportIdeas } from "../lib/sessions";
 import { Assistant } from "./assistant";
 import { StrategyBoard, LiveDetail } from "./board";
 import { Experiments, propose } from "./experiments";
-import { Signals, JobEditor, jobFrom } from "./research";
+import { Signals, JobEditor } from "./research";
 import { newTrial, trialTitle, type Trial, type Studio } from "../lib/studio";
 import { Confirm, EventDetail, Finder, SignalEditor } from "./panels";
 import { useStudio } from "./use-studio";
@@ -44,7 +35,7 @@ import { Topbar } from "./topbar";
 import { StrategyDetail } from "./strategy-detail";
 import { ExperimentView } from "./experiment-view";
 import { AssetSheet, ConfirmSheet, NoteSheet, WatchSheet } from "./workspace-sheets";
-import { useNoteActions, useReset, useTrialActions } from "./use-local-actions";
+import { useNoteActions, useTrialActions } from "./use-local-actions";
 import { routeView } from "../lib/route-view";
 import { useSignalsView } from "./use-signals-view";
 
@@ -120,7 +111,7 @@ function WorkspaceView({
   const openSearch = useCallback(() => open("search"), []);
   const closeMenu = useCallback(() => menu(false), []);
   const { route, setRoute, settings, setSettings } = useRoute(openSearch, closeMenu);
-  const { data, write, example, loaded, asOf, storageError, syncError } = useStudio(identity);
+  const { data, write, loaded, asOf, storageError, syncError } = useStudio(identity);
   const ai = useResearch(data.trials, write);
   const remote = useOps();
   useEffect(() => {
@@ -137,8 +128,6 @@ function WorkspaceView({
   const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [asset, select] = useState<Asset>("NVDA");
   const [event, setEvent] = useState<Item>();
-  const fromOperator = useRef(false);
-  const [resetId, resetOperator] = useState(0);
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
   useEffect(() => {
@@ -165,7 +154,7 @@ function WorkspaceView({
   } = routeView(route, data, trial, currentPage?.[0]);
   const orders = data.paperOrders ?? [];
   const source = data.trials.find((t) => t.id === current?.trialId);
-  const inStudio = view === "strategies" || view === "experiments";
+  const [experimentTab, setExperimentTab] = useState<"ideas" | "strategies">("ideas");
   const market = current ? marketOf(current.symbol) : selected[0];
   const close = () => open("");
   const signals = useSignalsView({
@@ -177,7 +166,12 @@ function WorkspaceView({
     view,
     initial: markets[market].initial,
   });
-  const { focus: focusJob, startJob, showServer } = signals;
+  const { focus: focusJob, startJob } = signals;
+  function showServer(kind: string, ref: string) {
+    if (kind === "idea" || kind === "experiment")
+      setExperimentTab(kind === "idea" ? "ideas" : "strategies");
+    signals.showServer(kind, ref);
+  }
   const chat = useChat({
     data,
     write,
@@ -188,7 +182,6 @@ function WorkspaceView({
     market,
     go,
     choose,
-    openMemory: () => account("memory"),
     startJob,
     clarify: clarifyTrial,
     publish: preparePaper,
@@ -207,15 +200,6 @@ function WorkspaceView({
     published: () => preparePaper(undefined),
   });
   const { saveNote, updateNote, deleteNote } = useNoteActions({ write, save, go, view, notify });
-  const resetDemo = useReset({
-    data,
-    write,
-    go,
-    notify,
-    example,
-    keepServer: !!identity.enabled,
-    done: () => resetOperator((x) => x + 1),
-  });
   const running = data.trials.filter((t) => t.state === "Running");
 
   function account(tab: SettingsTab) {
@@ -234,7 +218,8 @@ function WorkspaceView({
   function go(to: string) {
     close();
     menu(false);
-    if (to.startsWith("strategy/") && !fromOperator.current) {
+    if (to === "experiments" && view === "experiment") setExperimentTab("strategies");
+    if (to.startsWith("strategy/")) {
       const strategy = data.strategies.find((s) => s.id === to.slice(9));
       if (strategy) log(tr("Strategy opened", "查看策略"), strategy.name, "Strategies");
     }
@@ -242,7 +227,6 @@ function WorkspaceView({
     if (location.hash !== next) location.hash = next;
     else window.scrollTo(0, 0);
   }
-  // Operator-driven user actions change data without adding a user event of their own.
   function log(
     title: string,
     detail: string,
@@ -250,10 +234,6 @@ function WorkspaceView({
     actor: Item["actor"] = "user",
     values: Partial<Studio> = {},
   ) {
-    if (fromOperator.current && actor === "user") {
-      write((prev) => ({ ...prev, ...values }));
-      return;
-    }
     const entry = localEvent({ title, detail, area, kind: "update", actor });
     write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
   }
@@ -265,11 +245,8 @@ function WorkspaceView({
     strategy?: string,
     scope?: Market,
   ) {
-    // Read the ref now. React may run the updater after the operator action returns.
-    const quiet = fromOperator.current;
     write((prev) => {
       const patch = typeof values === "function" ? values(prev) : values;
-      if (quiet) return { ...prev, ...patch };
       const linked = (patch.strategies ?? prev.strategies).find((s) => s.id === strategy);
       const market = scope ?? (linked ? marketOf(linked.symbol) : undefined);
       // SignalBell is the only path that turns new reports into unread notifications.
@@ -308,7 +285,7 @@ function WorkspaceView({
 
   // Experiments and paper strategies.
   function experiment(t: Trial) {
-    if (t.state === "Completed" && !fromOperator.current)
+    if (t.state === "Completed")
       log(tr("Experiment opened", "查看实验结果"), trialTitle(t), "Experiments");
     if (!t.id) setTrial(t);
     go("experiment/" + (t.id || "new"));
@@ -318,10 +295,8 @@ function WorkspaceView({
   }
 
   // Notebook, watchlist and navigation helpers.
-  function handoff(action: "chat" | "experiment" | "signal", text: string, n: Note) {
-    if (action === "chat") chat.ask(text, { entry: "notebook", note: n.id, excerpt: text });
-    else if (action === "signal") startJob({ ...jobFrom(text), noteId: n.id });
-    else experiment({ ...propose(text, market), noteId: n.id });
+  function handoff(text: string, n: Note) {
+    chat.ask(text, { entry: "notebook", note: n.id, excerpt: text });
   }
   function bookNavigate(path: string) {
     const [kind, target, run] = path.split("/");
@@ -346,8 +321,14 @@ function WorkspaceView({
     );
   }
 
-  const linkedId = session?.scope.entry === "notebook" ? session.scope.note : undefined;
-  const linkedNote = data.notes.find((n) => n.id === linkedId);
+  const tracking = view === "tracking";
+  const localTasks = data.jobs.some(
+    (j) =>
+      !/^(crypto-)?(trends|briefing)$/.test(j.id) || j.id === signals.target.id || j.version > 1,
+  );
+  const localPrices = data.signals.some(
+    (j) => !j.id.startsWith("sample-") || j.id === signals.target.id,
+  );
   const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
   const bell = loaded && (
     <SignalBell
@@ -370,7 +351,7 @@ function WorkspaceView({
           return;
         }
         focusJob(target.id, target.run);
-        go("signals");
+        go(target.tab === "alerts" ? "tracking" : "signals");
       }}
     />
   );
@@ -382,6 +363,8 @@ function WorkspaceView({
     >
       <SideNav
         account={account}
+        toggle={() => collapse(!collapsed)}
+        collapsed={collapsed}
         settings={settings}
         back={back}
         route={route}
@@ -396,8 +379,6 @@ function WorkspaceView({
         <Account
           bell={bell}
           tab={settings}
-          api={api}
-          reset={() => open("reset")}
           value={prefs}
           save={savePreferences}
           storageError={preferenceError}
@@ -406,14 +387,11 @@ function WorkspaceView({
       <main hidden={!!settings} inert={mobile || !!settings} data-view={view}>
         <Topbar
           view={view}
-          title={inStudio ? tr("Strategies") : tr(currentPage?.[1] ?? "Overview")}
+          title={tr(currentPage?.[1] ?? "Overview")}
           back={current || deployment || view === "experiment" ? returnTo : undefined}
-          signalTab={signals.tab}
-          changeTab={signals.changeTab}
           query={query}
           search={search}
           go={go}
-          toggleSidebar={() => collapse(!collapsed)}
           openMenu={() => menu(true)}
           bell={!settings && bell}
         />
@@ -461,8 +439,36 @@ function WorkspaceView({
               commit={save}
             />
           )}
-          {view === "experiments" && <IdeaList />}
-          {view === "experiments" && <Experiments data={data} query={query} open={experiment} />}
+          {view === "experiments" && (
+            <>
+              <div className="view-tabs" role="group" aria-label={tr("Experiments")}>
+                {(["ideas", "strategies"] as const).map((key) => (
+                  <button
+                    key={key}
+                    aria-pressed={key === experimentTab}
+                    onClick={() => {
+                      setExperimentTab(key);
+                      search("");
+                    }}
+                  >
+                    {key === "ideas"
+                      ? tr("Ideas", "想法实验")
+                      : tr("Strategy experiments", "策略实验")}
+                    <span>
+                      {key === "ideas"
+                        ? remote.items.filter((i) => i.kind === "idea").length
+                        : data.trials.filter((t) => !t.archived).length}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              {experimentTab === "ideas" ? (
+                <IdeaList query={query} />
+              ) : (
+                <Experiments data={data} query={query} open={experiment} />
+              )}
+            </>
+          )}
           {view === "experiment" && loaded && (
             <ExperimentView
               trial={selectedTrial}
@@ -497,15 +503,10 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
-              resolveMemory={chat.resolveMemory}
               model={ai.model}
-              confirmPlan={(p, q) => {
-                if (session) ai.confirm(p, session.id, q);
-              }}
               decide={(i, approval, approve) => {
                 if (session) void ai.decide(session.id, i, approval, approve);
               }}
-              used={new Set(linkedTrials.map((t) => t.id))}
               go={go}
               taskUpdate={linkedTrials.map((t) => t.id + t.state).join(",") + data.jobs.length}
               linked={
@@ -544,30 +545,22 @@ function WorkspaceView({
               send={chat.ask}
               notes={data.notes}
               note={saveNote}
-              explore={(q) => {
-                if (linkedNote) return handoff("experiment", q, linkedNote);
-                const draft = {
-                  ...chat.draftFromChat(q, session?.turns.slice(0, -1) ?? []),
-                  sessionId: session?.id,
-                };
-                if (draft.rule) clarifyTrial(draft);
-                else experiment(draft);
-              }}
-              signal={(q) =>
-                linkedNote
-                  ? handoff("signal", q, linkedNote)
-                  : startJob({ ...jobFrom(q), sessionId: session?.id })
-              }
             />
           )}
-          {view === "signals" && <ServerSignals tab={signals.tab} query={query} />}
-          {view === "tracking" && <Tracking query={query} />}
-          {view === "signals" && (
-            <details className="sample-signals" open={!remote.enabled}>
-              <summary>{tr("Local examples and browser drafts", "本地示例与浏览器草稿")}</summary>
+          {(view === "signals" || tracking) && (
+            <WatchList
+              key={view + signals.target.revision}
+              tracking={tracking}
+              query={query}
+              ask={() => choose()}
+            />
+          )}
+          {(view === "signals" ? localTasks : tracking && localPrices) && (
+            <section className="local-preview">
+              <h2>{tr("Browser previews · Sample data", "浏览器预览 · 示例数据")}</h2>
               <Signals
                 query={query}
-                tab={signals.tab}
+                tab={tracking ? "alerts" : "tasks"}
                 go={bookNavigate}
                 key={
                   signals.target.revision +
@@ -591,27 +584,16 @@ function WorkspaceView({
                   })
                 }
               />
-            </details>
+            </section>
           )}
-          {view === "accounts" && (
-            <TradingAccounts
-              local={localAccount(data.strategies, orders)}
-              go={go}
-              configured={!!prefs.connections?.address}
-              settings={() => account("connections")}
-            />
-          )}
-          {view === "activity" && <Audit />}
-          {view === "activity" && <Activity data={data} select={details} />}
+          {view === "accounts" && <TradingAccounts settings={() => account("connections")} />}
+          {view === "activity" && <Activity data={data} select={details} open={showServer} />}
           {view === "notebook" && (
             <Notebook
               data={data}
               changeChats={(notebookChats) => write((prev) => ({ ...prev, notebookChats }))}
               selected={ref}
-              newNote={() => {
-                if (fromOperator.current) open("note");
-                else saveNote("");
-              }}
+              newNote={() => saveNote("")}
               go={bookNavigate}
               remove={(n) => {
                 setNote(n);
@@ -701,7 +683,12 @@ function WorkspaceView({
         />
       )}
       {modal === "asset" && (
-        <AssetSheet asset={asset} close={close} track={() => signals.newAlert(asset)} explore={explore} />
+        <AssetSheet
+          asset={asset}
+          close={close}
+          track={() => signals.newAlert(asset)}
+          explore={explore}
+        />
       )}
       {modal === "watch" && (
         <WatchSheet
@@ -720,42 +707,6 @@ function WorkspaceView({
           close={close}
         />
       )}
-      {modal === "reset" && (
-        <ConfirmSheet
-          title={tr("Reset demo data?")}
-          body={tr(
-            "Reset saved demo records for both markets, including notes and experiments? Your profile preferences will stay unchanged.",
-          )}
-          action={tr("Reset demo")}
-          confirm={() => void resetDemo()}
-          close={close}
-        />
-      )}
-      <Operator
-        context={
-          current?.name ??
-          deployment?.name ??
-          (selectedTrial
-            ? trialTitle(selectedTrial) || tr("New experiment")
-            : view === "experiments"
-              ? tr("Experiments")
-              : view === "strategies"
-                ? tr("Strategy board", "策略看板")
-                : tr(currentPage?.[1] ?? "Overview"))
-        }
-        dispatch={(action) => {
-          fromOperator.current = true;
-          try {
-            action();
-          } finally {
-            fromOperator.current = false;
-          }
-        }}
-        key={resetId}
-        data={data}
-        selected={selected}
-        record={(title, detail) => log(title, detail, tr("Workspace assistant", "全局助手"), "ai")}
-      />
       {notice && (
         <div role="status" className="toast">
           <Check size={16} />

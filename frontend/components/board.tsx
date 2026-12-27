@@ -91,7 +91,9 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
         <span className="ticket-asset">
           {symbol ? <Coin asset={symbol} size={26} /> : <FlaskConical size={20} />}
           {symbol ?? tr("Research", "研究")} <span>·</span>{" "}
-          {card.kind === "experiment" ? tr(periodName(card.value.window)) : "v" + card.value.version}
+          {card.kind === "experiment"
+            ? tr(periodName(card.value.window))
+            : "v" + card.value.version}
         </span>
         <b className="ticket-name">{tr(title(card))}</b>
         <small className="ticket-summary">{summary}</small>
@@ -162,16 +164,15 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   };
   const empty = {
     experiment: tr("New experiments appear here.", "新实验会出现在这里。"),
-    paper: tr("Drag a completed backtest here.", "拖入已完成的价格实验。"),
+    paper: tr("Publish a backtest from Experiments.", "从实验页发布完成的回测。"),
     live: tr(
       "Drag a running crypto paper strategy here to draft live limits.",
       "拖入运行中的虚拟资产模拟策略，复核后保存实盘草稿。",
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
-  const published = new Set(serverItems(ops.items, "strategy").map((x) => x.source_id));
   const cards = boardCards(data)
-    .filter((c) => c.kind !== "experiment" || !published.has(c.value.id))
+    .filter((c): boolean => c.kind !== "experiment")
     .filter((c) => {
       const symbol = c.kind === "experiment" ? c.value.rule?.symbol : c.value.symbol;
       const idea = c.kind === "experiment" ? c.value.idea : "";
@@ -194,7 +195,10 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       "Start in paper trading on Testnet before reviewing Mainnet limits.",
       "请先进入模拟盘（Testnet），再复核实盘（Mainnet）配置。",
     ),
-    finish: tr("Complete a price backtest with at least one fill first.", "请先完成有成交的价格回测。"),
+    finish: tr(
+      "Complete a price backtest with at least one fill first.",
+      "请先完成有成交的价格回测。",
+    ),
     paused: tr("Resume this paper strategy before reviewing Mainnet limits.", "请先恢复模拟策略。"),
     unsupported: tr("US stocks support local replay only.", "美股目前仅支持本地回放。"),
     liveExists: tr(
@@ -278,7 +282,13 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
           "Buy " + s.symbol + " when it " + s.direction + " " + s.pct + "% from the session open.",
           isStock(s.symbol),
         ),
-        rule: { symbol: s.symbol, direction: s.direction, pct: s.pct, amount: s.amount, name: s.name },
+        rule: {
+          symbol: s.symbol,
+          direction: s.direction,
+          pct: s.pct,
+          amount: s.amount,
+          name: s.name,
+        },
         basis: "Session open" as const,
         window: 30,
         hold: 0,
@@ -341,72 +351,79 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         </div>
       )}
       <div className="board">
-        {lanes.map((lane) => {
-          const list = cards.filter((c) => laneOf(c) === lane);
-          const Icon = icons[lane];
-          return (
-            <section
-              key={lane}
-              data-lane={lane}
-              className={"lane " + (over === lane ? "is-over" : "")}
-              onDragOver={(e) => {
-                if (!dragging) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = lane === "live" ? "copy" : "move";
-                hover(lane);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) hover(undefined);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const card = cards.find(
-                  (c) => cardId(c) === dragging && cardId(c) === e.dataTransfer.getData("text/plain"),
-                );
-                if (card) move(card, lane);
-                drag("");
-                hover(undefined);
-              }}
-            >
-              <div className="lane-title">
-                <Icon size={16} />
-                <h2>{names[lane]}</h2>
-                <span className="count">{list.length + (lane === "paper" ? tracking.length : 0)}</span>
-                {(lane === "paper" || lane === "live") && (
-                  <small>{lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : "Mainnet"}</small>
+        {lanes
+          .filter((lane) => lane !== "experiment")
+          .map((lane) => {
+            const list = cards.filter((c) => laneOf(c) === lane);
+            const Icon = icons[lane];
+            return (
+              <section
+                key={lane}
+                data-lane={lane}
+                className={"lane " + (over === lane ? "is-over" : "")}
+                onDragOver={(e) => {
+                  if (!dragging) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = lane === "live" ? "copy" : "move";
+                  hover(lane);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) hover(undefined);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const card = cards.find(
+                    (c) =>
+                      cardId(c) === dragging && cardId(c) === e.dataTransfer.getData("text/plain"),
+                  );
+                  if (card) move(card, lane);
+                  drag("");
+                  hover(undefined);
+                }}
+              >
+                <div className="lane-title">
+                  <Icon size={16} />
+                  <h2>{names[lane]}</h2>
+                  <span className="count">
+                    {list.length + (lane === "paper" ? tracking.length : 0)}
+                  </span>
+                  {(lane === "paper" || lane === "live") && (
+                    <small>
+                      {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : "Mainnet"}
+                    </small>
+                  )}
+                </div>
+                {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
+                {list.map((card) => (
+                  <article
+                    key={cardId(card)}
+                    data-card={cardId(card)}
+                    className={"card ticket " + (dragging === cardId(card) ? "moving" : "")}
+                    draggable
+                    onDragStart={(e) => {
+                      say("");
+                      drag(cardId(card));
+                      e.dataTransfer.setData("text/plain", cardId(card));
+                      e.dataTransfer.effectAllowed = "copyMove";
+                    }}
+                    onDragEnd={() => {
+                      drag("");
+                      hover(undefined);
+                    }}
+                  >
+                    <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
+                  </article>
+                ))}
+                {!list.length && !(lane === "paper" && tracking.length) && (
+                  <p className="blank-lane">
+                    {filter === "All" && !query.trim()
+                      ? empty[lane]
+                      : tr("No matches", "没有符合条件的卡片")}
+                  </p>
                 )}
-              </div>
-              {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
-              {list.map((card) => (
-                <article
-                  key={cardId(card)}
-                  data-card={cardId(card)}
-                  className={"card ticket " + (dragging === cardId(card) ? "moving" : "")}
-                  draggable
-                  onDragStart={(e) => {
-                    say("");
-                    drag(cardId(card));
-                    e.dataTransfer.setData("text/plain", cardId(card));
-                    e.dataTransfer.effectAllowed = "copyMove";
-                  }}
-                  onDragEnd={() => {
-                    drag("");
-                    hover(undefined);
-                  }}
-                >
-                  <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
-                </article>
-              ))}
-              {!list.length && !(lane === "paper" && tracking.length) && (
-                <p className="blank-lane">
-                  {filter === "All" && !query.trim()
-                    ? empty[lane]
-                    : tr("No matches", "没有符合条件的卡片")}
-                </p>
-              )}
-            </section>
-          );
-        })}
+              </section>
+            );
+          })}
       </div>
       {forward && (
         <Sheet center title={tr("Forward tracking", "前向跟踪")} close={() => configure(undefined)}>
@@ -480,7 +497,10 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   );
 }
 
-export function LiveDetail({ deployment: d, go }: Pick<BoardProps, "go"> & { deployment: Deployment }) {
+export function LiveDetail({
+  deployment: d,
+  go,
+}: Pick<BoardProps, "go"> & { deployment: Deployment }) {
   const tr = useText();
   return (
     <section className="card padded stack live-detail">
@@ -649,7 +669,12 @@ function Approval({
           )}
         </p>
         <label className="checkline">
-          <input required type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
+          <input
+            required
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => check(e.target.checked)}
+          />
           {tr(
             "I reviewed the limits. Save a local draft without enabling live trading.",
             "我已核对限额，仅保存本地草稿，不启用实盘。",
