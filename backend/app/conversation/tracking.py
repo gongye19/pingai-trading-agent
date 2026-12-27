@@ -113,6 +113,15 @@ NOT_OPEN = re.compile(
     r"(?:short|long|position)s?\b",
     re.I,
 )
+# Any other negation near opening, reversing or adding ("不要反手开空", "禁止反向开仓",
+# "don't flip short") is not parsed. It is asked about, never guessed.
+VAGUE_NOT_OPEN = re.compile(
+    r"(?:不|别|勿|禁止|严禁|避免|无需|没|莫)[^，。,.;；！!？?\n]{0,6}?"
+    r"(?:开空|开多|开仓|開空|開多|開倉|加仓|加倉|反手|反向|翻空|翻多|做空|做多)|"
+    r"\b(?:don['’]?t|do not|never|not|no|without|avoid)\b[^,.;!?\n]{0,24}?"
+    r"\b(?:open\w*|short\w*|long|revers\w*|flip\w*|add\w*)\b",
+    re.I,
+)
 OPEN = re.compile(
     r"开空|开多|开仓|開空|開多|開倉|\bopen (?:a |new )?(?:short|long|position)\b",
     re.I,
@@ -266,8 +275,15 @@ def terms(text, symbol=None):
     rest = NOT_OPEN.sub(" ", NOT_REDUCE.sub(" ", text))
     shut = REDUCE.search(rest) or NOT_OPEN.search(text)
     opened = OPEN.search(rest) or NOT_REDUCE.search(text)
+    vague = VAGUE_NOT_OPEN.search(NOT_BELOW.sub(" ", NOT_ABOVE.sub(" ", rest)))
     found["reduce"] = (
-        False if shut and opened else "reduce" if shut else "open" if opened else None
+        False
+        if (shut and opened) or vague
+        else "reduce"
+        if shut
+        else "open"
+        if opened
+        else None
     )
     return found
 

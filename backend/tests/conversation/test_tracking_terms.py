@@ -343,3 +343,29 @@ def test_negated_open_means_reduce_only(intent):
     assert "reduce" in tracking.mismatch(found, Action(**action, reduce=False))
     for flag in (None, True):
         assert tracking.mismatch(found, Action(**action, reduce=flag)) is None
+
+
+@pytest.mark.parametrize(
+    "intent",
+    ["不要反手开空", "禁止反向开仓", "不能自动开空", "不要做空", "don't flip short"],
+)
+def test_unparsed_negated_open_is_asked(intent):
+    text = f"xyz:NVDA 合约涨到200就卖出20美元，{intent}，有效24小时，每60秒检查一次"
+    found = tracking.merged([text])
+    assert tracking.gaps(found) == ["reduce"]
+    assert "reduce" not in tracking.form(found)
+    assert "只减仓还是开仓" in tracking.clarify(text, found)
+    action = ALERT | {"side": "sell", "direction": "above"}
+    for flag in (None, True, False):
+        assert "reduce" in tracking.mismatch(found, Action(**action, reduce=flag))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "xyz:NVDA 合约中间价不低于200时开空卖出20美元，有效24小时，每60秒检查一次",
+        "xyz:NVDA 合约中间价不高于200时卖出20美元，有效24小时，每60秒检查一次",
+    ],
+)
+def test_direction_negations_are_not_open_negations(text):
+    assert "reduce" not in tracking.gaps(tracking.merged([text]))
