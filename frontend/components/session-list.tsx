@@ -182,6 +182,7 @@ export function SessionList<T extends ChatSummary>({
         />
       )}
       <button
+        aria-label={tr("New chat", "新对话")}
         data-new-chat={!notebook || undefined}
         className="session-new"
         type="button"
@@ -191,7 +192,7 @@ export function SessionList<T extends ChatSummary>({
         }}
       >
         <SquarePen size={17} />
-        {tr("New chat", "新对话")}
+        <span>{tr("New chat", "新对话")}</span>
       </button>
       <div className="session-scroll">
         {group(tr("Pinned", "置顶"), pinned)}
@@ -266,19 +267,19 @@ export function SessionList<T extends ChatSummary>({
 function SessionResize() {
   const tr = useText();
   const bar = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(258);
+  const [width, setWidth] = useState(170);
   const [max, setMax] = useState(460);
   useEffect(() => {
     const grid = bar.current?.closest<HTMLElement>(".chat-layout");
     if (!grid) return;
     try {
       const saved = Number(localStorage.getItem("pingai-session-width"));
-      if (saved >= 205 && saved <= 460) setWidth(saved);
+      if (saved >= 90 && saved <= 460) setWidth(saved);
     } catch {
       /* Storage may be disabled. */
     }
     const observer = new ResizeObserver(([entry]) =>
-      setMax(Math.max(205, Math.min(460, Math.floor(entry.contentRect.width * 0.44)))),
+      setMax(Math.max(90, Math.min(460, Math.floor(entry.contentRect.width * 0.44)))),
     );
     observer.observe(grid);
     return () => observer.disconnect();
@@ -290,7 +291,7 @@ function SessionResize() {
       ?.style.setProperty("--sessions", value + "px");
   }, [value]);
   function resize(size: number) {
-    const next = Math.max(205, Math.min(max, Math.round(size)));
+    const next = Math.max(90, Math.min(max, Math.round(size)));
     setWidth(next);
     try {
       localStorage.setItem("pingai-session-width", String(next));
@@ -307,7 +308,7 @@ function SessionResize() {
       aria-orientation="vertical"
       aria-label={tr("Resize sessions", "调整会话栏宽度")}
       aria-valuenow={value}
-      aria-valuemin={205}
+      aria-valuemin={90}
       aria-valuemax={max}
       onPointerDown={(e) => {
         if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId);
@@ -316,10 +317,10 @@ function SessionResize() {
         if (e.currentTarget.hasPointerCapture(e.pointerId))
           resize(e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left);
       }}
-      onDoubleClick={() => resize(258)}
+      onDoubleClick={() => resize(170)}
       onKeyDown={(e) => {
         const next: Record<string, number> = {
-          Home: 205,
+          Home: 90,
           End: max,
           ArrowLeft: value - 16,
           ArrowRight: value + 16,

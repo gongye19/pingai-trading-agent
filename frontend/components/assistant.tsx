@@ -10,8 +10,6 @@ import {
   Bookmark,
   BookOpen,
   ChartNoAxesCombined,
-  Check,
-  ChevronDown,
   PanelLeft,
   Plus,
   Search,
@@ -22,7 +20,7 @@ import {
 } from "lucide-react";
 import type { Data, Note } from "../lib/demo";
 import { approvalState, preview, type Session, type Scope, type Turn } from "../lib/sessions";
-import { scopeName } from "../lib/chat";
+import { Answer, Steps } from "./answer";
 import { Mark } from "./art";
 import { workspacePage } from "../lib/commands";
 import { nav } from "./navigation";
@@ -169,7 +167,6 @@ export function Assistant({
               <SquarePen />
             </button>
           )}
-          <b title={session?.title}>{session?.title ?? (!expanded ? tr("AI Workspace") : "")}</b>
         </div>
         {mode === "notes" && (
           <Sheet center title={tr("Choose a note", "选择笔记")} close={close}>
@@ -217,7 +214,6 @@ export function Assistant({
           {!session ? (
             <div className="chat-welcome">
               <Mark size={48} />
-              <h1>{tr("What are you researching?", "今天想研究什么？")}</h1>
             </div>
           ) : (
             <div className="thread-content" key={session.id}>
@@ -233,7 +229,7 @@ export function Assistant({
                   {
                     question,
                     answer,
-                    evidence,
+                    steps,
                     proposal,
                     tool,
                     tools = tool ? [tool] : [],
@@ -258,25 +254,16 @@ export function Assistant({
                         {pending && live ? (
                           <PendingAnswer live={live} fallback={answer} />
                         ) : (
-                          <p role={error ? "alert" : undefined}>
-                            {bold(error ? tr(answer) : answer)}
-                          </p>
+                          <>
+                            <Steps steps={steps} />
+                            {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
+                          </>
                         )}
                         {!pending && !error && !approval && session.scope.entry === "workspace" && (
                           <PageLink text={question} go={go} />
                         )}
                         {!pending && (
-                          <details>
-                            <summary>
-                              <Check size={14} />
-                              {tr("View context", "查看依据")}
-                              {!!records?.length &&
-                                " · " +
-                                  records.length +
-                                  tr(records.length === 1 ? " record" : " records", " 条记录")}
-                              <ChevronDown size={14} />
-                            </summary>
-                            <small>{evidence}</small>
+                          <>
                             {!!records?.length && (
                               <ul className="record-evidence">
                                 {records.map((record, index) => (
@@ -288,7 +275,7 @@ export function Assistant({
                               </ul>
                             )}
                             {!!recall?.length && <MemoryEvidence refs={recall} />}
-                          </details>
+                          </>
                         )}
                         {memorySaved && identity.enabled && (
                           <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
@@ -431,27 +418,7 @@ export function Assistant({
                   {tr("Add note", "引用笔记")}
                 </button>
               )}
-              {session && (
-                <small>
-                  {scopeName(session.scope, tr)} ·{" "}
-                  {session.scope.entry === "workspace"
-                    ? model
-                      ? identity.enabled
-                        ? tr("Orders require approval", "交易需审批")
-                        : tr("Research only", "仅研究")
-                      : tr("Read only", "只读")
-                    : tr("Read only", "只读")}
-                </small>
-              )}
-              <small className="chat-model">
-                {workspace && model
-                  ? model
-                  : workspace && model === undefined
-                    ? "…"
-                    : workspace
-                      ? tr("Agent offline", "Agent 离线")
-                      : tr("Local demo", "本地演示")}
-              </small>
+              {workspace && model === null && <small>{tr("Agent offline", "Agent 离线")}</small>}
               <button
                 className="chat-send"
                 disabled={!draft.trim() || busy}
@@ -465,13 +432,6 @@ export function Assistant({
       </section>
     </div>
   );
-}
-
-// Model answers are plain text; only **bold** is rendered. React escapes the rest.
-function bold(text: string) {
-  return text
-    .split(/\*\*(.+?)\*\*/g)
-    .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }
 
 function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
@@ -493,11 +453,13 @@ function PendingAnswer({
   live: NonNullable<Turn[typeof preview]>;
   fallback: string;
 }) {
+  const steps = useSyncExternalStore(live.subscribe, live.steps, live.steps);
   const text = useSyncExternalStore(live.subscribe, live.read, live.read);
   return (
-    <p className="pending-answer" aria-busy="true">
-      {bold(text || fallback)}
-    </p>
+    <div className="pending-answer" aria-busy="true">
+      <Steps steps={steps} pending />
+      <Answer text={text || (steps.length ? "" : fallback)} />
+    </div>
   );
 }
 

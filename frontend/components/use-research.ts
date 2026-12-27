@@ -167,9 +167,9 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     try {
       // The server reads history from the synced session, so send pending edits first.
       await flushSessions();
-      result = toTurn(await askModel(base, turn.question, live.append), turn);
+      result = toTurn(await askModel(base, turn.question, live.append, live.progress), turn);
     } catch (e) {
-      result = failedChatTurn(turn, e instanceof ApiError ? e.status : 0, !!live.read());
+      result = failedChatTurn(turn, e instanceof ApiError ? e.status : 0, !!live.read() || live.steps().length > 0);
     }
     // A follow-up may supersede an order, alert or strategy before the next poll.
     const reviewing = base.turns.some(({ approval, tool, tools = tool ? [tool] : [] }) => {
@@ -178,7 +178,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       return approvalState(approval, [...trades, ...items], revision) === "ready";
     });
     if (reviewing || result.approval || result.tools?.length) await refresh();
-    place(base.id, turn.pending, result);
+    place(base.id, turn.pending, { ...result, steps: live.steps() });
   }
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
     // Lock synchronously before the pending state renders. A lost response may still
@@ -214,7 +214,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     }));
     let result: Turn;
     try {
-      const reply = await decideApproval(approval.run, approve, live.append);
+      const reply = await decideApproval(approval.run, approve, live.append, live.progress);
       result = toTurn(reply, {
         ...shell,
         decision: approve ? "approved" : "declined",
@@ -224,7 +224,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       result = failedChatTurn(shell, e instanceof ApiError ? e.status : 0);
       if (e instanceof ApiError && e.status === 409) result.decision = "conflict";
     }
-    place(sessionId, pending, result, approval.run);
+    place(sessionId, pending, { ...result, steps: live.steps() }, approval.run);
     void refresh();
   }
   return { model, reply, decide };

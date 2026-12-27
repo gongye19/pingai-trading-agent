@@ -10,13 +10,9 @@ export function Mark({ size = 34 }: { size?: number }) {
       aria-hidden="true"
       className="mark"
     >
-      {Array.from({ length: 10 }, (_, i) => (
-        <path
-          transform={"rotate(" + i * 36 + " 20 20)"}
-          key={i}
-          d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"
-        />
-      ))}
+      <rect width="40" height="40" rx="12" fill="#172541"/>
+      <path d="M10 32V9h12a8.5 8.5 0 1 1 0 17h-3v-5h3a3.5 3.5 0 1 0 0-7h-7v13z" fill="#fff"/>
+      <circle cx="22" cy="17.5" r="2.2" fill="#57d9bc"/>
     </svg>
   );
 }

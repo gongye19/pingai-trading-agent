@@ -122,3 +122,21 @@ test("undo sends the saved version only and never overwrites a newer memory", as
   await assert.rejects(undoMemory(reply.memorySaved), { status: 409 });
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test("progress events expose only recognized step names and states, never provider text", async (t) => {
+  const live = createPreview();
+  const data = [
+    { type: "progress", stage: "market", status: "start", text: "private" },
+    { type: "progress", stage: "reasoning", status: "start" },
+    { type: "progress", stage: "account", status: "unexpected" },
+    { type: "delta", text: "answer" },
+    { type: "progress", stage: "market", status: "done" },
+    { type: "done", reply },
+  ]
+    .map((event) => JSON.stringify(event))
+    .join("\n");
+  t.mock.method(globalThis, "fetch", async () => new Response(data, { headers }));
+  assert.deepEqual(await askModel(session, "q", live.append, live.progress), reply);
+  assert.equal(live.read(), "answer");
+  assert.deepEqual(live.steps(), [{ stage: "market", status: "done" }]);
+});

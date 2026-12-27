@@ -9,10 +9,30 @@ export type Scope =
 
 // A live preview belongs to one pending turn. JSON snapshots never contain partial text.
 export const preview = Symbol("pending reply");
+export const stages = [
+  "research",
+  "market",
+  "account",
+  "experiment",
+  "monitor",
+  "memory",
+  "review",
+] as const;
+export type Progress = { stage: (typeof stages)[number]; status: "start" | "done" };
 export function createPreview() {
+  let steps: Progress[] = [];
   let text = "";
   const listeners = new Set<() => void>();
   return {
+    steps: () => steps,
+    progress(event: Progress) {
+      const index = steps.findIndex((s) => s.stage === event.stage && s.status === "start");
+      steps =
+        index < 0 || event.status === "start"
+          ? [...steps, event]
+          : steps.map((s, i) => (i === index ? event : s));
+      listeners.forEach((notify) => notify());
+    },
     append(delta: string) {
       text += delta;
       listeners.forEach((notify) => notify());
@@ -28,6 +48,7 @@ export function createPreview() {
 }
 
 export type Turn = {
+  steps?: Progress[];
   [preview]?: ReturnType<typeof createPreview>;
   memorySaved?: import("./research").SavedMemory;
   // Review cards created by this reply. `tool` is the single-card form saved before 2026-12-27.
