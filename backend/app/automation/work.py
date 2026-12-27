@@ -12,11 +12,41 @@ from app.database import connect
 from app.errors import Conflict, NotFound
 
 
-def event(db, owner, key, kind, title, detail=None, unread=False):
+def event(
+    db, owner, key, kind, title, detail=None, *, notification: dict | None = None
+):
+    """Only outcomes carry notification metadata. Reading clears just the flag."""
     db.execute(
-        """INSERT INTO work_events(owner,ref,kind,title,detail,unread)
-        VALUES (%s,%s,%s,%s,%s,%s)""",
-        (owner, key, kind, title, Jsonb(detail or {}), unread),
+        """INSERT INTO work_events(owner,ref,kind,title,detail,unread,notification)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+        (
+            owner,
+            key,
+            kind,
+            title,
+            Jsonb(detail or {}),
+            notification is not None,
+            Jsonb(notification) if notification is not None else None,
+        ),
+    )
+
+
+def trade_event(db, owner, key, status, receipt, source):
+    """The caller holds the trade lock. Receipt updates still belong in the audit."""
+    title = "Testnet · " + status
+    sent = db.execute(
+        """SELECT 1 FROM work_events WHERE owner=%s AND ref=%s AND kind='trade'
+           AND title=%s AND notification IS NOT NULL LIMIT 1""",
+        (owner, key, title),
+    ).fetchone()
+    event(
+        db,
+        owner,
+        key,
+        "trade",
+        title,
+        receipt,
+        notification=None if sent else source | {"status": status},
     )
 
 
@@ -32,7 +62,7 @@ def event_once(owner, key, kind, title, detail, once):
             (owner, key, once),
         ).fetchone():
             return False
-        event(db, owner, key, kind, title, detail | {"once": once}, True)
+        event(db, owner, key, kind, title, detail | {"once": once}, notification={})
         return True
 
 
@@ -53,6 +83,8 @@ PUBLIC = (
 
 def public(row):
     data = {k: row[k] for k in PUBLIC}
+    if row["kind"] in ("task", "alert") and "startedAt" in row:
+        data.update(created=row["created"], startedAt=row["startedAt"])
     if "observations" in row["result"]:
         data["result"] = {k: v for k, v in row["result"].items() if k != "observations"}
     return data
@@ -61,7 +93,8 @@ def public(row):
 def mark_read(owner, key=None):
     with connect() as db:
         db.execute(
-            "UPDATE work_events SET unread=false WHERE owner=%s AND "
+            "UPDATE work_events SET unread=false WHERE owner=%s AND unread "
+            "AND notification IS NOT NULL AND "
             "(%s::bigint IS NULL OR id=%s)",
             (owner, key, key),
         )
@@ -311,6 +344,47 @@ def claim(ideas_only=None):
         ).fetchone()
 
 
+def outcome(job, result, detail, error, terminal):
+    """Metadata for a business result, or None for an audit-only check."""
+    kind = job["kind"]
+    if error:
+        if kind in ("idea", "experiment"):
+            return {"reason": error} if terminal else None
+        return {"reason": error} if not job["failures"] else None
+    if kind == "task" and "items" in detail:
+        return {}
+    if kind == "alert" and "trade" not in detail:
+        if result.get("hit") or terminal in ("expired", "completed"):
+            return {}
+    if kind in ("experiment", "idea") and terminal == "completed":
+        return {}
+    return None
+
+
+def simulation_event(db, job, result):
+    """Only new forward ledger entries count, even when the 100-entry list rolls."""
+    spec = job["spec"]
+    if job["kind"] != "strategy" or spec.get("executionMode") != "simulation":
+        return
+    last = job["result"].get("last", "")
+    changes = [x for x in result.get("changes", []) if x["day"] > last]
+    if changes:
+        title = f"Simulation · {spec['symbol']} · "
+        if len(changes) == 1:
+            title += f"{changes[0]['side']} @ {changes[0]['price']}"
+        else:
+            title += f"{len(changes)} simulated trades"
+        event(
+            db,
+            job["owner"],
+            job["id"],
+            "strategy",
+            title,
+            {"changes": changes},
+            notification={"executionMode": "simulation"},
+        )
+
+
 def finish(job, result, title=None, detail=None, error=None, terminal=None):
     failures = job["failures"] + 1 if error else 0
     if failures:
@@ -356,8 +430,10 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
                 job["kind"],
                 title,
                 detail,
-                not error and job["kind"] in {"task", "alert", "strategy", "idea"},
+                notification=outcome(job, result, detail or {}, error, terminal),
             )
+        if row and not error:
+            simulation_event(db, job, result)
         return bool(row)
 
 
@@ -504,18 +580,34 @@ def decisions(owner, session, key=None):
 
 def overview(db, owner):
     items = db.execute(
-        """SELECT * FROM work_items WHERE owner=%s AND kind<>'experiment'
-            ORDER BY created DESC LIMIT 200""",
+        """SELECT w.*, CASE WHEN w.kind IN ('task','alert') THEN
+               (SELECT e.created FROM work_events e
+                WHERE e.owner=w.owner AND e.ref=w.id AND e.kind=w.kind
+                  AND e.title IN ('start','Started from chat')
+                ORDER BY e.id LIMIT 1) END AS "startedAt"
+           FROM work_items w WHERE owner=%s AND kind<>'experiment'
+           ORDER BY created DESC LIMIT 200""",
         (owner,),
     ).fetchall()
     events = db.execute(
-        "SELECT * FROM work_events WHERE owner=%s ORDER BY id DESC LIMIT 100",
+        "SELECT id,owner,ref,kind,title,detail,unread,created FROM work_events "
+        "WHERE owner=%s ORDER BY id DESC LIMIT 100",
         (owner,),
     ).fetchall()
-    count = db.execute(
-        "SELECT count(*) AS n FROM work_events WHERE owner=%s AND unread", (owner,)
-    ).fetchone()["n"]
-    return items, events, count
+    # The badge and page must see the same snapshot, including unread rows
+    # outside the visible page. No need to load the entire event history.
+    notifications = db.execute(
+        """SELECT id,ref,kind,title,detail || notification AS detail,unread,created,
+            (SELECT count(*) FROM work_events WHERE owner=%s
+               AND notification IS NOT NULL AND unread) AS total
+           FROM work_events WHERE owner=%s AND notification IS NOT NULL
+           ORDER BY created DESC,id DESC LIMIT 100""",
+        (owner, owner),
+    ).fetchall()
+    count = notifications[0]["total"] if notifications else 0
+    for entry in notifications:
+        del entry["total"]
+    return items, events, notifications, count
 
 
 def latest_trade_events(db, owner, keys):

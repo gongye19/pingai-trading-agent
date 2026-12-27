@@ -87,11 +87,12 @@ def order_status(owner, oid):
 
 def overview(owner):
     with connect() as db:
-        items, events, count = work.overview(db, owner)
+        items, events, notifications, count = work.overview(db, owner)
         balances, account = orders.overview(db, owner, items)
     return dict(
         items=[work.public(x) | {"testnet": balances.get(x["id"])} for x in items],
         events=events,
+        notifications=notifications,
         unread=count,
         **account,
     )

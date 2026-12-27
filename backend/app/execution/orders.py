@@ -492,7 +492,12 @@ def process(owner, key, confirm, *, alert=None, recover=False):
         # Adding individual fills to an already confirmed execution is not a
         # second execution. Keep the receipt but do not duplicate the activity.
         if status != "filled" or current["state"] != "filled":
-            work.event(db, owner, key, "trade", "Testnet · " + status, receipt)
+            source = {"symbol": row["draft"]["symbol"]}
+            if row["strategy_id"]:
+                source["strategy"] = str(row["strategy_id"])
+            if (row["trigger_id"] or "").startswith("alert:"):
+                source["alert"] = row["trigger_id"].removeprefix("alert:")
+            work.trade_event(db, owner, key, status, receipt, source)
         return public(fresh)
 
 
