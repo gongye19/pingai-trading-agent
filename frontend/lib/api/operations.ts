@@ -166,7 +166,7 @@ export function workspaceOperations(next: Ops, researchOnly = false): Ops {
     signing: false,
     trades: [],
     items,
-    events: next.events.filter(visible),
+    events: (next.events ?? []).filter(visible),
     notifications: feed,
     unread: feed.filter((event) => event.unread).length,
   };

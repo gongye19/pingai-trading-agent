@@ -124,6 +124,7 @@ export function ChatComposer({
   experimentDraft,
   sessionId,
   showExamples,
+  researchOnly,
   background,
   notes,
   busy,
@@ -136,6 +137,7 @@ export function ChatComposer({
   experimentDraft: boolean;
   sessionId?: string;
   showExamples: boolean;
+  researchOnly: boolean;
   background?: React.ReactNode;
   notes: Note[];
   busy: boolean;
@@ -162,7 +164,12 @@ export function ChatComposer({
     [Activity, tr("I’m nervous about the market this month.", "我有点担心这个月的市场走势。")],
     [
       TrendingDown,
-      tr("If ETH drops 3% today, buy $100 of it.", "如果 ETH 今天跌了 3%，就买入 100 美元的 ETH。"),
+      researchOnly
+        ? tr("Notify me if ETH drops 3% today.", "如果 ETH 今天跌了 3%，请提醒我。")
+        : tr(
+            "If ETH drops 3% today, buy $100 of it.",
+            "如果 ETH 今天跌了 3%，就买入 100 美元的 ETH。",
+          ),
     ],
   ] as const;
   return (

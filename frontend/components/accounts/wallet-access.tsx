@@ -31,9 +31,9 @@ export function cannotActivate(
 }
 
 export function AccessLink({ need }: { need: "address" | "signing" }) {
-  const { address, signing, loading, offline } = useOps();
+  const { address, signing, loading, offline, researchOnly } = useOps();
   const tr = useText();
-  if (loading || offline || (address && (need === "address" || signing))) return null;
+  if (researchOnly || loading || offline || (address && (need === "address" || signing))) return null;
   return (
     <a
       className="wallet-link"
