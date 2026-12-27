@@ -3,7 +3,7 @@
 from base64 import b64encode
 from datetime import UTC, datetime, timedelta
 from secrets import token_bytes
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -74,13 +74,29 @@ def test_pending_challenge_is_private_and_cancellable(guest):
     a, b, account = guest
     initial = status(a)
     assert initial["available"] and not initial["manual"]
-    assert initial["state"] == "disabled"
+    assert initial["state"] == "disabled" and initial["id"] is None
+    disable = P + AGENT + "/disable"
+    assert a.post(disable, json={"id": str(uuid4())}).status_code == 409
     offer = prepare(a, account)
-    assert status(a)["state"] == "pending" and status(b)["state"] == "disabled"
+    pending = status(a)
+    assert pending["state"] == "pending" and pending["id"] == offer["id"]
+    assert status(b)["state"] == "disabled"
     assert confirm(b, offer, account).status_code == 404
+    for body in ({}, {"id": "invalid"}):
+        assert a.post(disable, json=body).status_code == 422
+    assert a.post(disable, json={"id": str(uuid4())}).status_code == 409
     assert status(a)["state"] == "pending"
-    assert post(a, AGENT + "/disable")["state"] == "disabled"
+    for _ in range(2):
+        disabled = post(a, AGENT + "/disable", id=offer["id"])
+        assert disabled["state"] == "disabled" and disabled["id"] == offer["id"]
+        assert disabled["agentAddress"] == pending["agentAddress"]
+        assert disabled["agentName"] == pending["agentName"]
     assert confirm(a, offer, account).status_code == 409
+    newer = prepare(a, account)
+    assert newer["id"] != offer["id"]
+    assert a.post(disable, json={"id": offer["id"]}).status_code == 409
+    assert status(a)["id"] == newer["id"]
+    assert confirm(a, offer, account).status_code == 404
     assert not op(a)["trades"] and not op(b)["trades"]
 
 
@@ -96,16 +112,16 @@ def test_rebinding_invalidates_pending_authorization(guest):
     offer = prepare(a, account)
     other = Account.create()
     post(a, "wallet", address=other.address)
-    assert confirm(a, offer, account).status_code == 409
+    assert confirm(a, offer, account).status_code == 404
     assert status(a)["state"] != "active"
     post(a, "wallet", address=account.address)
-    assert confirm(a, offer, account).status_code == 409
+    assert confirm(a, offer, account).status_code == 404
     assert status(a)["state"] != "active"
 
 
 def test_unconfigured_guest_can_bind_but_not_authorize(guest, monkeypatch):
     a, _, account = guest
-    monkeypatch.delenv("PINGAI_AGENT_KEY")
+    monkeypatch.setenv("PINGAI_AGENT_KEY", "")
     assert status(a)["available"] is False
     response = a.post(P + AGENT + "/prepare", json={"address": account.address})
     assert response.status_code == 503
