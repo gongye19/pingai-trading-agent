@@ -8,7 +8,7 @@
 
 | 你想做什么 | 需要准备什么 |
 | --- | --- |
-| AI 研究、定时任务、价格提醒、想法验证、历史回测、本地模拟策略 | 无需钱包。本机 AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
+| AI 研究、定时任务、价格提醒、想法验证、历史回测、查看已有模拟记录 | 无需钱包。本机 AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
 | 查看余额、持仓、委托和成交 | 在设置 → Connections 填写 Testnet **主账户公开地址**，或在候选流程中连接浏览器钱包，均先只读。可在 Trading Account 查看，不能签名 |
 | 下单、撤单、按条件下单或让策略自动交易 | 需本人另行授权专用 Testnet API Wallet。候选支持[浏览器钱包签名](docs/modules/execution.md#浏览器钱包授权)，基线使用[本机手动配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。带单任务和自动交易策略需事先审批，启动和恢复时都要有有效授权，触发后可在批准范围内自动送单 |
 
@@ -18,7 +18,7 @@
 
 [账户操作候选](docs/modules/execution.md#本人签名的账户操作)要求本人用浏览器钱包逐次签署 Testnet 站内划转、质押委托与解委托、账户模式变更。`4ef09ee` 另支持向当前绑定地址模拟提现 USDC，以及在现货与质押余额间转入、转出 HYPE。受理后仍须核实到账。金库只读，充值请到官方测试网。禁止 Mainnet 和真实重要账户变更。
 
-**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。策略管理默认查看 Testnet 账本，可切换查看仅模拟记录。切换视图不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。历史模拟记录与 Testnet 账本分开保存，查看记录不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
 [原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册（未部署）](docs/development/railway.md)
 
@@ -79,13 +79,13 @@ make db
 1. 输入「比较过去 90 天 BTC 和 ETH 的涨幅」。想法验证期间可继续聊天。原会话收到简短结论，数字和来源见想法报告。
 2. 输入「每天香港时间 09:00 在 Hacker News 搜索 NVDA」。委托明确且来源可用时任务在后台启动。回到 Signals 核对来源、计划和历史报告。
 3. 输入「帮我跟踪英伟达价格，跌了5%告诉我」。这是价格提醒，只通知、不下单。按 [任务分类](docs/development/delivery-scope.md#从对话到交易账户)，价格提醒和定时任务都在 Signals 查看。只有触发后要下单的条件任务才进 Tracking。
-4. 若要持续模拟，在 Strategies 打开有回测成交的策略实验详情。复核规则、本金、单笔金额和执行模式，确认显示**仅模拟**后再启动。看不到该模式就取消复核。模拟不会自动转为 Testnet 下单。详见[发布流程](docs/modules/strategies/README.md#从拖动到持续监控)。
+4. **[策略管理新版流程，待验收](docs/modules/strategies/README.md#从拖动到持续监控)**　在 Strategies 点卡查看详情。将符合条件的回测拖到 Testnet 后，核对默认参数、绑定账户、签名授权状态与自动交易风险。本人确认一次才启动。无需与 AI 对话或选模式，未授权时不能启动，也不会转为模拟。
 
 **审批提醒**　「ETH 今天相对 UTC 开盘跌 3% 就买 100 美元」是一次性带单条件，批准后触发时可能自动下单。只想了解流程请拒绝审批。在原会话追问「为什么没买」可查看决策依据。发送任何新消息（包括追问）都会使该会话待批的直接订单、带单条件和策略发布审批失效，需重新复核。已启动的任务继续运行，已提交的订单须另行撤单。
 
 ### 页面与记录
 
-- **[桌面实验与策略](docs/development/delivery-scope.md#实验与策略管理)**　Ideas 独立列出问题、结论和时间，Experiments 只看策略回测。实验 AI 入口预填新对话，发送后结合本人历史分析。移动策略时先向只读顾问核对条件，会使用 AI 额度。核对通过后仍需手动准备并确认发布。运行中的 Testnet 盈亏与已有模拟记录分开。
+- **[桌面调整，待验收](docs/development/delivery-scope.md#实验与策略管理)**　从侧栏 Experiments 进入 Ideas 或策略回测。实验 AI 入口可预填新对话，发送后结合本人历史分析。Tracking 在表格工具栏组合筛选，聊天发起的[杠杆条件单](docs/development/delivery-scope.md#nvda-条件杠杆)仍先澄清再单卡批准。
 - **[任务删除](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
 - [本机已验收 `07ee7d6`](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。

@@ -16,7 +16,7 @@
 | Signals | 定时检索、查看报告或设置只通知的价格提醒 |
 | Tracking | 仅处理触发时下单的条件任务，须本人审批。见[问法对照](../../development/delivery-scope.md#从对话到交易账户) |
 | Ideas 与 Experiments | 按[桌面实验流程](../../development/delivery-scope.md#实验与策略管理)，分析历史不触发重跑。想法验证与策略回测都须用户选定一个区间，或确认上一条回复唯一明确的建议。澄清后按[方案 B](../backtesting.md)选择 DSL 或受限 Python，查看结果并修订 |
-| Strategies | [只读顾问](../strategies/README.md#从拖动到持续监控)解释原回测，核对规则、持续运行方式、执行模式和金额。顾问没有操作工具，不能代替发布预览和本人确认 |
+| Strategies | [管理页拖入 Testnet](../strategies/README.md#从拖动到持续监控)无需调用顾问。AI 可解释回测，不能代替本人确认发布 |
 | 删除监控任务 | [逐条确认](../signals/README.md)后按版本软删除，保留通知和审计，不撤销订单 |
 | 账户查询 | 按账户和网络读取余额、可用保证金、持仓、挂单、历史成交与盈亏 |
 | 直接交易 | 无需先创建实验或策略。确认后在 Testnet 下单、撤单并核实结果。改价、改量、减仓、平仓等动作分别复核 |
