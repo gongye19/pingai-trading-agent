@@ -231,3 +231,37 @@ def test_preview_is_read_only_and_cannot_bypass_bounds(clients, exchange):
             == 422
         )
     assert not sent and not queue.once()
+
+
+def test_duplicate_senders_share_a_committed_attempt(clients, venue):
+    a, _ = clients
+    address, _, data, sent = venue
+    fill(data)
+    active = start(a, address, **ICE)
+    row = queue.claim()
+    spec = queue.advanced.Spec.model_validate(active["spec"])
+    child = queue.reserve(row, spec)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(lambda _: queue.submit(row, spec, child), range(3)))
+    assert len(sent) == 1 and plan(a)["completed"] == 1
+    assert len([e for e in op(a)["notifications"] if e["ref"] == str(child["id"])]) == 1
+
+
+def test_preapproval_checks_revocation_and_manual_cap(clients, venue):
+    a, _ = clients
+    address, cfg, data, sent = venue
+    card = preview(a, address, **ICE)
+    cfg["maxOrderUsd"] = 15
+    assert a.post(P + BASE + "confirm", json=decide(card)).status_code == 409
+    cfg["maxOrderUsd"] = 100
+    data["userRole"] = {"role": "missing"}
+    assert a.post(P + BASE + "confirm", json=decide(card)).status_code == 403
+    assert not sent and plan(a)["state"] == "review"
+
+
+def test_deep_sell_limit_does_not_oversize_a_short(clients, venue):
+    a, _ = clients
+    address, _, _, sent = venue
+    start(a, address, **(ICE | dict(limit=1, legs=[LEG | dict(side="sell")])))
+    assert queue.once()
+    assert plan(a)["state"] == "stopped" and not sent

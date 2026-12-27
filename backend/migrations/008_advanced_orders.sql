@@ -1,6 +1,4 @@
--- This UUID changes even if a disconnected manual account reconnects unchanged.
-ALTER TABLE testnet_accounts ADD COLUMN advanced_binding uuid NOT NULL DEFAULT gen_random_uuid();
-
+-- Uses 007 testnet_accounts.binding_id. Keep historical plans on rollback.
 CREATE TABLE advanced_orders (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  owner uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,

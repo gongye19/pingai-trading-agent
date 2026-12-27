@@ -1,6 +1,7 @@
 """One bounded Testnet plan per approval. The worker never retries a submitted leg."""
 
 import logging
+from decimal import Decimal
 from uuid import uuid4
 
 from eth_account import Account
@@ -10,17 +11,8 @@ from app.automation import work
 from app.database import connect
 from app.errors import Conflict, NotFound, Problem, SigningRequired, Unavailable
 from app.execution import advanced, orders, testnet
-
-
-def binding(db, owner):
-    row = db.execute(
-        """SELECT address,advanced_binding FROM testnet_accounts
-           WHERE owner=%s FOR UPDATE""",
-        (owner,),
-    ).fetchone()
-    if not row:
-        raise Conflict("Connect a Testnet account")
-    return row
+from app.execution.account_controls import binding
+from app.market import hyperliquid
 
 
 def signer(cfg):
@@ -35,10 +27,7 @@ def signer(cfg):
 
 def authority(db, row, *, verify=False):
     account = binding(db, row["owner"])
-    if (
-        account["address"] != row["address"]
-        or account["advanced_binding"] != row["binding"]
-    ):
+    if account["address"] != row["address"] or account["binding_id"] != row["binding"]:
         raise Conflict("Testnet account changed")
     cfg = testnet.credentials(row["owner"], row["address"])
     if not cfg:
@@ -47,11 +36,31 @@ def authority(db, row, *, verify=False):
     orders.reviewed_agent({"agentId": agent}, testnet.agent_id(cfg))
     if signer(cfg) != row["signer"]:
         raise Conflict("Testnet signer changed. Preview again.")
-    if verify and not testnet.signing_allowed(cfg, row["address"]):
-        raise SigningRequired()
+    if verify:
+        if not testnet.signing_allowed(cfg, row["address"]):
+            raise SigningRequired()
+        if not agent:
+            try:
+                role = hyperliquid.info("userRole", user=row["signer"])
+                if role["role"] != "agent" or (
+                    role["data"]["user"].lower() != row["address"]
+                ):
+                    raise SigningRequired()
+            except SigningRequired:
+                raise
+            except Exception:
+                raise Unavailable("Could not verify Testnet authorization") from None
+        cap = Decimal(str(cfg.get("maxOrderUsd", 100)))
+        if not cap.is_finite() or any(
+            not leg["reduce"] and Decimal(str(leg["usd"])) > cap
+            for leg in row["spec"]["legs"]
+        ):
+            raise Conflict("Above Testnet order cap")
 
 
 def preview(owner, request):
+    with connect() as db:
+        before = binding(db, owner, request.address)
     try:
         advanced.validate_markets(request)
     except Problem:
@@ -64,7 +73,7 @@ def preview(owner, request):
     with connect() as db:
         account = binding(db, owner)
         address = account["address"]
-        if address != request.address.lower():
+        if account != before:
             raise Conflict("Testnet account changed")
         cfg = testnet.credentials(owner, address)
         orders.reviewed_agent(request.model_dump(mode="json"), testnet.agent_id(cfg))
@@ -77,7 +86,7 @@ def preview(owner, request):
         for row in active:
             if (
                 row["spec"] == spec
-                and row["binding"] == account["advanced_binding"]
+                and row["binding"] == account["binding_id"]
                 and row["agent_id"] == request.agentId
                 and row["signer"] == current
             ):
@@ -90,7 +99,7 @@ def preview(owner, request):
             (
                 owner,
                 address,
-                account["advanced_binding"],
+                account["binding_id"],
                 request.agentId,
                 current,
                 Jsonb(spec),
@@ -229,11 +238,21 @@ def reserve(row, spec):
 
 def submit(row, spec, trade):
     with connect() as db:
+        # Re-read the committed attempt. Two senders cannot own the same child.
+        current = db.execute(
+            """SELECT t.* FROM trade_requests t JOIN advanced_orders p
+               ON p.owner=t.owner AND t.id=ANY(p.trades)
+               WHERE t.id=%s AND p.id=%s AND p.owner=%s AND p.lease=%s
+               AND p.state='executing' AND t.state='submitting' FOR UPDATE""",
+            (trade["id"], row["id"], row["owner"], row["lease"]),
+        ).fetchone()
+        if not current:
+            return
         # Hold the binding until the venue has accepted or refused the attempt.
         # The durable submitting row above already fences retries on a crash.
         try:
             authority(db, row)
-            state, receipt = testnet.submit(trade)
+            state, receipt = testnet.submit(current)
         except Problem as exc:
             state, receipt = "rejected", {"reason": exc.detail}
         except Exception:
