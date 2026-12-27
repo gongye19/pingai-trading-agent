@@ -468,16 +468,26 @@ def build(model, model_settings=None):
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
-        if (
-            tracking.requested(deps.question)
-            and not controls.replace_order_with_notice(deps.question)
-            and not deps.control
-            and not (action.kind == "alert" and action.side)
-        ):
+        if action.kind == "leverage" and not tracking.leverage_only(deps.question):
             return {
-                "error": "policy_blocked",
-                "detail": "Preserve the conditional order.",
+                "error": "clarification_required",
+                "detail": "This leverage belongs to the requested order. Never change "
+                "it separately. Ask for missing terms or propose one alert.",
             }
+        order = action.kind == "alert" and bool(action.side)
+        conditional = deps.tracking or tracking.requested(deps.question)
+        if conditional and not deps.control and not order:
+            if not controls.replace_order_with_notice(deps.question):
+                return {
+                    "error": "policy_blocked",
+                    "detail": "Preserve the conditional order as one alert.",
+                }
+        if order and (
+            deps.tracking or action.quantity is not None or action.leverage is not None
+        ):
+            if reason := tracking.mismatch(deps.tracking or (deps.question,), action):
+                return {"error": "clarification_required", "detail": reason}
+            deps.tracking_checked = True
         if reason := trade_intent.refusal(deps.question, action):
             return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
@@ -785,6 +795,8 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
     (call,) = output.approvals
     pending = [{"call": call.tool_call_id} | output.metadata[call.tool_call_id]]
     carry = plain({"actions": deps.actions, "sources": source_names(deps)})
+    if deps.tracking_checked:
+        carry["trackingChecked"] = True
     key = await chat_turns.write(
         approvals.save,
         deps.owner,
@@ -825,13 +837,12 @@ async def ask(
     deps.prior_questions = tuple(
         (context or {}).get("interruptedQuestions", ())
     ) + tuple(q for q, _ in history or ())
-    if (
-        not deps.control
-        and not deps.workspace_experiments
-        and tracking.extended(question)
-    ):
-        deps.answer = tracking.clarify(question)
-        return deps
+    if not deps.control and deps.workspace_experiments is None:
+        # Ask for every missing term before the model can propose anything.
+        deps.tracking = tracking.pending(question, history)
+        if deps.tracking and tracking.gaps(found := tracking.merged(deps.tracking)):
+            deps.answer = tracking.clarify(question, found)
+            return deps
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,

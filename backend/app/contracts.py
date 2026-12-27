@@ -128,10 +128,12 @@ ACTIONS = {
         ("symbol", "direction", "threshold"),
         "Tracked condition. For a percent move from the UTC daily open set basis "
         "utc_open and threshold to the positive percent. Never treat a percent as a "
-        "dollar level. To trade when it fires, set side and usd (reduce for exits): "
-        "the user approves once now and the Testnet order is placed automatically "
-        "when it fires, then the task ends. The coin must be a Hyperliquid perp. Set "
-        "lasts, for example today for 'if ETH drops 3% today'.",
+        "dollar level. To trade when it fires, set side and exactly one of usd or "
+        "quantity (reduce for exits): the user approves once now and the Testnet "
+        "order is placed automatically when it fires, then the task ends. The coin "
+        "must be a Hyperliquid perp. Leverage the user gives for that order belongs "
+        "on this alert with cross, never a separate leverage action. Set lasts, for "
+        "example today for 'if ETH drops 3% today'.",
     ),
     "task": Need(
         ("query", "source"),
@@ -183,7 +185,8 @@ ACTIONS = {
     ),
     "leverage": Need(
         ("symbol", "leverage"),
-        "Set Testnet leverage for a coin; cross false means isolated margin.",
+        "Set Testnet leverage for a coin now, only when the user asks for that "
+        "change alone; cross false means isolated margin.",
     ),
     "publish": Need(
         ("capital", "usd"),
@@ -240,9 +243,15 @@ def notification_only(question: str) -> bool:
     )
 
 
+# A price level reached, held or crossed. Setting a limit or leverage "to" a value is
+# not a condition: 限价设到 1900 and 杠杆提高到 5 倍 stay immediate.
 _CONDITIONAL = re.compile(
-    r"(?:到|至|上穿|下穿|站上|上破|下破|超过|不低于|不高于|[≥≤<>])\s*[$￥]?\s*\d|如果|假如|假设|若|一旦|等到|触及|触发|突破|跌破|低于|高于|达到|"
-    r"(?:涨|跌|回撤|回调|反弹)\s*(?:到|至|超|幅|了|破|时|后|就|[0-9一二两三四五六七八九十])|"
+    r"(?<![设调改提降加减])(?:到|至)\s*[$￥]?\s*\d+(?:\.\d+)?(?!\s*(?:倍|[xX×]|\d))|"
+    r"(?:上穿|下穿|站上|上破|下破|超过|不低于|不高于|满|[≥≤<>])\s*[$￥]?\s*\d|"
+    r"\d\s*(?:美元|美金|刀|USDC?|U)?\s*(?:的?时候?|之时|或?以上|或?以下)|"
+    r"如果|假如|假设|若|一旦|等到|触及|触发|突破|跌破|低于|高于|达到|"
+    r"(?:涨|跌|升|降|回撤|回调|反弹)\s*(?:到|至|超|幅|了|破|时|后|就|上|下|过|穿|"
+    r"[0-9一二两三四五六七八九十])|"
     r"\b(?:if|when|once|whenever|unless|until|above|below|drops?|falls?|rises?|"
     r"hits?|reaches?|crosses?|triggers?)\b",
     re.I,
@@ -346,8 +355,17 @@ class Action(Strict):
     oid: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
     tpsl: Literal["tp", "sl"] | None = None
     trigger: float | None = Field(default=None, gt=0, le=1e9, description="USD")
+    quantity: str | None = Field(
+        default=None,
+        pattern=r"^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,8})?$",
+        description="Alert orders only: exact base quantity as a decimal string, "
+        "such as 1 for one NVDA. Never derive it from usd, price or leverage",
+    )
     leverage: int | None = Field(default=None, ge=1, le=50)
-    cross: bool = True
+    cross: StrictBool | None = Field(
+        default=None,
+        description="true cross, false isolated. With leverage on alert orders",
+    )
     lasts: Literal["today", "24h", "7d", "30d"] | None = Field(
         default=None, description="Alerts: when the tracked condition expires (UTC)"
     )
@@ -407,14 +425,18 @@ class Action(Strict):
                 extra.append(self.oid)
             if self.kind in ("cancel", "twap_cancel"):
                 extra.extend([self.side, self.usd, self.reduce])
-            if any(x is not None for x in extra) or not self.cross:
+            if any(x is not None for x in extra) or self.cross is False:
                 raise ValueError("Incompatible trading instructions")
         if self.executionMode is not None and self.kind != "publish":
             raise ValueError("Only publication accepts an execution mode")
         if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
             raise ValueError("Ask for missing tool parameters")
-        if self.kind == "alert" and (self.side is None) != (self.usd is None):
-            raise ValueError("An alert order needs both side and usd")
+        if self.kind == "alert":
+            self.alert_terms()
+        elif self.quantity is not None:
+            raise ValueError("Only alert orders accept an exact quantity")
+        if self.kind == "leverage" and self.cross is None:
+            self.cross = True
         if self.kind == "modify" and self.limit is None and self.usd is None:
             raise ValueError("Give the new limit or usd")
         if self.basis == "utc_open" and (self.kind != "alert" or self.threshold >= 100):
@@ -426,6 +448,21 @@ class Action(Strict):
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("Use an IANA time zone") from None
         return self
+
+    def alert_terms(self):
+        sized = (self.usd is not None) + (self.quantity is not None)
+        if self.side is None:
+            if sized or self.leverage is not None or self.cross is not None:
+                raise ValueError("A price-only alert has no order terms")
+            return
+        if sized != 1:
+            raise ValueError("An alert order needs exactly one of usd or quantity")
+        if self.quantity is not None and float(self.quantity) <= 0:
+            raise ValueError("Quantity must be positive")
+        if (self.leverage is None) != (self.cross is None):
+            raise ValueError("Give leverage together with cross or isolated margin")
+        if self.leverage is not None and reduce_only(self.side, self.reduce):
+            raise ValueError("A reduce-only alert cannot change leverage")
 
 
 class Idea(Strict):

@@ -83,7 +83,10 @@ def replay(job):
         close = bars[-1].close
         net = None
         if trade:
-            pnl = Decimal(str(spec["usd"])) * (close - price) / price
+            if spec.get("quantity") is not None:
+                pnl = Decimal(spec["quantity"]) * (close - price)
+            else:
+                pnl = Decimal(str(spec["usd"])) * (close - price) / price
             if side == "sell":
                 pnl = -pnl
             total += pnl
@@ -108,7 +111,12 @@ def replay(job):
         entries=entries,
         assumption="Simulation only. One touch per UTC day. Incomplete days excluded. "
         + (
-            "Fixed USD size at the threshold, or at a 4h open that gapped past it. "
+            (
+                "Fixed contract quantity"
+                if spec.get("quantity") is not None
+                else "Fixed USD size"
+            )
+            + " at the threshold, or at a 4h open that gapped past it. "
             "Exit at the UTC close. No fees, funding or slippage."
             if trade
             else "Touches only. A reduce-only order needs a real position, so no P&L."

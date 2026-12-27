@@ -1,8 +1,19 @@
-"""Guard conditional trades before the model can split them into other commands."""
+"""Conditional orders keep their own terms until the user has stated every one.
+
+Terms are read from the user's own words in this session only to compare them with
+the tool proposal. Never build an order from chat and never fill a gap with a
+default, the current quote or the leverage.
+"""
 
 import re
+from decimal import Decimal, InvalidOperation
 
-from app.contracts import conditional_order, notification_only
+from app.contracts import (
+    _NEGATED_ORDER,
+    conditional_order,
+    notification_only,
+)
+from app.market import markets
 
 EXTENDED = re.compile(
     r"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|合约|合約|张|張|数量|數量|"
@@ -13,6 +24,80 @@ EXTENDED = re.compile(
 RESEARCH = re.compile(r"回测|回測|历史验证|模拟|\b(?:backtest\w*|simulate)\b", re.I)
 ZH = "请确认这笔条件单"
 EN = "Please confirm this conditional order"
+# A clarification stays open for a short exchange in the same session only.
+TURNS = 3
+DROP = re.compile(
+    r"算了|不用了|取消|不要了|换个话题|\b(?:never ?mind|forget it|cancel)\b", re.I
+)
+ASKING = re.compile(
+    r"[?？]|吗|呢|多少|什么|怎么|为什么|是否|\b(?:how|what|why|which|when)\b", re.I
+)
+AGREE = re.compile(r"^\s*(?:是|对|好|可以|确认|没错|行|yes|ok|okay|confirm\w*)", re.I)
+
+NUM = r"(\d+(?:\.\d+)?)"
+CN = "零一二两三四五六七八九十"
+WORD = rf"(\d+|[{CN}]{{1,3}})"
+BUY = re.compile(r"买|買|做多|开多|開多|\b(?:buy|long)\b", re.I)
+SELL = re.compile(r"卖|賣|做空|开空|開空|\b(?:sell|short)\b", re.I)
+NOT_BELOW = re.compile(r"不低于|不低於|大于等于|大於等於|≥|>=|\bat or above\b", re.I)
+NOT_ABOVE = re.compile(r"不高于|不高於|小于等于|小於等於|≤|<=|\bat or below\b", re.I)
+ABOVE = re.compile(
+    r"高于|高於|以上|突破|上穿|上破|站上|涨到|涨至|涨上|涨过|漲到|漲至|升到|升至|"
+    r"(?<![<≤])>|\b(?:above|rises? (?:to|above)|cross(?:es)? above|breaks? above)\b",
+    re.I,
+)
+BELOW = re.compile(
+    r"低于|低於|以下|跌破|下穿|下破|跌到|跌至|跌下|跌过|降到|降至|"
+    r"(?<![>≥])<|\b(?:below|falls? (?:to|below)|drops? (?:to|below)|"
+    r"cross(?:es)? below|breaks? below)\b",
+    re.I,
+)
+OTHER_PRICE = re.compile(
+    r"标记价|標記價|最新价|最新成交|成交价|收盘价|纳斯达克|美股|"
+    r"\b(?:mark price|last price|close price|nasdaq)\b",
+    re.I,
+)
+LEVEL = re.compile(
+    r"(?:到|至|高于|低于|高於|低於|以上|以下|突破|跌破|上穿|下穿|上破|下破|站上|满|超过|"
+    r"(?:涨|跌|升|降|漲)(?:上|下|过|過|穿)|"
+    r"不低于|不高于|大于等于|小于等于|≥|≤|>=|<=|[<>]|\b(?:above|below|reach(?:es)?|"
+    r"hits?|cross(?:es)?|at)\b)\s*(?:或(?:高于|低于|以上|以下))?\s*[$￥]?\s*"
+    rf"{NUM}(?!\s*(?:倍|[xX×]|秒|分|小时|天|张|張|个|%|\d))"
+    rf"|{NUM}\s*(?:美元|美金|刀|USDC?|U)?\s*(?:的?时候?|之时|或?以上|或?以下)",
+    re.I,
+)
+MONEY = re.compile(rf"[$]\s*{NUM}|{NUM}\s*(?:美元|美金|刀|USDC?|U\b)", re.I)
+LEVERAGE = re.compile(rf"{WORD}\s*(?:倍|[xX×](?![A-Za-z0-9]))")
+ISOLATED = re.compile(r"逐仓|逐倉|\bisolated\b", re.I)
+CROSS = re.compile(r"全仓|全倉|\bcross(?:[ -]margin)?\b", re.I)
+CONTRACTS = re.compile(rf"{WORD}\s*(?:张|張)|\b(\d+)\s*contracts?\b", re.I)
+INTERVAL = re.compile(
+    rf"每\s*{WORD}?\s*(秒|分钟|分鐘|分|小时|小時)|"
+    r"\bevery\s+(\d+)?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",
+    re.I,
+)
+LASTS = (
+    ("today", re.compile(r"今天|今日|当天|當天|\btoday\b", re.I)),
+    (
+        "24h",
+        re.compile(r"24\s*(?:小时|小時|h\b|hours?)|一天|1\s*天|\bone day\b", re.I),
+    ),
+    (
+        "7d",
+        re.compile(r"7\s*天|七天|一周|一週|1\s*周|7d\b|\b(?:7 days|one week)\b", re.I),
+    ),
+    (
+        "30d",
+        re.compile(
+            r"30\s*天|三十天|一个月|一個月|30d\b|\b(?:30 days|one month)\b", re.I
+        ),
+    ),
+)
+TICKER = re.compile(
+    r"(?<![A-Za-z0-9:])([A-Za-z][A-Za-z0-9]{0,9}:[A-Za-z0-9]{1,12}|[A-Z][A-Z0-9]{1,9})"
+    r"(?![A-Za-z0-9:])"
+)
+NOISE = {"USD", "USDC", "HL", "UTC", "IOC", "TP", "SL", "OK", "ID", "AI"}
 
 
 def requested(text):
@@ -22,20 +107,310 @@ def requested(text):
 
 
 def extended(text):
-    return requested(text) and EXTENDED.search(text)
+    return bool(requested(text) and EXTENDED.search(text))
 
 
-def clarify(question):
-    if re.search(r"[一-鿿]", question):
-        return (
-            ZH + "的 Hyperliquid Testnet 永续市场代码、"
-            "每张对应的实际数量或明确的美元名义金额、"
-            "中间价达到或高于还是达到或低于哪个价格、杠杆倍数及全仓或逐仓、有效期和检查频率。"
-            "只触发一次，可以吗？尚未创建任务、调杠杆或下单。"
+def leverage_only(question):
+    """Only an explicit leverage change on its own may become a leverage review."""
+    if not re.search(
+        r"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|\d\s*[xX×]|\b(?:leverage|isolated|cross)\b",
+        question,
+        re.I,
+    ):
+        return False
+    if requested(question):
+        return False
+    trading = BUY.search(question) or SELL.search(question)
+    if trading and not _NEGATED_ORDER.search(question):
+        return bool(
+            re.search(r"现在|立即|马上|立刻|先|\b(?:now|immediately|first)\b", question)
         )
-    return (
-        EN + ". Which Hyperliquid Testnet perp, actual base quantity per contract "
-        "or USD notional, mid price at or above or at or below what level, leverage "
-        "and cross or isolated margin, expiry and polling interval? Trigger once only? "
-        "No task, leverage change or order has been made."
+    return True
+
+
+def pending(question, history):
+    """The user's messages for the conditional order this turn asks for or continues.
+
+    A clarification stays open for a few turns of the same session. Other sessions
+    and unrelated follow-ups never inherit its buy or sell instruction."""
+    if DROP.search(question):
+        return None
+    turns = list(history or ())[-TURNS:]
+    for i in range(len(turns) - 1, -1, -1):
+        asked, answer = turns[i][0], turns[i][1] or ""
+        if extended(asked) and answer.startswith((ZH, EN)):
+            given, empty = merged([question]), merged([""])
+            stated = any(given[k] != empty[k] for k in given if k != "symbol")
+            if (
+                extended(question)
+                or AGREE.search(question)
+                or stated
+                or (given["symbol"] and not ASKING.search(question))
+            ):
+                return (asked, *(q for q, _ in turns[i + 1 :]), question)
+            return None
+    return (question,) if extended(question) else None
+
+
+def number(text):
+    if text is None:
+        return None
+    if text[0].isdigit():
+        return Decimal(text)
+    digits = {c: i for i, c in enumerate("零一二三四五六七八九")} | {"两": 2}
+    tens, sep, ones = text.partition("十")
+    if not sep:
+        return Decimal(digits[text]) if text in digits else None
+    if (tens and tens not in digits) or (ones and ones not in digits):
+        return None
+    return Decimal(digits.get(tens, 1) * 10 + digits.get(ones, 0))
+
+
+def one(values):
+    """A single stated value; two different ones are a contradiction (False)."""
+    found = {v for v in values if v is not None}
+    if not found:
+        return None
+    return found.pop() if len(found) == 1 else False
+
+
+def merged(segments, symbol=None):
+    """Terms across the user's messages; a later message corrects an earlier one."""
+    found = {}
+    for text in segments:
+        found |= {k: v for k, v in terms(text, symbol).items() if v is not None}
+    if symbol is None and found.get("symbol") and len(found["symbol"]) == 1:
+        return merged(segments, next(iter(found["symbol"])))
+    return {k: found.get(k) for k in terms("")}
+
+
+def terms(text, symbol=None):
+    words = _NEGATED_ORDER.sub(" ", text)
+    found = {}
+    coins = {c for c in TICKER.findall(text) if c.upper() not in NOISE}
+    exact = {c for c in coins if ":" in c}
+    found["symbol"] = frozenset(exact or coins) or None
+    buy, sell = bool(BUY.search(words)), bool(SELL.search(words))
+    found["side"] = (
+        False if buy and sell else "buy" if buy else "sell" if sell else None
     )
+    rest = NOT_BELOW.sub(" ", NOT_ABOVE.sub(" ", text))
+    up = bool(NOT_BELOW.search(text) or ABOVE.search(rest))
+    down = bool(NOT_ABOVE.search(text) or BELOW.search(rest))
+    found["direction"] = (
+        False if up and down else "above" if up else "below" if down else None
+    )
+    # Tracking compares the Testnet mid. Another price source must be clarified.
+    found["source"] = False if OTHER_PRICE.search(text) else None
+    found["threshold"] = one(Decimal(a or b) for a, b in LEVEL.findall(text))
+    remaining = LEVEL.sub(" ", text)
+    found["usd"] = one(Decimal(a or b) for a, b in MONEY.findall(remaining))
+    count = one(number(a or b) for a, b in CONTRACTS.findall(text))
+    found["contracts"] = count
+    base = (symbol or "").rsplit(":", 1)[-1]
+    sizes = [
+        Decimal(x) for x in re.findall(rf"实际数量\s*(?:为|是|=|:|：)?\s*{NUM}", text)
+    ]
+    sizes += [
+        Decimal(x) for x in re.findall(rf"\bquantity\s*(?:of|=|:)?\s*{NUM}", text, re.I)
+    ]
+    if base:
+        sizes += [
+            Decimal(x)
+            for x in re.findall(
+                rf"{NUM}\s*(?:个|枚)?\s*{re.escape(base)}(?![A-Za-z0-9])", text, re.I
+            )
+        ]
+    size = one(sizes)
+    per = re.search(r"每张|每張|\bper contract\b", text, re.I)
+    if size and per and count not in (None, Decimal(1)):
+        size = False  # Several contracts of a stated size: ask, never multiply.
+    found["quantity"] = size
+    found["leverage"] = one(number(x) for x in LEVERAGE.findall(text))
+    iso, crs = bool(ISOLATED.search(text)), bool(CROSS.search(text))
+    found["cross"] = (
+        False if iso and crs else "isolated" if iso else "cross" if crs else None
+    )
+    found["lasts"] = one(k for k, rx in LASTS if rx.search(text))
+    seconds = []
+    for n, unit, en, en_unit in INTERVAL.findall(text):
+        value = number(n or en or "1")
+        u = (unit or en_unit).lower()
+        scale = 1 if u.startswith(("秒", "s")) else 3600 if u[0] in "小h" else 60
+        seconds.append(value * scale if value is not None else None)
+    found["interval"] = one(seconds)
+    return found
+
+
+def exact(coins):
+    """One stated coin that Hyperliquid lists under exactly that name."""
+    if not coins or len(coins) != 1:
+        return False
+    (coin,) = coins
+    try:
+        row = markets.venue(coin)
+    except Exception:
+        return False
+    return bool(row and row.get("coin") == coin)
+
+
+def gaps(found):
+    missing = []
+    if not exact(found["symbol"]):
+        missing.append("market")
+    if not found["side"]:
+        missing.append("side")
+    if not found["direction"] or found["source"] is False:
+        missing.append("trigger")
+    if not found["threshold"]:
+        missing.append("price")
+    if found["quantity"] is False or found["usd"] is False:
+        missing.append("size")
+    elif (found["quantity"] is None) == (found["usd"] is None):
+        missing.append("size")
+    if found["leverage"] is False or found["cross"] is False:
+        missing.append("margin")
+    elif (found["leverage"] is None) != (found["cross"] is None):
+        missing.append("margin")
+    if not found["lasts"]:
+        missing.append("expiry")
+    if not found["interval"]:
+        missing.append("cadence")
+    return missing
+
+
+def plain(value):
+    return format(value.normalize(), "f")
+
+
+def noted(found, zh):
+    kept = []
+    side = {"buy": ("买入", "buy"), "sell": ("卖出", "sell")}.get(found["side"])
+    if side:
+        kept.append(side[0 if zh else 1])
+    if found["contracts"]:
+        n = plain(found["contracts"])
+        kept.append(f"{n} 张" if zh else f"{n} contract(s)")
+    if found["quantity"]:
+        q = plain(found["quantity"])
+        kept.append(f"实际数量 {q}" if zh else f"quantity {q}")
+    if found["usd"]:
+        kept.append(f"{plain(found['usd'])} 美元" if zh else f"{found['usd']} USD")
+    if found["threshold"]:
+        price = plain(found["threshold"])
+        if found["direction"] in ("above", "below") and found["source"] is None:
+            above = found["direction"] == "above"
+            zh_way = "涨到或高于" if above else "跌到或低于"
+            en_way = "above" if above else "below"
+            kept.append(
+                f"Testnet 中间价{zh_way} {price} 美元时触发"
+                if zh
+                else f"Testnet mid at or {en_way} {price} USD"
+            )
+        else:
+            kept.append(f"触发价 {price} 美元" if zh else f"trigger level {price} USD")
+    if found["leverage"]:
+        kept.append(f"{found['leverage']} 倍杠杆" if zh else f"{found['leverage']}x")
+    mode = {"cross": ("全仓", "cross"), "isolated": ("逐仓", "isolated")}
+    if found["cross"] in mode:
+        kept.append(mode[found["cross"]][0 if zh else 1])
+    return kept
+
+
+def question_for(gap, found, zh):
+    price = found["threshold"] and plain(found["threshold"])
+    level = f" {price} 美元" if price else "该价格"
+    level_en = f" {price} USD" if price else " that level"
+    per = bool(found["contracts"])
+    return {
+        "market": ("Hyperliquid Testnet 永续合约的准确代码", "Exact Testnet perp"),
+        "side": ("买入还是卖出", "Buy or sell"),
+        "trigger": (
+            f"Testnet 中间价涨到或高于{level}，还是跌到或低于{level}时触发",
+            f"Testnet mid at or above{level_en}, or at or below{level_en}",
+        ),
+        "price": ("触发价格", "Trigger price"),
+        "size": (
+            "1 张对应的实际数量（基础资产单位）"
+            if per
+            else "实际数量或美元金额，二选一",
+            "Actual base quantity per contract"
+            if per
+            else "Exact quantity or USD amount, one of them",
+        ),
+        "margin": (
+            "逐仓还是全仓" if found["leverage"] else "杠杆倍数",
+            "Isolated or cross margin" if found["leverage"] else "Leverage",
+        ),
+        "expiry": (
+            "有效期：今天、24 小时、7 天或 30 天",
+            "Expiry: today, 24h, 7d or 30d",
+        ),
+        "cadence": ("检查频率，例如每 60 秒", "Polling interval, such as every 60s"),
+    }[gap][0 if zh else 1]
+
+
+def clarify(question, found):
+    """Short lines: what was kept, then only the missing terms."""
+    zh = bool(re.search(r"[\u4e00-\u9fff]", question))
+    kept = noted(found, zh)
+    ask = "\n".join(f"- {question_for(g, found, zh)}" for g in gaps(found))
+    if zh:
+        head = f"{ZH}。" + (f"\n已记下：{'，'.join(kept)}。" if kept else "")
+        return (
+            f"{head}\n还需确认：\n{ask}\n\n只触发一次。尚未创建任务、调整杠杆或下单。"
+        )
+    head = f"{EN}." + (f"\nNoted: {', '.join(kept)}." if kept else "")
+    return (
+        f"{head}\nStill needed:\n{ask}\n\nIt triggers once. No task, leverage "
+        "change or order has been made."
+    )
+
+
+def decimal(value):
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def mismatch(segments, action):
+    """Why the proposal differs from what the user said, or None when it matches."""
+    found = merged(segments, action.symbol)
+    missing = gaps(found)
+    if missing:
+        return "Ask the user for: " + ", ".join(missing) + ". Nothing was created."
+    wrong = []
+    coins = found["symbol"]
+    if coins != {action.symbol}:
+        wrong.append("market")
+    if found["side"] != action.side:
+        wrong.append("side")
+    if found["direction"] != action.direction or action.basis != "price":
+        wrong.append("trigger")
+    if found["threshold"] != decimal(action.threshold):
+        wrong.append("price")
+    if found["quantity"] is not None:
+        if action.usd is not None or found["quantity"] != decimal(action.quantity):
+            wrong.append("quantity")
+    elif action.quantity is not None or found["usd"] != decimal(action.usd):
+        wrong.append("usd")
+    stated = found["leverage"]
+    if (stated is None) != (action.leverage is None) or (
+        stated is not None and stated != action.leverage
+    ):
+        wrong.append("leverage")
+    mode = {"cross": True, "isolated": False}.get(found["cross"])
+    if mode != action.cross:
+        wrong.append("margin")
+    if found["lasts"] != action.lasts:
+        wrong.append("expiry")
+    if found["interval"] != action.interval:
+        wrong.append("cadence")
+    if wrong:
+        return (
+            "The proposal differs from the user's terms: "
+            + ", ".join(wrong)
+            + ". Nothing was created. Use the user's exact terms or ask."
+        )
+    return None
