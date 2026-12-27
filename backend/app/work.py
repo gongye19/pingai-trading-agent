@@ -80,13 +80,17 @@ def add(owner, kind, spec, session=None, source=None):
                 "SELECT * FROM work_items WHERE owner=%s AND source_id=%s FOR UPDATE",
                 (owner, source),
             ).fetchone()
-            if row["state"] != "draft":
+            # A declined or cancelled preview that never ran may be reviewed again
+            # under a new revision, which retires the old approval. Anything that
+            # ran stays archived.
+            fresh = row["state"] == "cancelled" and not row["result"].get("activeSince")
+            if row["state"] != "draft" and not fresh:
                 raise Conflict("Already published")
-            if row["spec"] == spec:
+            if row["state"] == "draft" and row["spec"] == spec:
                 return row
             row = db.execute(
-                "UPDATE work_items SET spec=%s,revision=revision+1 "
-                "WHERE id=%s RETURNING *",
+                "UPDATE work_items SET spec=%s,state='draft',revision=revision+1,"
+                "updated=now() WHERE id=%s RETURNING *",
                 (Jsonb(spec), row["id"]),
             ).fetchone()
         event(db, owner, row["id"], kind, "Review requested")

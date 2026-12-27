@@ -64,7 +64,9 @@ class Command(Strict):
 
 @router.post("/command")
 def command(body: Command, owner: Owner):
-    work.controllable(owner, body.id)
+    row = work.controllable(owner, body.id)
+    if row["kind"] == "strategy" and body.action in ("start", "resume"):
+        orders.reviewed_account(row["spec"], orders.address(owner))
     return work.public(work.change(owner, body.id, body.action, body.revision))
 
 

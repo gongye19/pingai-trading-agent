@@ -219,7 +219,10 @@ def dispatch(owner, a, session=None, background=False):
         target = a.target or latest_experiment(owner, session)
         if not target:
             raise Conflict("Choose a completed experiment")
-        return work.public(strategies.prepare(owner, target, a.capital, a.usd, session))
+        account = orders.address(owner)
+        return work.public(
+            strategies.prepare(owner, target, a.capital, a.usd, session, account)
+        )
     if k in {"pause", "resume", "run"}:
         return work.public(work.controllable(owner, a.target)) | {"operation": k}
     if a.basis == "utc_open" and not markets.venue(a.symbol):

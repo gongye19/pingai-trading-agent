@@ -24,6 +24,10 @@ from .errors import Invalid, NotBuilt
 D = Decimal
 
 
+# Hyperliquid's order value range, enforced on every built order.
+MIN_ORDER_USD, MAX_ORDER_USD = 10, 1000
+
+
 class Refused(Invalid):
     """An actionable check failed before submission."""
 
@@ -145,8 +149,10 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
             raise Refused("Invalid exit quantity")
         quantity = exit_quantity
     notional = quantity * price
-    if not D(10) <= notional <= D(1000):
-        raise Refused("Rounded order must be between 10 and 1000 USD")
+    if not MIN_ORDER_USD <= notional <= MAX_ORDER_USD:
+        raise Refused(
+            f"Rounded order must be between {MIN_ORDER_USD} and {MAX_ORDER_USD} USD"
+        )
     return dict(
         action="order",
         symbol=row["coin"],
@@ -247,8 +253,10 @@ def build_modify(address, oid, symbol=None, limit=None, usd=None):
         else D(order["sz"])
     )
     notional = quantity * price
-    if not D(10) <= notional <= D(1000):
-        raise Refused("Modified order must be between 10 and 1000 USD")
+    if not MIN_ORDER_USD <= notional <= MAX_ORDER_USD:
+        raise Refused(
+            f"Modified order must be between {MIN_ORDER_USD} and {MAX_ORDER_USD} USD"
+        )
     return dict(
         action="modify",
         symbol=order["coin"],

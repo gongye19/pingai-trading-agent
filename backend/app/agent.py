@@ -274,6 +274,9 @@ def execute(owner, meta):
                 "result": row["result"],
                 "spec": row["spec"],
             }
+        current = work.controllable(owner, meta["id"])
+        if current["kind"] == "strategy":
+            orders.reviewed_account(current["spec"], orders.address(owner))
         row = work.change(owner, meta["id"], "start", meta["revision"])
         return {
             "status": row["state"],
