@@ -829,3 +829,18 @@ def test_final_answer_request_drops_earlier_reasoning(monkeypatch):
     monkeypatch.setattr(agent, "assistant", lambda: agent.build(model, on))
     assert ask("ETH?").answer == "ETH is 1."
     assert got == [("enabled", []), ("disabled", [])]
+
+
+@pytest.mark.parametrize("days", [7, 14, 30, 90])
+def test_replay_preserves_independent_thirty_day_window(days):
+    data = bars()[:140]
+    result = replay(plan(days=days, crossing=True), data)
+    assert len(result["result"]["candles"]) == days
+    baseline = replay(plan(days=30, crossing=True), data)["result"]
+    assert baseline["fills"]
+    assert (result["recent"] if days != 30 else result["result"]) == baseline
+
+
+def test_short_replay_needs_warmup_for_both_windows():
+    with pytest.raises(MissingData, match="Insufficient warmup"):
+        replay(plan(days=7), bars()[:40])

@@ -122,7 +122,8 @@ def ledger(plan, bars, hits, days):
 def replay(plan: Plan, bars: list[Bar]):
     if not bars:
         raise MissingData()
-    start = bars[-1].day - timedelta(days=plan.days - 1)
+    # Evaluate both ledgers from the earlier start, with one shared warmup.
+    start = bars[-1].day - timedelta(days=max(plan.days, 30) - 1)
     first = next(i for i, b in enumerate(bars) if b.day >= start)
     # Include the previous day's signal for crossing-only entries.
     warmup = MAX_CLOSES if plan.mode == "python" else 21
