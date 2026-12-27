@@ -69,6 +69,7 @@ class Deps:
     prior_questions: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None
+    pending: dict[tuple, asyncio.Task] = field(default_factory=dict)
 
 
 def outside(deps, days):
@@ -98,9 +99,12 @@ def failure(exc):
 async def read(ctx: RunContext[Deps], fn, *args, paid=False):
     """Run a read tool; failures come back as a kind the model can explain."""
     deps = ctx.deps
-    key = (getattr(fn, "__name__", repr(fn)), repr(args))
+    key = (fn, repr(args), paid)
     if key in deps.seen:
         return deps.seen[key]
+    if key in deps.pending:
+        # Cancelling a duplicate must not cancel the first caller's read.
+        return await asyncio.shield(deps.pending[key])
     if spent(deps):
         return BUDGET
     deps.calls += 1
@@ -108,14 +112,23 @@ async def read(ctx: RunContext[Deps], fn, *args, paid=False):
         deps.paid += 1
         if deps.paid > PAID_BUDGET:
             return PAID
+
+    async def fetch():
+        try:
+            data = await asyncio.to_thread(fn, *args)
+        except Exception as exc:
+            deps.access = getattr(exc, "access", deps.access)
+            return failure(exc)
+        deps.reads.append(data)
+        deps.seen[key] = data
+        return data
+
+    # Register before yielding so concurrent duplicates consume one budget slot.
+    deps.pending[key] = asyncio.create_task(fetch())
     try:
-        data = await asyncio.to_thread(fn, *args)
-    except Exception as exc:
-        deps.access = getattr(exc, "access", deps.access)
-        return failure(exc)
-    deps.reads.append(data)
-    deps.seen[key] = data
-    return data
+        return await deps.pending[key]
+    finally:
+        del deps.pending[key]
 
 
 TOOLS = FunctionToolset()

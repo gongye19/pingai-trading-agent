@@ -5,7 +5,9 @@ spot pairs, so tradability comes from the venue instead of a fixed symbol list.
 """
 
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from itertools import pairwise
 from threading import Lock
 
@@ -30,6 +32,17 @@ MAX_DEXES = 12  # Each live-context read costs 20 of 1200 weight per minute.
 _cache: dict[str, tuple[float, object]] = {}
 _loading: dict[str, Lock] = {}
 _lock = Lock()
+# Submit only leaf reads of public market data, never account or signing calls.
+_public_reads = ThreadPoolExecutor(max_workers=4, thread_name_prefix="market")
+
+
+def together(*jobs):
+    """Bound parallelism across requests and preserve result & exception order."""
+    if len(jobs) == 1:
+        return [jobs[0]()]
+    futures = [_public_reads.submit(job) for job in jobs]
+    wait(futures)
+    return [f.result() for f in futures]
 
 
 def call(kind, **params):
@@ -81,11 +94,10 @@ def iso(ms):
 
 
 def directory():
-    """Every listed market, refreshed every 10 minutes with three requests."""
+    """Every listed market, refreshed every 10 minutes with two independent requests."""
 
     def load():
-        metas = call("allPerpMetas")
-        spot = call("spotMeta")
+        metas, spot = together(partial(call, "allPerpMetas"), partial(call, "spotMeta"))
         tokens = {t["index"]: t for t in spot["tokens"]}
         rows = []
         for meta in metas:
@@ -171,8 +183,8 @@ def mid(row):
     return value
 
 
-def live(row):
-    ctx = contexts(row["dex"]).get(row["coin"], {})
+def live(row, snapshot):
+    ctx = snapshot.get(row["coin"], {})
     mark = number(ctx.get("markPx"))
     return dict(
         markPx=ctx.get("markPx"),
@@ -202,7 +214,9 @@ def find(query):
             + (f" ({len(matches)} delisted)" if matches else "")
         )
     dexes = list(dict.fromkeys(r["dex"] for r in active))[:MAX_DEXES]
-    enriched = [r | live(r) for r in active if r["dex"] in dexes]
+    snapshots = together(*(partial(contexts, dex) for dex in dexes))
+    by_dex = dict(zip(dexes, snapshots, strict=True))
+    enriched = [r | live(r, by_dex[r["dex"]]) for r in active if r["dex"] in by_dex]
     enriched.sort(key=lambda r: number(r["dayVolumeUsd"]) or 0, reverse=True)
     return dict(
         query=query.strip(),
@@ -220,10 +234,13 @@ def find(query):
 def market(coin):
     """Tradability details plus mark, oracle, top of book and their gaps."""
     row = lookup(coin)
-    book = call("l2Book", coin=row["coin"]).get("levels") or [[], []]
+    levels, snapshot = together(
+        partial(call, "l2Book", coin=row["coin"]), partial(contexts, row["dex"])
+    )
+    book = levels.get("levels") or [[], []]
     bid = number(book[0][0]["px"]) if book[0] else None
     ask = number(book[1][0]["px"]) if len(book) > 1 and book[1] else None
-    data = row | live(row)
+    data = row | live(row, snapshot)
     mid = (bid + ask) / 2 if bid and ask else None
     return data | dict(
         bid=str(bid) if bid else None,
