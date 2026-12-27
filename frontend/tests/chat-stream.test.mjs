@@ -141,6 +141,52 @@ test("progress events expose only recognized step names and states, never provid
   assert.deepEqual(live.steps(), [{ stage: "market", status: "done" }]);
 });
 
+test("tool steps pass only known actions, states and checked tickers", async (t) => {
+  const live = createPreview();
+  const step = (n, action, status, extra = {}) => ({
+    type: "progress",
+    step: n,
+    action,
+    status,
+    ...extra,
+  });
+  const data = [
+    { type: "progress", stage: "market", status: "start" },
+    step(1, "check_price", "start", { symbol: "ETH", query: "private words" }),
+    step(2, "read_testnet_account", "start"),
+    step(3, "quote", "start"),
+    step(4, "check_price", "thinking"),
+    step("5", "check_price", "start"),
+    step(6, "check_price", "start", { symbol: "a b" }),
+    step(7, "start_idea_check", "start", { symbol: "BTC · ETH" }),
+    step(1, "check_price", "done"),
+    step(2, "read_testnet_account", "failed"),
+    { type: "progress", stage: "market", status: "done" },
+    { type: "delta", text: "answer" },
+    { type: "done", reply },
+  ]
+    .map((event) => JSON.stringify(event))
+    .join("\n");
+  t.mock.method(globalThis, "fetch", async () => new Response(data, { headers }));
+  assert.deepEqual(await askModel(session, "q", live.append, live.progress), reply);
+  assert.deepEqual(live.steps(), [
+    { stage: "market", status: "done" },
+    { step: 1, action: "check_price", status: "done", symbol: "ETH" },
+    { step: 2, action: "read_testnet_account", status: "failed" },
+    // A ticker that fails the check is dropped; the action still shows.
+    { step: 6, action: "check_price", status: "start" },
+    {
+      step: 7,
+      action: "start_idea_check",
+      status: "start",
+      symbol: "BTC · ETH",
+    },
+  ]);
+  assert.ok(!JSON.stringify(live.steps()).includes("private"));
+  // The call that changed last, not the one that started last.
+  assert.deepEqual(live.latest(), { step: 2, action: "read_testnet_account", status: "failed" });
+});
+
 test("compact result controls only offer the requested action on its current record", async () => {
   const { chatCommand } = await import("../lib/sessions.ts");
   for (const kind of ["task", "strategy", "alert"]) {
