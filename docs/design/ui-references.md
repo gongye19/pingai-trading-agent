@@ -4,7 +4,7 @@
 
 ## Contra 浅色工作台
 
-**#27–29 · 已完成隔离联调。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/art.tsx)。
+**#30–33 · 待验收。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/art.tsx)。
 
 | 依据 | 已知范围 | PingAI 对应实现 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 | 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和耗时，旧记录保留原阶段名。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
 | 2 | [Agent](../../backend/app/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
-| 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 保留研究任务与报告。Tracking 保留条件表格。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
+| 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 展示定时任务、报告和纯价格提醒。Tracking 只展示带单条件任务。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
 | 9 | [想法实验](../../frontend/components/ideas.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。[看板](../modules/strategies/README.md#三列看板)只保留 Experiments、Testnet、Archived 三列，移除运行概览 |
 | 10、13 | [偏好与 Connections](../../frontend/components/profile.tsx) → [TradingAccounts](../../frontend/components/accounts.tsx) → [TestnetPanel](../../frontend/components/testnet.tsx) | 去掉 Local account 区块。区分未连接、只读、签名可用、空记录、断线与地址不一致。账户与权限仍由服务端核验 |
 | 11 | [Notebook](../../frontend/components/notebook.tsx) 中栏 Chat ↔ Sessions | 左侧保留来源，选择历史会话返回对应对话。Notebook 独立保存会话与勾选来源，不使用工作区拖宽控件 |
@@ -31,14 +31,14 @@
 
 ## 交互验收
 
-**回归方法。** 使用固定数据和临时端口，在相同视口、缩放、语言和导航状态下对比 `d212b33` 与候选。沿用上一轮桌面 1400px、英文 375px、中文 390px，交接截图注明版本与状态，遮去账户、个人信息和私有输入。真实环境由 00 单独核验。
+**回归方法。** 使用固定数据和临时端口，在相同视口、缩放、语言和导航状态下对比 `f9a37b6` 与候选。沿用上一轮桌面 1400px、英文 375px、中文 390px，交接截图注明版本与状态，遮去账户、个人信息和私有输入。真实环境由 00 单独核验。
 
-1. **对话输入与卡片**　输入框紧凑，连续输入和换行时上方内容保持稳定。聊天实验卡与消息正文对齐，指标分列显示。Notebook 选择仅在界面生效，发给后端的请求不含所选内容或标识。拖动、键盘调宽、刷新、窄屏切换和减少动画时输入与审批仍可用。
+1. **对话输入与卡片**　对话正文右侧留出空白。输入框紧凑，连续输入和换行时上方内容保持稳定。按[并发与引导场景](../development/delivery-scope.md#从请求到回执)验证跨会话并发、停止及补充。聊天实验卡与消息正文对齐，指标分列显示。Notebook 选择仅在界面生效，发给后端的请求不含所选内容或标识。拖动、键盘调宽、刷新、窄屏切换和减少动画时输入与审批仍可用。
 2. **Markdown 与步骤**　分段返回标题、列表、表格、代码块和链接，检查未闭合标记、长行、刷新及断流。禁用可执行内容。参照 `lifestyle-v2`，逐项核对具体工具动作和计时。用含虚构敏感字段的替身事件核对进度，能区分所用工具和动作，不能泄露字段值。流式回答末尾不显示生成光标。无事件不编造过程，不显示模型推理、隐藏提示词、密钥或原始工具参数。移除查看入口后，追问仍能引用当时的数据与业务回执。
 3. **实验与策略**　核对 Ideas 和 Strategies 等宽，想法卡细边框、突出假设与结论。移动指针，核对上下两图始终指向同一时间，买卖点和统一汇总与回测记录一致。检查三列卡片等高、卡面无按钮，点击进入详情操作。Testnet 列无副文案，仅模拟仍有文字标识。按[拖动发布流程](../modules/strategies/README.md#从拖动到持续监控)复验。
-4. **Tracking**　对照提醒与带单条件，检查重点字段、单位和数值对齐。展开对应行查看详情，核对操作样式一致、作用于该行。验证暂停、恢复、到期、失败重试与历史模拟，不把触发写成成交。
+4. **Signals 与 Tracking**　按[问法对照](../development/delivery-scope.md#从对话到交易账户)核对列表归属。聊天任务卡采用同一布局，点击标题或卡片空白处均打开该任务详情，无多余按钮。待批消息保留批准与拒绝。展开 Tracking 行检查单位、状态、暂停与恢复，不再显示 30 天历史模拟。
 5. **账户与通知**　确认设置只保留 Connections 与偏好，已有连接可复用。延迟账户 A 的刷新，切换到 B 或断开后再返回 A 的结果，旧余额、持仓和错误不得覆盖当前状态。工作区先断线、账户请求随后返回 401、403、409 或地址不符时，立即隐藏余额、挂单和请求。普通 503 仅标明过期并禁用操作。单独刷新账户不重载对话或任务。刷新后检查首页、活动与铃铛不再含样例，长列表仍可滚动并保留已读记录。
-6. **首页**　Watchlist 优先使用本人保存的自选，其次取当前跟踪、策略与实验标的。两者都未设置时默认查询 BTC、ETH、NVDA、GOOGL 和 SPY。手动清空后保持空列表。Market Updates 按涨跌幅绝对值排列并显示报价日期。两块都只展示实际行情，空缺或失败时不补样例。Strategies 和 Signals 各展示最多五条，不足五条按实显示。分别点击 View all，进入对应完整列表。
+6. **首页**　在 Watchlist 搜索并点选 Testnet 标的。按[行情契约](../modules/sources/README.md#当前接入与费用)分别检查 `hl:BTC`、`hl:xyz:NVDA` 与 Yahoo `NVDA`，切换区间后用 Testnet 首根开盘价复算涨跌。无匹配、行情缺失或读取失败时如实提示。优先显示本人保存的自选，手动清空后保持空列表。Market Updates 按涨跌幅绝对值排列并显示报价日期。两块都只展示实际行情，空缺或失败时不补样例。Strategies 和 Signals 各展示最多五条，不足五条按实显示。分别点击 View all，进入对应完整列表。
 
 [上一轮联调与复测](../development/todo.md#联调覆盖)仅作回归依据。以下保留早期参考来源，旧原型的浮窗、设置、布局及审批方式已由本页上方的候选说明取代。
 
