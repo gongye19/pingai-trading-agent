@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      'export function resolve(s,c,next){return next(s.startsWith(".")&&!s.endsWith(".ts")?s+".ts":s,c)}',
+    ),
+  import.meta.url,
+);
+const route = await import("../../app/api/v1/[...path]/route.ts");
+const { checkApi } = await import("../../lib/api/status.ts");
+const { GET: health } = await import("../../app/health/route.ts");
+const origin = "https://site.example.test";
+const config = {
+  PINGAI_PUBLIC_ORIGIN: origin,
+  API_BASE_URL: "http://api.railway.internal:8080",
+  PINGAI_SERVICE_TOKEN: "s".repeat(48),
+};
+Object.assign(process.env, config);
+const headers = {
+  origin,
+  host: "site.example.test",
+  "X-Real-IP": "192.0.2.1",
+  "X-PingAI": "workspace",
+};
+function send(path, method = "POST", body, extra = {}) {
+  const nextUrl = new URL("/api/v1/" + path, origin);
+  const req = new Request(nextUrl, { method, headers: { ...headers, ...extra }, body });
+  return route[method](Object.assign(req, { nextUrl }));
+}
+test("route authenticates all upstream methods, filters headers and does not propagate redirects", async (t) => {
+  const calls = [];
+  const token = "t".repeat(43);
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ url, ...init });
+    if (url.pathname.endsWith("status"))
+      return Response.json({ status: "ok", network: "testnet", trading_enabled: false });
+    if (url.pathname.endsWith("prepare"))
+      return Response.redirect("https://other.example.test", 307);
+    const out = new Headers({ "X-PingAI-Service": "hidden" });
+    out.append("set-cookie", "unrelated=hidden");
+    out.append("set-cookie", "pingai_user=" + token + "; Max-Age=60; Path=/");
+    return Response.json({ enabled: true }, { headers: out });
+  });
+  assert.deepEqual(await health().json(), { ok: true });
+  assert.equal(calls.length, 0);
+  assert.equal((await send("wallet/agent/prepare", "GET")).status, 405);
+  assert.equal((await send("wallet/agent", "POST")).status, 405);
+  assert.equal((await send("wallet/agent/private", "POST")).status, 404);
+  assert.equal((await send("chat", "POST", "a".repeat(65537))).status, 413);
+  assert.equal(calls.length, 0);
+  assert.equal((await checkApi(new Headers(headers))).api, "ready");
+  const response = await send("identity", "POST", undefined, {
+    "X-PingAI-Service": "spoof",
+    "X-PingAI-Client-IP": "bogus",
+    authorization: "ignored",
+  });
+  assert.equal(
+    response.headers.get("set-cookie"),
+    "pingai_user=" + token + "; Path=/api; HttpOnly; SameSite=Strict; Secure; Max-Age=60",
+  );
+  assert.equal(response.headers.has("X-PingAI-Service"), false);
+  assert.equal((await send("wallet/agent", "GET")).headers.has("set-cookie"), false);
+  assert.equal((await send("wallet/agent/prepare", "POST", "{}")).status, 503);
+  await send("runs/00000000-0000-4000-8000-000000000001", "DELETE");
+  assert.equal(calls.length, 5);
+  for (const call of calls) {
+    assert.equal(call.url.origin, config.API_BASE_URL);
+    assert.equal(call.redirect, "error");
+    assert.equal(call.headers.get("x-pingai-service"), config.PINGAI_SERVICE_TOKEN);
+    assert.equal(call.headers.get("x-pingai-client-ip"), "192.0.2.1");
+    assert.equal(call.headers.get("x-pingai"), "workspace");
+    assert.equal(call.headers.get("origin"), origin);
+    assert(!call.headers.has("authorization"));
+  }
+});

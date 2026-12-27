@@ -6,6 +6,7 @@ import { publishedStrategy } from "../../lib/strategies/strategy-board";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { useOps, useOperations, OpsContext } from "../operations/operations";
+import { ApiError } from "../../lib/api/research";
 import { bootstrap, type AccountData } from "../../lib/workspace/persist";
 import { IdentityContext } from "../knowledge/memory";
 import { marketOf, type Market, type Item, type Note } from "../../lib/local/demo";
@@ -43,9 +44,17 @@ import { useSignalsView } from "../signals/use-signals-view";
 
 type Api = "ready" | "offline" | "unexpected";
 
-export function Workspace({ api }: { api: Api }) {
+export function Workspace({
+  api,
+  publicSite,
+  failure,
+}: {
+  api: Api;
+  publicSite: boolean;
+  failure?: number;
+}) {
   const [identity, setIdentity] = useState<AccountData | undefined>(
-    api === "ready" ? undefined : { enabled: false },
+    api === "ready" || publicSite ? undefined : { enabled: false },
   );
   useEffect(() => {
     const changed = (e: StorageEvent) => {
@@ -54,22 +63,33 @@ export function Workspace({ api }: { api: Api }) {
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
   }, []);
-  const [unavailable, fail] = useState(false);
+  const [unavailable, fail] = useState<number | undefined>(
+    publicSite && api !== "ready" ? (failure ?? 503) : undefined,
+  );
   useEffect(() => {
     if (api === "ready")
-      void bootstrap()
+      void bootstrap(publicSite)
         .then(setIdentity)
-        .catch(() => fail(true));
-  }, [api]);
+        .catch((e) => fail(e instanceof ApiError ? e.status : 503));
+  }, [api, publicSite]);
   const operations = useOperations(!!identity?.enabled, identity?.id);
   const { prefs, update, storageError } = usePreferences(identity);
   if (!identity)
     return (
       <main data-state={api} className="padded">
         {unavailable ? (
-          <button className="secondary" onClick={() => location.reload()}>
-            Workspace unavailable · Retry
-          </button>
+          <div className="stack" role="alert">
+            <p>
+              {unavailable === 403
+                ? "Access denied · 访问被拒绝"
+                : unavailable === 429
+                  ? "Request limit reached · 已达请求限额"
+                  : "Workspace unavailable · 工作区暂不可用"}
+            </p>
+            <button className="secondary" onClick={() => location.reload()}>
+              Retry · 重试
+            </button>
+          </div>
         ) : (
           "PingAI …"
         )}

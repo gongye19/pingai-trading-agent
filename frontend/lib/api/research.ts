@@ -59,6 +59,7 @@ async function request(
   );
   const res = await fetch("/api/v1/" + path, {
     method,
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       ...(stream ? { Accept: "application/x-ndjson" } : {}),

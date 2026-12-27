@@ -1,22 +1,19 @@
-import { NextRequest } from "next/server";
+import type { NextRequest } from "next/server";
+import { boundedBody, gateway, guestCookie } from "../../../../lib/api/gateway";
 
-// Local development only. Forward just this browser's session, never other cookies.
 async function forward(req: NextRequest) {
-  const host = req.headers.get("host") ?? "";
-  const origin = req.headers.get("origin");
-  if (
-    !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
-    (origin && origin !== "http://" + host && origin !== "https://" + host) ||
-    req.headers.get("x-pingai") !== "workspace"
-  )
-    return new Response(null, { status: 403 });
+  const access = gateway(req.headers, req.method);
+  if ("status" in access) return new Response(null, { status: access.status });
+  const { base, headers, publicSite } = access;
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
+    !/^(operations|alert-replay|account|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
       path,
     )
   )
     return new Response(null, { status: 404 });
+  if (path.startsWith("wallet/") && req.method !== (path === "wallet/agent" ? "GET" : "POST"))
+    return new Response(null, { status: 405 });
   if (path === "chat/stop" && req.method !== "POST") return new Response(null, { status: 405 });
   // Only market reads take a query: a Yahoo ticker or hl:<Testnet coin> with a known
   // range, or short search text.
@@ -40,25 +37,24 @@ async function forward(req: NextRequest) {
       return new Response(null, { status: 422 });
     query = "?" + new URLSearchParams({ q });
   }
-  const endpoint = new URL(
-    "/api/v1/" + path + query,
-    process.env.API_BASE_URL ?? "http://127.0.0.1:8000",
-  );
-  if (!["127.0.0.1", "localhost"].includes(endpoint.hostname))
-    return new Response(null, { status: 403 });
-  const session = req.cookies.get("pingai_user")?.value;
-  const headers = new Headers({ "Content-Type": "application/json", "X-PingAI": "workspace" });
+  const endpoint = new URL("/api/v1/" + path + query, base);
   const chat = req.method === "POST" && (path === "chat" || path === "chat/approve");
   if (chat && req.headers.get("accept")?.includes("application/x-ndjson"))
     headers.set("Accept", "application/x-ndjson");
-  if (session && /^[\w-]{43}$/.test(session)) headers.set("cookie", "pingai_user=" + session);
-  const workspace = req.headers.get("x-workspace-id");
-  if (workspace) headers.set("x-workspace-id", workspace);
   try {
+    if (publicSite && req.headers.has("content-encoding"))
+      return new Response(null, { status: 415 });
+    const body =
+      req.method === "POST" || req.method === "DELETE"
+        ? publicSite
+          ? await boundedBody(req, path)
+          : await req.text()
+        : undefined;
+    if (body === null) return new Response(null, { status: 413 });
     const res = await fetch(endpoint, {
       method: req.method,
       headers,
-      body: req.method === "POST" ? await req.text() : undefined,
+      body,
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(140000)]),
@@ -70,8 +66,13 @@ async function forward(req: NextRequest) {
       out.set("Cache-Control", "no-store, no-transform");
       out.set("X-Accel-Buffering", "no");
     }
-    const cookie = res.headers.get("set-cookie");
-    if (cookie) out.set("set-cookie", cookie);
+    if (res.status >= 300 && res.status < 400) return new Response(null, { status: 503 });
+    if (["identity", "register", "login", "logout"].includes(path) && res.ok) {
+      for (const raw of res.headers.getSetCookie()) {
+        const cookie = guestCookie(raw, publicSite);
+        if (cookie) out.set("set-cookie", cookie);
+      }
+    }
     return new Response(res.body, { status: res.status, headers: out });
   } catch {
     return new Response(null, { status: 503 });
