@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import Field, ValidationError
 
-from . import orders, tools, work
+from . import alert_replay, orders, tools, work
 from .accounts import Owner
 from .contracts import Action, Strict
 from .errors import Invalid, Problem, Unavailable
@@ -44,6 +44,16 @@ def prepare(body: Action, owner: Owner):
         raise Invalid("Invalid parameters") from None
     except Exception:
         raise Unavailable("Data unavailable. No action taken.") from None
+
+
+class AlertReplayRequest(Strict):
+    id: UUID
+
+
+@router.post("/alert-replay")
+def replay_alert(body: AlertReplayRequest, owner: Owner) -> alert_replay.Replay:
+    """Replay this account's saved UTC condition without starting the alert."""
+    return alert_replay.replay(work.controllable(owner, body.id))
 
 
 class Command(Strict):
