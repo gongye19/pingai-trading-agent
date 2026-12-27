@@ -3,6 +3,7 @@ import { cryptoExample, markets, now, type Market } from "../lib/demo";
 import { stockExample } from "../lib/stocks";
 import { combine, workspaceKey } from "../lib/preferences";
 import { hydrate, syncSessions, type AccountData } from "../lib/persist";
+import { restoreChatTurn } from "../lib/sessions";
 import { restoreDrafts } from "../lib/board";
 import { capEvents, migrateEvents } from "../lib/events";
 import { localPart } from "../lib/ownership";
@@ -50,16 +51,7 @@ export function useStudio(identity: AccountData) {
         ...merged,
         sessions: merged.sessions?.map((s) => ({
           ...s,
-          turns: s.turns.map((t) =>
-            t.pending
-              ? {
-                  ...t,
-                  pending: undefined,
-                  error: true,
-                  answer: "Request interrupted. Please try again.",
-                }
-              : t,
-          ),
+          turns: s.turns.map(restoreChatTurn),
         })),
         deployments: restoreDrafts(merged.deployments),
         events: migrateEvents(merged.events, read),

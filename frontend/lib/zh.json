@@ -1,4 +1,10 @@
 {
+  "Reply interrupted. The request may still complete. Check Activity for the result.": "回复中断，请求可能仍在执行。请先查看活动记录核对结果。",
+  "This request may already have been handled or expired. Check Activity for the result.": "请求可能已处理或已过期，请查看活动记录核对结果。",
+  "The review result is unknown. Check Activity before making another request.": "审批结果尚未确认，请先核对活动记录，再决定是否重新发起。",
+  "The service is busy or out of quota. Try again later.": "服务繁忙或额度不足，请稍后重试。",
+  "Session expired. Reload to sign in again.": "登录已过期，请刷新后重新登录。",
+  "The server rejected this request. Check your message and permissions.": "服务端已拒绝此请求，请检查消息内容和权限。",
   "Trading accounts": "交易账户",
   "No activity for this strategy yet.": "暂无该策略的动态。",
   "What is the reference price, and how long should we test the idea? I can help clarify these in Experiments.": "参考价是什么？想回测多久？可以去实验页进一步确认。",
