@@ -447,8 +447,8 @@ export function Signals({
       <small className="demo-foot">
         <CalendarClock size={14} />
         {tr(
-          "Schedules are stored locally. Preview results appear in the notification bell.",
-          "计划保存在本地，预览结果会显示在右上角的通知里。",
+          "Schedules are stored locally. Built-in examples do not send notifications.",
+          "计划保存在本地，内置示例不会发送通知。",
         )}
       </small>
     </div>

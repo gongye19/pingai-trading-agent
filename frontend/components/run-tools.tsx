@@ -8,8 +8,6 @@ import {
   periodName,
   canPublish,
   trialTitle,
-  bases,
-  windows,
   type Trial,
   type Studio,
   type Paper,
@@ -107,101 +105,6 @@ export function RunCard({
         )}
       </div>
     </section>
-  );
-}
-export function ClarifyRun({
-  initial,
-  start,
-  close,
-}: {
-  initial: Trial;
-  start: (t: Trial) => void;
-  close: () => void;
-}) {
-  const tr = useText(),
-    [t, set] = useState(initial),
-    r = t.rule!;
-  return (
-    <Sheet center title={tr("Confirm experiment", "确认实验条件")} close={close}>
-      <form
-        className="sheet-body stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          start(t);
-        }}
-      >
-        <b>{t.idea}</b>
-        <div className="two-fields">
-          <label>
-            {tr("Reference price", "涨跌幅基准")}
-            <select
-              value={t.basis}
-              onChange={(e) => set({ ...t, basis: e.target.value as Trial["basis"] })}
-            >
-              {bases.map((b) => (
-                <option key={b} value={b}>
-                  {tr(b)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {tr("Lookback", "回测区间")}
-            <select value={t.window} onChange={(e) => set({ ...t, window: +e.target.value })}>
-              {windows.map((n) => (
-                <option key={n} value={n}>
-                  {tr(periodName(n))}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <p className="hint">
-          {tr(
-            "Three years gives more opportunities to observe rare moves. Compare the latest 30 days separately. Uses synthetic prices only.",
-            "建议先看三年，较少见的波动更有机会出现。另看最近 30 天作对照。预览只用合成行情。",
-          )}
-        </p>
-        <div className="two-fields">
-          <label>
-            {tr("Starting capital ($)", "初始本金（美元）")}
-            <input
-              required
-              type="number"
-              min="1"
-              max="10000000"
-              step=".01"
-              value={t.capital || ""}
-              onChange={(e) => set({ ...t, capital: +e.target.value })}
-            />
-          </label>
-          <label>
-            {tr("Per buy ($)", "每次买入（美元）")}
-            <input
-              required
-              type="number"
-              step=".01"
-              min="1"
-              max={t.capital}
-              value={r.amount || ""}
-              onChange={(e) => set({ ...t, rule: { ...r, amount: +e.target.value } })}
-            />
-          </label>
-        </div>
-        <label>
-          {tr("Hold for (sessions)", "持有交易日")}
-          <select value={t.hold} onChange={(e) => set({ ...t, hold: +e.target.value })}>
-            {[5, 20, 60].map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-        </label>
-        <p>
-          {tr(describe(t))} · {tr("Buy at the next open", "次日开盘买入")}
-        </p>
-        <button className="primary">{tr("Run in background", "后台运行实验")}</button>
-      </form>
-    </Sheet>
   );
 }
 export function PublishPaper({

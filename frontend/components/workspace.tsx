@@ -14,12 +14,18 @@ import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { HomeOverview } from "./home";
 import { SignalBell } from "./signal-bell";
-import { appendDeliveries, markSignalsRead, signalTarget } from "../lib/signal-inbox";
+import {
+  appendDeliveries,
+  browserDeliveries,
+  markSignalsRead,
+  signalTarget,
+  userSignal,
+} from "../lib/signal-inbox";
 import { TradingAccounts } from "./accounts";
 import { WatchList } from "./watch-list";
 import { Activity } from "./activity";
 import { localEvent } from "../lib/events";
-import { ClarifyRun, PublishPaper, RunCard } from "./run-tools";
+import { PublishPaper, RunCard } from "./run-tools";
 import { useResearch } from "./use-research";
 import { reportIdeas } from "../lib/sessions";
 import { Assistant } from "./assistant";
@@ -123,7 +129,6 @@ function WorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote.items, write]);
   const selected = followed(prefs.interest);
-  const [clarifying, clarifyTrial] = useState<Trial>();
   const [publishing, preparePaper] = useState<{ trial: Trial; text?: string }>();
   const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [asset, select] = useState<Asset>("NVDA");
@@ -158,7 +163,6 @@ function WorkspaceView({
   const market = current ? marketOf(current.symbol) : selected[0];
   const close = () => open("");
   const signals = useSignalsView({
-    data,
     save,
     go,
     open,
@@ -172,20 +176,7 @@ function WorkspaceView({
       setExperimentTab(kind === "idea" ? "ideas" : "strategies");
     signals.showServer(kind, ref);
   }
-  const chat = useChat({
-    data,
-    write,
-    log,
-    enabled: !!identity.enabled,
-    ai,
-    view,
-    market,
-    go,
-    choose,
-    startJob,
-    clarify: clarifyTrial,
-    publish: preparePaper,
-  });
+  const chat = useChat({ data, log, ai, view, go, choose });
   const { session, sessions, linkedTrials } = chat;
   const { startRun, stopRun, recordTrial, publishPaper, previewFill } = useTrialActions({
     data,
@@ -196,7 +187,6 @@ function WorkspaceView({
     notify,
     route,
     setRoute,
-    started: () => clarifyTrial(undefined),
     published: () => preparePaper(undefined),
   });
   const { saveNote, updateNote, deleteNote } = useNoteActions({ write, save, go, view, notify });
@@ -303,7 +293,7 @@ function WorkspaceView({
     if (kind === "chat") choose(target);
     else if (kind === "job") {
       focusJob(target, Number(run) || undefined);
-      go("signals");
+      go(data.signals.some((s) => s.id === target) ? "tracking" : "signals");
     } else go(path);
   }
   function showItem(a: Asset) {
@@ -323,18 +313,25 @@ function WorkspaceView({
 
   const tracking = view === "tracking";
   const localTasks = data.jobs.some(
-    (j) =>
-      !/^(crypto-)?(trends|briefing)$/.test(j.id) || j.id === signals.target.id || j.version > 1,
+    (j) => userSignal(j.id) || j.id === signals.target.id || j.version > 1,
   );
-  const localPrices = data.signals.some(
-    (j) => !j.id.startsWith("sample-") || j.id === signals.target.id,
-  );
-  const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
+  const localPrices = data.signals.some((j) => userSignal(j.id) || j.id === signals.target.id);
+  const unreadSignals = browserDeliveries(data.events).filter((e) => !e.seen);
   const bell = loaded && (
     <SignalBell
       key={route + settings}
       data={data}
-      openRemote={(e) => showServer(e.kind, e.ref)}
+      openRemote={(e) => {
+        if (e.kind === "experiment" && data.trials.some((t) => t.id === e.ref))
+          go("experiment/" + e.ref);
+        else if (remote.items.some((i) => i.id === e.ref && i.state !== "draft"))
+          showServer(e.kind, e.ref);
+        else {
+          focusJob("");
+          go("activity");
+          setTimeout(() => document.getElementById("event-" + e.id)?.focus(), 150);
+        }
+      }}
       asOf={asOf}
       arrive={(entries) =>
         write((prev) => {
@@ -421,10 +418,7 @@ function WorkspaceView({
               ask={chat.ask}
               go={go}
               openServer={showServer}
-              showSignal={(ref) => {
-                focusJob(ref);
-                go("signals");
-              }}
+              showSignal={(ref) => bookNavigate("job/" + ref)}
               readFeed={(key) =>
                 write((prev) => ({ ...prev, events: markSignalsRead(prev.events, "feed:" + key) }))
               }
@@ -433,7 +427,7 @@ function WorkspaceView({
           {view === "strategies" && (
             <StrategyBoard
               query={query}
-              publish={(trial) => preparePaper({ trial })}
+              key={signals.target.revision}
               data={data}
               go={go}
               commit={save}
@@ -457,7 +451,7 @@ function WorkspaceView({
                     <span>
                       {key === "ideas"
                         ? remote.items.filter((i) => i.kind === "idea").length
-                        : data.trials.filter((t) => !t.archived).length}
+                        : data.trials.length}
                     </span>
                   </button>
                 ))}
@@ -587,7 +581,14 @@ function WorkspaceView({
             </section>
           )}
           {view === "accounts" && <TradingAccounts settings={() => account("connections")} />}
-          {view === "activity" && <Activity data={data} select={details} open={showServer} />}
+          {view === "activity" && (
+            <Activity
+              key={signals.target.revision}
+              data={data}
+              select={details}
+              open={showServer}
+            />
+          )}
           {view === "notebook" && (
             <Notebook
               data={data}
@@ -605,9 +606,6 @@ function WorkspaceView({
           )}
         </div>
       </main>
-      {clarifying && (
-        <ClarifyRun initial={clarifying} close={() => clarifyTrial(undefined)} start={startRun} />
-      )}
       {publishing && (
         <PublishPaper
           {...publishing}
@@ -630,8 +628,7 @@ function WorkspaceView({
               }
             }
             if (type === "job") {
-              focusJob(ref);
-              go("signals");
+              bookNavigate("job/" + ref);
               return;
             }
             if (type === "server") {

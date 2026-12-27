@@ -33,3 +33,49 @@ test("only active alerts at or past the directional threshold trigger", () => {
   assert(triggered({ ...signal, direction: "rises" }, 3));
   assert(!triggered({ ...signal, direction: "rises" }, 2.99));
 });
+
+test("notifications retain read events of all kinds in time order across sources", async () => {
+  const { notifications } = await import("../lib/signal-inbox.ts");
+  const remote = [
+    { id: 2, kind: "trade", created: "2026-12-26T20:00:00Z", unread: false },
+    { id: 1, kind: "idea", created: "2026-12-27T06:00:00+08:00", unread: true },
+  ];
+  const local = [{ id: "feed:alert-mine", signalRef: "mine", time: "2026-12-26T21:00:00Z" }];
+  const list = notifications(remote, markSignalsRead(local));
+  assert.deepEqual(
+    list.map((e) => e.remote?.id ?? e.item.id),
+    [1, "feed:alert-mine", 2],
+  );
+  assert.equal(list[1].item.seen, true);
+  assert.equal(
+    notifications(
+      remote.map((e) => ({ ...e, unread: false })),
+      local,
+    ).length,
+    3,
+  );
+});
+
+test("seeded schedules, price examples and unrelated activity never populate the inbox", async () => {
+  const { notifications, browserDeliveries } = await import("../lib/signal-inbox.ts");
+  const old = [
+    "n",
+    "a",
+    "m",
+    "b",
+    "e",
+    "s",
+    "briefing",
+    "trends",
+    "crypto-briefing",
+    "crypto-trends",
+    "sample-BTC",
+  ].map((signalRef) => ({ signalRef, id: "feed:" + signalRef + "-run-0", seen: false }));
+  old.push(
+    { id: "feed:user-sample-1", signalRef: "user" },
+    { id: "feed:x", signalRef: "x", sample: true },
+    { id: "other", signalRef: "user" },
+  );
+  assert.deepEqual(notifications([], old), []);
+  assert.deepEqual(browserDeliveries(old), []);
+});

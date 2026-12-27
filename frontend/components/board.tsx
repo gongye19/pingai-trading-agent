@@ -1,4 +1,4 @@
-import { ForwardForm, WorkCard, useOps } from "./operations";
+import { WorkCard, useOps } from "./operations";
 import { serverItems } from "../lib/operations";
 import { useState } from "react";
 import {
@@ -7,24 +7,12 @@ import {
   ArrowRight,
   Check,
   Ellipsis,
-  FlaskConical,
   GripVertical,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
 import { instrument, money, now, isStock, id } from "../lib/demo";
-import {
-  describe,
-  newTrial,
-  simulate,
-  canPublish,
-  trialTitle,
-  periodName,
-  type Commit,
-  type Deployment,
-  type Studio,
-  type Paper,
-} from "../lib/studio";
+import { type Commit, type Deployment, type Studio, type Paper } from "../lib/studio";
 import {
   boardCards,
   cardId,
@@ -40,17 +28,14 @@ import { Sparkline } from "./performance";
 import { Sheet } from "./panels";
 import { useText } from "./language";
 
-const icons = { experiment: FlaskConical, paper: Wallet, live: ShieldCheck, archived: Archive };
-const title = (c: Card) => (c.kind === "experiment" ? trialTitle(c.value) : c.value.name);
+const icons = { paper: Wallet, live: ShieldCheck, archived: Archive };
+const title = (c: Card) => c.value.name;
 const path = (c: Card) =>
-  c.kind === "experiment"
-    ? "experiment/" + c.value.id + "/board"
-    : c.kind === "paper"
-      ? "strategy/" + c.value.id
-      : "deployment/" + (c.value.previewId ?? c.value.paperId);
+  c.kind === "paper"
+    ? "strategy/" + c.value.id
+    : "deployment/" + (c.value.previewId ?? c.value.paperId);
 type BoardProps = {
   query: string;
-  publish: (t: import("../lib/studio").Trial) => void;
   data: Studio;
   go: (path: string) => void;
   commit: Commit;
@@ -58,28 +43,11 @@ type BoardProps = {
 
 function Ticket({ card, open, options }: { card: Card; open: () => void; options: () => void }) {
   const tr = useText();
-  const symbol = card.kind === "experiment" ? card.value.rule?.symbol : card.value.symbol;
-  const run =
-    card.kind === "experiment" && card.value.rule && card.value.state === "Completed"
-      ? (card.value.result ?? (card.value.remote ? null : simulate(card.value)))
-      : null;
-  const pnl = card.kind === "paper" ? card.value.pnl : run?.net;
+  const symbol = card.value.symbol;
+  const pnl = card.kind === "paper" ? card.value.pnl : null;
   const status =
-    card.kind === "experiment"
-      ? tr(card.value.state)
-      : card.kind === "live"
-        ? tr("Draft", "草稿")
-        : card.value.active
-          ? tr("Running")
-          : tr("Paused");
-  const summary =
-    card.kind === "experiment"
-      ? card.value.rule
-        ? tr(describe(card.value))
-        : tr("Research idea")
-      : card.kind === "paper"
-        ? tr("Net P&L")
-        : tr("Exposure cap");
+    card.kind === "live" ? tr("No trading", "不可交易") : card.value.active ? tr("Running") : tr("Paused");
+  const summary = card.kind === "paper" ? tr("Net P&L") : tr("Exposure cap");
   return (
     <>
       <button
@@ -89,11 +57,8 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
         onClick={open}
       >
         <span className="ticket-asset">
-          {symbol ? <Coin asset={symbol} size={26} /> : <FlaskConical size={20} />}
-          {symbol ?? tr("Research", "研究")} <span>·</span>{" "}
-          {card.kind === "experiment"
-            ? tr(periodName(card.value.window))
-            : "v" + card.value.version}
+          <Coin asset={symbol} size={26} />
+          {symbol} <span>·</span> v{card.value.version}
         </span>
         <b className="ticket-name">{tr(title(card))}</b>
         <small className="ticket-summary">{summary}</small>
@@ -103,22 +68,16 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
           ) : pnl != null ? (
             <strong className={pnl < 0 ? "neg" : "pos"}>{money(pnl, true)}</strong>
           ) : (
-            <small>
-              {card.kind === "paper" ? tr("No fills yet") : tr("Awaiting results", "等待结果")}
-            </small>
+            <small>{tr("No fills yet")}</small>
           )}
           {card.kind === "paper" && pnl != null && <Sparkline value={pnl} seed={card.value.seed} />}
         </span>
         <span className="ticket-meta">
           <span>
             {card.value.archived
-              ? card.kind === "experiment"
-                ? tr("Experiment")
-                : card.kind === "paper"
-                  ? tr("Paper trading", "模拟盘")
-                  : card.value.target === "mainnet"
-                    ? "Mainnet"
-                    : tr("Legacy Testnet preview", "旧版 Testnet 预览")
+              ? card.kind === "paper"
+                ? tr("Paper trading", "模拟盘")
+                : tr("Local preview", "本地预览")
               : status}
           </span>
           {card.kind === "paper" && isStock(card.value.symbol) ? (
@@ -139,7 +98,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   );
 }
 
-export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) {
+export function StrategyBoard({ query, data, go, commit }: BoardProps) {
   const tr = useText();
   const [dragging, drag] = useState("");
   const [over, hover] = useState<Lane>();
@@ -147,36 +106,30 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   const [target, choose] = useState<Paper>();
   const [pending, review] = useState<{
     card: Card;
-    action: "archive" | "restore" | "revise" | "returnPaper";
+    action: "archive" | "restore" | "returnPaper";
   }>();
   const [message, say] = useState("");
   const [filter, set] = useState("All");
-  const [forward, configure] = useState<import("../lib/studio").Trial>();
   const ops = useOps();
   const tracking = serverItems(ops.items, "strategy", query).filter(
     (x) => filter === "All" || (filter === "Running") === (x.state === "active"),
   );
   const names = {
-    experiment: tr("Experiments"),
     paper: tr("Paper trading", "模拟盘"),
-    live: tr("Live", "实盘"),
+    live: tr("Local preview", "本地预览"),
     archived: tr("Archived", "废弃"),
   };
   const empty = {
-    experiment: tr("New experiments appear here.", "新实验会出现在这里。"),
     paper: tr("Publish a backtest from Experiments.", "从实验页发布完成的回测。"),
     live: tr(
-      "Drag a running crypto paper strategy here to draft live limits.",
-      "拖入运行中的虚拟资产模拟策略，复核后保存实盘草稿。",
+      "Drag a running crypto paper strategy here to preview limits. No orders can be sent.",
+      "拖入运行中的虚拟资产模拟策略，在本地预览限额，无法下单。",
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
   const cards = boardCards(data)
-    .filter((c): boolean => c.kind !== "experiment")
     .filter((c) => {
-      const symbol = c.kind === "experiment" ? c.value.rule?.symbol : c.value.symbol;
-      const idea = c.kind === "experiment" ? c.value.idea : "";
-      return [title(c), tr(title(c)), symbol, idea, tr(idea), names[laneOf(c)]]
+      return [title(c), tr(title(c)), c.value.symbol, names[laneOf(c)]]
         .join(" ")
         .toLowerCase()
         .includes(query.trim().toLowerCase());
@@ -187,66 +140,32 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         (c.kind === "paper" && !c.value.archived && c.value.active === (filter === "Running")),
     );
   const blocked = {
-    research: tr(
-      "Historical experiments are research only. Testnet execution is unavailable.",
-      "历史回测仅供研究，尚不能发布到测试网。",
-    ),
-    paperFirst: tr(
-      "Start in paper trading on Testnet before reviewing Mainnet limits.",
-      "请先进入模拟盘（Testnet），再复核实盘（Mainnet）配置。",
-    ),
-    finish: tr(
-      "Complete a price backtest with at least one fill first.",
-      "请先完成有成交的价格回测。",
-    ),
-    paused: tr("Resume this paper strategy before reviewing Mainnet limits.", "请先恢复模拟策略。"),
+    paused: tr("Resume this paper strategy before previewing limits.", "请先恢复模拟策略。"),
     unsupported: tr("US stocks support local replay only.", "美股目前仅支持本地回放。"),
     liveExists: tr(
-      "Archive the existing Mainnet draft first. The paper strategy stays separate.",
-      "已有实盘草稿，请先废弃该草稿。模拟盘独立保留。",
+      "Archive the existing local preview first. The paper strategy stays separate.",
+      "请先归档现有本地预览。模拟盘独立保留。",
     ),
     restoreFirst: tr("Restore this card to its original stage first.", "请先将卡片恢复到原阶段。"),
     reviewAgain: tr(
-      "Use the original paper card to request a new Mainnet draft.",
-      "请从原模拟卡片重新创建实盘草稿。",
+      "Use the original paper card to create a new local preview.",
+      "请从原模拟卡片重新创建本地预览。",
     ),
   };
   function move(card: Card, to: Lane) {
     options(undefined);
     say("");
-    if (card.kind === "experiment" && card.value.state === "Running") {
-      say(tr("Cancel the running experiment first.", "请先取消正在运行的实验。"));
-      return;
-    }
     const action = transition(data, card, to, card.kind === "paper" && isStock(card.value.symbol));
-    if (action === "research" && ops.enabled && card.kind === "experiment") {
-      if (!card.value.result?.fills.length) say(blocked.finish);
-      else configure(card.value);
-      return;
-    }
     if (action === "none") return;
     if (action === "openPaper" && card.kind === "live") {
       go("strategy/" + card.value.paperId);
-      return;
-    }
-    if (action === "publish" && card.kind === "experiment") {
-      if (!canPublish(card.value, data.strategies)) {
-        say(blocked.finish);
-        return;
-      }
-      publish(card.value);
       return;
     }
     if (action === "review" && card.kind === "paper") {
       choose(card.value);
       return;
     }
-    if (
-      action === "archive" ||
-      action === "restore" ||
-      action === "revise" ||
-      action === "returnPaper"
-    ) {
+    if (action === "archive" || action === "restore" || action === "returnPaper") {
       review({ card, action });
       return;
     }
@@ -261,57 +180,18 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       "Restore this card to its previous stage? Paper strategies return paused.",
       "恢复到原阶段？恢复后的模拟策略保持暂停。",
     ),
-    revise: tr(
-      "Archive this paper version and create a new experiment draft with its rules?",
-      "废弃此模拟版本，并沿用它的规则新建实验草稿？",
-    ),
     returnPaper: tr(
-      "Archive the Mainnet draft? The original paper strategy and its history will remain.",
-      "废弃实盘草稿并返回模拟盘？原模拟策略及其历史会保留。",
+      "Archive this local preview? The original paper strategy and its history will remain.",
+      "归档此本地预览并返回模拟盘？原模拟策略及其历史会保留。",
     ),
   };
   function apply() {
     if (!pending) return;
     const { card, action } = pending;
     const values = setArchived(data, card, action !== "restore");
-    if (action === "revise" && card.kind === "paper") {
-      const s = card.value,
-        source = data.trials.find((t) => t.id === s.trialId);
-      const draft = source ?? {
-        ...newTrial(
-          "Buy " + s.symbol + " when it " + s.direction + " " + s.pct + "% from the session open.",
-          isStock(s.symbol),
-        ),
-        rule: {
-          symbol: s.symbol,
-          direction: s.direction,
-          pct: s.pct,
-          amount: s.amount,
-          name: s.name,
-        },
-        basis: "Session open" as const,
-        window: 30,
-        hold: 0,
-      };
-      values.trials = [
-        {
-          ...draft,
-          archived: false,
-          state: "Draft",
-          id: id(),
-          parent: source?.id,
-          noteId: source?.noteId,
-          date: now(),
-          result: undefined,
-          recent: undefined,
-        },
-        ...data.trials,
-      ];
-    }
     const messages = {
       archive: tr("Archived", "已废弃"),
       restore: tr("Restored", "已恢复"),
-      revise: tr("Experiment draft created", "已创建实验草稿"),
       returnPaper: tr("Returned to paper", "已返回模拟盘"),
     };
     commit(
@@ -319,7 +199,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       "update",
       messages[action],
       names[card.kind] + " · " + title(card),
-      card.kind === "paper" ? card.value.id : card.kind === "live" ? card.value.paperId : undefined,
+      card.kind === "paper" ? card.value.id : card.value.paperId,
     );
     review(undefined);
     set("All");
@@ -351,92 +231,83 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         </div>
       )}
       <div className="board">
-        {lanes
-          .filter((lane) => lane !== "experiment")
-          .map((lane) => {
-            const list = cards.filter((c) => laneOf(c) === lane);
-            const Icon = icons[lane];
-            return (
-              <section
-                key={lane}
-                data-lane={lane}
-                className={"lane " + (over === lane ? "is-over" : "")}
-                onDragOver={(e) => {
-                  if (!dragging) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = lane === "live" ? "copy" : "move";
-                  hover(lane);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node)) hover(undefined);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const card = cards.find(
-                    (c) =>
-                      cardId(c) === dragging && cardId(c) === e.dataTransfer.getData("text/plain"),
-                  );
-                  if (card) move(card, lane);
-                  drag("");
-                  hover(undefined);
-                }}
-              >
-                <div className="lane-title">
-                  <Icon size={16} />
-                  <h2>{names[lane]}</h2>
-                  <span className="count">
-                    {list.length + (lane === "paper" ? tracking.length : 0)}
-                  </span>
-                  {(lane === "paper" || lane === "live") && (
-                    <small>
-                      {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : "Mainnet"}
-                    </small>
-                  )}
-                </div>
-                {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
-                {list.map((card) => (
-                  <article
-                    key={cardId(card)}
-                    data-card={cardId(card)}
-                    className={"card ticket " + (dragging === cardId(card) ? "moving" : "")}
-                    draggable
-                    onDragStart={(e) => {
-                      say("");
-                      drag(cardId(card));
-                      e.dataTransfer.setData("text/plain", cardId(card));
-                      e.dataTransfer.effectAllowed = "copyMove";
-                    }}
-                    onDragEnd={() => {
-                      drag("");
-                      hover(undefined);
-                    }}
-                  >
-                    <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
-                  </article>
-                ))}
-                {!list.length && !(lane === "paper" && tracking.length) && (
-                  <p className="blank-lane">
-                    {filter === "All" && !query.trim()
-                      ? empty[lane]
-                      : tr("No matches", "没有符合条件的卡片")}
-                  </p>
+        {lanes.map((lane) => {
+          const list = cards.filter((c) => laneOf(c) === lane);
+          const Icon = icons[lane];
+          return (
+            <section
+              key={lane}
+              data-lane={lane}
+              className={"lane " + (over === lane ? "is-over" : "")}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = lane === "live" ? "copy" : "move";
+                hover(lane);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) hover(undefined);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const card = cards.find(
+                  (c) =>
+                    cardId(c) === dragging && cardId(c) === e.dataTransfer.getData("text/plain"),
+                );
+                if (card) move(card, lane);
+                drag("");
+                hover(undefined);
+              }}
+            >
+              <div className="lane-title">
+                <Icon size={16} />
+                <h2>{names[lane]}</h2>
+                <span className="count">
+                  {list.length + (lane === "paper" ? tracking.length : 0)}
+                </span>
+                {(lane === "paper" || lane === "live") && (
+                  <small>
+                    {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : tr("No trading", "不可交易")}
+                  </small>
                 )}
-              </section>
-            );
-          })}
+              </div>
+              {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
+              {list.map((card) => (
+                <article
+                  key={cardId(card)}
+                  data-card={cardId(card)}
+                  className={"card ticket " + (dragging === cardId(card) ? "moving" : "")}
+                  draggable
+                  onDragStart={(e) => {
+                    say("");
+                    drag(cardId(card));
+                    e.dataTransfer.setData("text/plain", cardId(card));
+                    e.dataTransfer.effectAllowed = "copyMove";
+                  }}
+                  onDragEnd={() => {
+                    drag("");
+                    hover(undefined);
+                  }}
+                >
+                  <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
+                </article>
+              ))}
+              {!list.length && !(lane === "paper" && tracking.length) && (
+                <p className="blank-lane">
+                  {filter === "All" && !query.trim()
+                    ? empty[lane]
+                    : tr("No matches", "没有符合条件的卡片")}
+                </p>
+              )}
+            </section>
+          );
+        })}
       </div>
-      {forward && (
-        <Sheet center title={tr("Forward tracking", "前向跟踪")} close={() => configure(undefined)}>
-          <div className="sheet-body">
-            <ForwardForm trial={forward} done={() => configure(undefined)} />
-          </div>
-        </Sheet>
-      )}
       {menu && (
         <Sheet center title={title(menu)} close={() => options(undefined)}>
           <div className="sheet-body stack">
             {lanes
-              .filter((l) => l !== laneOf(menu))
+              .filter((l) => l !== laneOf(menu) && (!menu.value.archived || l === "paper"))
               .map((l) => (
                 <button className="secondary" key={l} onClick={() => move(menu, l)}>
                   {names[l]}
@@ -484,7 +355,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
                   ],
                 },
                 "update",
-                tr("Mainnet draft saved", "已保存实盘草稿"),
+                tr("Local preview saved", "已保存本地预览"),
                 d.name + " · Separate local copy. No order sent.",
                 d.paperId,
               );
@@ -507,9 +378,7 @@ export function LiveDetail({
       <div className="line">
         <h1>{d.name}</h1>
         <span className="tag">
-          {d.target === "mainnet"
-            ? tr("Mainnet · Draft", "Mainnet · 实盘草稿")
-            : tr("Legacy Testnet preview", "旧版 Testnet 预览")}
+          {tr("Local preview · No trading", "本地预览 · 不可交易")}
         </span>
       </div>
       {d.archived && <small>{tr("Archived", "已废弃")}</small>}
@@ -562,7 +431,7 @@ function Approval({
     [expiry, setExpiry] = useState("7 days");
   const [checked, check] = useState(false);
   return (
-    <Sheet title={tr("Review Mainnet draft", "复核实盘草稿 · Mainnet")} close={close}>
+    <Sheet title={tr("Local preview · No trading", "本地预览 · 不可交易")} close={close}>
       <form
         className="sheet-body stack"
         onChange={(e) => {
@@ -581,7 +450,7 @@ function Approval({
               stop,
               expiry,
               date: now(),
-              target: "mainnet",
+              target: "local",
               active: false,
             });
         }}
@@ -599,7 +468,7 @@ function Approval({
         <div className="summary">
           <div>
             <span>{tr("Target")}</span>
-            {"Hyperliquid Mainnet"}
+            {tr("Local preview", "本地预览")}
           </div>
           <div>
             <span>{tr("Account")}</span>
@@ -611,7 +480,7 @@ function Approval({
           </div>
           <div>
             <span>{tr("Entries")}</span>
-            {tr("Confirm individually")}
+            {tr("No trading", "不可交易")}
           </div>
         </div>
         <div className="two-fields">
@@ -676,8 +545,8 @@ function Approval({
             onChange={(e) => check(e.target.checked)}
           />
           {tr(
-            "I reviewed the limits. Save a local draft without enabling live trading.",
-            "我已核对限额，仅保存本地草稿，不启用实盘。",
+            "I reviewed the limits. This local preview cannot place orders.",
+            "我已核对限额，本地预览无法下单。",
           )}
         </label>
         <div className="actions">
@@ -686,7 +555,7 @@ function Approval({
           </button>
           <button disabled={!checked} className="primary">
             <Check />
-            {tr("Save draft", "保存草稿")}
+            {tr("Save preview", "保存预览")}
           </button>
         </div>
       </form>

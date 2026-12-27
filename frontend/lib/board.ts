@@ -1,11 +1,8 @@
-import type { Deployment, Paper, Studio, Trial } from "./studio";
+import type { Deployment, Paper, Studio } from "./studio";
 
-export const lanes = ["experiment", "paper", "live", "archived"] as const;
+export const lanes = ["paper", "live", "archived"] as const;
 export type Lane = (typeof lanes)[number];
-export type Card =
-  | { kind: "experiment"; value: Trial }
-  | { kind: "paper"; value: Paper }
-  | { kind: "live"; value: Deployment };
+export type Card = { kind: "paper"; value: Paper } | { kind: "live"; value: Deployment };
 
 export function cardId(card: Card) {
   return (
@@ -15,11 +12,7 @@ export function cardId(card: Card) {
   );
 }
 export function boardCards(data: Studio): Card[] {
-  const published = new Set(data.strategies.map((s) => s.trialId));
   return [
-    ...data.trials
-      .filter((t) => !published.has(t.id))
-      .map((value) => ({ kind: "experiment" as const, value })),
     ...data.strategies.map((value) => ({ kind: "paper" as const, value })),
     ...data.deployments.map((value) => ({ kind: "live" as const, value })),
   ];
@@ -41,23 +34,15 @@ export function transition(data: Studio, card: Card, to: Lane, stock: boolean) {
       return "liveExists";
     return "archive";
   }
-  if (card.kind === "experiment") {
-    if (to === "live") return "paperFirst";
-    if (card.value.remote) return "research";
-    return card.value.state === "Completed" && card.value.rule ? "publish" : "finish";
-  }
-  if (card.kind === "live") return to === "paper" ? "returnPaper" : "paperFirst";
+  if (card.kind === "live") return "returnPaper";
   const existing = data.deployments.some((d) => d.paperId === card.value.id && !d.archived);
   if (existing) return "liveExists";
-  if (to === "experiment") return "revise";
   if (stock) return "unsupported";
   return card.value.active ? "review" : "paused";
 }
 
 export function setArchived(data: Studio, card: Card, archived: boolean): Partial<Studio> {
   switch (card.kind) {
-    case "experiment":
-      return { trials: data.trials.map((t) => (t.id === card.value.id ? { ...t, archived } : t)) };
     case "paper":
       return {
         strategies: data.strategies.map((s) =>
@@ -75,9 +60,11 @@ export function setArchived(data: Studio, card: Card, archived: boolean): Partia
   }
 }
 
-// Older drafts targeted Testnet. Never promote them to Mainnet on restore.
+// Existing browser drafts are inert. Keep older untargeted previews archived.
 export function restoreDrafts(records: Deployment[] = []): Deployment[] {
   return records.map((d) =>
-    d.target === "mainnet" ? { ...d, active: false } : { ...d, archived: true, active: false },
+    d.target === "mainnet" || d.target === "local"
+      ? { ...d, target: "local", active: false }
+      : { ...d, archived: true, active: false },
   );
 }
