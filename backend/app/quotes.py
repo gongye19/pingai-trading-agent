@@ -10,6 +10,7 @@ is involved.
 import re
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from threading import Lock
@@ -302,6 +303,47 @@ def chart(symbol: str, period: str) -> Chart:
     return markets.cached(f"chart:{ticker}:{period}", seconds, load)
 
 
+# An exact stock ticker may match several builder markets with no recent
+# trades. Only break those ties. Partial input stays directory-only.
+_context_pool = ThreadPoolExecutor(max_workers=6)
+_context_loads: deque[float] = deque()
+
+
+def _recent_activity(row):
+    def load():
+        now = time.monotonic()
+        with _budget:
+            while _context_loads and _context_loads[0] <= now - 60:
+                _context_loads.popleft()
+            if len(_context_loads) >= markets.MAX_DEXES:
+                raise Unavailable("Market ranking budget reached")
+            _context_loads.append(now)
+        return markets.contexts(row["dex"])
+
+    try:
+        contexts = markets.cached("watch-volume:" + row["dex"], 180, load)
+        value = markets.number(contexts.get(row["coin"], {}).get("dayNtlVlm"))
+        return value if value and value.is_finite() and value > 0 else 0
+    except (Unavailable, ValueError, TypeError, AttributeError, KeyError):
+        return 0
+
+
+def _rank_active(found):
+    # Do not delay direct coin lookups, e.g. BTC, to rank other venues.
+    if not found or found[0][0][0] == 0:
+        return
+    ties = [row for (tier, place, *_), row in found if tier == 1 and place == 1]
+    if len(ties) < 2:
+        return
+    pending = {
+        _context_pool.submit(_recent_activity, row): row["coin"]
+        for row in ties[: markets.MAX_DEXES]
+    }
+    done, _ = wait(pending, timeout=1.5)
+    volume = {pending[task]: task.result() for task in done}
+    found.sort(key=lambda pair: (pair[0][:2], -volume.get(pair[1]["coin"], 0)))
+
+
 def search(query: str) -> Search:
     q = query.strip()
     if not QUERY.match(q):
@@ -330,6 +372,7 @@ def search(query: str) -> Search:
             place = 2 if row["kind"] == "spot" else row["dex"] != "main"
             found.append(((rank, place, len(label(row)), label(row)), row))
     found.sort(key=lambda pair: pair[0])
+    _rank_active(found)
     return Search(
         query=q,
         source=markets.SOURCE,
@@ -370,7 +413,8 @@ def market_chart(
 def market_search(q: Annotated[str, Query(min_length=1, max_length=40)]) -> Search:
     """Hyperliquid Testnet markets matching the text, best first: exact coin, exact
     base, prefix, then every word contained. Main-dex perps rank before builder-deployed
-    perps such as xyz:NVDA, then spot. Reads the directory cached for 10 minutes, so
-    typing never calls the venue. 200 with an empty list when nothing matches, 422 for
+    perps such as xyz:NVDA, then spot. Reads the directory cached for 10 minutes, and
+    checks trading activity for ambiguous exact tickers. Returns 200 with an
+    empty list when nothing matches, 422 for
     other characters, 503 when the directory is unreachable or rate limited."""
     return search(q)

@@ -55,6 +55,7 @@ def venue(monkeypatch):
     monkeypatch.setattr(markets, "_cache", {})
     monkeypatch.setattr(markets, "directory", DIRECTORY)
     monkeypatch.setattr(quotes, "_loads", deque())
+    monkeypatch.setattr(quotes, "_context_loads", deque())
 
     def info(kind, **params):
         calls.append((kind, params))
@@ -64,6 +65,10 @@ def venue(monkeypatch):
             return fail[kind]
         if kind == "allPerpMetas":
             return METAS
+        if kind == "metaAndAssetCtxs":
+            dex = params["dex"]
+            meta = dict(universe=[perp(dex + ":NVDA")])
+            return [meta, [dict(dayNtlVlm="0")]]
         if kind == "spotMeta":
             return SPOT
         if kind == "candleSnapshot":
@@ -128,8 +133,28 @@ def test_search_lists_live_markets_with_exact_ids_best_first(client, venue):
     assert [(m["id"], m["name"], m["kind"], m["quote"]) for m in spot] == [
         ("hl:@107", "HFUN/USDC", "spot", "USDC")
     ]
-    # Every search reads the one cached directory.
+    assert [k for k, _ in calls] == [
+        "allPerpMetas",
+        "spotMeta",
+        "metaAndAssetCtxs",
+        "metaAndAssetCtxs",
+    ]
+
+
+def test_same_ticker_prefers_active_market_and_handles_missing_volume(client, venue):
+    calls, fail = venue
+    assert ids(client, "NVD") == ["hl:xyz:NVDA", "hl:thin:NVDA"]
     assert [k for k, _ in calls] == ["allPerpMetas", "spotMeta"]
+    fail["metaAndAssetCtxs"] = [
+        dict(universe=[perp("thin:NVDA")]),
+        [dict(dayNtlVlm="90")],
+    ]
+    assert ids(client, "NVDA") == ["hl:thin:NVDA", "hl:xyz:NVDA"]
+    assert ids(client, "nvda") == ["hl:thin:NVDA", "hl:xyz:NVDA"]
+    assert len(calls) == 4
+    fail["metaAndAssetCtxs"] = RATE_LIMITED
+    markets._cache.clear()
+    assert ids(client, "NVDA") == ["hl:xyz:NVDA", "hl:thin:NVDA"]
 
 
 def test_search_caps_results_and_reports_none_as_empty(client, venue):
