@@ -52,7 +52,15 @@ from app.contracts import (
     dangerous,
     notification_only,
 )
-from app.conversation import approvals, chat_turns, controls, reads, tools, trade_intent
+from app.conversation import (
+    approvals,
+    chat_turns,
+    controls,
+    reads,
+    tools,
+    tracking,
+    trade_intent,
+)
 from app.conversation.explanations import explaining
 from app.conversation.idea_window import chosen_window, original_question
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
@@ -460,6 +468,16 @@ def build(model, model_settings=None):
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
+        if (
+            tracking.requested(deps.question)
+            and not controls.replace_order_with_notice(deps.question)
+            and not deps.control
+            and not (action.kind == "alert" and action.side)
+        ):
+            return {
+                "error": "policy_blocked",
+                "detail": "Preserve the conditional order.",
+            }
         if reason := trade_intent.refusal(deps.question, action):
             return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
@@ -807,6 +825,13 @@ async def ask(
     deps.prior_questions = tuple(
         (context or {}).get("interruptedQuestions", ())
     ) + tuple(q for q, _ in history or ())
+    if (
+        not deps.control
+        and not deps.workspace_experiments
+        and tracking.extended(question)
+    ):
+        deps.answer = tracking.clarify(question)
+        return deps
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
@@ -832,6 +857,18 @@ async def resume(owner, key, approve, events=None) -> Deps:
         row = await asyncio.to_thread(approvals.claim, owner, key)
     (pending,) = row["pending"]
     meta = {k: pending[k] for k in ("id", "kind")}
+    if approvals.unsafe_legacy(row):
+        await asyncio.to_thread(approvals.abandon, owner, None, row["carry"]["actions"])
+        if approve:
+            raise Conflict("Conditional order needs a new review.")
+        deps = Deps(row["question"], owner, row["session_id"])
+        deps.reviewed_id = meta["id"]
+        deps.answer = (
+            "已拒绝该请求。"
+            if re.search(r"[一-鿿]", deps.question)
+            else "Request declined."
+        )
+        return deps
     if meta["kind"] != "trade":
         # Use the server's saved card, including for runs pending during an upgrade.
         card = next(
@@ -849,7 +886,7 @@ async def resume(owner, key, approve, events=None) -> Deps:
     deps = Deps(row["question"], owner, row["session_id"])
     if not approve:
         await asyncio.to_thread(decline, owner, meta)
-        if public_access.enabled():
+        if public_access.enabled() or meta["kind"] == "alert":
             deps.reviewed_id = meta["id"]
             deps.answer = (
                 "已拒绝该请求。"
@@ -857,6 +894,26 @@ async def resume(owner, key, approve, events=None) -> Deps:
                 else "Request declined."
             )
             return deps
+    if meta["kind"] == "alert":
+        # A reviewed condition has exactly one effect. Never return to the model
+        # for a second action after starting it.
+        result = await asyncio.to_thread(execute, owner, meta)
+        deps.reviewed_id = meta["id"]
+        deps.access = result.get("access")
+        zh = re.search(r"[一-鿿]", deps.question)
+        if result.get("status") == "active":
+            deps.answer = (
+                "已启动一次性监控。触发时才会尝试执行，无需再次审批。"
+                if zh
+                else "Monitoring started. One execution attempt on trigger."
+            )
+        else:
+            deps.answer = (
+                "监控未启动，请重新核对授权和条件。"
+                if zh
+                else "Monitoring did not start. Check authorization and terms."
+            )
+        return deps
     carried = row["carry"].get("actions", [])
     deps.actions = list(carried)
     deps.reads = [{"source": s} for s in row["carry"].get("sources", [])]

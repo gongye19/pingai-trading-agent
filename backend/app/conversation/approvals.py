@@ -5,6 +5,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from app.automation import work
+from app.conversation import tracking
 from app.database import connect
 from app.errors import Conflict, NotFound
 from app.execution import orders
@@ -105,3 +106,26 @@ def supersede(owner, session):
                     if card.get("id") == key and card.get("kind") == request["kind"]:
                         work.supersede_draft(db, owner, key, card.get("revision"))
                         break
+
+
+def unsafe_legacy(row):
+    """Old split proposals cannot be approved through either confirmation route."""
+    kind = row["pending"][0]["kind"]
+    if kind == "trade":
+        return tracking.requested(row["question"])
+    return (
+        kind == "alert"
+        and tracking.extended(row["question"])
+        and not row["carry"].get("trackingChecked")
+    )
+
+
+def check_legacy(owner, key):
+    with connect() as db:
+        rows = db.execute(
+            """SELECT pending, question, carry FROM agent_runs
+               WHERE owner=%s AND pending->0->>'id'=%s""",
+            (owner, str(key)),
+        ).fetchall()
+    if any(unsafe_legacy(row) for row in rows):
+        raise Conflict("Conditional order needs a new review.")

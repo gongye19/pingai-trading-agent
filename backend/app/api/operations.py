@@ -10,7 +10,7 @@ from app.accounts import Owner
 from app.api import advanced
 from app.automation import alert_replay, work
 from app.contracts import Action, Strict
-from app.conversation import tools
+from app.conversation import approvals, tools
 from app.errors import Invalid, Problem, Unavailable
 from app.execution import agents, orders, performance
 
@@ -112,6 +112,8 @@ class Command(Strict):
 def command(body: Command, owner: Owner):
     row = work.controllable(owner, body.id)
     if body.action in ("start", "resume", "run"):
+        if row["kind"] == "alert" and row["spec"].get("side"):
+            approvals.check_legacy(owner, body.id)
         orders.check_activation(owner, row)
     return work.public(work.change(owner, body.id, body.action, body.revision))
 
@@ -123,6 +125,8 @@ class Approval(Strict):
 
 @router.post("/trade")
 def trade(body: Approval, owner: Owner):
+    if body.operation == "confirm":
+        approvals.check_legacy(owner, body.id)
     return orders.process(owner, body.id, body.operation == "confirm")
 
 

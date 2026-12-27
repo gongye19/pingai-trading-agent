@@ -241,7 +241,7 @@ def notification_only(question: str) -> bool:
 
 
 _CONDITIONAL = re.compile(
-    r"如果|假如|假设|若|一旦|等到|触及|触发|突破|跌破|低于|高于|达到|"
+    r"(?:到|至|上穿|下穿|站上|上破|下破|超过|不低于|不高于|[≥≤<>])\s*[$￥]?\s*\d|如果|假如|假设|若|一旦|等到|触及|触发|突破|跌破|低于|高于|达到|"
     r"(?:涨|跌|回撤|回调|反弹)\s*(?:到|至|超|幅|了|破|时|后|就|[0-9一二两三四五六七八九十])|"
     r"\b(?:if|when|once|whenever|unless|until|above|below|drops?|falls?|rises?|"
     r"hits?|reaches?|crosses?|triggers?)\b",
@@ -257,6 +257,18 @@ _INSPECT = re.compile(
     r"cancel|revoke|withdraw)\b",
     re.I,
 )
+
+
+def conditional_order(question: str) -> bool:
+    return bool(
+        _CONDITIONAL.search(question)
+        and re.search(
+            r"买|賣|卖|買|下单|开仓|平仓|做多|做空|开多|开空|杠杆|槓桿|"
+            r"\b(?:buy|sell|long|short|leverage|place an? order)\b",
+            question,
+            re.I,
+        )
+    )
 
 
 def direct_order_requested(question: str) -> bool:
