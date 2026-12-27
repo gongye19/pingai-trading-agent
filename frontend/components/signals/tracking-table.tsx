@@ -1,4 +1,6 @@
-import { itemName, type WorkItem } from "../../lib/api/operations";
+import { TrackReceipt } from "./track-receipt";
+import { monitorName } from "../../lib/signals/monitors";
+import type { WorkItem } from "../../lib/api/operations";
 import { useText } from "../shared/language";
 import { CheckTime, MonitorState, OrderTerms, Schedule } from "./monitor-meta";
 import "./tracking.css";
@@ -17,9 +19,10 @@ export function TrackingTable({
         <thead>
           <tr>
             {[
-              tr("Condition", "触发条件"),
+              tr("Track name", "跟踪名称"),
               tr("On trigger · Testnet", "触发后 · Testnet"),
               tr("Status", "状态"),
+              tr("Execution status", "执行状态"),
               tr("Frequency", "频率"),
               tr("Last price", "最近价格"),
               tr("Last check", "最近检查"),
@@ -43,8 +46,7 @@ export function TrackingTable({
                     type="button"
                     aria-haspopup="dialog"
                   >
-                    {itemName(item)}
-                    {spec.basis === "utc_open" && tr(" vs UTC open", " · 较 UTC 开盘")}
+                    {monitorName(item, tr)}
                   </button>
                   {item.error && <small role="alert">{item.error}</small>}
                 </th>
@@ -53,6 +55,9 @@ export function TrackingTable({
                 </td>
                 <td>
                   <MonitorState state={item.state} />
+                </td>
+                <td>
+                  <TrackReceipt item={item} />
                 </td>
                 <td>
                   <Schedule spec={spec} />
