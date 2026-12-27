@@ -16,6 +16,10 @@ NDJSON 保留阶段和每次调用的 step。开始时可带标的、周期、�
 
 `make check`、`make smoke` 通过。隔离数据库和固定模型、行情及交易替身的聊天流测试 17 项通过，未访问真实服务。
 
+### 账户本人签名与迁移 007 验收
+
+按 `935b082` 对齐[账户操作与限制](docs/modules/execution.md#本人签名的账户操作)和[迁移回退](docs/development/railway.md#迁移与回退)。站内划转、委托或解委托、模式切换与交易代理分权，金库只读。隔离副本 `make check` 通过（后端 277 项通过、291 项跳过，前端 141 项通过），随机端口 `make smoke` 通过。数据库专项引用 02 记录，页面和代理待联调，未接真实钱包或部署。
+
 ### 对话动效与 Testnet 覆盖验收
 
 补充[执行步骤累加、呼吸与滑光、发送和新会话过渡、底部间距](docs/design/ui-references.md#交互验收)的验收场景。对照仓库内 Hyperliquid 参考与实现，按项区分[Testnet 支持范围、限制与验证证据](docs/modules/execution.md#testnet-能力与验收对照)，避免把上游能力当作已交付功能。
