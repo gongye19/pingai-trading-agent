@@ -172,7 +172,7 @@ def test_worker_never_stores_synthetic_results(monkeypatch, history, state, mess
         failures=2,
     )
     finished = []
-    monkeypatch.setattr(worker.work, "claim", lambda: job)
+    monkeypatch.setattr(worker.work, "claim", lambda ideas_only: job)
     monkeypatch.setattr(
         worker.work, "finish", lambda *args, **kw: finished.append((args, kw))
     )
