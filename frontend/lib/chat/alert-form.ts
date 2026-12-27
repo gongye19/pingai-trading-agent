@@ -17,7 +17,7 @@ export type AlertForm = {
 
 type Translate = (en: string, zh: string) => string;
 export type OrderInputs = {
-  unit: "quantity" | "usd" | "contracts" | "";
+  unit: "quantity" | "usd" | "contracts";
   size: string;
   perContract: string;
   margin: "isolated" | "cross" | "";
@@ -64,7 +64,7 @@ export function usableQuote(f: AlertForm) {
 
 export function initialInputs(f: AlertForm): OrderInputs {
   return {
-    unit: f.quantity != null ? "quantity" : f.usd != null ? "usd" : "",
+    unit: f.usd != null ? "usd" : "quantity",
     size: String(f.quantity ?? f.usd ?? ""),
     perContract: "",
     margin: f.cross == null ? "" : f.cross ? "cross" : "isolated",
