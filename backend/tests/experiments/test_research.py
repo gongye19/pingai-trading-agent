@@ -148,6 +148,7 @@ def ask(question, history=(), **kw):
 
 def test_strategy_backtest_is_checked_created_once_and_started(monkeypatch):
     added, started = [], []
+    monkeypatch.setattr(agent.market_data, "series", feed(bars))
     monkeypatch.setattr(
         agent.work, "add", lambda *a: added.append(a) or {"id": "exp-1"}
     )
