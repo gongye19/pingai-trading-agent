@@ -2,7 +2,8 @@ import { TrackingTable } from "./tracking-table";
 import { useState } from "react";
 import { Crosshair, Radio, ArrowUpRight } from "lucide-react";
 import { serverItems } from "../lib/operations";
-import { WorkCard, useOps } from "./operations";
+import { SignalCard } from "./signal-card";
+import { useOps } from "./operations";
 import { useText } from "./language";
 
 export function WatchList({
@@ -64,7 +65,7 @@ export function WatchList({
         ) : (
           <div className="watch-grid" key={filter}>
             {groups[filter].map((item) => (
-              <WorkCard key={item.id} item={item} />
+              <SignalCard key={item.id} item={item} />
             ))}
           </div>
         )
@@ -84,14 +85,8 @@ export function WatchList({
             {query || filter !== "all" ? null : (
               <p>
                 {tracking
-                  ? tr(
-                      "Ask PingAI to notify you when an asset reaches a target price.",
-                      "告诉 PingAI 要跟踪的资产、目标价格和提醒期限。",
-                    )
-                  : tr(
-                      "Tell PingAI which sources to follow and when to send a briefing.",
-                      "告诉 PingAI 要关注的来源和接收简报的时间。",
-                    )}
+                  ? tr("Ask PingAI to track a price.", "告诉 PingAI 要跟踪的价格条件。")
+                  : tr("Ask PingAI to schedule a briefing.", "请 PingAI 定时发送简报。")}
               </p>
             )}
           </div>

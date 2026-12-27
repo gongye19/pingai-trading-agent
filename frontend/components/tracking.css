@@ -11,7 +11,7 @@
   overflow: hidden;
 }
 .tracking-table :is(th, td) {
-  padding: 16px 12px;
+  padding: 11px 14px;
   overflow-wrap: anywhere;
   text-align: left;
 }
@@ -22,20 +22,21 @@
   font-size: 12px;
 }
 .tracking-table thead th:nth-child(1) {
-  width: 24%;
+  width: 25%;
 }
 .tracking-table thead th:nth-child(2) {
-  width: 13%;
+  width: 12%;
 }
 .tracking-table thead th:last-child {
-  width: 26%;
+  width: 250px;
 }
 .tracking-table tbody tr > * {
   border-top: 1px solid var(--hair);
 }
 .tracking-table small {
   display: block;
-  margin-top: 5px;
+  margin-top: 3px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--muted);
   line-height: 1.5;
@@ -46,27 +47,65 @@
 .tracking-table .track-label {
   display: none;
 }
+.tracking-table .track-risk {
+  color: #923f30;
+}
+.track-condition {
+  font-size: 14px;
+  font-weight: 590;
+}
+.tracking-table tbody tr:first-child:hover {
+  background: #fafbfd;
+}
+.track-context,
 .track-actions {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
+}
+.track-context {
+  color: var(--muted);
+  column-gap: 16px;
+  font-size: 12px;
+}
+.track-context:empty {
+  display: none;
+}
+.track-actions button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
 }
 .track-actions button {
   font-size: 12px;
   padding: 6px;
   min-height: 32px;
 }
-.track-state {
+.tracking-table .track-state {
   display: inline-flex;
-  background: var(--faint);
-  color: var(--muted);
-  padding: 5px 8px;
-  border-radius: 12px;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: #f1f3f6;
+  color: #545c6c;
   font-size: 12px;
+  font-weight: 530;
+  white-space: nowrap;
 }
-.track-state[data-state="active"] {
-  color: #126552;
-  background: #e7f7f2;
+.tracking-table .track-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tracking-table .track-state[data-state="active"] {
+  background: #eaf9f2;
+  color: #147b53;
+}
+.tracking-table .track-state[data-state="failed"] {
+  background: #fff2ee;
+  color: #b54432;
 }
 .tracking-history {
   display: grid;
@@ -96,19 +135,31 @@
   }
   .tracking-table tbody tr {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
   .tracking-table tbody tr > * {
     border: 0;
     padding: 0;
   }
-  .tracking-table tbody td:first-of-type {
-    text-align: right;
+  .tracking-table tbody th {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .tracking-table .track-condition,
+  .tracking-table .track-frequency {
+    display: block;
+    padding-right: 94px;
+  }
+  .tracking-table tbody td:first-of-type:not([colspan]) {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  .track-actions button {
+    min-height: 36px;
   }
   .tracking-table .track-label {
     display: block;
-    margin: 0 0 5px;
+    margin: 0 0 3px;
   }
   .tracking-table tbody td:last-child {
     grid-column: 1/-1;
@@ -118,5 +169,103 @@
   }
   .tracking-table tbody tr + tr {
     margin-top: 10px;
+  }
+}
+.monitor .watch-grid {
+  gap: 14px;
+}
+.monitor .watch-grid .signal-card {
+  padding: 15px 18px;
+  gap: 9px;
+}
+.monitor .watch-grid .signal-card > header.line {
+  padding-bottom: 10px;
+  align-items: center;
+}
+.signal-card .signal-schedule {
+  font-size: 13px;
+  gap: 4px 12px;
+}
+.signal-card .signal-open {
+  color: var(--blue);
+  margin-left: auto;
+}
+.signal-card .signal-open span {
+  border-radius: 6px;
+  padding: 1px 5px;
+  background: var(--selected);
+}
+.signal-reports {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.signal-reports h3 {
+  font-size: 16px;
+  margin: 0;
+}
+.signal-reports a {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.signal-reports a svg {
+  flex: none;
+}
+.signal-reports a:hover {
+  color: var(--blue);
+}
+.signal-reports section {
+  margin-top: 12px;
+}
+.signal-reports .op-links {
+  max-height: none;
+  margin-top: 4px;
+  gap: 2px;
+}
+.monitor .watch-grid .signal-card > .actions {
+  margin: 1px 0 0;
+}
+.signal-card .actions button {
+  min-height: 33px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+@container workspace (max-width: 540px) {
+  .monitor .view-tabs {
+    width: 100%;
+    gap: 2px;
+  }
+  .monitor .view-tabs button {
+    flex: 1;
+    justify-content: center;
+    font-size: 12px;
+    gap: 4px;
+    padding: 7px 4px;
+  }
+  .monitor .monitor-tools {
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .monitor .monitor-tools .secondary {
+    min-height: 32px;
+    padding: 5px 9px;
+  }
+  .monitor .watch-grid .signal-card {
+    padding: 14px;
+  }
+  .signal-card .actions button {
+    min-height: 36px;
+  }
+}
+@container workspace (max-width: 360px) {
+  .signal-card .actions.start {
+    gap: 4px;
+  }
+  .signal-card .actions button {
+    padding-inline: 5px;
+  }
+  .signal-card .actions button svg {
+    display: none;
   }
 }
