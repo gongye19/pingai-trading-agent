@@ -88,12 +88,23 @@ def test_workspace_review_is_bounded_by_owner_kind_and_completion(clients, monke
     assert {r["id"] for r in tools["items"]} == other_keys
 
 
-def test_ordinary_question_does_not_preload_other_conversations(clients, monkeypatch):
+@pytest.mark.parametrize(
+    "question",
+    [
+        "这条结论有什么依据？",
+        "不用分析已有实验，只解释什么是回测。",
+        "请不要跨会话分析已有实验，只看本会话。",
+        "只分析本会话，不用看历史实验。",
+        "不要分析已有实验，只解释什么是回测。",
+    ],
+    ids=["ordinary", "decline", "no-cross-session", "this-session-only", "explicit-no"],
+)
+def test_no_other_conversations_without_review_consent(clients, monkeypatch, question):
     a, _ = clients
     owner = post(a, "identity")["id"]
     key = complete(owner, "idea", 21, "OTHER_SESSION_314")
     seen = model(monkeypatch, "请提供要讨论的记录。")
-    post(a, "chat", session_id="new", question="这条结论有什么依据？")
+    post(a, "chat", session_id="new", question=question)
     prompt = seen[0][0].parts[0].content
     assert "workspaceExperiments" not in json.loads(prompt)["context"]
     assert key not in prompt and "OTHER_SESSION_314" not in prompt
