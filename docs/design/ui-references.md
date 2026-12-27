@@ -23,7 +23,7 @@
 | 2 | [Agent](../../backend/app/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
 | 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 保留研究任务与报告。Tracking 保留条件表格。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
-| 9 | [想法实验](../../frontend/components/ideas.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。看板保留 Experiments、Testnet 模拟盘、Archived 三列。独立运行概览不占看板列。复核与执行模式见[发布说明](../modules/strategies/README.md#三列看板) |
+| 9 | [想法实验](../../frontend/components/ideas.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。[看板](../modules/strategies/README.md#三列看板)只保留 Experiments、Testnet、Archived 三列，移除运行概览 |
 | 10、13 | [偏好与 Connections](../../frontend/components/profile.tsx) → [TradingAccounts](../../frontend/components/accounts.tsx) → [TestnetPanel](../../frontend/components/testnet.tsx) | 去掉 Local account 区块。区分未连接、只读、签名可用、空记录、断线与地址不一致。账户与权限仍由服务端核验 |
 | 11 | [Notebook](../../frontend/components/notebook.tsx) 中栏 Chat ↔ Sessions | 左侧保留来源，选择历史会话返回对应对话。Notebook 独立保存会话与勾选来源，不使用工作区拖宽控件 |
 | 12、14 | [Activity](../../frontend/components/activity.tsx) 时间线与 [SignalBell](../../frontend/components/signal-bell.tsx) 通知 | 活动合并非样例本地事件与服务端记录，可按 AI、本人、系统筛选。[通知列表](../../frontend/lib/signal-inbox.ts)合并服务端事件与用户本地投递，过滤内置样例，按时间倒序排列。列表限高可滚动，单条或全部已读保留记录，写入失败提示重试 |
@@ -35,7 +35,7 @@
 
 1. **对话输入与卡片**　输入框紧凑，连续输入和换行时上方内容保持稳定。精简对话卡片。Notebook 选择仅在界面生效，发给后端的请求不含所选内容或标识。拖动、键盘调宽、刷新、窄屏切换和减少动画时输入与审批仍可用。
 2. **Markdown 与步骤**　分段返回标题、列表、表格、代码块和链接，检查未闭合标记、长行、刷新及断流。禁用可执行内容。参照 `lifestyle-v2` 展示工具过程与计时，用真实事件核对。流式回答末尾不显示生成光标。无事件不编造过程，不显示模型推理、隐藏提示词、密钥或原始工具参数。移除查看入口后，追问仍能引用当时的数据与业务回执。
-3. **实验与策略**　检查新工作区、含旧样例的测试缓存与仅有真实记录的工作区。切换实验类型，核对无状态过滤或预置草稿。截取三列、独立概览、拖动后待复核、取消、成功及冲突状态。核对仅模拟与 Testnet 的文字标识，不能仅靠颜色区分。按[拖动发布流程](../modules/strategies/README.md#从拖动到持续监控)复验。
+3. **实验与策略**　检查新工作区、含旧样例的测试缓存与仅有真实记录的工作区。切换实验类型，核对无状态过滤或预置草稿。在盈亏图或 K 线上选中同一时点，核对两图联动、买卖点与统一汇总。检查三列卡片等高、卡面无按钮，点击进入详情操作。Testnet 列无副文案，仅模拟仍有文字标识。按[拖动发布流程](../modules/strategies/README.md#从拖动到持续监控)复验。
 4. **Tracking**　对照普通提醒与带单条件，检查表头、金额与百分比单位、数值对齐、时区、空值及长标的。窄屏仍可读到条件和行操作。验证暂停、恢复、到期、失败重试与历史模拟，不把触发写成成交。
 5. **账户与通知**　确认设置只保留 Connections 与偏好，已有连接可复用。用两个隔离账号验证切换、断线、地址不符及空态。刷新后检查首页、活动与铃铛不再含样例，长列表仍可滚动并保留已读记录。
 
