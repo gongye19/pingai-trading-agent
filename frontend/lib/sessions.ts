@@ -33,21 +33,83 @@ export const stages = [
   "memory",
   "review",
 ] as const;
-export type Progress = { stage: (typeof stages)[number]; status: "start" | "done" };
+// What one tool call does, as the server names it. Never a tool name or argument.
+export const actions = [
+  "check_order",
+  "check_price",
+  "compute",
+  "control_task",
+  "find_hyperliquid_market",
+  "prepare_order_alert",
+  "prepare_publish",
+  "prepare_trade",
+  "read_candles",
+  "read_defi",
+  "read_experiment",
+  "read_fundamentals",
+  "read_funding",
+  "read_market",
+  "read_news",
+  "read_order_book",
+  "read_price_history",
+  "read_search_trends",
+  "read_sentiment",
+  "read_testnet_account",
+  "read_testnet_history",
+  "read_workspace",
+  "read_x_posts",
+  "read_yields",
+  "save_memory",
+  "search_news",
+  "search_tickers",
+  "search_web",
+  "send_trade",
+  "start_alert",
+  "start_backtest",
+  "start_idea_check",
+  "start_order_alert",
+  "start_publish",
+  "start_task",
+] as const;
+export type StageProgress = {
+  stage: (typeof stages)[number];
+  status: "start" | "done";
+};
+// One call: start, then done or failed. Servers before 2026-12-27 send stages only.
+export type StepProgress = {
+  step: number;
+  action: (typeof actions)[number];
+  status: "start" | "done" | "failed";
+  symbol?: string;
+};
+export type Progress = StageProgress | StepProgress;
 export function createPreview() {
   const start = performance.now();
   let steps: Progress[] = [];
+  let latest: StepProgress | undefined;
   let text = "";
   const listeners = new Set<() => void>();
   return {
     elapsed: () => Math.round(performance.now() - start),
     steps: () => steps,
+    // The call that changed last, so the title can say what just finished.
+    latest: () => latest,
     progress(event: Progress) {
-      const index = steps.findIndex((s) => s.stage === event.stage && s.status === "start");
-      steps =
-        index < 0 || event.status === "start"
-          ? [...steps, event]
-          : steps.map((s, i) => (i === index ? event : s));
+      if ("step" in event) {
+        const known = steps.some((s) => "step" in s && s.step === event.step);
+        steps = known
+          ? steps.map((s) => ("step" in s && s.step === event.step ? { ...s, ...event } : s))
+          : [...steps, event];
+        latest = steps.find((s): s is StepProgress => "step" in s && s.step === event.step);
+      } else {
+        const index = steps.findIndex(
+          (s) => "stage" in s && s.stage === event.stage && s.status === "start",
+        );
+        steps =
+          index < 0 || event.status === "start"
+            ? [...steps, event]
+            : steps.map((s, i) => (i === index ? event : s));
+      }
       listeners.forEach((notify) => notify());
     },
     append(delta: string) {

@@ -1,5 +1,5 @@
 import type { Asset } from "./demo";
-import { stages, type Progress, type Session } from "./sessions";
+import { actions, stages, type Progress, type Session } from "./sessions";
 import type { Basis, Trial, Studio, simulate } from "./studio";
 import type { Candle } from "./candles";
 import { now, onTestnet } from "./demo";
@@ -106,6 +106,31 @@ function checkedReply(value: ChatReply): ChatReply {
   return value;
 }
 
+// Only recognized stages, actions and states pass; any other field is dropped.
+const ticker = /^[A-Za-z0-9^][A-Za-z0-9.^=:_-]{0,23}$/;
+function progressStep(event: Record<string, unknown>): Progress | undefined {
+  const { stage, step, action, status, symbol } = event;
+  if ("stage" in event) {
+    if (stages.includes(stage as never) && (status === "start" || status === "done"))
+      return { stage: stage as (typeof stages)[number], status };
+    return undefined;
+  }
+  if (
+    !Number.isInteger(step) ||
+    !actions.includes(action as never) ||
+    (status !== "start" && status !== "done" && status !== "failed")
+  )
+    return undefined;
+  const symbols = typeof symbol === "string" ? symbol.split(" · ") : [];
+  const shown = symbols.length <= 3 && symbols.every((s) => ticker.test(s));
+  return {
+    step: step as number,
+    action: action as (typeof actions)[number],
+    status,
+    ...(shown && symbols.length ? { symbol: symbol as string } : {}),
+  };
+}
+
 // Only done commits a turn. Never reopen a POST to fall back to the old protocol.
 async function chat(
   path: string,
@@ -130,8 +155,8 @@ async function chat(
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event?.type === "progress") {
-          if (stages.includes(event.stage) && ["start", "done"].includes(event.status))
-            onProgress?.({ stage: event.stage, status: event.status });
+          const step = progressStep(event);
+          if (step) onProgress?.(step);
           continue;
         }
         if (event?.type === "done") return checkedReply(event.reply);

@@ -181,6 +181,38 @@
   list-style: none;
   border-left: 1px solid var(--hair);
 }
+/* One row per tool call: a state dot, what it did, then the state in words. */
+.call-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 22px;
+}
+.call-steps li b {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: #a8b2c3;
+}
+.call-steps li.step-start b {
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--selected);
+}
+.call-steps li.step-done b {
+  background: var(--green);
+}
+.call-steps li.step-failed,
+.call-steps .steps-failed {
+  color: var(--red);
+}
+.call-steps li.step-failed b {
+  background: var(--red);
+}
+.step-state {
+  font-size: 11px;
+  color: var(--muted);
+}
 .chat-room .chat-record {
   max-width: 550px;
   display: flex;
