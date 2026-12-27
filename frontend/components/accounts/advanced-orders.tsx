@@ -455,6 +455,16 @@ function Plans({ reader }: { reader: AccountReader }) {
   const lock = useRef(false);
   const version = useRef(0);
   const history = useRef<HTMLHeadingElement>(null);
+  const focusPreview = useRef(false);
+  useEffect(() => {
+    if (!focusPreview.current || !history.current) return;
+    focusPreview.current = false;
+    history.current.focus({ preventScroll: true });
+    history.current.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  }, [plans]);
   const binding = { address: reader.address, agentId: agentId ?? null };
   const reload = useCallback(async () => {
     if (lock.current || offline) return;
@@ -493,8 +503,8 @@ function Plans({ reader }: { reader: AccountReader }) {
     try {
       const result = await command();
       setExisting(preview && result.state !== "review");
+      focusPreview.current = preview;
       setPlans((prev) => [result, ...(prev ?? []).filter((item) => item.id !== result.id)]);
-      history.current?.focus();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       const message =
