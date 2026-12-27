@@ -14,7 +14,7 @@
 
 **不要在聊天或网页中发送任何密钥、私钥或助记词。** 候选允许访客自助授权，签名前核对 Testnet、主账户和代理地址。已有本机手动签名时不能叠加自助代理。授权不等于批准订单。结果未知时不要再次签名。可刷新状态，或确认停用以销毁服务端代理密钥，再到 [Testnet 官方页面](https://app.hyperliquid-testnet.xyz/API)核实并按需撤权。
 
-**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
 [原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册（未部署）](docs/development/railway.md)
 
@@ -81,8 +81,8 @@ make db
 
 ### 页面与记录
 
-- Experiments 独立展示想法与策略实验。Strategies 查看发布后的跟踪实例，Activity 按来源回查操作，铃铛定位到报告或提醒。
-- Notebook 中栏切换 Chat 和 Sessions，左栏勾选资料。Notebook 会话、摘录和工作区对话各自独立。
+- Experiments 独立展示想法与策略实验。Strategies 查看发布后的跟踪实例。
+- [本轮目标，待验收](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。
 
 ## 检查
