@@ -30,6 +30,10 @@ PAID = {
     "detail": f"Paid search limit ({PAID_BUDGET} per reply) reached. Use free tools "
     "or answer with what you have.",
 }
+FREE_ONLY = {
+    "error": "policy_blocked",
+    "detail": "Paid sources are off for this pass. Use free tools.",
+}
 Interval = Literal["1m", "5m", "15m", "1h", "4h", "1d", "1w"]
 History = Literal[
     "fills", "funding_payments", "orders", "open_orders", "fees", "portfolio"
@@ -59,6 +63,18 @@ class Deps:
     series: dict[str, list[float]] = field(default_factory=dict)
     # Successful reads by call, so a repeated search costs no time or money.
     seen: dict[tuple, dict] = field(default_factory=dict)
+    # A windowed pass reads exactly the last `window` days, never a longer history.
+    window: int | None = None
+    free_only: bool = False
+
+
+def outside(deps, days):
+    """The read reaches past this pass's window, or (for price history) misses it."""
+    return {
+        "error": "policy_blocked",
+        "detail": f"This pass covers exactly the last {deps.window} days; {days} days "
+        "is outside it. Use the window or answer with what you have.",
+    }
 
 
 def spent(deps):
@@ -82,6 +98,8 @@ async def read(ctx: RunContext[Deps], fn, *args, paid=False):
     key = (getattr(fn, "__name__", repr(fn)), repr(args))
     if key in deps.seen:
         return deps.seen[key]
+    if paid and deps.free_only:
+        return FREE_ONLY
     if spent(deps):
         return BUDGET
     deps.calls += 1
@@ -119,6 +137,8 @@ async def price_history(
     1095), oldest first. Yahoo for any USD ticker, hyperliquid for an exact Testnet
     coin. droppedRows lists days the source returned empty. Pass seriesName in
     analyze(series=...) to compute on these closes without retyping them."""
+    if ctx.deps.window and days != ctx.deps.window:
+        return outside(ctx.deps, days)
     data = await read(ctx, tools.price_history, symbol, days, source)
     if "closes" in data:
         ctx.deps.series[data["seriesName"]] = data["closes"]
@@ -153,6 +173,9 @@ async def candles(
 ) -> dict:
     """Hyperliquid Testnet OHLCV candles, oldest first, at most 500, plus a
     quality report: gaps, zero-volume bars and whether the last bar is open."""
+    span = bars * markets.INTERVALS[interval] / 86400
+    if ctx.deps.window and span > ctx.deps.window:
+        return outside(ctx.deps, round(span))
     return await read(ctx, markets.candles, coin, interval, bars)
 
 
@@ -160,6 +183,8 @@ async def candles(
 async def funding_history(ctx: RunContext[Deps], coin: str, hours: int = 72) -> dict:
     """Hourly funding for a Hyperliquid Testnet perp, at most 30 days, with the
     average and annualized rate. Positive means longs pay shorts."""
+    if ctx.deps.window and hours > ctx.deps.window * 24:
+        return outside(ctx.deps, round(hours / 24))
     return await read(ctx, markets.funding, coin, hours)
 
 
@@ -242,6 +267,8 @@ async def news(
 @TOOLS.tool
 async def crypto_sentiment(ctx: RunContext[Deps], days: int = 30) -> dict:
     """Free daily Crypto Fear & Greed Index (0 extreme fear, 100 extreme greed)."""
+    if ctx.deps.window and days > ctx.deps.window:
+        return outside(ctx.deps, days)
     return await read(ctx, sources.crypto_sentiment, days)
 
 
@@ -292,4 +319,10 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
-OPEN = TOOLS.filtered(lambda ctx, _: not spent(ctx.deps))
+# A free-only pass does not see the paid tools, whose descriptions start with "Paid".
+OPEN = TOOLS.filtered(
+    lambda ctx, tool: (
+        not spent(ctx.deps)
+        and not (ctx.deps.free_only and (tool.description or "").startswith("Paid"))
+    )
+)

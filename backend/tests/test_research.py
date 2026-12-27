@@ -698,7 +698,8 @@ def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
     result, title, detail = ideas.run(job)
     assert title == "Idea · Biotech vs Nasdaq · supported" and result["reads"] == 2
     assert result["sources"] == ["fixture · completed daily bars", "Monty sandbox"]
-    assert returns(checked)[-1]["result"] == round(299 / 210 - 1, 3)
+    # The main check's last request; the 30-day pass that follows has its own.
+    assert returns(checked[:3])[-1]["result"] == round(299 / 210 - 1, 3)
 
 
 def test_short_strategies_profit_when_prices_fall():
