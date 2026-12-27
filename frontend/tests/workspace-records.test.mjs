@@ -106,3 +106,27 @@ test("Testnet review distinguishes a missing legacy account from an explicit unb
   assert.equal(accountChanged({ executionMode: "testnet" }, "0xcccc"), false);
   assert.equal(accountChanged({ executionMode: "simulation" }, "0xcccc"), false);
 });
+
+test("Testnet publication requires a reviewed account and bounded notional; simulation stays independent", async () => {
+  const { reviewBlock, publicationRefusal } = await import("../lib/strategy-board.ts");
+  const en = (text) => text,
+    zh = (_, text) => text;
+  const spec = { executionMode: "testnet", account: "0xAAAA", amount: 10 };
+  for (const amount of [10, 1000])
+    assert.equal(reviewBlock({ ...spec, amount }, "0xaaaa", en), undefined);
+  for (const amount of [undefined, NaN, 0, 9.99, 1000.01])
+    assert.match(reviewBlock({ ...spec, amount }, "0xaaaa", zh), /10–1000 USD/);
+  assert.match(reviewBlock(spec, "0xbbbb", zh), /账户已变更/);
+  assert.match(reviewBlock({ ...spec, account: undefined }, "0xbbbb", en), /unknown/);
+  assert.equal(reviewBlock({ ...spec, account: null }, undefined, en), undefined);
+  assert.equal(reviewBlock({ executionMode: "simulation", amount: 5 }, "0xbbbb", zh), undefined);
+  const detail =
+    "Hyperliquid Testnet orders must be between 10 and 1000 USD each. Change the amount per trade.";
+  assert.match(publicationRefusal(422, detail, zh), /每笔金额须为 10–1000 USD/);
+  assert.match(
+    publicationRefusal(409, "The Testnet account changed after this review. Review again.", en),
+    /Account changed/,
+  );
+  assert.equal(publicationRefusal(502, detail, en), undefined);
+  assert.equal(publicationRefusal(422, "Invalid parameters", zh), undefined);
+});

@@ -4,7 +4,7 @@ import { ForwardForm, WorkCard, useOps } from "./operations";
 import { Sheet } from "./panels";
 import { useText } from "./language";
 import { money } from "../lib/demo";
-import { strategyBoard } from "../lib/strategy-board";
+import { reviewBlock, strategyBoard } from "../lib/strategy-board";
 import type { Trial } from "../lib/studio";
 import type { WorkItem } from "../lib/operations";
 import "./strategy-board.css";
@@ -33,7 +33,8 @@ function Lane({
 }
 
 function Summary({ running }: { running: WorkItem[] }) {
-  const tr = useText();
+  const tr = useText(),
+    { address } = useOps();
   return (
     <section className="running-summary card">
       <h2>
@@ -58,7 +59,8 @@ function Summary({ running }: { running: WorkItem[] }) {
               {s.symbol} · {tr("Per order", "每笔")} ${s.amount}
             </span>
             <small>
-              {error ||
+              {reviewBlock(s, address, tr) ||
+                error ||
                 tr("Running · Next check", "运行中 · 下次检查") +
                   " " +
                   new Date(due).toLocaleString()}

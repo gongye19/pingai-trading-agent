@@ -1,3 +1,4 @@
+import { publicationRefusal } from "../lib/strategy-board";
 import { reviewLink } from "../lib/operations";
 import { flushSessions } from "../lib/persist";
 import { restoreReport } from "../lib/report-facts";
@@ -159,6 +160,15 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       };
     });
   }
+  function chatFailure(turn: Turn, error: unknown, partial = false) {
+    const status = error instanceof ApiError ? error.status : 0;
+    const failure = failedChatTurn(turn, status, partial);
+    const refusal =
+      error instanceof ApiError ? publicationRefusal(status, error.detail, tr) : undefined;
+    return refusal
+      ? { ...failure, retryable: false, answer: tr("Request refused. ", "请求已拒绝。") + refusal }
+      : failure;
+  }
   async function reply(base: Session, turn: Turn) {
     if (!turn.pending) return;
     const live = createPreview();
@@ -169,7 +179,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       await flushSessions();
       result = toTurn(await askModel(base, turn.question, live.append, live.progress), turn);
     } catch (e) {
-      result = failedChatTurn(turn, e instanceof ApiError ? e.status : 0, !!live.read() || live.steps().length > 0);
+      result = chatFailure(turn, e, !!live.read() || live.steps().length > 0);
     }
     // A follow-up may supersede an order, alert or strategy before the next poll.
     const reviewing = base.turns.some(({ approval, tool, tools = tool ? [tool] : [] }) => {
@@ -221,7 +231,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
         question: approve ? tr("Approved", "已批准") : tr("Declined", "已拒绝"),
       });
     } catch (e) {
-      result = failedChatTurn(shell, e instanceof ApiError ? e.status : 0);
+      result = chatFailure(shell, e);
       if (e instanceof ApiError && e.status === 409) result.decision = "conflict";
     }
     place(sessionId, pending, { ...result, steps: live.steps() }, approval.run);
