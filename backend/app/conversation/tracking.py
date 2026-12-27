@@ -105,6 +105,14 @@ REDUCE = re.compile(
     r"\b(?:reduce[- ]?only|close (?:the |my |a )?(?:short|long|position))\b",
     re.I,
 )
+# "Do not open a short" forbids opening, so the order may only reduce.
+NOT_OPEN = re.compile(
+    r"(?:不要|不许|不准|不得|不能|不|别|勿|禁止|严禁|避免)\s*(?:再|新)?\s*"
+    r"(?:开空|开多|开仓|開空|開多|開倉|加仓|加倉)|"
+    r"\b(?:don['’]?t|do not|never|no|without) (?:open(?:ing)? )?(?:a |any |new )?"
+    r"(?:short|long|position)s?\b",
+    re.I,
+)
 OPEN = re.compile(
     r"开空|开多|开仓|開空|開多|開倉|\bopen (?:a |new )?(?:short|long|position)\b",
     re.I,
@@ -255,8 +263,9 @@ def terms(text, symbol=None):
         scale = 1 if u.startswith(("秒", "s")) else 3600 if u[0] in "小h" else 60
         seconds.append(value * scale if value is not None else None)
     found["interval"] = one(seconds)
-    shut = REDUCE.search(NOT_REDUCE.sub(" ", text))
-    opened = OPEN.search(text) or NOT_REDUCE.search(text)
+    rest = NOT_OPEN.sub(" ", NOT_REDUCE.sub(" ", text))
+    shut = REDUCE.search(rest) or NOT_OPEN.search(text)
+    opened = OPEN.search(rest) or NOT_REDUCE.search(text)
     found["reduce"] = (
         False if shut and opened else "reduce" if shut else "open" if opened else None
     )
