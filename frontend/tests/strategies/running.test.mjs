@@ -10,7 +10,7 @@ const item = {
   result: { net: "999", points: [["", 999]] },
   testnet: { net: "-2" },
 };
-test("only active, bound Testnet strategies qualify and P&L filters ignore simulations", () => {
+test("all active, bound Testnet strategies qualify regardless of P&L", () => {
   const candidates = [
     item,
     { ...item, id: "2", testnet: null },
@@ -27,10 +27,9 @@ test("only active, bound Testnet strategies qualify and P&L filters ignore simul
   assert.equal(runningItems(candidates, "0xabc").length, 3);
   assert.equal(runningItems(candidates).length, 0);
   assert.equal(runningItems(candidates, "0xabc", "btc").length, 0);
-  assert.deepEqual(runningItems(candidates, "0xabc", "eth", "loss"), [item]);
   assert.deepEqual(
-    runningItems(candidates, "0xabc", "", "profit").map((i) => i.id),
-    ["3"],
+    runningItems(candidates, "0xabc", "eth").map((i) => i.id),
+    ["1", "2", "3"],
   );
 });
 const step = 14400000,

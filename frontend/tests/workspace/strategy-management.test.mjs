@@ -9,110 +9,167 @@ register(
     ),
   import.meta.url,
 );
-const { managementBoard, ledgerNet } = await import("../../lib/strategies/strategy-board.ts");
-const { checkedParameters, askAdvisor } = await import("../../lib/api/strategy-advice.ts");
+const { testnetBoard, ledgerNet } = await import("../../lib/strategies/strategy-board.ts");
+const { validBudget, hasPerpetual, publishTestnet } =
+  await import("../../lib/strategies/testnet-publication.ts");
 const { setWorkspace } = await import("../../lib/api/research.ts");
-
-test("management separates backtest, Testnet and simulation results including unpriced and archived strategies", () => {
-  const live = {
-    spec: { executionMode: "testnet" },
-    testnet: { net: "-0.02" },
-    result: { net: "500" },
-  };
-  const simulated = {
-    spec: { executionMode: "simulation" },
-    testnet: { net: "50" },
-    result: { net: "-11" },
-  };
-  const unknown = {
-    spec: { executionMode: "testnet" },
-    testnet: { net: null },
-    result: { net: "120" },
-  };
-  const legacy = { spec: {}, result: { net: "10" } };
-  const positive = { result: { net: 12 } },
-    flat = { result: { net: 0 } };
-  const board = {
-    experiments: [positive, flat],
-    current: [live, simulated, legacy, unknown],
-    archived: [simulated, live],
-  };
-  assert.deepEqual(managementBoard(board, "testnet", "profit"), {
-    experiments: [positive],
-    current: [],
-    archived: [],
-  });
-  assert.deepEqual(managementBoard(board, "testnet", "loss"), {
-    experiments: [],
-    current: [live],
-    archived: [live],
-  });
-  assert.deepEqual(managementBoard(board, "simulation", "all"), {
-    experiments: [positive, flat],
-    current: [simulated],
-    archived: [simulated],
-  });
-  assert.deepEqual(managementBoard(board, "legacy", "all").current, [legacy]);
-  assert.equal(ledgerNet(unknown), undefined);
-  assert.equal(ledgerNet(legacy), undefined);
-});
-
-const complete = {
-  rulesConfirmed: true,
-  durationConfirmed: true,
-  executionMode: "simulation",
-  capital: 1000,
-  usd: 25,
+const address = "0x" + "1".repeat(40),
+  binding = { address, signing: true, agentId: "agent" };
+const budget = { capital: 500, usd: 20 };
+const plan = {
+  symbol: "ETH",
+  side: "long",
+  condition: "Drop",
+  hold: 3,
+  days: 90,
+  crossing: true,
+  source: "hyperliquid",
+  mode: "dsl",
+  basis: "Previous close",
+  direction: "drops",
+  pct: 3,
 };
-test("review requires explicit choices, continued tracking and a valid budget", () => {
-  assert.deepEqual(checkedParameters(complete), {
-    executionMode: "simulation",
-    capital: 1000,
-    usd: 25,
+const trial = {
+  id: "target",
+  remote: { id: "target", plan },
+  state: "Completed",
+  result: { fills: [{}] },
+};
+const draft = {
+  id: "strategy",
+  revision: 1,
+  state: "draft",
+  source_id: "target",
+  kind: "strategy",
+  spec: {
+    ...plan,
+    executionMode: "testnet",
+    account: address,
+    agentId: "agent",
+    capital: 500,
+    amount: 20,
+  },
+};
+const simulated = { ...draft, spec: { ...draft.spec, executionMode: "simulation" } };
+
+test("management hides simulation and unverified ledgers while retaining all Testnet results", () => {
+  const active = { ...draft, state: "active", result: { net: "1000" }, testnet: { net: "-1.23" } };
+  const archived = { ...active, state: "cancelled", testnet: { net: null } };
+  const legacy = { ...active, spec: {} };
+  const all = {
+    experiments: [trial],
+    current: [active, simulated, legacy],
+    archived: [archived, simulated, legacy],
+  };
+  assert.deepEqual(testnetBoard(all), {
+    experiments: [trial],
+    current: [active],
+    archived: [archived],
   });
-  for (const patch of [
-    { rulesConfirmed: false },
-    { durationConfirmed: false },
-    { executionMode: null },
-    { capital: null },
-    { usd: null },
-    { usd: 0 },
-    { usd: 11.001 },
-    { usd: 1001 },
-    { executionMode: "testnet", usd: 9.99 },
-    { executionMode: "testnet", usd: 1001, capital: 2000 },
-  ]) {
-    assert.equal(checkedParameters({ ...complete, ...patch }), undefined);
-  }
+  assert.equal(ledgerNet(active), -1.23);
+  for (const row of [archived, simulated, legacy]) assert.equal(ledgerNet(row), undefined);
 });
 
-test("only explicit AI verification with complete answers can unlock review; never prepares or starts automatically", async (t) => {
-  setWorkspace("studio");
-  const history = Array.from({ length: 12 }, (_, i) => ({
-    question: String(i),
-    answer: "Details",
-  }));
+test("perpetual lookup never substitutes a spot, a prefixed stock ticker or a partial match", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const query = new URL(url, "http://localhost").searchParams.get("q");
+    return Response.json({
+      query,
+      source: "Hyperliquid Testnet",
+      markets: [
+        { kind: "perp", id: "hl:ETH", coin: "ETH" },
+        { kind: "perp", id: "hl:xyz:GOOGL", coin: "xyz:GOOGL" },
+        { kind: "spot", id: "hl:SPY", coin: "SPY" },
+      ],
+    });
+  });
+  assert.ok(await hasPerpetual("ETH"));
+  assert.ok(await hasPerpetual("xyz:GOOGL"));
+  for (const name of ["GOOGL", "SPY", "E", "eth"]) assert.equal(await hasPerpetual(name), false);
+});
+
+test("Testnet amounts require cents, per-order limits and sufficient capital", () => {
+  for (const usd of [10, 1000]) assert.ok(validBudget({ usd, capital: 1000 }));
+  for (const usd of [9.99, 1000.01, 12.001, NaN, 501])
+    assert.equal(validBudget({ usd, capital: 500 }), false);
+  assert.equal(validBudget({ usd: 100, capital: 1e8 }), false);
+});
+
+function fixture(t, values) {
   const calls = [];
-  let next = { answer: "Check the amount", status: "clarify", missing: ["usd"] };
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "/api/v1/strategy/advice");
-    assert.equal(options.headers["X-Workspace-Id"], "studio");
-    calls.push(JSON.parse(options.body));
+  setWorkspace("foo");
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.headers["X-Workspace-Id"], "foo");
+    calls.push([url, init.body && JSON.parse(init.body)]);
+    const next = values.shift();
+    assert.ok(next);
     return Response.json(next);
   });
-  const ask = (verify = false, answers = complete) =>
-    askAdvisor("experiment", "en", history, "Check", answers, verify);
-  assert.equal((await ask()).status, "clarify");
-  assert.deepEqual(calls[0].history, history.slice(-8));
-  assert.equal(calls[0].reviewRequested, undefined);
-  next = { answer: "Ready", status: "ready", missing: [] };
-  await assert.rejects(ask());
-  await assert.rejects(ask(true, { ...complete, rulesConfirmed: false }));
-  assert.equal((await ask(true)).status, "ready");
-  assert.equal(calls.at(-1).reviewRequested, true);
-  next.missing = ["duration"];
-  await assert.rejects(ask(true));
-  next = { answer: "Change rule", status: "retest", missing: [] };
-  assert.equal((await ask()).status, "retest");
-  assert.equal(calls.length, 6);
+  return calls;
+}
+const ops = (items = []) => ({ ...binding, items });
+const publish = (review = binding) => publishTestnet(trial, review, budget, () => true);
+test("one confirmation checks the exact draft and starts only its approved revision", async (t) => {
+  const calls = fixture(t, [
+    ops(),
+    draft,
+    ops([draft]),
+    { ...draft, state: "active", revision: 2 },
+  ]);
+  await publish();
+  assert.deepEqual(calls, [
+    ["/api/v1/operations", undefined],
+    ["/api/v1/prepare", { kind: "publish", target: trial.id, executionMode: "testnet", ...budget }],
+    ["/api/v1/operations", undefined],
+    ["/api/v1/command", { action: "start", id: draft.id, revision: 1 }],
+  ]);
+});
+test("reject mismatched rules, account, agent, expiry of authority, offline or stale revision before start", async (t) => {
+  const values = [];
+  const calls = fixture(t, values);
+  for (const update of [
+    { condition: "changed" },
+    { hold: 1 },
+    { amount: 50 },
+    { side: "short" },
+    { pct: 4 },
+    { account: null },
+    { agentId: "new" },
+    { executionMode: undefined },
+  ]) {
+    values.push(ops(), { ...draft, spec: { ...draft.spec, ...update } });
+    await assert.rejects(publish(), { status: 409 });
+  }
+  for (const latest of [
+    ops(),
+    ops([{ ...draft, revision: 2 }]),
+    { ...ops([draft]), agentId: null },
+    { ...ops([draft]), signing: false },
+    { ...ops([draft]), address: "0x" + "2".repeat(40) },
+  ]) {
+    values.push(ops(), draft, latest);
+    await assert.rejects(publish(), { status: 409 });
+  }
+  values.push(ops([draft]));
+  await assert.rejects(publish(), { status: 409 });
+  assert.equal(
+    calls.some(([url]) => url.endsWith("command")),
+    false,
+  );
+  assert.equal(values.length, 0);
+});
+test("fallback never starts. Cancel only a fresh fallback and leave a previous review alone", async (t) => {
+  const calls = fixture(t, [
+    ops(),
+    simulated,
+    { ...simulated, state: "cancelled" },
+    ops([simulated]),
+    simulated,
+  ]);
+  await assert.rejects(publish(), { status: 422 });
+  await assert.rejects(publish({ ...binding, previous: simulated }), { status: 422 });
+  assert.deepEqual(
+    calls.filter(([path]) => path.endsWith("/command")),
+    [["/api/v1/command", { action: "cancel", id: draft.id, revision: 1 }]],
+  );
 });
