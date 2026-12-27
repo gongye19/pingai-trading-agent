@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import accounts, public_access
-from app.api import account_controls, operations, research
+from app.api import account_controls, operations, research, strategy_advice
 from app.errors import Forbidden, Problem
 from app.knowledge import embeddings, memory
 from app.market import quotes
@@ -85,7 +85,7 @@ def group(path, method):
         "account/confirm",
     }:
         return "authorize"
-    if path in {"chat", "chat/approve"}:
+    if path in {"chat", "chat/approve", "strategy/advice"}:
         return "turn"
     if path == "chat/stop":
         return "stop"
@@ -153,6 +153,14 @@ class PublicGuard:
 
 app.add_middleware(PublicGuard)
 workspace = APIRouter(prefix="/api/v1", dependencies=[Depends(local)])
-for module in (accounts, memory, operations, quotes, research, account_controls):
+for module in (
+    accounts,
+    memory,
+    operations,
+    quotes,
+    research,
+    account_controls,
+    strategy_advice,
+):
     workspace.include_router(module.router)
 app.include_router(workspace)
