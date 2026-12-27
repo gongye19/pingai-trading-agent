@@ -224,6 +224,7 @@ export function Assistant({
                     evidence,
                     proposal,
                     tool,
+                    tools = tool ? [tool] : [],
                     error,
                     pending,
                     model: originModel,
@@ -260,7 +261,9 @@ export function Assistant({
                             {tr("Retry", "重试")}
                           </button>
                         )}
-                        {tool && <ChatOperation link={tool} />}
+                        {tools.map((link) => (
+                          <ChatOperation key={link.id} link={link} />
+                        ))}
                         {proposal && (
                           <ResearchPlan
                             proposal={proposal}

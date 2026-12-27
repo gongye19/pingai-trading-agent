@@ -6,11 +6,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
-
 from . import market_data, signals, work
 from .contracts import CRYPTO, MAX_CLOSES, Plan
 from .database import connect
+from .errors import Conflict
 from .replay import decision
 from .sandbox import monty_signal
 
@@ -25,7 +24,7 @@ def prepare(owner, key, capital, amount, session=None):
         or row["state"] != "completed"
         or not row["result"]["result"]["fills"]
     ):
-        raise HTTPException(409, "Complete a historical experiment with trades first")
+        raise Conflict("Complete a historical experiment with trades first")
     plan = Plan.model_validate(row["spec"] | {"capital": capital, "amount": amount})
     return work.add(
         owner, "strategy", plan.model_dump(), session or row["session_id"], key

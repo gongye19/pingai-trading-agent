@@ -1,12 +1,16 @@
+import asyncio
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import FunctionModel
 
 from app import agent, database, signals, strategies, worker
-from app.contracts import Plan, Reply
+from app.contracts import ACTIONS, Action, Plan, Reply
 from app.main import app
 from app.market_data import Bar, MissingData
 from app.replay import decision, replay
@@ -95,7 +99,7 @@ def test_dont_turn_days_into_percent():
         plan(mode="python", code="def signal(closes): return True")
 
 
-prefix = "/api/v1/research"
+prefix = "/api/v1"
 headers = {"x-pingai": "workspace"}
 
 
@@ -153,17 +157,110 @@ def test_worker_never_stores_synthetic_results(monkeypatch, history, state, mess
     assert args[1] == {} and kw == dict(error=message, terminal=state)
 
 
-def test_ambiguous_reference_does_not_authorize_a_default():
-    reply = Reply(answer="review", plan=plan())
-    chat = agent.Chat(question="Google每次下跌3%就买，回测一下")
-    assert agent.clarify(chat, reply).plan is None
-    assert (
-        agent.clarify(
-            agent.Chat(question="和前收比", history=[(chat.question, "reference?")]),
-            reply,
-        ).plan
-        == reply.plan
+def scripted(*replies):
+    """A stand-in model: tool calls first, then the JSON reply. No provider requests."""
+    seen = []
+
+    def respond(messages, info):
+        seen.append(messages)
+        step = replies[min(len(seen), len(replies)) - 1]
+        if isinstance(step, ToolCallPart):
+            return ModelResponse(parts=[step])
+        return ModelResponse(parts=[TextPart(json.dumps(step, ensure_ascii=False))])
+
+    return FunctionModel(respond), seen
+
+
+def use(monkeypatch, *replies):
+    model, seen = scripted(*replies)
+    monkeypatch.setattr(agent, "assistant", lambda: agent.build(model))
+    return seen
+
+
+def ask(question, history=()):
+    return asyncio.run(agent.ask(question, list(history)))
+
+
+def test_ambiguous_reference_does_not_authorize_a_default(monkeypatch):
+    proposal = {"answer": "review", "plan": plan().model_dump()}
+    use(monkeypatch, proposal)
+    reply, _ = ask("Google每次下跌3%就买，回测一下")
+    assert reply.plan is None and "前一交易日" in reply.answer
+    reply, _ = ask("和前收比", [("Google每次下跌3%就买", "reference?")])
+    assert reply.plan == plan()
+
+
+def test_model_reads_public_prices_through_tools(monkeypatch):
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("3500", "fixture mid"))
+    monkeypatch.setattr(strategies.market_data, "history", lambda symbol: bars())
+    seen = use(
+        monkeypatch,
+        ToolCallPart("quote", {"symbol": "ETH"}),
+        ToolCallPart("daily_closes", {"symbol": "ETH", "sessions": 99}),
+        {"answer": "ETH 3500, flat versus yesterday."},
     )
+    reply, sources = ask("ETH 多少钱，比昨天涨了吗")
+    assert reply.answer.startswith("ETH 3500")
+    assert sources == ["fixture mid", "Yahoo Finance · completed daily bars"]
+    # The model saw the tool results, capped at 30 sessions.
+    returns = [
+        p.content
+        for m in seen[-1]
+        for p in getattr(m, "parts", [])
+        if isinstance(p, ToolReturnPart)
+    ]
+    assert returns[0]["price"] == "3500" and len(returns[1]["bars"]) == 30
+
+
+def test_unavailable_price_is_reported_to_the_model(monkeypatch):
+    def offline(symbol):
+        raise MissingData()
+
+    monkeypatch.setattr(signals, "quote", offline)
+    use(
+        monkeypatch,
+        ToolCallPart("quote", {"symbol": "BTC"}),
+        {"answer": "Price unavailable."},
+    )
+    reply, sources = ask("BTC price?")
+    assert reply.answer == "Price unavailable." and sources == []
+
+
+def test_schema_drives_actions_and_limits_trades():
+    described = json.dumps(Reply.model_json_schema())
+    assert all(kind + ": needs" in described for kind in ACTIONS)
+    assert "quote" not in ACTIONS and '{"kind":"alert"' not in agent.PROMPT
+    with pytest.raises(ValidationError):
+        Action(kind="quote", symbol="ETH")
+    order = Action(kind="order", symbol="ETH", side="buy", usd=20)
+    with pytest.raises(ValidationError):
+        Reply(answer="x", actions=[order, order])
+    with pytest.raises(ValidationError):
+        Reply(answer="x", actions=[order], plan=plan())
+    assert len(Reply(answer="x", actions=[order, Action(kind="list")]).actions) == 2
+
+
+def test_one_reply_per_account_and_bounded_queue(monkeypatch):
+    monkeypatch.setattr(agent, "QUEUE_SECONDS", 0.05)
+    agent.capacity.cache_clear()
+    monkeypatch.setattr(agent, "concurrency", lambda: 1)
+
+    async def scenario():
+        async with agent.turn("a"):
+            with pytest.raises(agent.Busy, match="previous question"):
+                async with agent.turn("a"):
+                    pass
+            with pytest.raises(agent.Busy, match="GLM is busy"):
+                async with agent.turn("b"):
+                    pass
+        async with agent.turn("b"):
+            pass
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        agent.capacity.cache_clear()
+    assert not agent.waiting
 
 
 def test_dsl_skips_monty_and_python_never_falls_back(monkeypatch):

@@ -217,5 +217,5 @@ def conversation(owner, session_id):
         t
         for t in row["s"]["turns"]
         if t.get("model")
-        and not any(t.get(k) for k in ("error", "pending", "tool", "toolRead"))
+        and not any(t.get(k) for k in ("error", "pending", "tool", "tools", "toolRead"))
     ]

@@ -1,4 +1,3 @@
-import { facts } from "./report-facts";
 import type { Asset } from "./demo";
 import type { Session } from "./sessions";
 import type { Basis, Trial, Studio, simulate } from "./studio";
@@ -46,7 +45,7 @@ export function setWorkspace(id?: string) {
   owner = id;
 }
 export async function research<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const res = await fetch("/api/research/" + path, {
+  const res = await fetch("/api/v1/" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
@@ -54,7 +53,7 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "chat" ? 110000 : path === "trade" ? 65000 : 20000),
+    signal: AbortSignal.timeout(path === "chat" ? 125000 : path === "trade" ? 65000 : 20000),
     cache: "no-store",
   });
   if (!res.ok) {
@@ -64,21 +63,10 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
   return res.json();
 }
 
-export async function askModel(session: Session, question: string, trials: Trial[]) {
-  const history = session.turns
-    .filter((t) => t.model && !t.error && !t.tool && !t.toolRead)
-    .slice(-6)
-    .map((t) => {
-      const run = trials.find((r) => r.id === t.proposal?.id);
-      const summary = run && { state: run.state, ...facts(run) };
-      const plan = t.proposal?.plan;
-      const context = JSON.stringify({
-        summary,
-        answer: t.answer.slice(0, 600),
-        plan: plan && { ...plan, checks: undefined, code: plan.code.slice(0, 650) },
-      });
-      return [t.question.slice(0, 1400), context.slice(0, 2400)];
-    });
+// A read returns text for this reply only; a write returns its server review card.
+export type ChatAction = import("./operations").Op | { kind: string; text: string };
+// The server rebuilds history from the synced session, so only the question is sent.
+export function askModel(session: Session, question: string) {
   return research<{
     answer: string;
     model: string;
@@ -86,9 +74,10 @@ export async function askModel(session: Session, question: string, trials: Trial
     plan: Plan | null;
     recall: import("./sessions").Turn["recall"];
     earlier: number;
-    action?: import("./operations").Op;
+    actions: ChatAction[];
+    sources: string[];
     suggestion?: import("./sessions").Turn["suggestion"];
-  }>("chat", "POST", { question, history, session_id: session.id });
+  }>("chat", "POST", { question, session_id: session.id });
 }
 
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {

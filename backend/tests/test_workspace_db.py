@@ -3,7 +3,7 @@ from uuid import uuid4
 from app import agent, database
 from app.contracts import Reply
 
-prefix = "/api/v1/research/"
+prefix = "/api/v1/"
 headers = {"x-pingai": "workspace"}
 
 
@@ -31,9 +31,9 @@ def test_recall_isolation_update_pause_delete_and_conflicts(clients, monkeypatch
     assert a.get(item).json()["revisions"][0]["body"] == m["body"]
     contexts = []
 
-    async def fake(chat, context):
-        contexts.append((context, chat.history))
-        return Reply(answer="recorded")
+    async def fake(question, history, context):
+        contexts.append((context, history))
+        return Reply(answer="recorded"), []
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(agent, "config", lambda: ("fake", "test", ""))
@@ -55,9 +55,11 @@ def test_recall_isolation_update_pause_delete_and_conflicts(clients, monkeypatch
     a.post(
         prefix + "sessions", json=dict(version=0, sessions=[s], trials=[])
     ).raise_for_status()
-    a.post(
-        prefix + "chat", json=query | dict(history=[["previous", "old"]])
-    ).raise_for_status()
+    # History comes from the synced session only, never from the request body.
+    forged = query | dict(history=[["previous", "old"]])
+    assert a.post(prefix + "chat", json=forged).status_code == 422
+    a.post(prefix + "chat", json=query).raise_for_status()
+    # The stored turn used a memory that has since been disabled.
     assert contexts[-1][1] == []
     assert a.post(url + "/delete", json=dict(id=m["id"], version=2)).status_code == 409
     assert a.post(url + "/delete", json=dict(id=m["id"], version=3)).json()["deleted"]
@@ -126,9 +128,9 @@ def test_server_assembles_only_active_owner_and_chat(clients, monkeypatch):
     )
     captured = []
 
-    async def fake(chat, context):
-        captured.append((chat.history, context))
-        return Reply(answer="ok")
+    async def fake(question, history, context):
+        captured.append((history, context))
+        return Reply(answer="ok"), []
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(agent, "config", lambda: ("test", "test", ""))

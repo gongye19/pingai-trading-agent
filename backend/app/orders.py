@@ -4,11 +4,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from uuid import uuid4
 
-from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from . import testnet, work
 from .database import connect
+from .errors import Conflict, Forbidden
 
 
 def bound(db, owner):
@@ -16,10 +16,26 @@ def bound(db, owner):
         "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
     ).fetchone()
     if not row:
-        raise HTTPException(
-            409, "Connect a Testnet public address under Trading accounts."
-        )
+        raise Conflict("Connect a Testnet public address under Trading accounts.")
     return row["address"]
+
+
+def bind(owner, address):
+    """Store or clear the public Testnet address. It never grants signing authority."""
+    with connect() as db:
+        db.execute("DELETE FROM testnet_accounts WHERE owner=%s", (owner,))
+        if address:
+            db.execute(
+                "INSERT INTO testnet_accounts(owner,address) VALUES(%s,%s)",
+                (owner, address.lower()),
+            )
+        work.event(
+            db,
+            owner,
+            owner,
+            "account",
+            "Testnet address connected" if address else "Testnet disconnected",
+        )
 
 
 def positions(db, owner, address, jobs):
@@ -72,14 +88,14 @@ def check_signal(db, job, address, side, symbol):
         or not r.get("price")
         or datetime.now(UTC) - job["updated"] > timedelta(minutes=10)
     ):
-        raise HTTPException(409, "Strategy inactive or stale")
+        raise Conflict("Strategy inactive or stale")
     balance = positions(db, job["owner"], address, [job]).get(job["id"], {})
     if balance.get("busy"):
-        raise HTTPException(409, "Reconcile prior orders first")
+        raise Conflict("Reconcile prior orders first")
     if side == "sell":
         due = D(balance.get("due", "0"))
         if due <= 0 or due > D(balance["quantity"]):
-            raise HTTPException(409, "No verified Testnet exit due")
+            raise Conflict("No verified Testnet exit due")
         return "exit:" + datetime.now(UTC).date().isoformat(), due
     if (
         not r.get("canEnter")
@@ -87,7 +103,7 @@ def check_signal(db, job, address, side, symbol):
         or D(str(spec["capital"])) + D(balance.get("cash", "0"))
         < D(str(spec["amount"]))
     ):
-        raise HTTPException(409, "No funded entry for the most recent close")
+        raise Conflict("No funded entry for the most recent close")
     return r["last"], None
 
 
@@ -105,7 +121,7 @@ def prepare(owner, action, session=None):
                 or action.limit
                 or action.usd != job["spec"].get("amount")
             ):
-                raise HTTPException(409, "Use the published order configuration")
+                raise Conflict("Use the published order configuration")
             trigger, quantity = check_signal(
                 db, job, address, action.side, action.symbol
             )
@@ -135,7 +151,7 @@ def prepare(owner, action, session=None):
             (key, owner, address, Jsonb(draft), session, strategy, trigger),
         ).fetchone()
         if not row:
-            raise HTTPException(409, "Strategy signal already reviewed")
+            raise Conflict("Strategy signal already reviewed")
         work.event(db, owner, key, "trade", "Testnet · review", draft)
     return public(row)
 
@@ -163,12 +179,12 @@ def process(owner, key, confirm):
             ).fetchone()
         )
         if bound(db, owner) != row["address"]:
-            raise HTTPException(409, "Account changed")
+            raise Conflict("Account changed")
         if confirm:
             if row["state"] != "review":
                 return public(row)
             if row["expired"]:
-                raise HTTPException(409, "Review expired. Request a new order.")
+                raise Conflict("Review expired. Request a new order.")
             if row["strategy_id"]:
                 job = work.item(db, owner, row["strategy_id"], True)
                 d = row["draft"]
@@ -176,9 +192,9 @@ def process(owner, key, confirm):
                     db, job, row["address"], d["side"], d["symbol"]
                 )
                 if trigger != row["trigger_id"] or (qty and qty != D(d["quantity"])):
-                    raise HTTPException(409, "Strategy signal no longer active")
+                    raise Conflict("Strategy signal no longer active")
             if not testnet.credentials(owner, row["address"]):
-                raise HTTPException(403, "Signing disabled")
+                raise Forbidden("Signing disabled")
             db.execute(
                 "UPDATE trade_requests SET "
                 "state='submitting',updated=now() WHERE id=%s",

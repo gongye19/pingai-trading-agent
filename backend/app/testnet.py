@@ -14,11 +14,12 @@ from hyperliquid.utils.types import Cloid
 
 from .contracts import CRYPTO
 from .database import ROOT
+from .errors import Invalid
 
 D = Decimal
 
 
-class Refused(ValueError):
+class Refused(Invalid):
     """An actionable check failed before submission."""
 
 

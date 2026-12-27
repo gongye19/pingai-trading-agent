@@ -1,5 +1,6 @@
 """Local PostgreSQL, a simulated exchange transport, no external requests."""
 
+import json
 from uuid import UUID
 
 import pytest
@@ -10,7 +11,7 @@ from test_research import bars, python_plan
 from app import agent, database, market_data, signals, strategies, testnet, work, worker
 from app.contracts import Action, Reply
 
-P = "/api/v1/research/"
+P = "/api/v1/"
 
 
 def post(client, path, **body):
@@ -37,8 +38,8 @@ def force_due():
 
 
 def model(monkeypatch, reply):
-    async def fake(chat, context):
-        return reply
+    async def fake(question, history, context):
+        return reply, []
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
@@ -47,8 +48,8 @@ def model(monkeypatch, reply):
 def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     a, b = clients
     action = Action(kind="alert", symbol="ETH", threshold=100, direction="above")
-    model(monkeypatch, Reply(answer="review", action=action))
-    draft = post(a, "chat", session_id="signal", question="ETH")["action"]
+    model(monkeypatch, Reply(answer="review", actions=[action]))
+    (draft,) = post(a, "chat", session_id="signal", question="ETH")["actions"]
     assert draft["state"] == "draft" and not work.claim()
     body = dict(action="start", revision=1, id=draft["id"])
     assert b.post(P + "command", json=body).status_code == 404
@@ -77,6 +78,22 @@ def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     paused = command(a, current, "pause")
     assert not work.finish(leased, {}, "late") and not worker.once()
     assert command(a, paused, "resume")["state"] == "active"
+
+
+def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
+    a, _ = clients
+    monkeypatch.setattr(signals, "x_token", lambda owner: None)
+    alert = Action(kind="alert", symbol="BTC", threshold=90000, direction="below")
+    news = Action(kind="task", query="BTC ETF", source="X")
+    model(monkeypatch, Reply(answer="done", actions=[alert, news, Action(kind="list")]))
+    reply = post(a, "chat", question="BTC alert, X news and my tasks", session_id="s")
+    card, refused, listing = reply["actions"]
+    assert card["kind"] == "alert" and card["state"] == "draft"
+    assert refused == dict(kind="task", text=refused["text"]) and "X" in refused["text"]
+    # Drafts are not active records yet, and the model's own wording is replaced.
+    assert listing == dict(kind="list", text="No active records")
+    assert "done" not in reply["answer"] and "Review" in reply["answer"]
+    assert [x["kind"] for x in op(a)["items"]] == ["alert"]
 
 
 def test_report_and_x_policy(clients, monkeypatch):
@@ -117,6 +134,34 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     assert worker.once()
     res = a.get(P + path).json()
     assert res["status"] == "Completed" and "bars" not in res and res["result"]["fills"]
+    # The next turn's history is rebuilt on the server with the stored ledger figures.
+    plan = python_plan().model_dump()
+    turn = dict(
+        question="experiment",
+        answer="review",
+        model="test",
+        proposal=dict(id=key, plan=plan),
+    )
+    s = dict(id="one", title="t", scope=dict(entry="workspace"), turns=[turn])
+    post(a, "sessions", version=0, sessions=[s], trials=[])
+    seen = []
+
+    async def capture(question, history, context):
+        seen.append(history)
+        return Reply(answer="ok"), []
+
+    monkeypatch.setattr(agent, "ask", capture)
+    post(a, "chat", question="上次回测买了几次", session_id="one")
+    summary = json.loads(seen[-1][0][1])["summary"]
+    assert (
+        summary["buys"] == len(res["result"]["fills"])
+        and summary["state"] == "completed"
+    )
+    post(b, "sessions", version=0, sessions=[s], trials=[])
+    post(b, "chat", question="上次回测买了几次", session_id="one")
+    # Another account cannot read this experiment through a copied proposal id.
+    assert json.loads(seen[-1][0][1])["summary"] is None
+    model(monkeypatch, Reply(answer="review", plan=python_plan()))
     assert b.post(P + "prepare", json=publish).status_code == 404
     old = post(a, "prepare", **publish)
     fresh = post(a, "prepare", **(publish | dict(capital=2000)))
@@ -194,10 +239,12 @@ def test_sdk_signing_timeout_partial_duplicate_and_cancellation(
         monkeypatch,
         Reply(
             answer="review",
-            action=Action(kind="order", symbol="ETH", side="buy", usd=20, limit=2000),
+            actions=[
+                Action(kind="order", symbol="ETH", side="buy", usd=20, limit=2000)
+            ],
         ),
     )
-    draft = post(a, "chat", question="Prepare a Testnet ETH buy")["action"]
+    (draft,) = post(a, "chat", question="Prepare a Testnet ETH buy")["actions"]
     assert draft["state"] == "review" and not submitted
     approval = dict(id=draft["id"], operation="confirm")
     assert b.post(P + "trade", json=approval).status_code == 404

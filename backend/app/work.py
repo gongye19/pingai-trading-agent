@@ -1,14 +1,14 @@
 """Durable work, immutable experiment proposals and account-scoped activity."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from .contracts import CRYPTO
 from .database import connect
+from .errors import Conflict, NotFound
 
 
 def event(db, owner, key, kind, title, detail=None, unread=False):
@@ -19,9 +19,37 @@ def event(db, owner, key, kind, title, detail=None, unread=False):
     )
 
 
+PUBLIC = (
+    "id",
+    "kind",
+    "state",
+    "spec",
+    "revision",
+    "error",
+    "due",
+    "updated",
+    "source_id",
+    "session_id",
+    "result",
+)
+
+
+def public(row):
+    return {k: row[k] for k in PUBLIC}
+
+
+def mark_read(owner, key=None):
+    with connect() as db:
+        db.execute(
+            "UPDATE work_events SET unread=false WHERE owner=%s AND "
+            "(%s::bigint IS NULL OR id=%s)",
+            (owner, key, key),
+        )
+
+
 def require(row):
     if not row:
-        raise HTTPException(404, "Unknown item")
+        raise NotFound("Unknown item")
     return row
 
 
@@ -50,7 +78,7 @@ def add(owner, kind, spec, session=None, source=None):
                 (owner, source),
             ).fetchone()
             if row["state"] != "draft":
-                raise HTTPException(409, "Already published")
+                raise Conflict("Already published")
             if row["spec"] == spec:
                 return row
             row = db.execute(
@@ -60,6 +88,15 @@ def add(owner, kind, spec, session=None, source=None):
             ).fetchone()
         event(db, owner, row["id"], kind, "Review requested")
         return row
+
+
+def controllable(owner, key):
+    """Tasks, alerts and strategies take commands. Experiments use run controls."""
+    with connect() as db:
+        row = item(db, owner, key)
+    if row["kind"] == "experiment":
+        raise Conflict("Use experiment controls")
+    return row
 
 
 def leased(row):
@@ -72,7 +109,7 @@ def change(owner, key, action, revision=None):
         row = item(db, owner, key, True)
         kind, state = row["kind"], row["state"]
         if revision is not None and row["revision"] != revision:
-            raise HTTPException(409, "Refresh before confirming")
+            raise Conflict("Refresh before confirming")
         if kind == "experiment":
             if action == "start" and state == "draft":
                 target = "active"
@@ -89,7 +126,7 @@ def change(owner, key, action, revision=None):
         elif action == "run" and state == "active" and not leased(row):
             target = "active"
         else:
-            raise HTTPException(409, "Invalid transition")
+            raise Conflict("Invalid transition")
         result = row["result"]
         if kind == "strategy" and action in ("start", "resume"):
             result.update(pending=False, canEnter=False, exitDue=False)
@@ -108,7 +145,7 @@ def experiment(owner, key, action=None):
     with connect() as db:
         row = item(db, owner, key)
     if row["kind"] != "experiment":
-        raise HTTPException(404)
+        raise NotFound("Unknown item")
     if action:
         row = change(owner, key, action)
     status = {
@@ -180,6 +217,25 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
                 not error and job["kind"] in {"task", "alert", "strategy"},
             )
         return bool(row)
+
+
+def experiments(owner, keys):
+    """This owner's experiments by id. Ids come from synced chat, so parse them."""
+    ids = []
+    for key in keys:
+        try:
+            ids.append(UUID(str(key)))
+        except ValueError:
+            continue
+    if not ids:
+        return {}
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id,state,spec,result FROM work_items WHERE owner=%s
+            AND kind='experiment' AND id=ANY(%s)""",
+            (owner, ids),
+        ).fetchall()
+    return {str(r["id"]): r for r in rows}
 
 
 def session_jobs(owner, session):

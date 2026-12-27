@@ -10,7 +10,7 @@ async function forward(req: NextRequest) {
     req.headers.get("x-pingai") !== "workspace"
   )
     return new Response(null, { status: 403 });
-  const path = req.nextUrl.pathname.slice("/api/research/".length);
+  const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
     !/^(operations|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|runs\/[a-f0-9-]{36})$/.test(
       path,
@@ -18,7 +18,7 @@ async function forward(req: NextRequest) {
   )
     return new Response(null, { status: 404 });
   const endpoint = new URL(
-    "/api/v1/research/" + path,
+    "/api/v1/" + path,
     process.env.API_BASE_URL ?? "http://127.0.0.1:8000",
   );
   if (!["127.0.0.1", "localhost"].includes(endpoint.hostname))
@@ -35,7 +35,7 @@ async function forward(req: NextRequest) {
       body: req.method === "POST" ? await req.text() : undefined,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(105000),
+      signal: AbortSignal.timeout(120000),
     });
     const out = new Headers({ "Cache-Control": "no-store", "Content-Type": "application/json" });
     const cookie = res.headers.get("set-cookie");

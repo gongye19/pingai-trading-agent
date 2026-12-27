@@ -7,6 +7,8 @@ export type Scope =
   | { entry: "notebook"; note: string; excerpt?: string };
 
 export type Turn = {
+  // Review cards created by this reply. `tool` is the single-card form saved before 2026-12-27.
+  tools?: import("./operations").OpLink[];
   tool?: import("./operations").OpLink;
   toolRead?: boolean;
   recall?: { id: string; version: number; kind: string }[];

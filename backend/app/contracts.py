@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -34,22 +34,46 @@ class Check(Strict):
 
 
 class Plan(Strict):
-    name: str = Field(min_length=1, max_length=80)
-    symbol: Symbol
-    mode: Literal["dsl", "python"]
-    condition: str = Field(min_length=1, max_length=500)
-    days: int = Field(ge=30, le=1095)
-    hold: int = Field(ge=1, le=365)
-    capital: float = Field(ge=1, le=10000000, multiple_of=0.01)
-    amount: float = Field(ge=1, le=10000000, multiple_of=0.01)
+    name: str = Field(min_length=1, max_length=80, description="Short title")
+    symbol: Symbol = Field(description="Google is GOOGL")
+    mode: Literal["dsl", "python"] = Field(
+        description="dsl only for one percentage change against one basis. Moving "
+        "averages, streaks and multi-condition rules need python"
+    )
+    condition: str = Field(
+        min_length=1,
+        max_length=500,
+        description="Entry rule in the user's language. For dsl state the exact %",
+    )
+    days: int = Field(ge=30, le=1095, description="Calendar days of history")
+    hold: int = Field(
+        ge=1, le=365, description="Trading sessions held, then sold at the open"
+    )
+    capital: float = Field(
+        ge=1, le=10000000, multiple_of=0.01, description="Initial cash in USD"
+    )
+    amount: float = Field(
+        ge=1, le=10000000, multiple_of=0.01, description="USD per buy"
+    )
     basis: Literal[
         "Previous close", "5 sessions ago", "20-session high", "Session open"
     ] = "Previous close"
     direction: Literal["drops", "rises"] = "drops"
     pct: float = Field(default=3, gt=0, lt=100)
-    crossing: bool = False
-    code: str = Field(default="", max_length=2400)
-    checks: list[Check] = Field(default_factory=list, max_length=5)
+    crossing: bool = Field(default=False, description="Only the first day it triggers")
+    code: str = Field(
+        default="",
+        max_length=2400,
+        description="python only: def signal(closes) returning bool. closes holds up "
+        "to 100 daily closes oldest first, including today. Return False on short "
+        "history. No imports, attributes, annotations or mutating methods. Use "
+        "comprehensions, sorted, len, sum, min, max, abs and range",
+    )
+    checks: list[Check] = Field(
+        default_factory=list,
+        max_length=5,
+        description="python only: one check expected True and one expected False",
+    )
 
     @model_validator(mode="after")
     def validate_logic(self):
@@ -74,51 +98,87 @@ class Suggestion(Strict):
     body: str = Field(min_length=1, max_length=600)
 
 
+class Need(NamedTuple):
+    required: tuple[str, ...]
+    use: str
+
+
+# One table drives validation and the schema the model reads. Prices are model tools.
+ACTIONS = {
+    "account": Need((), "Show the bound Testnet wallet, positions, orders and fills."),
+    "list": Need((), "Show this account's scheduled tasks, alerts and strategies."),
+    "alert": Need(
+        ("symbol", "direction", "threshold"),
+        "Price alert. For a crypto percent move from the UTC daily open set "
+        "basis utc_open and threshold to the positive percent. Never treat a "
+        "percent as a dollar level. Clarify unclear references.",
+    ),
+    "task": Need(
+        ("query", "source"),
+        "Recurring news search with a concise keyword. Keep the requested source. "
+        "Daily with dailyAt and zone, otherwise every interval seconds.",
+    ),
+    "order": Need(
+        ("symbol", "side", "usd"),
+        "Only an explicit immediate Testnet order. Never guess the amount, side, "
+        "symbol or limit. Omit limit for IOC with a price guard. Sell reduces only.",
+    ),
+    "cancel": Need(("oid",), "Cancel one explicit Testnet order id."),
+    "publish": Need(
+        ("capital", "usd"),
+        "Forward-track the latest completed experiment in this conversation. "
+        "Ask for both amounts if absent.",
+    ),
+    "pause": Need(("target",), "Pause one item listed in context.jobs."),
+    "resume": Need(("target",), "Resume one item listed in context.jobs."),
+    "run": Need(("target",), "Run one active item listed in context.jobs now."),
+}
+TRADES = frozenset({"order", "cancel"})
+
+
 class Action(Strict):
-    kind: Literal[
-        "quote",
-        "account",
-        "list",
-        "alert",
-        "task",
-        "order",
-        "cancel",
-        "publish",
-        "pause",
-        "resume",
-        "run",
-    ]
-    symbol: Symbol | None = None
+    kind: Literal[tuple(ACTIONS)] = Field(
+        description=" ".join(
+            f"{k}: needs {', '.join(n.required) or 'nothing'}. {n.use}"
+            for k, n in ACTIONS.items()
+        )
+    )
+    symbol: Symbol | None = Field(default=None, description="Google is GOOGL")
     direction: Literal["above", "below"] | None = None
     basis: Literal["price", "utc_open"] = "price"
-    threshold: float | None = Field(default=None, gt=0, le=1e10)
-    interval: int = Field(default=300, ge=60, le=604800)
-    dailyAt: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    zone: str = Field(default="Asia/Hong_Kong", max_length=60)
+    threshold: float | None = Field(
+        default=None, gt=0, le=1e10, description="USD price, or percent for utc_open"
+    )
+    interval: int = Field(default=300, ge=60, le=604800, description="Seconds")
+    dailyAt: str | None = Field(
+        default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$", description="HH:MM"
+    )
+    zone: str = Field(default="Asia/Hong_Kong", max_length=60, description="IANA zone")
     query: str | None = Field(default=None, min_length=1, max_length=150)
-    source: Literal["Hacker News", "Yahoo Finance", "X"] | None = None
+    source: Literal["Hacker News", "Yahoo Finance", "X"] | None = Field(
+        default=None, description="X requires the user's authorization"
+    )
     side: Literal["buy", "sell"] | None = None
-    usd: float | None = Field(default=None, ge=1, le=10000000, multiple_of=0.01)
-    capital: float | None = Field(default=None, ge=1, le=10000000, multiple_of=0.01)
+    usd: float | None = Field(
+        default=None,
+        ge=1,
+        le=10000000,
+        multiple_of=0.01,
+        description="Order notional or per-buy amount",
+    )
+    capital: float | None = Field(
+        default=None, ge=1, le=10000000, multiple_of=0.01, description="Initial cash"
+    )
     limit: float | None = Field(default=None, gt=0, le=1e9)
     oid: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
-    target: UUID | None = None
-    strategy: UUID | None = None
+    target: UUID | None = Field(default=None, description="Exact id from context.jobs")
+    strategy: UUID | None = Field(
+        default=None, description="Set by the host for strategy orders. Omit."
+    )
 
     @model_validator(mode="after")
     def required_fields(self):
-        required = {
-            "alert": ["symbol", "threshold", "direction"],
-            "task": ["query", "source"],
-            "quote": ["symbol"],
-            "order": ["symbol", "side", "usd"],
-            "cancel": ["oid"],
-            "publish": ["usd", "capital"],
-            "pause": ["target"],
-            "resume": ["target"],
-            "run": ["target"],
-        }
-        if any(getattr(self, k) is None for k in required.get(self.kind, [])):
+        if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
             raise ValueError("Ask for missing tool parameters")
         if self.basis == "utc_open" and (
             self.kind != "alert" or self.symbol not in CRYPTO or self.threshold >= 100
@@ -136,25 +196,30 @@ class Action(Strict):
 
 
 class Reply(Strict):
-    action: Action | None = None
-    suggestion: Suggestion | None = None
     answer: str = Field(min_length=1, max_length=4500)
-    plan: Plan | None = None
+    actions: list[Action] = Field(
+        default_factory=list,
+        max_length=3,
+        description="Operational intents. The host shows reads; writes become review "
+        "cards that need human confirmation. Never claim a write happened.",
+    )
+    suggestion: Suggestion | None = Field(
+        default=None, description="A new durable preference, view or lesson to review"
+    )
+    plan: Plan | None = Field(
+        default=None, description="One historical test proposed for review"
+    )
 
     @model_validator(mode="after")
-    def single_action(self):
-        if self.action and (self.plan or self.suggestion):
-            raise ValueError("Return one action or one experiment")
+    def one_kind_of_work(self):
+        if self.actions and (self.plan or self.suggestion):
+            raise ValueError("Return actions or one experiment, not both")
+        if sum(a.kind in TRADES for a in self.actions) > 1:
+            raise ValueError("Review one Testnet order at a time")
         return self
 
 
 class Chat(Strict):
+    # The server rebuilds history from this account's synced session.
     session_id: str | None = Field(default=None, max_length=100)
     question: str = Field(min_length=1, max_length=3000)
-    history: list[tuple[str, str]] = Field(default_factory=list, max_length=8)
-
-    @model_validator(mode="after")
-    def bounded(self):
-        if sum(len(q) + len(a) for q, a in self.history) > 24000:
-            raise ValueError("History too long")
-        return self

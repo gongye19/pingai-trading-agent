@@ -109,12 +109,15 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     const t = plannedTrial(proposal, sessionId, question);
     write((prev) => (prev.trials.some((x) => x.id === t.id) ? prev : changeRun(prev, t, t.date)));
   }
-  async function reply(base: Session, turn: Turn, trials: Trial[]) {
+  // TODO(parent): drop the unused third argument once workspace.tsx stops passing it.
+  async function reply(base: Session, turn: Turn, _trials?: Trial[]) {
     let result: Turn;
     try {
+      // The server reads history from the synced session, so send pending edits first.
       await flushSessions();
-      const r = await askModel(base, turn.question, trials);
+      const r = await askModel(base, turn.question);
       const proposal = r.id && r.plan ? { id: r.id, plan: r.plan, model: r.model } : undefined;
+      const tools = r.actions.flatMap((a) => ("id" in a ? (reviewLink(a) ?? []) : []));
       result = {
         ...turn,
         pending: undefined,
@@ -122,14 +125,16 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
         model: r.model,
         proposal,
         recall: r.recall,
-        tool: reviewLink(r.action),
-        toolRead: !!r.action,
+        tools: tools.length ? tools : undefined,
+        toolRead: r.actions.length > 0,
         suggestion: r.suggestion ? { ...r.suggestion, id: crypto.randomUUID() } : undefined,
-        evidence: r.action
-          ? r.model + " · " + r.action.kind
-          : r.model +
-            (r.earlier ? " · " + r.earlier + tr(" earlier excerpts", " 条早期对话") : "") +
-            tr(" · Research only.", " · 仅供研究。"),
+        evidence: r.actions.length
+          ? r.model + " · " + r.actions.map((a) => a.kind).join(", ")
+          : [
+              r.model,
+              ...r.sources,
+              ...(r.earlier ? [r.earlier + tr(" earlier excerpts", " 条早期对话")] : []),
+            ].join(" · ") + tr(" · Research only.", " · 仅供研究。"),
       };
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;

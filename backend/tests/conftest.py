@@ -12,7 +12,7 @@ from psycopg.conninfo import make_conninfo
 from app import database
 from app.main import app
 
-prefix = "/api/v1/research/"
+prefix = "/api/v1/"
 headers = {"x-pingai": "workspace"}
 
 
