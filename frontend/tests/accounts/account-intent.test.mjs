@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { reviewed, validIntent } from "../../lib/accounts/account-intent.ts";
+
+const owner = "0x" + "a".repeat(40),
+  validator = "0x" + "b".repeat(40),
+  now = Date.now();
+const draft = (intent) => ({
+  id: "00000000-0000-4000-8000-000000000001",
+  intent,
+  address: owner,
+  nonce: now,
+  expiresAt: new Date(now + 120000).toISOString(),
+});
+const move = { kind: "toPerp", amount: "1.000001" };
+
+test("account signing builds only Testnet user actions in the SDK field order", () => {
+  for (const [intent, name, fields] of [
+    [move, "UsdClassTransfer", { amount: move.amount, toPerp: true }],
+    [{ ...move, kind: "toSpot" }, "UsdClassTransfer", { amount: move.amount, toPerp: false }],
+    [
+      { kind: "mode", mode: "portfolioMargin" },
+      "UserSetAbstraction",
+      { user: owner, abstraction: "portfolioMargin" },
+    ],
+    [
+      { kind: "delegate", amount: "1.00000001", validator },
+      "TokenDelegate",
+      { validator, wei: 100000001, isUndelegate: false },
+    ],
+    [
+      { kind: "undelegate", amount: "0.2", validator },
+      "TokenDelegate",
+      { validator, wei: 20000000, isUndelegate: true },
+    ],
+  ]) {
+    const signed = reviewed(draft(intent), owner, intent, now);
+    assert.equal(signed.primaryType, "HyperliquidTransaction:" + name);
+    assert.deepEqual(signed.domain, {
+      name: "HyperliquidSignTransaction",
+      version: "1",
+      chainId: 421614,
+      verifyingContract: "0x" + "0".repeat(40),
+    });
+    assert.deepEqual(signed.message, { hyperliquidChain: "Testnet", ...fields, nonce: now });
+    assert.deepEqual(
+      signed.types[signed.primaryType].map((f) => f.name),
+      Object.keys(signed.message),
+    );
+  }
+});
+test("account review rejects cross-account, stale and altered fields and opaque messages", () => {
+  for (const change of [
+    { address: validator },
+    { intent: { ...move, amount: "2" } },
+    { intent: { ...move, kind: "toSpot" } },
+    { intent: { ...move, destination: owner } },
+    { typedData: {} },
+    { nonce: now + 30001 },
+    { expiresAt: new Date(now - 100).toISOString() },
+  ])
+    assert.throws(() => reviewed({ ...draft(move), ...change }, owner, move, now));
+  for (const bad of [
+    { ...move, kind: "withdraw3" },
+    { ...move, kind: "vaultTransfer" },
+    { ...move, amount: "1e4" },
+    { ...move, amount: "0" },
+    { ...move, amount: "0.0000001" },
+    { kind: "mode", mode: "other" },
+    { kind: "delegate", validator: "0x" + "0".repeat(40), amount: "1" },
+  ])
+    assert.equal(validIntent(bad), false);
+});
