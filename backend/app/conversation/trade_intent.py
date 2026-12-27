@@ -1,8 +1,11 @@
 """Refuse incompatible trade proposals before the Agent can create a review."""
 
 import re
+from decimal import Decimal
 
-from app.contracts import Action, dangerous, direct_order_requested
+from app.contracts import Action, dangerous, direct_order_requested, reduce_only
+from app.errors import Invalid
+from app.market import markets
 
 CAPABILITIES = """
 Describe available actions from the tools, even when the user is not connected.
@@ -67,6 +70,8 @@ def refusal(question: str, action: Action) -> str | None:
     ):
         return "No direct order requested. Preserve conditions or ask first."
     mismatch = "Market or order type mismatch. Clarify first."
+    if conflict(question, action):
+        return mismatch
     if bool(SPOT.search(question)) != (action.market == "spot"):
         return mismatch
     if action.market == "spot":
@@ -94,3 +99,117 @@ def refusal(question: str, action: Action) -> str | None:
     ):
         return mismatch
     return None
+
+
+# Compare recognizable terms with the tool proposal. Never construct an order by
+# parsing chat and never infer trading permissions from a ticker or amount.
+NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+PRICE = re.compile(
+    rf"(?:限价|限價|价格|单价|以|按|\bat\b|\blimit(?: price)?\b)"
+    rf"\s*(?:为|是|价|at|of|:|：|=)?\s*[$￥]?\s*({NUMBER})"
+    rf"|[$]?\s*({NUMBER})\s*(?:美元|USDC?)?\s*(?:限价|限價|limit\b)",
+    re.I,
+)
+AMOUNT = re.compile(
+    rf"(?:[$]|USDC?)\s*({NUMBER})|({NUMBER})\s*(?:美元|美金|USDC?|U\b)", re.I
+)
+DURATION = re.compile(
+    r"(\d+(?:\.\d+)?|[一二两三四五六七八九十]+)\s*[-个 ]?"
+    r"(分钟|分鐘|小时|小時|minutes?|mins?|hours?|hrs?|[hm]\b)",
+    re.I,
+)
+NEGATIVE = re.compile(
+    r"(?:不要|不用|不许|别|勿|不使用|禁止|无需|不想|不需要|"
+    r"do not|don't|never|without|no\b)\s*(?:再|用|使用|use\s+)?\s*"
+    r"(?:TWAP|时间加权|现货|永续|spot|post[ -]?only|只挂单)",
+    re.I,
+)
+
+
+def duration_minutes(text, unit):
+    if text[0].isdigit():
+        value = Decimal(text)
+    else:
+        digits = {c: i for i, c in enumerate("零一二三四五六七八九")}
+        digits["两"] = 2
+        tens, sep, ones = text.partition("十")
+        if sep:
+            value = digits.get(tens or "一", -100) * 10 + digits.get(ones or "零", -100)
+        else:
+            value = digits.get(text, -1)
+    return value * (60 if unit.startswith(("小", "h", "H")) else 1)
+
+
+def money_conflict(question: str, action: Action) -> bool:
+    # Remove prices before looking for USD amounts, e.g. "Buy $20 at $1900".
+    remaining = question
+    for price in PRICE.finditer(question):
+        value = Decimal((price[1] or price[2]).replace(",", ""))
+        if action.limit is None or value != Decimal(str(action.limit)):
+            return True
+        remaining = remaining.replace(price.group(), " ")
+    return any(
+        Decimal((a or b).replace(",", "")) != Decimal(str(action.usd))
+        for a, b in AMOUNT.findall(remaining)
+    )
+
+
+def conflict(question: str, action: Action) -> bool:
+    if NEGATIVE.search(question):
+        return True
+    if action.kind in ("twap_cancel", "cancel"):
+        # The market id @1035 must never be mistaken for an order id.
+        ids = re.findall(r"(?<![A-Za-z0-9@])\d+(?![A-Za-z0-9])", question)
+        return bool(ids and set(ids) != {action.twapId or action.oid})
+    if action.kind not in ("order", "twap"):
+        return False
+    if action.kind == "twap" and any(
+        duration_minutes(n, u) != action.minutes for n, u in DURATION.findall(question)
+    ):
+        return True
+    if action.side == "sell" and re.search(
+        r"买|做多|开多|平空|\bbuy\b", question, re.I
+    ):
+        return True
+    if action.side == "buy" and re.search(
+        r"卖|做空|开空|平多|\bsell\b", question, re.I
+    ):
+        return True
+    if action.market == "perp":
+        reduce = reduce_only(action.side, action.reduce)
+        if reduce and re.search(
+            r"开空|做空|做多|开多|open (?:a )?(?:short|long)", question, re.I
+        ):
+            return True
+        if not reduce and re.search(
+            r"平空|平多|只减仓|reduce[ -]?only", question, re.I
+        ):
+            return True
+    return money_conflict(question, action)
+
+
+def check_market(question: str, action: Action) -> None:
+    """Resolve named assets against the venue, including sparse @pair symbols."""
+    words = set(re.findall(r"[A-Z][A-Z0-9_-]*(?:[.][A-Z0-9_-]+)*", question.upper()))
+    rows = markets.directory()
+    if action.market == "spot":
+        meta = markets.call("spotMeta")
+        rows = list(markets.spot_rows(meta)) + rows
+        base = next((r["base"] for r in rows if r["coin"] == action.symbol), None)
+        if not base:
+            raise Invalid("Select an exact Testnet spot pair")
+        if any(
+            quote.upper() != "USDC"
+            for quote in re.findall(r"/([A-Za-z0-9]+)", question)
+        ):
+            raise Invalid("Only USDC spot pairs can be traded")
+    else:
+        base = action.symbol.rsplit(":", 1)[-1]
+    # Ignore words which are also token names in some venue directories.
+    words -= set(
+        "BUY SELL A AT OF ON IN NOW WITH FOR TO LIMIT MARKET "
+        "USD USDC TWAP SPOT TESTNET PERP POST ONLY".split()
+    )
+    named = words & {r["base"].upper() for r in rows if r.get("base")}
+    if named and named != {base.upper()}:
+        raise Invalid("The proposed market contradicts the named asset. Clarify first.")
