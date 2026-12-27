@@ -205,7 +205,11 @@ def dispatch(owner, a, session=None, background=False):
         return work.public(row) | {"operation": k}
     if a.basis == "utc_open" and not markets.venue(a.symbol):
         raise VenueUnsupported("UTC-open alerts need an exact Hyperliquid coin")
-    if k == "alert" and a.side:
+    # Exact size or explicit margin terms are checked by Execution's tracking review.
+    terms = bool(
+        k == "alert" and a.side and (a.quantity is not None or a.leverage is not None)
+    )
+    if k == "alert" and a.side and not terms:
         testnet.perp(a.symbol)  # An attached order must be reviewable when it fires.
     if a.source == "X" and not signals.x_token(owner):
         raise Conflict("X access is not configured. Select an authorized source.")
@@ -223,6 +227,9 @@ def dispatch(owner, a, session=None, background=False):
             "zone",
             "side",
             "usd",
+            "quantity",
+            "leverage",
+            "cross",
             "reduce",
             "lasts",
         },
@@ -231,6 +238,9 @@ def dispatch(owner, a, session=None, background=False):
     if k == "alert" and a.side:
         spec["account"] = orders.address(owner)
         spec.update(testnet.review_authority(owner, spec["account"]))
+        if terms:
+            # Public binding, signer and precision snapshot. Never signs or writes.
+            spec.update(orders.tracking_review(owner, spec))
     if background and not a.side and k in {"task", "alert"}:
         return work.public(work.start_observation(owner, k, spec, session))
     return work.public(work.add(owner, k, spec, session))

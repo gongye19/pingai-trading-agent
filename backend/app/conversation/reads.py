@@ -71,6 +71,9 @@ class Deps:
     seen: dict[tuple, dict] = field(default_factory=dict)
     window_offer: str = ""
     needs_window: bool = False
+    # The user's messages for a conditional order in this session, if any.
+    tracking: tuple[str, ...] | None = None
+    tracking_checked: bool = False
     prior_questions: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None

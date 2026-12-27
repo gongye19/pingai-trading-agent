@@ -74,12 +74,17 @@ def requested(name, args):
             if action.get("kind") == "alert":
                 direction = action.get("direction")
                 basis = action.get("basis", "price")
+                order = side in ("buy", "sell")
+                cross = action.get("cross")
                 return facts(
                     direction=direction if direction in ("above", "below") else None,
                     threshold=number(action.get("threshold")),
                     basis=basis if basis in ("price", "utc_open") else None,
-                    side=side if side in ("buy", "sell") else None,
-                    usd=number(action.get("usd")) if side in ("buy", "sell") else None,
+                    side=side if order else None,
+                    usd=number(action.get("usd")) if order else None,
+                    quantity=number(action.get("quantity")) if order else None,
+                    leverage=bounded(action.get("leverage"), 50, 1) if order else None,
+                    cross=cross if order and type(cross) is bool else None,
                 )
             return facts(
                 side=side if side in ("buy", "sell") else None,
