@@ -14,6 +14,7 @@ REPLY = {
     "approval",
     "sources",
     "suggestion",
+    "memorySaved",
     "plan",
     "id",
     "model",
@@ -47,6 +48,7 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     model(monkeypatch, "ETH is quiet.")
     plain = post(a, "chat", question="ETH?", session_id="s")
     assert set(plain) == REPLY and plain["answer"] == "ETH is quiet."
+    assert plain["memorySaved"] is None
 
     streamed(
         monkeypatch,
