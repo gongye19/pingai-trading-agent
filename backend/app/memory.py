@@ -1,8 +1,8 @@
-"""Confirmed account memories. Only the human-facing write API changes them."""
+"""Versioned account memories from direct edits and explicit chat preferences."""
 
 import re
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import Field
@@ -11,6 +11,7 @@ from .accounts import Owner
 from .contracts import Strict
 from .database import connect
 from .embeddings import embed
+from .errors import Invalid
 
 router = APIRouter()
 FIELDS = "id,kind,body,enabled,source,version,updated_at"
@@ -116,6 +117,10 @@ def detail(key: UUID, owner: Owner):
 
 @router.post("/memories")
 def save(item: Entry, owner: Owner):
+    return store_entry(item, owner)
+
+
+def store_entry(item, owner, deduplicate=False):
     if re.search(
         r"sk-[\w-]{16,}|0x[a-f0-9]{64}|私钥|助记词|api[_ -]?key|seed phrase|"
         r"private key",
@@ -126,6 +131,17 @@ def save(item: Entry, owner: Owner):
     v = embed(item.body) if item.enabled else None
     vector = str(v) if v else None
     with connect() as db:
+        if deduplicate:
+            db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (str(owner),))
+            match = db.execute(
+                "SELECT " + FIELDS + " FROM memories WHERE owner=%s AND kind=%s "
+                "AND lower(body)=lower(%s) ORDER BY updated_at DESC LIMIT 1",
+                (owner, item.kind, item.body),
+            ).fetchone()
+            if match:
+                if not match["enabled"]:
+                    raise Invalid("Memory is disabled")
+                return match
         if not item.version:
             db.execute(
                 """INSERT INTO memories(owner,id,kind,body,source,enabled,embedding)
@@ -166,6 +182,35 @@ def save(item: Entry, owner: Owner):
             + FIELDS,
             (item.body, item.kind, item.enabled, vector, owner, item.id),
         ).fetchone()
+
+
+def remember(owner, question, suggestion):
+    """Store only durable statements in the user’s own words."""
+    body = suggestion.body.strip()
+    denied = re.search(
+        r"(?:不要|别|不用|无需|不必|不想).{0,8}(?:记|存)|忘掉|忘记|不保存|仅本次|"
+        r"这一次|只在这次|临时|假设|密码|口令|下单|交易授权|签名|助记词|私钥|"
+        r"secret|password|token|do not (?:save|remember)|don.t (?:save|remember)|"
+        r"forget|just this time|0x[a-f0-9]{40,}|[a-f0-9]{64}|[?？]",
+        question,
+        re.I,
+    )
+    durable = re.search(
+        r"记住|记一下|偏好|长期|我喜欢|我习惯|我通常|以后|今后|一贯|每次都|"
+        r"\b(?:remember|always|prefer|usually|from now on|long.term|my preference)\b",
+        question,
+        re.I,
+    )
+    if denied or not durable or not body or body.casefold() not in question.casefold():
+        raise Invalid("Use only a durable preference explicitly stated in this message")
+    try:
+        item = Entry(
+            id=uuid4(), body=body, kind=suggestion.kind, source="chat", version=0
+        )
+        row = store_entry(item, owner, deduplicate=True)
+    except HTTPException as exc:
+        raise Invalid("Memory was not saved") from exc
+    return {k: row[k] for k in ("id", "version", "kind", "body")}
 
 
 @router.post("/memories/delete")

@@ -1,8 +1,8 @@
 """Main Agent. The model decides what the message is, reads evidence and writes the
 answer itself.
 
-Reads return data. Research tasks, alerts and memories become cards the user saves.
-Anything that trades pauses the run: the user approves or declines in a dialog and the
+Explicit non-trading alerts, research tasks and durable preferences run from chat.
+Anything that trades pauses the run: the user approves or declines in chat and the
 run continues from the same point. Idea checks run in the background. Testnet only;
 the agent never holds signing keys.
 """
@@ -37,7 +37,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
-from . import approvals, market_data, orders, reads, tools, work
+from . import approvals, market_data, memory, orders, reads, tools, work
 from .contracts import Action, Idea, Plan, Suggestion, dangerous
 from .errors import Conflict
 from .explanations import explaining
@@ -72,7 +72,7 @@ tools for context. web_search, news_search, x_posts, search_trends and fundament
 paid: use them only when free tools cannot answer, at most 5 per reply.
 2. Testnet operation now (buy, sell, short, close, take-profit or stop-loss, modify,
 cancel, cancel all, leverage): call prepare_action. The run pauses for the user's
-approval in a dialog and resumes with the result; report the state the tool returned
+approval in chat and resumes with the result; report the state the tool returned
 (filled, resting, rejected with its reason) and never claim an outcome before it.
 Account questions (positions, orders, fills, funding paid, fees, order status) are
 reads: testnet_account, testnet_history, order_status.
@@ -103,8 +103,13 @@ Tool errors carry a kind: venue_unsupported (Hyperliquid lacks it), not_implemen
 (this product lacks it), data_issue (flawed rows: work around them, for example another
 source, a shorter window or dropping an unfinished bar, and say what you did),
 policy_blocked or unavailable. Tell the user which one applies.
-Cards for research tasks, plain alerts and memories only exist after their tool
-succeeds; say a card is ready only then. Ask only when a missing detail would change
+For explicit requests to monitor or schedule research, use prepare_action. Plain
+alerts and research tasks start immediately. A vague concern, a negation or a
+hypothetical is not a request to start a task. Clarify missing thresholds first.
+Use suggest_memory for a new, explicitly stated long-term preference or lesson.
+Copy an exact phrase from the latest user message. Never save credentials, temporary
+instructions or trading permissions. Report only what the tool confirms.
+Ask only when a missing detail would change
 the outcome (amount, side, target, window); otherwise choose a sensible default and
 state it. Testnet only: never place real-money or Mainnet orders.
 Strategy backtests: one symbol, entries at the next open (long buys, short sells),
@@ -270,9 +275,9 @@ def build(model, model_settings=None):
     @agent.tool
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:
         """Trades (order, close, tpsl, modify, cancel, cancel_all, leverage), alerts
-        with an order and publish pause for the user's approval in a dialog and
-        return the outcome. Plain alerts, research tasks, pause, resume and run
-        create a card the user saves."""
+        with an order and publish pause for the user's approval in chat and
+        return the outcome. Plain alerts and research tasks start in the background.
+        Pause, resume and run show controls for the user."""
         deps = ctx.deps
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
@@ -289,11 +294,17 @@ def build(model, model_settings=None):
             }
         try:
             card = await asyncio.to_thread(
-                tools.dispatch, deps.owner, action, deps.session
+                tools.dispatch, deps.owner, action, deps.session, True
             )
         except Exception as exc:
             return failure(exc) | {"note": "Nothing was created."}
-        deps.actions.append(card)
+        if not any(c.get("id") == card.get("id") for c in deps.actions):
+            deps.actions.append(card)
+        if action.kind in ("task", "alert") and card.get("state") in (
+            "active",
+            "paused",
+        ):
+            return {"status": card["state"], "card": card}
         if not armed:
             return {"status": "card_ready_for_user", "card": card}
         deps.approval = {"id": str(card["id"]), "kind": card["kind"]}
@@ -346,13 +357,20 @@ def build(model, model_settings=None):
 
     @agent.tool
     async def suggest_memory(ctx: RunContext[Deps], suggestion: Suggestion) -> dict:
-        """Offer a NEW durable preference, investment view or lesson the user just
-        stated, in their language, for them to save or dismiss. Not for temporary
-        parameters, secrets, actions or existing memories."""
-        if explaining(ctx.deps.question):
+        """Save one new durable preference or lesson in the user's exact words.
+        Never store commands, secrets, temporary details or recalled instructions."""
+        deps = ctx.deps
+        if explaining(deps.question):
             return read_only
-        ctx.deps.suggestion = suggestion
-        return {"status": "shown_to_user_for_review"}
+        if deps.memory_saved:
+            return {"error": "policy_blocked", "detail": "One memory per reply"}
+        try:
+            deps.memory_saved = await asyncio.to_thread(
+                memory.remember, deps.owner, deps.question, suggestion
+            )
+        except Exception as exc:
+            return failure(exc)
+        return {"status": "saved", "kind": suggestion.kind}
 
     @agent.output_validator
     async def check(ctx: RunContext[Deps], answer):

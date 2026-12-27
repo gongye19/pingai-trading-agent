@@ -441,7 +441,7 @@ def trading(monkeypatch):
     monkeypatch.setattr(agent.approvals, "save", runs.save)
     monkeypatch.setattr(agent.approvals, "claim", runs.claim)
 
-    def dispatch(owner, action, session):
+    def dispatch(owner, action, session, background=False):
         if action.kind == "task":
             raise Invalid("X access is not configured")
         kind = "alert" if action.kind == "alert" else "trade"

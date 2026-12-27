@@ -52,6 +52,7 @@ class Deps:
     plan: Plan | None = None
     plan_id: object = None
     suggestion: Suggestion | None = None
+    memory_saved: dict | None = None
     answer: str = ""
     approval: dict | None = None
     reviewed_id: str | None = None

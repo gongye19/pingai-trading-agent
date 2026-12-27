@@ -51,6 +51,7 @@ def reply(done):
         "approval": done.approval,
         "sources": agent.source_names(done),
         "suggestion": done.suggestion,
+        "memorySaved": done.memory_saved,
         "plan": done.plan,
         "id": done.plan_id,
         "model": agent.config()[0],

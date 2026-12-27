@@ -35,7 +35,7 @@ def test_ambiguous_buy_then_alert_only(clients, signed_exchange, monkeypatch):
     )
     assert not reply["approval"]
     (card,) = reply["actions"]
-    assert card["kind"] == "alert" and card["state"] == "draft"
+    assert card["kind"] == "alert" and card["state"] == "active"
     spec = card["spec"]
     assert spec["basis"] == "utc_open" and spec["threshold"] == 3
     assert not spec.get("side") and not spec.get("usd")

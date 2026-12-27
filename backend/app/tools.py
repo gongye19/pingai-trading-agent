@@ -211,7 +211,7 @@ def latest_experiment(owner, session):
     return row and row["id"]
 
 
-def dispatch(owner, a, session=None):
+def dispatch(owner, a, session=None, background=False):
     k = a.kind
     if k in TRADES:
         return orders.prepare(owner, a, session)
@@ -247,4 +247,6 @@ def dispatch(owner, a, session=None):
         },
         exclude_none=True,
     )
+    if background and not a.side and k in {"task", "alert"}:
+        return work.public(work.start_observation(owner, k, spec, session))
     return work.public(work.add(owner, k, spec, session))

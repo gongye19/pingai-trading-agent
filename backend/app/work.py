@@ -93,6 +93,32 @@ def add(owner, kind, spec, session=None, source=None):
         return row
 
 
+def start_observation(owner, kind, spec, session):
+    """Start one non-trading watch per account, conversation and specification."""
+    if kind not in {"task", "alert"} or spec.get("side") or spec.get("usd"):
+        raise Conflict("Trading needs review")
+    result = {}
+    if kind == "alert" and spec.get("lasts"):
+        result["expiresAt"] = expiry(spec["lasts"]).isoformat()
+    with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (str(owner),))
+        previous = db.execute(
+            """SELECT * FROM work_items WHERE owner=%s AND kind=%s
+            AND session_id IS NOT DISTINCT FROM %s AND spec=%s
+            AND state IN ('active','paused') ORDER BY created DESC LIMIT 1""",
+            (owner, kind, session, Jsonb(spec)),
+        ).fetchone()
+        if previous and not expired(previous):
+            return previous
+        row = db.execute(
+            """INSERT INTO work_items(owner,id,kind,spec,session_id,state,result)
+            VALUES(%s,%s,%s,%s,%s,'active',%s) RETURNING *""",
+            (owner, uuid4(), kind, Jsonb(spec), session, Jsonb(result)),
+        ).fetchone()
+        event(db, owner, row["id"], kind, "Started from chat")
+        return row
+
+
 def supersede_draft(db, owner, key, revision):
     """Retire only the reviewed draft. Strategies can be previewed again by source."""
     row = db.execute(

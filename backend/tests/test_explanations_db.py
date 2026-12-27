@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from test_operations_db import command, force_due, model, op, post, prepare
+from test_operations_db import force_due, model, op, post, prepare
 from test_research import returns
 
 from app import signals, work, worker
@@ -41,7 +41,8 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
     alert = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
     model(monkeypatch, alert, "核对提醒")
     (draft,) = post(a, "chat", session_id="s", question="低于1900提醒")["actions"]
-    job = command(a, draft)
+    job = draft
+    assert job["state"] == "active"
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
     assert worker.once()
     monkeypatch.setattr(signals, "quote", lambda s: ("1700", "later"))

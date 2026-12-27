@@ -64,9 +64,9 @@ def backtest():
 
 def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     a, b = clients
-    alert = prepare(kind="alert", symbol="ETH", threshold=100, direction="above")
-    model(monkeypatch, alert, "Alert card ready")
-    (draft,) = post(a, "chat", session_id="signal", question="ETH")["actions"]
+    draft = post(
+        a, "prepare", kind="alert", symbol="ETH", threshold=100, direction="above"
+    )
     assert draft["state"] == "draft" and not work.claim()
     body = dict(action="start", revision=1, id=draft["id"])
     assert b.post(P + "command", json=body).status_code == 404
@@ -111,9 +111,10 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
     )
     reply = post(a, "chat", question="BTC alert, X news and my tasks", session_id="s")
     (card,) = reply["actions"]
-    assert card["kind"] == "alert" and card["state"] == "draft"
-    # The model keeps its own wording, and the host adds the review reminder.
-    assert reply["answer"].startswith("BTC is 91000") and "Review" in reply["answer"]
+    assert card["kind"] == "alert" and card["state"] == "active"
+    assert (
+        reply["answer"].startswith("BTC is 91000") and "Review" not in reply["answer"]
+    )
     assert reply["sources"] == ["fixture mid", "PingAI workspace"]
     _, alert, refused, records = (
         p.content
@@ -121,7 +122,7 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
         for p in getattr(m, "parts", [])
         if p.part_kind == "tool-return"
     )
-    assert alert["status"] == "card_ready_for_user"
+    assert alert["status"] == "active"
     assert refused["error"] == "conflict" and "X" in refused["detail"]
     # The model sees this account's own records, including the new draft.
     assert [x["kind"] for x in records["items"]] == ["alert"]
