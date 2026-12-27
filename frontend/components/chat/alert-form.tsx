@@ -1,30 +1,33 @@
 import { useRef, useState } from "react";
 import {
   alertQuestion,
-  baseQuantity,
-  changesMargin,
+  alertChecks,
   durationLabel,
   initialInputs,
+  intervalLabel,
   usableQuote,
   type AlertForm,
   type OrderInputs,
 } from "../../lib/chat/alert-form";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
+import { ParameterSummary } from "../shared/parameter-summary";
 import "./alert-form.css";
 
 export function AlertEditor({
   form,
+  answer,
   disabled,
   send,
 }: {
   form: AlertForm;
+  answer: string;
   disabled: boolean;
   send: (text: string) => boolean;
 }) {
   const tr = useText();
   const { researchOnly, offline } = useOps();
-  const [values, set] = useState(() => initialInputs(form));
+  const [values, set] = useState(() => initialInputs(form, answer));
   const submitted = useRef(false);
   if (researchOnly || !form.side || form.threshold == null || form.missing?.includes("reduce"))
     return null;
@@ -43,15 +46,17 @@ export function AlertEditor({
         )}
       </p>
     );
-  const reduce = form.reduce ?? form.side === "sell";
+  const { reduce, paired, qty, usd, intervalValid, marginValid } = alertChecks(form, values);
   const base = form.symbol.split(":").at(-1);
   const unit = values.unit;
   const question = alertQuestion(form, values, tr);
-  const paired = changesMargin(form, values);
-  const complete =
-    values.size &&
-    (unit !== "contracts" || values.perContract) &&
-    (reduce || !paired || (values.margin && values.leverage));
+  const position = reduce
+    ? tr("Reduce only", "仅减仓")
+    : paired
+      ? values.leverage +
+        "× " +
+        (values.margin === "cross" ? tr("Cross", "全仓") : tr("Isolated", "逐仓"))
+      : tr("Keep current", "沿用当前");
   const field = (key: keyof OrderInputs) => ({
     name: key,
     value: values[key],
@@ -87,25 +92,25 @@ export function AlertEditor({
           Testnet · {tr("Mid price", "中间价")} ${form.price}
         </span>
       </div>
-      <div className="alert-inputs">
-        <label>
-          {tr("Size unit", "委托单位")}
-          <select {...field("unit")}>
-            <option value="quantity">
-              {tr("Base quantity", "基础资产数量")} · {base}
-            </option>
-            <option value="contracts">{tr("Contracts", "合约张数")}</option>
-            <option value="usd">{tr("USD notional", "美元名义金额")}</option>
-          </select>
-        </label>
+      <div className="alert-size">
         <label>
           {unit === "usd"
-            ? tr("Notional (USD)", "名义金额（美元）")
+            ? tr("Order notional", "委托金额")
             : unit === "contracts"
               ? tr("Contract count", "合约张数")
               : tr("Quantity", "数量") + " · " + base}
           <input {...field("size")} inputMode="decimal" maxLength={21} autoComplete="off" />
         </label>
+        <label>
+          {tr("Unit", "单位")}
+          <select {...field("unit")}>
+            <option value="usd">{tr("USD", "美元 USD")}</option>
+            <option value="quantity">{base}</option>
+            <option value="contracts">{tr("Contracts", "合约张数")}</option>
+          </select>
+        </label>
+      </div>
+      <div className="alert-inputs" hidden={unit !== "contracts"}>
         {unit === "contracts" && (
           <>
             <label>
@@ -120,81 +125,100 @@ export function AlertEditor({
             <label>
               {tr("Total base quantity", "实际基础资产总量")}
               <output>
-                {baseQuantity(values) ?? "—"} {base}
+                {qty ?? "—"} {base}
               </output>
             </label>
           </>
         )}
-        {reduce ? (
-          <span>{tr("Reduce only · Leverage unchanged", "仅减仓 · 不调整杠杆")}</span>
-        ) : (
-          <>
-            <label>
-              {tr("Margin mode", "保证金模式")}
-              <select {...field("margin")}>
-                <option value="">
-                  {paired
-                    ? tr("Choose margin", "选择仓位模式")
-                    : tr("Keep current", "沿用当前设置")}
-                </option>
-                <option value="isolated">{tr("Isolated", "逐仓")}</option>
-                <option value="cross">{tr("Cross", "全仓")}</option>
-              </select>
-            </label>
-            <label>
-              {tr("Leverage", "杠杆倍数")}
-              <input
-                {...field("leverage")}
-                inputMode="numeric"
-                placeholder={paired ? "1–50×" : tr("Keep current", "沿用当前设置")}
-                maxLength={2}
-                autoComplete="off"
-              />
-            </label>
-          </>
-        )}
-        <label>
-          {tr("Check every (seconds)", "检查间隔（秒）")}
-          <input {...field("interval")} inputMode="numeric" maxLength={6} />
-        </label>
-        <label>
-          {tr("Duration", "有效期")}
-          <select {...field("lasts")}>
-            {(["today", "24h", "7d", "30d"] as const).map((v) => (
-              <option key={v} value={v}>
-                {durationLabel(v, tr)}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
-      {paired && !reduce && (!values.margin || !values.leverage) && (
-        <small role="status">
-          {tr(
-            "Choose both leverage and margin mode to change them.",
-            "如需调整，请同时填写杠杆和保证金模式。",
-          )}
-        </small>
+      {!qty && !usd && values.size && (unit !== "contracts" || values.perContract) && (
+        <span role="alert">
+          {unit === "usd"
+            ? tr("Check the USD amount (up to two decimals).", "请核对美元金额，最多两位小数。")
+            : tr("Check the quantity.", "请核对数量。")}
+        </span>
       )}
-      {complete && !question && (
-        <small role="alert">
-          {tr(
-            "Check the size, leverage (1–50×) and interval (60–604800 seconds).",
-            "请核对委托数量或金额、杠杆（1–50 倍）及间隔（60–604800 秒）。",
+      <ParameterSummary
+        label={tr("Tracking settings", "跟踪设置")}
+        rows={[
+          [tr("Check every", "检查间隔"), intervalLabel(Number(values.interval), tr)],
+          [tr("Duration", "有效期"), durationLabel(values.lasts, tr)],
+          [
+            reduce ? tr("Execution", "执行方式") : tr("Leverage & margin", "杠杆与保证金"),
+            position,
+          ],
+        ]}
+        invalid={!intervalValid || !marginValid}
+      >
+        <div className="alert-inputs">
+          <label>
+            {tr("Check every (seconds)", "检查间隔（秒）")}
+            <input {...field("interval")} inputMode="numeric" maxLength={6} />
+          </label>
+          <label>
+            {tr("Duration", "有效期")}
+            <select {...field("lasts")}>
+              {(["today", "24h", "7d", "30d"] as const).map((v) => (
+                <option key={v} value={v}>
+                  {durationLabel(v, tr)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!reduce && (
+            <>
+              <label>
+                {tr("Margin mode", "保证金模式")}
+                <select {...field("margin")}>
+                  <option value="">
+                    {paired
+                      ? tr("Choose margin", "选择仓位模式")
+                      : tr("Keep current", "沿用当前设置")}
+                  </option>
+                  <option value="isolated">{tr("Isolated", "逐仓")}</option>
+                  <option value="cross">{tr("Cross", "全仓")}</option>
+                </select>
+              </label>
+              <label>
+                {tr("Leverage", "杠杆倍数")}
+                <input
+                  {...field("leverage")}
+                  inputMode="numeric"
+                  placeholder={paired ? "1–50×" : tr("Keep current", "沿用当前设置")}
+                  maxLength={2}
+                  autoComplete="off"
+                />
+              </label>
+            </>
           )}
+        </div>
+        {!intervalValid && (
+          <span role="alert">{tr("Enter 60–604800 seconds.", "请输入 60–604800 秒。")}</span>
+        )}
+        {!marginValid && (
+          <span role="alert">
+            {reduce
+              ? tr(
+                  "Reduce-only orders cannot change leverage.",
+                  "仅减仓不能修改杠杆，请重新说明条件。",
+                )
+              : tr(
+                  "Choose a margin mode and leverage (1–50×).",
+                  "请同时选择保证金模式和杠杆倍数（1–50 倍）。",
+                )}
+          </span>
+        )}
+      </ParameterSummary>
+      <div className="alert-footer">
+        <small>
+          {offline
+            ? tr("Offline. Reconnect before review.", "当前离线，恢复连接后才能复核。")
+            : tr("One trigger. Approval starts monitoring only.", "仅触发一次，批准后才开始跟踪。")}
         </small>
-      )}
-      <small>
-        {offline
-          ? tr("Offline. Reconnect before review.", "当前离线，恢复连接后才能复核。")
-          : tr(
-              "Review only. Tracking starts after approval. No order now.",
-              "仅提交复核，批准后才开始跟踪，不立即下单。",
-            )}
-      </small>
-      <button className="primary" type="submit" disabled={disabled || offline || !question}>
-        {tr("Review conditions", "提交条件复核")}
-      </button>
+        <button className="primary" type="submit" disabled={disabled || offline || !question}>
+          {tr("Review conditions", "提交条件复核")}
+        </button>
+      </div>
     </form>
   );
 }

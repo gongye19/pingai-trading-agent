@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { type AccountReader } from "../../lib/accounts/account-snapshot";
 import {
+  balancePortion,
   validIntent,
   type Intent,
   type Mode,
@@ -598,10 +599,26 @@ function OwnerAction({
                   onChange={(e) => change(e.target.value.trim())}
                 />
               </label>
-              <small>
-                {tr("Available", "可用")} · {available ?? "—"}{" "}
-                {section === "transfer" || section === "withdraw" ? "USDC" : "HYPE"}
-              </small>
+              <div className="owner-portions">
+                <span>
+                  {tr("Available", "可用")} · {available ?? "—"}{" "}
+                  {section === "transfer" || section === "withdraw" ? "USDC" : "HYPE"}
+                </span>
+                {([25, 50, 75] as const).map((percent) => {
+                  const value = balancePortion(available, intent.kind, percent);
+                  return (
+                    <button
+                      type="button"
+                      key={percent}
+                      disabled={busy || !value}
+                      title={value}
+                      onClick={() => value && change(value)}
+                    >
+                      {percent}%
+                    </button>
+                  );
+                })}
+              </div>
             </>
           )}
           <button

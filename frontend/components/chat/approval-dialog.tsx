@@ -5,6 +5,7 @@ import {
 } from "../../lib/signals/conditional-order";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { reviewBlock } from "../../lib/strategies/strategy-board";
+import { intervalLabel } from "../../lib/chat/alert-form";
 import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../../lib/api/operations";
 import type { Approval } from "../../lib/api/research";
@@ -50,7 +51,10 @@ export function ApprovalCard({
         : tr("Approve this Testnet request?", "批准这个 Testnet 请求？");
   return (
     <section className="op-card card approval-dialog" aria-label={title}>
-      <strong>{title}</strong>
+      <div className="approval-heading">
+        <ShieldCheck size={18} aria-hidden />
+        <strong>{title}</strong>
+      </div>
       {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
       {item.kind === "strategy" && <PublicationAccount spec={item.spec} />}
       {item.kind === "alert" && <AlertHistory key={item.id + ":" + item.revision} item={item} />}
@@ -227,19 +231,23 @@ function WorkLines({ item }: { item: WorkItem }) {
       {s.interval && (
         <>
           <dt>{tr("Check interval", "检查间隔")}</dt>
-          <dd>
-            {s.interval} {tr("seconds", "秒")}
-          </dd>
+          <dd>{intervalLabel(s.interval, tr)}</dd>
         </>
       )}
       <dt>{tr("Duration", "有效期")}</dt>
       <dd>
         {s.lasts === "today"
           ? tr("End of today (UTC)", "今天结束（UTC）")
-          : (s.lasts ??
-            (s.quantity != null || s.leverage != null
-              ? "—"
-              : tr("Until you cancel it", "直到你取消")))}
+          : s.lasts === "7d"
+            ? tr("7 days", "7 天")
+            : s.lasts === "30d"
+              ? tr("30 days", "30 天")
+              : s.lasts === "24h"
+                ? tr("24 hours", "24 小时")
+                : (s.lasts ??
+                  (s.quantity != null || s.leverage != null
+                    ? "—"
+                    : tr("Until you cancel it", "直到你取消")))}
       </dd>
       <dt>{tr("Bound wallet", "绑定钱包")}</dt>
       <dd>{s.account ?? "—"}</dd>

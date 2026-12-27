@@ -1,0 +1,53 @@
+.parameter-summary {
+  min-width: 0;
+  padding: 12px 15px 14px;
+  border-radius: 12px;
+  background: #f6f8fc;
+  font-variant-numeric: tabular-nums;
+}
+.parameter-summary .parameter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.parameter-summary .parameter-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  margin-right: -7px;
+  background: transparent;
+  color: var(--blue);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+.parameter-bar button:enabled:hover {
+  background: #e6edff;
+}
+.parameter-summary dl {
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.parameter-summary dl > div {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.parameter-summary dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.parameter-summary dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.45;
+}

@@ -11,8 +11,32 @@
 .reply .memory-receipt button {
   color: var(--rust);
 }
+.chat-room .reply .op-card.approval-dialog {
+  max-width: 560px;
+  padding: 16px 18px;
+  gap: 14px;
+}
+.approval-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.approval-heading svg {
+  color: var(--blue);
+}
+.reply .approval-lines {
+  padding: 12px 14px;
+  background: #f6f8fc;
+  border-radius: 12px;
+  row-gap: 10px;
+}
+.reply .approval-lines dd {
+  line-height: 1.5;
+}
 .reply .approval-dialog .actions {
   margin-top: 0;
+  gap: 10px;
 }
 .reply .approval-lines dt {
   overflow-wrap: anywhere;

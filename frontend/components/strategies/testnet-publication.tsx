@@ -12,6 +12,7 @@ import {
 import { AccessLink } from "../accounts/wallet-access";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
+import { ParameterSummary } from "../shared/parameter-summary";
 import { Sheet } from "../workspace/panels";
 
 export function TestnetPublication({ trial, close }: { trial: Trial; close: () => void }) {
@@ -118,38 +119,48 @@ export function TestnetPublication({ trial, close }: { trial: Trial; close: () =
               : tr("Each qualifying session", "每个满足条件的交易日")}
           </small>
         </div>
-        <div className="op-fields">
-          <label>
-            {tr("Capital · USD", "本金 · 美元")}
-            <input
-              name="capital"
-              value={capital}
-              onChange={(e) => setCapital(e.target.value)}
-              disabled={busy || !!error}
-              required
-              type="number"
-              inputMode="decimal"
-              min={10}
-              max={10000000}
-              step="0.01"
-            />
-          </label>
-          <label>
-            {tr("Per order · USD", "每笔 · 美元")}
-            <input
-              name="amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              disabled={busy || !!error}
-              required
-              type="number"
-              inputMode="decimal"
-              min={10}
-              max={1000}
-              step="0.01"
-            />
-          </label>
-        </div>
+        <ParameterSummary
+          label={tr("Testnet budget", "测试网预算")}
+          rows={[
+            [tr("Capital", "本金"), "$" + capital],
+            [tr("Per order", "每笔委托"), "$" + amount],
+          ]}
+          invalid={!valid}
+          disabled={busy || !!error}
+        >
+          <div className="op-fields">
+            <label>
+              {tr("Capital · USD", "本金 · 美元")}
+              <input
+                name="capital"
+                value={capital}
+                onChange={(e) => setCapital(e.target.value)}
+                disabled={busy || !!error}
+                required
+                type="number"
+                inputMode="decimal"
+                min={10}
+                max={10000000}
+                step="0.01"
+              />
+            </label>
+            <label>
+              {tr("Per order · USD", "每笔 · 美元")}
+              <input
+                name="amount"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                disabled={busy || !!error}
+                required
+                type="number"
+                inputMode="decimal"
+                min={10}
+                max={1000}
+                step="0.01"
+              />
+            </label>
+          </div>
+        </ParameterSummary>
         {!valid && (
           <small role="alert">
             {tr(
@@ -191,8 +202,8 @@ export function TestnetPublication({ trial, close }: { trial: Trial; close: () =
         )}
         <p className="publication-warning">
           {tr(
-            "After confirmation, qualifying signals may place automatic Testnet orders until you pause or stop the strategy, even with this page closed.",
-            "确认后，符合条件的信号可自动在 Testnet 下单，直至暂停或停止策略。关闭页面后仍会运行。",
+            "Signals can place Testnet orders even after you close this page. Pause or stop the strategy to end automatic orders.",
+            "启用后，满足条件会自动在 Testnet 下单。关闭页面后仍会运行，直至你暂停或停止策略。",
           )}
         </p>
         {error && <p role="alert">{error}</p>}

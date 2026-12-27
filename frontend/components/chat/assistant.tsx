@@ -308,7 +308,7 @@ export function Assistant({
                             !pending &&
                             !error &&
                             !turns.slice(i + 1).some((t) => !t.ideaResult && !t.trialResult) && (
-                              <AlertEditor form={alertForm} disabled={busy || !model} send={ask} />
+                              <AlertEditor form={alertForm} answer={answer} disabled={busy || !model} send={ask} />
                             )}
                           {memorySaved && identity.enabled && (
                             <MemoryReceipt key={memorySaved.id} memory={memorySaved} />

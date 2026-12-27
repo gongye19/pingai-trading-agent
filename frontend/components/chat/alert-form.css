@@ -1,7 +1,7 @@
 .chat-room .alert-editor {
   display: grid;
   gap: 14px;
-  max-width: 550px;
+  max-width: 560px;
   padding: 18px;
   margin: 12px 0;
   font-size: 14px;
@@ -16,7 +16,7 @@
 }
 .alert-editor :is(.alert-heading span, small, label) {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .alert-inputs {
@@ -24,7 +24,7 @@
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
 }
-.alert-inputs label {
+.alert-editor label {
   display: grid;
   gap: 5px;
   min-width: 0;
@@ -48,6 +48,32 @@
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
-.alert-editor button {
-  justify-self: end;
+.alert-inputs[hidden] {
+  display: none;
+}
+.alert-heading strong {
+  font-size: 16px;
+}
+.alert-size {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 34%);
+  gap: 12px;
+}
+.alert-size input {
+  font-weight: 550;
+  font-size: 16px;
+}
+.alert-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.alert-footer .primary {
+  margin-left: auto;
+}
+.alert-editor [role="alert"] {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
 }

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  alertChecks,
+  intervalLabel,
   alertPrompt,
   alertQuestion,
   baseQuantity,
@@ -140,9 +142,9 @@ It triggers once. No task, leverage change or order has been made.`;
 只触发一次。尚未创建任务、调整杠杆或下单。`;
   assert.equal(
     alertPrompt(form, english, en),
-    "Enter how much NVDA to buy, or switch to USD notional.",
+    "I’ve filled in suggested terms. You can edit them before review.",
   );
-  assert.equal(alertPrompt(form, chinese, zh), "请填写买入多少 NVDA，或切换到美元名义金额。");
+  assert.equal(alertPrompt(form, chinese, zh), "已填入建议参数，复核前可以修改。");
   for (const patch of [
     { price: null },
     { price: "200" },
@@ -153,6 +155,28 @@ It triggers once. No task, leverage change or order has been made.`;
     { missing: ["trigger"] },
   ])
     assert.equal(alertPrompt({ ...form, ...patch }, chinese, zh), chinese);
+  for (const answer of [english, chinese]) {
+    const draft = initialInputs(form, answer);
+    assert.equal(draft.unit, "usd");
+    assert.equal(draft.size, "15");
+    assert.equal(draft.leverage, "");
+    assert.equal(draft.margin, "");
+    assert.match(
+      alertQuestion(form, draft, en),
+      /buy 15 USD notional, valid for 7 days, check every 300 seconds/,
+    );
+    assert.equal(initialInputs({ ...form, usd: 30 }, answer).size, "30");
+    assert.equal(initialInputs({ ...form, quantity: "0.010" }, answer).size, "0.010");
+    assert.equal(initialInputs({ ...form, price: null }, answer).size, "");
+  }
+  const contracts = initialInputs(form, chinese.replace("买入，", "买入，2 张，"));
+  assert.equal(contracts.unit, "contracts");
+  assert.equal(contracts.size, "2");
+  assert.equal(alertQuestion(form, contracts, zh), undefined);
+  assert.match(
+    alertQuestion(form, { ...contracts, perContract: "0.1" }, zh),
+    /2 张合约，实际数量 0.2 NVDA/,
+  );
   for (const answer of [
     english + "\nCheck these conflicting instructions.",
     chinese.replace("已记下：", "已记下：2 张，"),
@@ -184,4 +208,15 @@ test("review text preserves explicit position intent and leaves unspecified inte
     assert.equal(alertQuestion({ ...order, missing: ["reduce"] }, inputs, en), undefined);
     assert.equal(alertQuestion({ ...order, reduce: true }, values, en), undefined);
   }
+});
+
+test("display units stay exact and unresolved risk terms cannot be hidden by a default", () => {
+  assert.equal(intervalLabel(300, zh), "5 分钟");
+  assert.equal(intervalLabel(90, en), "90 sec");
+  assert.equal(intervalLabel(3600, zh), "1 小时");
+  const order = { ...f, usd: 15, missing: ["margin"] };
+  const input = initialInputs(order);
+  assert.equal(alertChecks(order, input).marginValid, false);
+  assert.equal(alertQuestion(order, input, zh), undefined);
+  assert.equal(alertChecks(order, { ...input, margin: "cross", leverage: "3" }).marginValid, true);
 });

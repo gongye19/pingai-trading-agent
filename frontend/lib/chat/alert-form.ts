@@ -26,6 +26,12 @@ export type OrderInputs = {
   lasts: AlertForm["lasts"];
 };
 
+export function intervalLabel(seconds: number, tr: Translate) {
+  if (seconds % 3600 === 0) return tr(seconds / 3600 + " hr", seconds / 3600 + " 小时");
+  if (seconds % 60 === 0) return tr(seconds / 60 + " min", seconds / 60 + " 分钟");
+  return tr(seconds + " sec", seconds + " 秒");
+}
+
 const duration = {
   today: ["today (UTC)", "今天（UTC）"],
   "24h": ["24 hours", "24 小时"],
@@ -62,10 +68,25 @@ export function usableQuote(f: AlertForm) {
   );
 }
 
-export function initialInputs(f: AlertForm): OrderInputs {
+// A suggestion is local to this editable card. Never convert an explicit
+// contract count to dollars or infer a lot size from the current price.
+export function initialInputs(f: AlertForm, answer = ""): OrderInputs {
+  const unspecified = f.quantity == null && f.usd == null && f.missing?.includes("size");
+  const noted = answer.split(/\r?\n/)[1] ?? "";
+  const count =
+    unspecified && /^(?:已记下：|Noted: )/.test(noted)
+      ? noted.match(/(?:，|, )([1-9]\d{0,11}) (?:张|contract\(s\))(?=，|,)/)?.[1]
+      : undefined;
+  const suggest =
+    unspecified &&
+    !count &&
+    usableQuote(f) &&
+    !f.missing?.some((key) => !["size", "expiry", "cadence", "margin"].includes(key)) &&
+    /^- (?:买入多少 |卖出多少 |How much )/m.test(answer);
+
   return {
-    unit: f.usd != null ? "usd" : "quantity",
-    size: String(f.quantity ?? f.usd ?? ""),
+    unit: count ? "contracts" : f.usd != null || suggest ? "usd" : "quantity",
+    size: String(f.quantity ?? f.usd ?? count ?? (suggest ? 15 : "")),
     perContract: "",
     margin: f.cross == null ? "" : f.cross ? "cross" : "isolated",
     leverage: String(f.leverage ?? ""),
@@ -93,31 +114,44 @@ export function baseQuantity({ unit, size, perContract }: OrderInputs) {
 }
 
 export function changesMargin(f: AlertForm, values: OrderInputs) {
-  return f.leverage != null || f.cross != null || !!values.leverage || !!values.margin;
+  return (
+    f.leverage != null ||
+    f.cross != null ||
+    !!values.leverage ||
+    !!values.margin ||
+    !!f.missing?.includes("margin")
+  );
+}
+
+export function alertChecks(f: AlertForm, input: OrderInputs) {
+  const { interval, margin, leverage, size } = input;
+  const paired = changesMargin(f, input);
+  const reduce = f.reduce ?? f.side === "sell";
+  const qty = baseQuantity(input);
+  const usd =
+    input.unit === "usd" && /^[1-9]\d{0,7}(?:\.\d{1,2})?$/.test(size) && Number(size) <= 10000000;
+  const intervalValid =
+    /^\d{2,6}$/.test(interval) && Number(interval) >= 60 && Number(interval) <= 604800;
+  const marginValid =
+    !paired ||
+    (!reduce &&
+      (margin === "cross" || margin === "isolated") &&
+      /^(?:[1-9]|[1-4]\d|50)$/.test(leverage));
+  return { paired, reduce, qty, usd, intervalValid, marginValid };
 }
 
 export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
   const { unit, size, interval, lasts, margin, leverage } = input;
+  const { qty, usd, intervalValid, marginValid } = alertChecks(f, input);
   if (
     !usableQuote(f) ||
     f.missing?.includes("reduce") ||
     !Object.hasOwn(duration, lasts) ||
-    !/^\d{2,6}$/.test(interval) ||
-    Number(interval) < 60 ||
-    Number(interval) > 604800
+    !intervalValid ||
+    !marginValid ||
+    (!qty && !usd)
   )
     return;
-  const reduce = f.reduce ?? f.side === "sell";
-  if (
-    changesMargin(f, input) &&
-    ((margin !== "cross" && margin !== "isolated") || !/^(?:[1-9]|[1-4]\d|50)$/.test(leverage))
-  )
-    return;
-  if (reduce && (leverage || margin)) return;
-  const qty = baseQuantity(input);
-  const usd =
-    unit === "usd" && /^[1-9]\d{0,7}(?:\.\d{1,2})?$/.test(size) && Number(size) <= 10000000;
-  if (!qty && !usd) return;
   const base = f.symbol.split(":").at(-1);
   const count =
     unit === "contracts"
@@ -193,7 +227,7 @@ export function alertPrompt(form: AlertForm, answer: string, tr: Translate) {
   )
     return answer;
   return tr(
-    `Enter how much ${base} to ${form.side}, or switch to USD notional.`,
-    `请填写${side}多少 ${base}，或切换到美元名义金额。`,
+    "I’ve filled in suggested terms. You can edit them before review.",
+    "已填入建议参数，复核前可以修改。",
   );
 }

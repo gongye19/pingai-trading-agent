@@ -23,6 +23,25 @@ function exact(input: object, names: string[]) {
   return Object.keys(input).length === names.length && names.every((k) => Object.hasOwn(input, k));
 }
 
+// Work in the asset's smallest supported unit and round down. Withdrawals
+// keep the existing 1 USDC reserve before applying the selected fraction.
+export function balancePortion(
+  available: string | undefined,
+  kind: Intent["kind"],
+  percent: 25 | 50 | 75,
+) {
+  if (!available || kind === "mode" || !/^\d{1,12}(?:\.\d+)?$/.test(available)) return;
+  const places = ["withdraw", "toSpot", "toPerp"].includes(kind) ? 6 : 8;
+  const [whole, fraction = ""] = available.split(".");
+  const reserve = kind === "withdraw" ? 1000000n : 0n;
+  const balance = BigInt(whole + fraction.padEnd(places, "0").slice(0, places));
+  const units = ((balance - reserve) * BigInt(percent)) / 100n;
+  if (units <= reserve) return;
+  const digits = units.toString().padStart(places + 1, "0");
+  if (digits.length > places + 7) return;
+  return (digits.slice(0, -places) + "." + digits.slice(-places)).replace(/\.?0+$/, "");
+}
+
 export function validIntent(value: Intent) {
   if (!value) return false;
   switch (value.kind) {

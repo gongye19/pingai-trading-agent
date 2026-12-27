@@ -137,3 +137,24 @@
   color: var(--blue);
   background: #edf3ff;
 }
+.owner-portions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+.owner-portions span {
+  margin-right: auto;
+}
+.owner-portions button {
+  background: #f1f5ff;
+  border-radius: 7px;
+  padding: 5px 9px;
+  color: var(--blue);
+  font-weight: 550;
+}
+.owner-portions button:enabled:hover {
+  background: #dee8ff;
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { reviewed, validIntent } from "../../lib/accounts/account-intent.ts";
+import { balancePortion, reviewed, validIntent } from "../../lib/accounts/account-intent.ts";
 
 const owner = "0x" + "a".repeat(40),
   validator = "0x" + "b".repeat(40),
@@ -102,4 +102,15 @@ test("withdrawals target the reviewed owner on Testnet and use time, never a sup
   ]) {
     assert.throws(() => reviewed(draft({ ...intent, ...change }), owner, intent, now));
   }
+});
+
+test("balance shortcuts round down at the asset precision and reserve the withdrawal fee", () => {
+  assert.equal(balancePortion("12.345679", "toSpot", 25), "3.086419");
+  assert.equal(balancePortion("100", "toPerp", 50), "50");
+  assert.equal(balancePortion("21.000001", "withdraw", 75), "15");
+  assert.equal(balancePortion("2.00000003", "stake", 50), "1.00000001");
+  assert.equal(balancePortion("1000.00", "delegate", 25), "250");
+  for (const v of [undefined, "", "0", "2", "3", "-5", "NaN", "1e8"])
+    assert.equal(balancePortion(v, "withdraw", 50), undefined);
+  assert.equal(balancePortion("0.00000001", "unstake", 75), undefined);
 });
