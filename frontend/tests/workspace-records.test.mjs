@@ -95,6 +95,41 @@ test("board accepts only completed remote experiments with fills and reserves pu
   ]);
 });
 
+test("same-name experiments keep their own publication eligibility after a review is cancelled", () => {
+  const trials = [30, 100, 131.25].map((amount, index) => {
+    const id = "run-" + index;
+    return {
+      id,
+      state: "Completed",
+      remote: { id, plan: { name: "Same rule", symbol: "ETH", amount } },
+      result: { fills: [{}] },
+    };
+  });
+  const records = [
+    { id: "declined", source_id: "run-1", state: "cancelled", result: {} },
+    { id: "old-review", source_id: "run-2", state: "draft", result: {} },
+    {
+      id: "archived",
+      source_id: "run-2",
+      state: "cancelled",
+      result: { activeSince: "2026-12-01T00:00:00Z" },
+    },
+  ].map((record) => ({ ...record, kind: "strategy", spec: { name: "Same rule" } }));
+
+  for (const order of [records, records.toReversed()]) {
+    const board = strategyBoard(trials, order, "same rule");
+    assert.deepEqual(
+      board.experiments.map((trial) => [trial.id, trial.remote.plan.amount]),
+      [
+        ["run-0", 30],
+        ["run-1", 100],
+      ],
+    );
+    assert.deepEqual(board.archived.map((item) => item.id), ["archived"]);
+    assert.deepEqual(board.current, []);
+  }
+});
+
 test("Testnet review distinguishes a missing legacy account from an explicit unbound account", async () => {
   const { accountChanged } = await import("../lib/strategy-board.ts");
   const spec = { executionMode: "testnet", account: "0xabcd" };
