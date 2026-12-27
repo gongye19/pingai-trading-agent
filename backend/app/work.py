@@ -119,6 +119,33 @@ def start_observation(owner, kind, spec, session):
         return row
 
 
+def start_idea(owner, spec, session):
+    """Start an idea check, or return the same check still running in this
+    conversation, so a retried reply cannot start it twice. The title is only a
+    label. A completed, failed or cancelled check can run again."""
+    with connect() as db:
+        # Serializes concurrent replies for this conversation until commit.
+        db.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"idea:{owner}:{session}",)
+        )
+        running = db.execute(
+            """SELECT * FROM work_items WHERE owner=%s AND kind='idea'
+            AND session_id IS NOT DISTINCT FROM %s AND state='active'
+            AND spec - 'title' = %s::jsonb - 'title'
+            ORDER BY created DESC LIMIT 1""",
+            (owner, session, Jsonb(spec)),
+        ).fetchone()
+        if running:
+            return running, False
+        row = db.execute(
+            """INSERT INTO work_items(owner,id,kind,spec,session_id,state)
+            VALUES(%s,%s,'idea',%s,%s,'active') RETURNING *""",
+            (owner, uuid4(), Jsonb(spec), session),
+        ).fetchone()
+        event(db, owner, row["id"], "idea", "start")
+        return row, True
+
+
 def supersede_draft(db, owner, key, revision):
     """Retire only the reviewed draft. Strategies can be previewed again by source."""
     row = db.execute(

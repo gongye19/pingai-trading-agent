@@ -661,10 +661,9 @@ def test_reads_stop_after_the_time_budget(monkeypatch):
 def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
     added = []
     monkeypatch.setattr(
-        agent.work, "add", lambda *a: added.append(a) or {"id": "idea-1"}
-    )
-    monkeypatch.setattr(
-        agent.work, "change", lambda owner, key, action: {"id": key, "kind": "idea"}
+        agent.work,
+        "start_idea",
+        lambda *a: added.append(a) or ({"id": "idea-1", "kind": "idea"}, True),
     )
     monkeypatch.setattr(agent.work, "public", lambda row: row)
     idea = dict(
@@ -681,7 +680,7 @@ def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
     )
     done = ask("生物科技会大涨吗？验证一下过去三个月", owner="u", session="s")
     assert returns(seen)[0] == {"status": "running_in_background", "id": "idea-1"}
-    assert added[0][1:] == ("idea", idea, "s") and done.actions[0]["kind"] == "idea"
+    assert added[0][1:] == (idea, "s") and done.actions[0]["kind"] == "idea"
     # The checker fetches, computes in the sandbox and returns a structured finding.
     monkeypatch.setattr(tools.market_data, "series", feed(recent))
     finding = {

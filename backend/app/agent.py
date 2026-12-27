@@ -342,17 +342,24 @@ def build(model, model_settings=None):
     @agent.tool
     async def validate_idea(ctx: RunContext[Deps], idea: Idea) -> dict:
         """Check an idea against history in the background. The result is posted to
-        this conversation and the Ideas list in Experiments when it is done."""
+        this conversation and the Ideas list in Experiments when it is done. The
+        same check already running in this conversation is returned, not repeated."""
         deps = ctx.deps
         if explaining(ctx.deps.question):
             return read_only
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
             return {"error": "policy_blocked", "detail": "Three idea checks per reply"}
-        row = await asyncio.to_thread(
-            work.add, deps.owner, "idea", idea.model_dump(), deps.session
+        row, started = await asyncio.to_thread(
+            work.start_idea, deps.owner, idea.model_dump(), deps.session
         )
-        row = await asyncio.to_thread(work.change, deps.owner, row["id"], "start")
-        deps.actions.append(work.public(row))
+        if all(str(a.get("id")) != str(row["id"]) for a in deps.actions):
+            deps.actions.append(work.public(row))
+        if not started:
+            return {
+                "status": "already_running",
+                "id": str(row["id"]),
+                "note": "This check is already running here. Nothing new started.",
+            }
         return {"status": "running_in_background", "id": str(row["id"])}
 
     @agent.tool
