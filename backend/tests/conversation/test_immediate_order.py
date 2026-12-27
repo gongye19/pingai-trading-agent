@@ -21,6 +21,12 @@ ORDER = dict(kind="order", symbol="ETH", side="buy", usd=100)
         "Buy $100 of ETH when it falls 3%",
         "Alert me at $1900, don't buy.",
         "Don't buy ETH",
+        "我有一个 ETH 买单吗？",
+        "看下ETH挂单，不操作",
+        "查一下 ETH 买单",
+        "Do I have an ETH buy order?",
+        "Show my latest ETH buy order",
+        "Is my ETH order still active?",
     ],
 )
 def test_wrong_direct_order_is_blocked(monkeypatch, question):
