@@ -55,7 +55,7 @@ async function request(
   signal?: AbortSignal,
 ) {
   const timeout = AbortSignal.timeout(
-    path.startsWith("chat") ? 145000 : path === "trade" ? 65000 : 20000,
+    path.startsWith("chat") || path === "strategy/advice" ? 145000 : path === "trade" ? 65000 : 20000,
   );
   const res = await fetch("/api/v1/" + path, {
     method,

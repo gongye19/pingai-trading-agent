@@ -1,3 +1,4 @@
+import type { Publication } from "../../lib/api/strategy-advice";
 import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { accountSnapshot, lostBinding } from "../../lib/accounts/account-snapshot";
@@ -370,9 +371,64 @@ export function WorkCard({
           )}
 
           {!ended && !blocked && s.executionMode === "testnet" && <PublicationAccount spec={s} />}
-          <div>
-            {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
-          </div>
+          <dl className="strategy-facts">
+            <div>
+              <dt>{tr("Direction", "方向")}</dt>
+              <dd>
+                {s.side === "long"
+                  ? tr("Long", "做多")
+                  : s.side === "short"
+                    ? tr("Short", "做空")
+                    : "—"}
+              </dd>
+            </div>
+            {s.source && (
+              <div>
+                <dt>{tr("Signal data", "信号行情")}</dt>
+                <dd>
+                  {s.source === "hyperliquid"
+                    ? "Hyperliquid"
+                    : s.source === "yahoo"
+                      ? "Yahoo Finance"
+                      : s.source}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>{tr("Entry rule", "入场条件")}</dt>
+              <dd>{s.condition || "—"}</dd>
+            </div>
+            <div>
+              <dt>{tr("Holding period", "持有期")}</dt>
+              <dd>
+                {s.hold ?? "—"} {tr("sessions", "交易日")}
+              </dd>
+            </div>
+            <div>
+              <dt>{tr("Initial capital", "初始本金")}</dt>
+              <dd>{s.capital ?? "—"} USD</dd>
+            </div>
+            <div>
+              <dt>{tr("Per order", "每笔委托")}</dt>
+              <dd>{s.amount ?? "—"} USD</dd>
+            </div>
+            <div>
+              <dt>{tr("Revision", "版本")}</dt>
+              <dd>{item.revision}</dd>
+            </div>
+            {r.activeSince && (
+              <div>
+                <dt>{tr("Active since", "跟踪开始")}</dt>
+                <dd>{stamp(r.activeSince)}</dd>
+              </div>
+            )}
+            {r.checkedAt && (
+              <div>
+                <dt>{tr("Last check", "最近检查")}</dt>
+                <dd>{stamp(r.checkedAt)}</dd>
+              </div>
+            )}
+          </dl>
           {draft && s.symbol && (
             <small>
               {tr(
@@ -381,7 +437,7 @@ export function WorkCard({
               )}
             </small>
           )}
-          {r.net != null && (
+          {s.executionMode === "simulation" && r.net != null && (
             <>
               <b>
                 {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
@@ -415,7 +471,7 @@ export function WorkCard({
               </small>
             </>
           )}
-          {!!r.changes?.length && (
+          {s.executionMode === "simulation" && !!r.changes?.length && (
             <details>
               <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
               {r.changes.map((x, i) => (
@@ -424,6 +480,9 @@ export function WorkCard({
                 </div>
               ))}
             </details>
+          )}
+          {s.executionMode === "simulation" && !r.changes?.length && !draft && (
+            <small>{tr("No recorded simulated fills", "暂无模拟成交记录")}</small>
           )}
           {go && (
             <button className="subtle" onClick={() => go("experiment/" + item.source_id)}>
@@ -743,10 +802,20 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
   );
 }
 
-export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
+export function ForwardForm({
+  trial,
+  publication,
+  edit,
+  done,
+}: {
+  trial: Trial;
+  publication: Publication;
+  edit: () => void;
+  done: () => void;
+}) {
   const tr = useText(),
     { items, enabled, loading, offline, address, signing, agentId } = useOps(),
-    [mode, setMode] = useState("simulation"),
+    { executionMode: mode, capital, usd } = publication,
     { busy, error, act } = useAction(),
     [preview, setPreview] = useState<WorkItem>(),
     [published, setPublished] = useState<WorkItem>(),
@@ -766,95 +835,11 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
         item.id === preview.id && (item.state !== "draft" || item.revision !== preview.revision),
     );
   return (
-    <form
-      className="op-card card"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (preview || busy || loading || offline || (mode === "testnet" && (!signing || !address)))
-          return;
-        const form = new FormData(e.currentTarget);
-        void act(async () => {
-          const item = await prepare<WorkItem>({
-            kind: "publish",
-            executionMode: mode,
-            target: trial.id,
-            capital: Number(form.get("capital")),
-            usd: Number(form.get("amount")),
-          });
-          if (
-            item.kind !== "strategy" ||
-            item.state !== "draft" ||
-            item.source_id !== trial.id ||
-            (mode === "simulation" && item.spec.executionMode !== mode)
-          )
-            throw new ApiError(409, "");
-          setPreview(item);
-        });
-      }}
-    >
+    <div className="publication-review">
       <strong>
-        {tr("Forward tracking", "前向跟踪")} · {p.name}
+        {tr("Publication review", "发布复核")} · {p.symbol}
       </strong>
-      {!preview && (
-        <div className="execution-modes" role="group" aria-label={tr("Execution", "执行方式")}>
-          <button
-            type="button"
-            disabled={busy}
-            aria-pressed={mode === "simulation"}
-            onClick={() => setMode("simulation")}
-          >
-            {tr("Local simulation", "本地模拟")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-pressed={mode === "testnet"}
-            onClick={() => setMode("testnet")}
-          >
-            Testnet
-          </button>
-        </div>
-      )}
       {(preview || mode === "testnet") && <PublicationAccount spec={preview?.spec} />}
-      {!preview && (
-        <small>
-          {mode === "simulation"
-            ? tr(
-                "Virtual funds only. No wallet or exchange orders.",
-                "仅使用虚拟资金，无需钱包，不向交易所下单。",
-              )
-            : tr(
-                "Automatic Testnet orders after approval · $10–1,000 per order.",
-                "确认后可自动下 Testnet 订单 · 每笔 10–1,000 美元。",
-              )}
-        </small>
-      )}
-      <div className="op-fields">
-        <label>
-          {tr("Capital · USD", "初始本金 · USD")}
-          <input
-            required
-            disabled={busy || !!preview}
-            min="1"
-            step="0.01"
-            name="capital"
-            type="number"
-            defaultValue={p.capital}
-          />
-        </label>
-        <label>
-          {tr("Per order · USD", "每笔金额 · USD")}
-          <input
-            required
-            disabled={busy || !!preview}
-            min="1"
-            step="0.01"
-            name="amount"
-            type="number"
-            defaultValue={p.amount}
-          />
-        </label>
-      </div>
       {preview ? (
         <>
           <div role="status" tabIndex={-1} ref={review}>
@@ -880,9 +865,12 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
               type="button"
               className="secondary"
               disabled={busy}
-              onClick={() => setPreview(undefined)}
+              onClick={() => {
+                setPreview(undefined);
+                edit();
+              }}
             >
-              {blocked || stale ? tr("Review again", "重新复核") : tr("Edit amounts", "修改金额")}
+              {blocked || stale ? tr("Review again", "重新复核") : tr("Edit settings", "修改参数")}
             </button>
             <button
               type="button"
@@ -914,7 +902,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                     )
                       throw new ApiError(409, "");
                     setPublished(started);
-                    done?.();
+                    done();
                   } finally {
                     setPreview(undefined);
                   }
@@ -928,15 +916,52 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
           </div>
         </>
       ) : (
-        <button
-          type="submit"
-          className="primary"
-          disabled={busy || loading || offline || (mode === "testnet" && (!address || !signing))}
-        >
-          {tr("Preview execution mode", "预览执行模式")}
-        </button>
+        <div className="actions">
+          <button type="button" className="subtle" disabled={busy} onClick={edit}>
+            {tr("Edit settings", "修改参数")}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || loading || offline || (mode === "testnet" && (!address || !signing))}
+            onClick={() =>
+              void act(async () => {
+                const item = await prepare<WorkItem>({
+                  kind: "publish",
+                  target: trial.id,
+                  ...publication,
+                });
+                if (
+                  item.kind !== "strategy" ||
+                  item.state !== "draft" ||
+                  item.source_id !== trial.id ||
+                  item.spec.executionMode !== mode ||
+                  item.spec.symbol !== p.symbol ||
+                  item.spec.condition !== p.condition ||
+                  item.spec.side !== (p.side ?? "long") ||
+                  item.spec.crossing !== p.crossing ||
+                  item.spec.days !== p.days ||
+                  item.spec.hold !== p.hold ||
+                  item.spec.amount !== usd ||
+                  item.spec.capital !== capital ||
+                  (mode === "testnet" && cannotActivate(item, address, signing, agentId))
+                )
+                  throw new ApiError(
+                    409,
+                    tr(
+                      "The returned plan does not match your choices. Check market support and review again.",
+                      "返回计划与选择不符，请检查市场支持并重新复核。",
+                    ),
+                  );
+                setPreview(item);
+              })
+            }
+          >
+            {tr("Prepare publication", "准备发布")}
+          </button>
+        </div>
       )}
       {error && <small role="alert">{error}</small>}
-    </form>
+    </div>
   );
 }

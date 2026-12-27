@@ -1,13 +1,22 @@
 import { useState, type ReactNode } from "react";
-import { Archive, ArrowUpRight, FlaskConical, Layers } from "lucide-react";
-import { ForwardForm, WorkCard, useOps, workStates } from "../operations/operations";
+import { Archive, ArrowRight, FlaskConical, Layers } from "lucide-react";
+import { WorkCard, useOps, workStates } from "../operations/operations";
 import { Sheet } from "../workspace/panels";
 import { useText } from "../shared/language";
 import { Coin } from "../shared/art";
 import { TicketValue } from "../shared/trend";
-import { reviewBlock, strategyBoard } from "../../lib/strategies/strategy-board";
+import {
+  ledgerNet,
+  managementBoard,
+  reviewBlock,
+  strategyBoard,
+  type ProfitFilter,
+  type ManagementMode,
+} from "../../lib/strategies/strategy-board";
 import type { Trial } from "../../lib/local/studio";
 import type { WorkItem } from "../../lib/api/operations";
+import { RunningStrategies } from "./running-strategies";
+import { StrategyAdvisor } from "./advisor";
 import "./strategy-board.css";
 
 function Lane({
@@ -56,7 +65,7 @@ function StrategyTicket({
   const simulated = mode === "simulation";
   const testnet = mode === "testnet";
   const blocked = spec && reviewBlock(spec, address, tr, agentId);
-  const amount = simulated ? item?.result.net : testnet ? item?.testnet?.net : undefined;
+
   const state = item?.state ?? "completed";
   const status = !item
     ? tr("Completed", "已完成")
@@ -66,7 +75,9 @@ function StrategyTicket({
         : tr("Running", "运行中")
       : state === "cancelled"
         ? tr("Archived", "已归档")
-        : tr(...workStates[state]);
+        : workStates[state]
+          ? tr(...workStates[state])
+          : state;
   const modeLabel = trial
     ? tr("Backtest", "回测")
     : simulated
@@ -81,7 +92,12 @@ function StrategyTicket({
       type="button"
       className={"card strategy-ticket" + (trial ? " candidate" : "")}
       id={item && "work-" + item.id}
-      aria-haspopup="dialog"
+      aria-haspopup={trial ? undefined : "dialog"}
+      title={
+        trial
+          ? tr("Open backtest report", "查看回测报告")
+          : tr("Open strategy details", "查看策略详情")
+      }
       data-state={state}
       draggable={!!onDrag}
       onDragStart={(e) => {
@@ -109,7 +125,7 @@ function StrategyTicket({
                 ? tr("Testnet gross P&L", "测试网毛盈亏")
                 : tr("P&L", "盈亏")
         }
-        net={trial ? trial.result?.net : amount == null ? undefined : Number(amount)}
+        net={item ? ledgerNet(item) : trial?.result?.net}
         points={
           trial
             ? trial.result?.points
@@ -148,130 +164,208 @@ export function StrategyBoard({
   );
   const [dragging, drag] = useState<string>();
   const [over, hover] = useState(false);
-  const { experiments, current, archived } = strategyBoard(trials, ops.items, query);
+  const [view, setView] = useState<"manage" | "running">("manage");
+  const [mode, setMode] = useState<ManagementMode>("testnet");
+  const [profit, setProfit] = useState<ProfitFilter>("all");
+  const [moving, move] = useState<string>();
+  const board = strategyBoard(trials, ops.items, query);
+  const { experiments, current, archived } = managementBoard(board, mode, profit);
+  const hasLegacy = [...board.current, ...board.archived].some((item) => !item.spec.executionMode);
+  const modeLabel =
+    mode === "simulation"
+      ? tr("Simulation", "仅模拟")
+      : mode === "legacy"
+        ? tr("Unverified mode", "模式未核实")
+        : "Testnet";
   const unavailable = !ops.enabled || ops.offline || ops.loading;
-  const trial = experiments.find((t) => t.id === selected);
-  const strategy = [...current, ...archived].find((i) => i.id === selected);
+  const trial = board.experiments.find((t) => t.id === moving);
+  const strategy = [...board.current, ...board.archived].find((i) => i.id === selected);
   const cards = (items: WorkItem[]) =>
     items.map((item) => <StrategyTicket key={item.id} item={item} open={() => select(item.id)} />);
   const noMatch = tr("No matches", "没有匹配的记录");
   return (
     <div className="strategy-view">
-      {(!ops.enabled || ops.offline) && (
-        <div role="alert">
-          {tr("Workspace offline. Updates are unavailable.", "工作区离线，暂时无法更新。")}{" "}
-          {ops.enabled && (
-            <button className="subtle" onClick={() => void ops.refresh()}>
-              {tr("Retry", "重试")}
-            </button>
-          )}
+      <div className="strategy-tools line">
+        <div className="view-tabs" role="group" aria-label={tr("Strategies", "策略")}>
+          <button aria-pressed={view === "manage"} onClick={() => setView("manage")}>
+            {tr("Manage", "管理")}
+          </button>
+          <button aria-pressed={view === "running"} onClick={() => setView("running")}>
+            {tr("Running", "运行中")}
+          </button>
         </div>
-      )}
-      {ops.loading ? (
-        <p role="status">{tr("Loading…", "加载中…")}</p>
-      ) : (
-        <div className="strategy-columns">
-          <section className="strategy-lane">
-            <Lane
-              icon={<FlaskConical size={16} />}
-              title={tr("Experiments", "实验")}
-              count={experiments.length}
-              empty={
-                query
-                  ? noMatch
-                  : tr(
-                      "Completed backtests with fills appear here.",
-                      "完成并有成交的策略回测会显示在这里。",
-                    )
-              }
+        {view === "manage" && (
+          <div className="strategy-filters">
+            <select
+              value={mode}
+              aria-label={tr("Tracking ledger", "跟踪账本")}
+              onChange={(e) => setMode(e.target.value as ManagementMode)}
             >
-              {experiments.map((t) => (
-                <StrategyTicket
-                  key={t.id}
-                  trial={t}
-                  open={() => select(t.id)}
-                  onDrag={
-                    unavailable
-                      ? undefined
-                      : (id) => {
-                          drag(id);
-                          if (!id) hover(false);
-                        }
-                  }
-                />
-              ))}
-            </Lane>
-          </section>
-          <section
-            className="strategy-lane testnet-lane"
-            data-over={over}
-            onDragOver={(e) => {
-              if (!dragging || unavailable) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "move";
-              hover(true);
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hover(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              hover(false);
-              drag(undefined);
-              const id = e.dataTransfer.getData("application/x-pingai-experiment");
-              if (!unavailable && id === dragging && experiments.some((t) => t.id === id))
-                select(id);
-            }}
-          >
-            <Lane
-              icon={<Layers size={16} />}
-              title="Testnet"
-              count={current.length}
-              empty={query ? noMatch : tr("No strategies yet", "暂无策略")}
-            >
-              {cards(current)}
-            </Lane>
-          </section>
-          <section className="strategy-lane">
-            <Lane
-              icon={<Archive size={16} />}
-              title={tr("Archived", "已归档")}
-              count={archived.length}
-              empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}
-            >
-              {cards(archived)}
-            </Lane>
-          </section>
-        </div>
-      )}
-      {strategy && (
-        <Sheet title={tr("Strategy details", "策略详情")} close={() => select(undefined)}>
-          <div className="sheet-body stack">
-            <WorkCard
-              item={strategy}
-              go={
-                trials.some((t) => t.id === strategy.source_id)
-                  ? () => go("experiment/" + strategy.source_id + "/board")
-                  : undefined
-              }
-            />
-          </div>
-        </Sheet>
-      )}
-      {trial && (
-        <Sheet title={tr("Review publication", "复核发布")} center close={() => select(undefined)}>
-          <div className="sheet-body stack">
-            <div className="line">
-              <strong>
-                {trial.remote?.plan.symbol} · {trial.window} {tr("days", "天")}
-              </strong>
-              <button className="subtle" onClick={() => go("experiment/" + trial.id + "/board")}>
-                {tr("Report", "报告")} <ArrowUpRight size={14} />
+              <option value="testnet">Testnet</option>
+              <option value="simulation">{tr("Simulation only", "仅模拟")}</option>
+              {(hasLegacy || mode === "legacy") && (
+                <option value="legacy">{tr("Unverified mode", "模式未核实")}</option>
+              )}
+            </select>
+            <div className="view-tabs" role="group" aria-label={tr("Profit and loss", "盈亏")}>
+              <button aria-pressed={profit === "all"} onClick={() => setProfit("all")}>
+                {tr("All", "全部")}
+              </button>
+              <button aria-pressed={profit === "profit"} onClick={() => setProfit("profit")}>
+                {tr("Profit", "盈利")}
+              </button>
+              <button aria-pressed={profit === "loss"} onClick={() => setProfit("loss")}>
+                {tr("Loss", "亏损")}
               </button>
             </div>
-            <ForwardForm trial={trial} key={trial.id} done={() => select(undefined)} />
           </div>
-        </Sheet>
+        )}
+      </div>
+      {view === "running" ? (
+        <RunningStrategies query={query} />
+      ) : (
+        <>
+          {(!ops.enabled || ops.offline) && (
+            <div role="alert">
+              {tr("Workspace offline. Updates are unavailable.", "工作区离线，暂时无法更新。")}{" "}
+              {ops.enabled && (
+                <button className="subtle" onClick={() => void ops.refresh()}>
+                  {tr("Retry", "重试")}
+                </button>
+              )}
+            </div>
+          )}
+          {ops.loading ? (
+            <p role="status">{tr("Loading…", "加载中…")}</p>
+          ) : (
+            <div className="strategy-columns">
+              <section className="strategy-lane">
+                <Lane
+                  icon={<FlaskConical size={16} />}
+                  title={tr("Experiments", "实验")}
+                  count={experiments.length}
+                  empty={
+                    query || profit !== "all"
+                      ? noMatch
+                      : tr(
+                          "Completed backtests with fills appear here.",
+                          "完成并有成交的策略回测会显示在这里。",
+                        )
+                  }
+                >
+                  {!!experiments.length && (
+                    <small className="strategy-hint">
+                      {tr(
+                        "Move or drag to ask AI. Uses AI quota.",
+                        "点击移动或拖入中列询问 AI，会使用 AI 额度。",
+                      )}
+                    </small>
+                  )}
+                  {experiments.map((t) => (
+                    <div className="candidate-entry" key={t.id}>
+                      <StrategyTicket
+                        trial={t}
+                        open={() => go("experiment/" + t.id + "/board")}
+                        onDrag={
+                          unavailable
+                            ? undefined
+                            : (id) => {
+                                drag(id);
+                                if (!id) hover(false);
+                              }
+                        }
+                      />
+                      <button
+                        className="move-strategy"
+                        disabled={unavailable}
+                        aria-haspopup="dialog"
+                        onClick={() => move(t.id)}
+                      >
+                        {tr("Move · Ask AI", "移动 · 询问 AI")} <ArrowRight size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </Lane>
+              </section>
+              <section
+                className="strategy-lane testnet-lane"
+                data-over={over}
+                onDragOver={(e) => {
+                  if (!dragging || unavailable) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  hover(true);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hover(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  hover(false);
+                  drag(undefined);
+                  const id = e.dataTransfer.getData("application/x-pingai-experiment");
+                  if (!unavailable && id === dragging && experiments.some((t) => t.id === id))
+                    move(id);
+                }}
+              >
+                <Lane
+                  icon={<Layers size={16} />}
+                  title={modeLabel}
+                  count={current.length}
+                  empty={query || profit !== "all" ? noMatch : tr("No strategies yet", "暂无策略")}
+                >
+                  {cards(current)}
+                </Lane>
+              </section>
+              <section className="strategy-lane">
+                <Lane
+                  icon={<Archive size={16} />}
+                  title={tr("Archived", "已归档")}
+                  count={archived.length}
+                  empty={
+                    query || profit !== "all"
+                      ? noMatch
+                      : tr("No archived strategies", "暂无归档策略")
+                  }
+                >
+                  {cards(archived)}
+                </Lane>
+              </section>
+            </div>
+          )}
+          {strategy && (
+            <Sheet title={tr("Strategy details", "策略详情")} close={() => select(undefined)}>
+              <div className="sheet-body stack strategy-detail">
+                <WorkCard
+                  item={strategy}
+                  go={
+                    trials.some((t) => t.id === strategy.source_id)
+                      ? () => go("experiment/" + strategy.source_id + "/board")
+                      : undefined
+                  }
+                />
+              </div>
+            </Sheet>
+          )}
+          {trial && (
+            <Sheet
+              title={tr("AI strategy advisor", "AI 策略顾问")}
+              center
+              close={() => move(undefined)}
+            >
+              <StrategyAdvisor
+                trial={trial}
+                key={trial.id}
+                report={() => go("experiment/" + trial.id + "/board")}
+                done={(mode) => {
+                  move(undefined);
+                  setMode(mode);
+                  setProfit("all");
+                }}
+              />
+            </Sheet>
+          )}
+        </>
       )}
     </div>
   );
