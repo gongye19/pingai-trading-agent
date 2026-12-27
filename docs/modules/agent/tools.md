@@ -2,13 +2,26 @@
 
 [Agent 编排](README.md) · [Signal DSL](../signals/dsl.md) · [Strategy DSL](../strategies/dsl.md) · [审批与审计](../permissions.md)
 
-**本机实现**　模型自行决定调用哪些工具，回答由模型直接写。读工具的结果回传给模型：`quote`、`daily_closes`（Yahoo，附被丢弃的行）、`search_symbols`，以及 Hyperliquid Testnet 的 `find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`、账户 `testnet_account`、工作区 `workspace_records`、回测账本 `experiment_ledger`，和在 Monty 沙箱中计算的 `analyze`。写工具只创建待确认卡片：`prepare_action`（提醒可附触发后的订单，另有任务、订单、撤单、发布、暂停、恢复、重跑）、`propose_backtest`（建卡前按计划的数据源和缺失处理预取数据）、`suggest_memory`。每轮最多 4 张卡、1 笔订单。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此说明是平台不支持还是产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
+**本机实现**　模型自行决定调用哪些工具，回答由模型直接写。读工具的结果都会回传给模型，分为四组：
+- 行情：`quote`、`price_history`（Yahoo 或 Hyperliquid 日线，附被丢弃的行）、`search_symbols`。
+- Hyperliquid Testnet：`find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`，以及账户相关的 `testnet_account`、`testnet_history`（成交、资金费、历史订单、挂单、手续费、净值）和 `order_status`。
+- 工作区与计算：`workspace_records`、回测账本 `experiment_ledger`，以及在 Monty 沙箱中计算的 `analyze`。
+- 研究：免费的 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`；按 treg 计费的 `web_search`、`news_search`、`x_posts`、`search_trends`、`fundamentals`，每轮最多 5 次，每次上限 0.02 美元。
+
+写工具：
+- `prepare_action`：危险操作（下单、平仓、止盈止损、改单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行并弹窗，用户批准后执行并继续回答；其他卡片直接返回。
+- `propose_strategy`：先按计划预取数据，再直接开始回测。
+- `validate_idea`：交给后台 Agent 验证。
+- `suggest_memory`：提出记忆建议。
+
+每轮最多 4 张卡、3 个想法、1 次弹窗。读取预算为每轮 20 次或 60 秒。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |
 | GET operations、account | 当前账号的任务、最近事件、订单回执和未读，或绑定的 Testnet 账户快照 |
 | POST wallet、read | 绑定或清除公开地址，按事件或全部标为已读 |
-| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户、记录和行情读取结果回传模型，写操作只生成卡片 |
+| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户、记录和行情读取结果回传模型，写操作生成卡片，危险操作暂停运行 |
+| POST chat/approve | 对暂停的运行批准或拒绝，每次运行只能决定一次，跨账号拒绝，过期返回 409 |
 | POST command | 按对象 ID 和 revision 校验状态，拒绝旧卡片 |
 | POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
 
