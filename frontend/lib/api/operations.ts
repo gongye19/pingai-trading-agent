@@ -67,7 +67,8 @@ export type WorkItem = Base & {
     capital?: number;
     hold?: number;
     condition?: string;
-    side?: "buy" | "sell";
+    side?: "buy" | "sell" | "long" | "short";
+    crossing?: boolean;
     usd?: number;
     reduce?: boolean;
     lasts?: "today" | "24h" | "7d" | "30d";
