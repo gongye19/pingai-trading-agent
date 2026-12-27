@@ -1,5 +1,7 @@
 "use client";
 
+import { publishedStrategy } from "../lib/strategy-board";
+
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { useOps, useOperations, OpsContext, IdeaList } from "./operations";
@@ -267,7 +269,13 @@ function WorkspaceView({
       openRemote={(e) => {
         if (e.kind === "experiment" && data.trials.some((t) => t.id === e.ref))
           go("experiment/" + e.ref);
-        else if (remote.items.some((i) => i.id === e.ref && i.state !== "draft"))
+        else if (
+          remote.items.some(
+            (i) =>
+              i.id === e.ref &&
+              (i.kind === "strategy" ? publishedStrategy(i) : i.state !== "draft"),
+          )
+        )
           showServer(e.kind, e.ref);
         else {
           focusJob("");
@@ -352,9 +360,8 @@ function WorkspaceView({
             <StrategyBoard
               query={query}
               key={signals.target.revision}
-              data={data}
+              trials={data.trials}
               go={go}
-              commit={save}
             />
           )}
           {view === "experiments" && (

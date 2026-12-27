@@ -1,3 +1,4 @@
+import { publishedStrategy } from "../lib/strategy-board";
 import { ArrowUpRight, MessagesSquare, Radio, Crosshair, Layers, FlaskConical } from "lucide-react";
 import type { Studio } from "../lib/studio";
 import { useOps } from "./operations";
@@ -52,7 +53,10 @@ export function HomeOverview({
       title: e.title,
       date: e.created,
       open: () =>
-        ops.items.some((i) => i.id === e.ref && i.state !== "draft")
+        ops.items.some(
+          (i) =>
+            i.id === e.ref && (i.kind === "strategy" ? publishedStrategy(i) : i.state !== "draft"),
+        )
           ? openServer(e.kind, e.ref)
           : e.kind === "experiment" && data.trials.some((t) => t.id === e.ref)
             ? go("experiment/" + e.ref)

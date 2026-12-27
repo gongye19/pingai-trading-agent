@@ -1,3 +1,4 @@
+import { accountChanged, eligibleExperiment, publishedStrategy } from "../lib/strategy-board";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
@@ -63,8 +64,10 @@ export function useAction() {
     { refresh } = useOps(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const locked = useRef(false);
   async function act(fn: () => Promise<unknown>) {
-    if (busy) return;
+    if (locked.current) return;
+    locked.current = true;
     setBusy(true);
     setError("");
     try {
@@ -86,6 +89,7 @@ export function useAction() {
       setError(e instanceof ApiError && e.detail ? summary + " · " + e.detail : summary);
     } finally {
       await refresh();
+      locked.current = false;
       setBusy(false);
     }
   }
@@ -316,7 +320,8 @@ export function WorkCard({
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { events, trades } = useOps();
+    { events, trades, offline } = useOps();
+  const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
     draft = item.state === "draft",
@@ -338,7 +343,7 @@ export function WorkCard({
           ? tr("Run now", "立即运行")
           : tr("Resume", "恢复");
   return (
-    <section className="op-card card" data-state={item.state} id={"work-" + item.id}>
+    <section className="op-card card" tabIndex={-1} data-state={item.state} id={"work-" + item.id}>
       <div className="line">
         <strong>{s.name || s.query || s.symbol}</strong>
         <small>
@@ -516,24 +521,53 @@ export function WorkCard({
         {!ended && !(draft && (s.side || strategy)) && (
           <button
             className={draft ? "primary" : "secondary"}
-            disabled={busy}
+            disabled={busy || offline}
             onClick={() => void act(() => command(item, op))}
           >
             {active ? <Pause size={14} /> : <Play size={14} />}
             {label}
           </button>
         )}
-        {!ended && !draft && (item.kind === "alert" || strategy) && (
-          <button
-            className="subtle"
-            disabled={busy}
-            onClick={() => void act(() => command(item, "cancel"))}
-          >
-            <X size={14} />
-            {tr("Cancel", "取消")}
-          </button>
-        )}
-        {active && !operation && item.kind !== "alert" && (
+        {!ended &&
+          !draft &&
+          (item.kind === "alert" || strategy) &&
+          (strategy && archiveRevision === item.revision ? (
+            <>
+              <small>
+                {tr(
+                  "Stop tracking and archive? This cannot be resumed. Existing positions remain open.",
+                  "停止跟踪并归档？归档后无法恢复，已有持仓不会平仓。",
+                )}
+              </small>
+              <button className="secondary" disabled={busy} onClick={() => archive(undefined)}>
+                {tr("Back", "返回")}
+              </button>
+              <button
+                className="subtle"
+                disabled={busy || offline}
+                onClick={() =>
+                  void act(async () => {
+                    archive(undefined);
+                    await command(item, "cancel");
+                  })
+                }
+              >
+                {tr("Confirm archive", "确认归档")}
+              </button>
+            </>
+          ) : (
+            <button
+              className="subtle"
+              disabled={busy || offline}
+              onClick={() =>
+                strategy ? archive(item.revision) : void act(() => command(item, "cancel"))
+              }
+            >
+              <X size={14} />
+              {strategy ? tr("Archive", "归档") : tr("Cancel", "取消")}
+            </button>
+          ))}
+        {active && !operation && item.kind === "task" && (
           <button
             className="subtle"
             disabled={busy}
@@ -579,9 +613,50 @@ export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boo
   );
 }
 
+export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
+  const tr = useText(),
+    { address, signing, loading, offline } = useOps();
+  const mask = (value?: string | null) =>
+    value
+      ? value.length > 10
+        ? value.slice(0, 6) + "…" + value.slice(-4)
+        : "••••"
+      : tr("Not connected", "未绑定");
+  return (
+    <>
+      {spec?.executionMode === "testnet" && (
+        <small>
+          {tr("Account at review", "复核绑定账户")} ·{" "}
+          {spec.account === undefined
+            ? tr("Not recorded in this older draft", "旧版草稿未记录")
+            : mask(spec.account)}
+        </small>
+      )}
+      {offline || loading ? (
+        <small role="status">{tr("Account status unavailable", "暂时无法核实账户状态")}</small>
+      ) : (
+        <>
+          <small>
+            {tr("Current Testnet account", "当前 Testnet 账户")} · {mask(address)} ·{" "}
+            {signing ? tr("Signing enabled", "已启用签名") : tr("Signing disabled", "未启用签名")}
+          </small>
+          {spec && accountChanged(spec, address) && (
+            <p role="alert">
+              {tr(
+                "Account changed. Request a new review before publishing.",
+                "绑定账户已变更，请重新复核后发布。",
+              )}
+            </p>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
   const tr = useText(),
-    { items, enabled } = useOps(),
+    { items, enabled, loading, offline, address } = useOps(),
     { busy, error, act } = useAction(),
     [preview, setPreview] = useState<WorkItem>(),
     [published, setPublished] = useState<WorkItem>(),
@@ -589,8 +664,8 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
   useEffect(() => {
     if (preview) review.current?.focus();
   }, [preview]);
-  const active = items.find((x) => x.source_id === trial.id && x.state !== "draft") ?? published;
-  if (!enabled || !trial.remote || !trial.result?.fills.length) return null;
+  const active = items.find((x) => publishedStrategy(x) && x.source_id === trial.id) ?? published;
+  if (!enabled || !trial.remote || !eligibleExperiment(trial)) return null;
   if (active) return <WorkCard item={active} />;
   const p = trial.remote.plan;
   return (
@@ -598,7 +673,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       className="op-card card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (preview || busy) return;
+        if (preview || busy || loading || offline) return;
         const form = new FormData(e.currentTarget);
         void act(async () => {
           const item = await prepare<WorkItem>({
@@ -616,6 +691,15 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       <strong>
         {tr("Forward tracking", "前向跟踪")} · {p.name}
       </strong>
+      <PublicationAccount spec={preview?.spec} />
+      {!preview && (
+        <small>
+          {tr(
+            "Testnet strategies can send orders automatically when signing is enabled. Simulation never sends orders.",
+            "Testnet 策略启用签名后可能自动下单。仅模拟模式不会送单。",
+          )}
+        </small>
+      )}
       <div className="op-fields">
         <label>
           {tr("Capital · USD", "初始本金 · USD")}
@@ -662,16 +746,33 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
               disabled={busy}
               onClick={() => setPreview(undefined)}
             >
-              {tr("Edit amounts", "修改金额")}
+              {accountChanged(preview.spec, address)
+                ? tr("Review again", "重新复核")
+                : tr("Edit amounts", "修改金额")}
             </button>
             <button
               type="button"
               className="primary"
-              disabled={busy || !hasExecutionMode(preview.spec)}
+              disabled={
+                busy ||
+                loading ||
+                offline ||
+                accountChanged(preview.spec, address) ||
+                !hasExecutionMode(preview.spec)
+              }
               onClick={() =>
                 void act(async () => {
                   try {
-                    setPublished(await command(preview, "start"));
+                    const started = await command(preview, "start");
+                    if (
+                      started?.kind !== "strategy" ||
+                      started.id !== preview.id ||
+                      started.state !== "active" ||
+                      started.source_id !== trial.id ||
+                      started.spec.executionMode !== preview.spec.executionMode
+                    )
+                      throw new ApiError(409, "");
+                    setPublished(started);
                     done?.();
                   } finally {
                     setPreview(undefined);
@@ -686,7 +787,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
           </div>
         </>
       ) : (
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className="primary" disabled={busy || loading || offline}>
           {tr("Preview execution mode", "预览执行模式")}
         </button>
       )}

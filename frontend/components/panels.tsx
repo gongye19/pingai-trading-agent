@@ -1,3 +1,4 @@
+import { publishedStrategy } from "../lib/strategy-board";
 import { useText, useTime } from "./language";
 import { useOps } from "./operations";
 import { itemName } from "../lib/operations";
@@ -70,7 +71,7 @@ export function Finder({
   // Server records first: they are the account's real tasks, alerts and tracked strategies.
   const results = [
     ...items
-      .filter((x) => x.state !== "draft")
+      .filter((x) => (x.kind === "strategy" ? publishedStrategy(x) : x.state !== "draft"))
       .map((x) => [
         itemName(x) + tr(" · Server", " · 服务端"),
         x.kind === "strategy" ? "Strategy" : x.kind === "idea" ? "Ideas" : "Signal",
