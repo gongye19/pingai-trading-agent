@@ -3,7 +3,8 @@
 import re
 
 HOLDING = re.compile(
-    r"(?:持有|持仓|\bhold(?:ing)?(?:\s+for)?)\s*"
+    r"(?:持有|持仓|\bhold(?:ing)?(?:\s+period)?)\s*"
+    r"(?:期|时间)?\s*(?:为|是|:|：|for|of|is)?\s*"
     r"[\d一二两三四五六七八九十百半]+\s*个?(?:天|日|周|月|年|days?|weeks?|months?|years?)",
     re.I,
 )
@@ -11,14 +12,16 @@ CORRECTION = re.compile(
     r"改成|改为|换成|换为|更正为|\b(?:change|switch)(?: it)? to\b", re.I
 )
 WAIT = re.compile(
-    r"等我|等一下|稍后|暂停|暂缓|取消验证|"
+    r"等我|等一下|稍后|暂停|暂缓|取消验证|先(?:确认|讨论|澄清|问)|"
+    r"怎么定义|如何定义|合适吗|可以吗|好吗|是否合适|建议用|"
+    r"\b(?:should (?:we|i)|how (?:to|do we) define|clarify first)\b|"
     r"(?:别|不(?:用|要|必)?|勿|无需)\s*(?:先|再|用|按|选|开始|马上|现在|执行|做|跑|验证|默认)|"
     r"\b(?:wait|hold off|not yet|do not|don['’]t|no default)\b",
     re.I,
 )
 WINDOW = re.compile(
-    r"[\d一二两三四五六七八九十百半上本今去]\s*个?(?:天|日|周|星期|月|季|年)"
-    r"|\b(?:days?|weeks?|months?|quarters?|years?|ytd)\b",
+    r"[\d一二两三四五六七八九十百半上本去]\s*个?(?:天|日|周|星期|月|季|年)"
+    r"|今(?:周|月|年)|\b(?:days?|weeks?|months?|quarters?|years?|ytd)\b",
     re.I,
 )
 DEFAULT = re.compile(

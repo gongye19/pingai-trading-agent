@@ -148,6 +148,12 @@ def test_unrelated_calculation_cannot_claim_to_use_window_prices():
         ("把 90 天改成 7 天", 90, "", False),
         ("比较XBI近30天还是90天好？", 30, "近30天", False),
         ("先不验证", 30, "先不验证", False),
+        ("先确认口径", 90, "过去90天", False),
+        ("90天合适吗？", 90, "90天", False),
+        ("今天想验证科技行情", 30, "今天", False),
+        ("验证持有期为3天的收益", 3, "3天", False),
+        ("Verify a holding period of 3 days", 3, "3 days", False),
+        ("今天想验证过去三个月，持有期为3天", 90, "三个月", True),
     ],
 )
 def test_replacement_and_withdrawal_override_the_tool(question, days, quote, allowed):
