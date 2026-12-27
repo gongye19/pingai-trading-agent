@@ -502,8 +502,6 @@ def process(owner, key, confirm, *, alert=None, recover=False):
     except testnet.Refused as exc:
         status, receipt = "rejected", {"reason": str(exc)}
     except Exception:
-        if not confirm and row["state"] == "twap_active":
-            return public(row)
         status, receipt = "unknown", row["receipt"]
     with connect() as db:
         current = db.execute(
@@ -555,9 +553,7 @@ def due_reconciliation():
         row = db.execute("""UPDATE trade_requests SET updated=now() WHERE id=(
             SELECT id FROM trade_requests
             WHERE (state IN ('submitting','unknown','resting',
-                              'partial','open','triggered')
-                 OR (state='twap_active' AND now()<created+
-                     make_interval(mins => (draft->>'minutes')::int+10))
+                              'partial','open','triggered','twap_active')
                  OR (state='filled' AND NOT receipt ? 'fills'))
             AND NOT (state='unknown' AND draft->>'action' IN ('twap','twap_cancel'))
             AND EXISTS (SELECT 1 FROM testnet_accounts a WHERE

@@ -206,3 +206,71 @@ def test_ambiguous_twap_cancel_is_not_retried(clients, venue):
         assert decide(a, card, operation)["state"] == "unknown"
     assert a.post(P + "prepare", json=STOP).status_code == 409
     assert len(sent) == 2
+
+
+@pytest.mark.parametrize("final_read", ["partial", "unavailable", "complete"])
+def test_overdue_twap_final_read_and_manual_verification(
+    clients, venue, final_read, monkeypatch
+):
+    from app import database
+    from app.execution import orders
+    from app.market import hyperliquid
+
+    a, b = clients
+    _, _, info, sent = venue
+    card = post(a, "prepare", **TWAP)
+    decide(a, card)
+
+    def slice_at(tid):
+        return dict(
+            twapId=81, fill=dict(tid=tid, coin="ETH", side="B", px="1990", sz="0.01")
+        )
+
+    info["userTwapSliceFills"] = [slice_at(1)]
+    partial = decide(a, card, "reconcile")
+    assert partial["state"] == "twap_active"
+    calls = []
+    read = hyperliquid.info
+
+    def capture(name, **kw):
+        calls.append(name)
+        return read(name, **kw)
+
+    monkeypatch.setattr(hyperliquid, "info", capture)
+    if final_read == "complete":
+        info["userTwapSliceFills"] = [slice_at(2)]
+    if final_read == "unavailable":
+        del info["userTwapSliceFills"]
+
+    def age():
+        with database.connect() as db:
+            db.execute(
+                """UPDATE trade_requests SET created=now()-interval '17 minutes',
+                updated=now()-interval '2 minutes' WHERE id=%s""",
+                (card["id"],),
+            )
+
+    age()
+    orders.due_reconciliation()
+    latest = op(a)["trades"][0]
+    assert calls == ["userTwapSliceFills"]
+    if final_read == "complete":
+        assert latest["state"] == "filled" and latest["result"]["totalSz"] == "0.02"
+        return
+    assert latest["state"] == "unknown" and latest["result"]["reason"]
+    assert latest["result"]["twapId"] == "81"
+    assert latest["result"]["fills"] == partial["result"]["fills"]
+    age()
+    orders.due_reconciliation()
+    assert decide(a, card)["state"] == "unknown"
+    assert (
+        b.post(P + "trade", json=dict(id=card["id"], operation="reconcile")).status_code
+        == 404
+    )
+    assert calls == ["userTwapSliceFills"] and len(sent) == 1
+    info["userTwapSliceFills"] = [slice_at(2) | dict(twapId=82)]
+    assert decide(a, card, "reconcile")["state"] == "unknown"
+    info["userTwapSliceFills"] = [slice_at(2)]
+    done = decide(a, card, "reconcile")
+    assert done["state"] == "filled" and "reason" not in done["result"]
+    assert done["result"]["totalSz"] == "0.02" and len(sent) == 1

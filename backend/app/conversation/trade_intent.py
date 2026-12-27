@@ -20,16 +20,17 @@ Account-page operations and Advanced Plans require manual navigation, never a ch
 trade or approval. Direct users there for iceberg, trailing stops, multi-leg,
 combined conditions or copy plans. Advanced Plans use capped, non-atomic perp
 IOC child orders. Account Operations require the owner to sign spot/perp USDC
-transfers, validator delegation or undelegation and account-mode changes. Vault
-details are read-only. Deposits and withdrawals use the official Testnet. These
-page actions are not chat tools. Never claim a page action was started here.
-Never offer mainnet or funding from chat.
+transfers, validator delegation or undelegation, account-mode changes, staking
+deposits/withdrawals and Testnet withdraw3 to the same owner address only. Direct
+the owner to Account to verify available options and sign there. Vault details
+are read-only. For test funds use the official Testnet faucet. Never claim a page
+action was started in chat. Never offer mainnet or funding from chat.
 """
 
 PAGE = re.compile(
     r"冰山|(?:追踪|追蹤|跟踪|跟蹤|移动|移動)止[盈损損]|多腿|组合条件|組合條件|复合条件|跟单|跟單|复制交易|"
     r"划转|劃轉|转账|轉帳|转入|转出|充值|入金|出金|提现|提款|质押|委托验证|解委托|取消委托质押|金库|"
-    r"账户操作|账户模式|统一账户|组合保证金|切换.{0,8}模式|"
+    r"水龙头|faucet|withdraw3|账户操作|账户模式|统一账户|组合保证金|切换.{0,8}模式|"
     r"\b(?:iceberg|trailing(?:[ -]stop)?|multi[ -]?leg|"
     r"(?:combined|compound|multi)[ -]?conditions?|"
     r"copy[ -]?(?:trad\w*|orders?)|mirror trading|transfers?|deposits?|withdraw\w*|"

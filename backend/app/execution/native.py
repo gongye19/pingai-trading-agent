@@ -1,5 +1,6 @@
 """Testnet market identity and native TWAP wire format. No generic signing API."""
 
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 from hyperliquid.utils.signing import get_timestamp_ms, sign_l1_action
@@ -139,13 +140,36 @@ def submit_twap(client, d: dict):
 
 
 def reconcile_twap(row):
-    """Acceptance is not a fill. Unknown requests have no unique venue lookup key."""
+    """Only an accepted TWAP can be checked by id. Never repeat the submission."""
     receipt = row["receipt"]
     d = row["draft"]
     if row["state"] == "submitting":
         return "unknown", receipt
-    if row["state"] != "twap_active" or not receipt.get("twapId"):
+    if (
+        d["action"] != "twap"
+        or row["state"] not in ("twap_active", "unknown")
+        or not receipt.get("twapId")
+    ):
         return row["state"], receipt
+    try:
+        state, receipt = collect_slices(row)
+    except Exception:
+        # A failed read must not erase confirmed fills or defer the final check.
+        state = row["state"]
+    if state == "filled":
+        receipt.pop("reason", None)
+        return state, receipt
+    deadline = row["created"] + timedelta(minutes=d["minutes"] + 10)
+    if datetime.now(UTC) >= deadline or row["state"] == "unknown":
+        return "unknown", receipt | {
+            "reason": "TWAP completion unverified. Check by TWAP ID. Do not resubmit."
+        }
+    return state, receipt
+
+
+def collect_slices(row):
+    receipt = row["receipt"]
+    d = row["draft"]
     fills = {x["tid"]: x for x in receipt.get("fills", [])}
     for item in hyperliquid.info("userTwapSliceFills", user=row["address"]):
         if str(item.get("twapId")) != receipt["twapId"]:
