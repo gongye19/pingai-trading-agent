@@ -37,7 +37,15 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
 from app.automation import work
-from app.contracts import Action, Idea, Plan, Suggestion, dangerous, notification_only
+from app.contracts import (
+    Action,
+    Idea,
+    Plan,
+    Suggestion,
+    dangerous,
+    direct_order_requested,
+    notification_only,
+)
 from app.conversation import approvals, chat_turns, reads, tools
 from app.conversation.explanations import explaining
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
@@ -404,6 +412,14 @@ def build(model, model_settings=None):
                 "error": "policy_blocked",
                 "detail": "The user declined this watch or only asked what it means. "
                 "Explain without creating it.",
+            }
+        if action.kind in ("order", "close") and not direct_order_requested(
+            deps.question
+        ):
+            return {
+                "error": "policy_blocked",
+                "detail": "No direct order requested. Preserve conditions with an "
+                "alert, never add a trade to a reminder. If unclear, ask first.",
             }
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):

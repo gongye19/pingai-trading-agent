@@ -186,7 +186,7 @@ _NOTICE = re.compile(
     re.I,
 )
 _ORDER = re.compile(
-    r"买|卖|下单|交易(?!日|所|时间)|开仓|平仓|加仓|减仓|做多|做空|止盈|止损|"
+    r"买|卖|下单|平掉|交易(?!日|所|时间)|开仓|平仓|加仓|减仓|做多|做空|止盈|止损|"
     r"\b(?:buy|sell|trade|order|long|short|close|reduce|enter|exit)\b",
     re.I,
 )
@@ -203,6 +203,24 @@ def notification_only(question: str) -> bool:
     """A proposed alert must not inherit order terms from a notification request."""
     return bool(_NOTICE.search(question)) and not _ORDER.search(
         _NEGATED_ORDER.sub("", question)
+    )
+
+
+_CONDITIONAL = re.compile(
+    r"如果|假如|假设|若|一旦|等到|触及|触发|突破|跌破|低于|高于|达到|"
+    r"(?:涨|跌|回撤|回调|反弹)\s*(?:到|至|超|幅|了|破|时|后|就|[0-9一二两三四五六七八九十])|"
+    r"\b(?:if|when|once|whenever|unless|until|above|below|drops?|falls?|rises?|"
+    r"hits?|reaches?|crosses?|triggers?)\b",
+    re.I,
+)
+
+
+def direct_order_requested(question: str) -> bool:
+    """A direct order or close cannot stand in for a trigger or a notification."""
+    return bool(
+        _ORDER.search(question)
+        and not _NEGATED_ORDER.search(question)
+        and not _CONDITIONAL.search(question)
     )
 
 
