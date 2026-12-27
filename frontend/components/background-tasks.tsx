@@ -3,6 +3,7 @@ import { IdeaDetail } from "./ideas";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import { backgroundTasks, ideaReceipt, type Turn } from "../lib/sessions";
 import type { Trial } from "../lib/studio";
+import { usd } from "../lib/market";
 import { Mark } from "./art";
 import { useText } from "./language";
 import { useOps } from "./operations";
@@ -77,16 +78,44 @@ export function TaskReceipt({
       <div className="reply">
         <Mark size={25} />
         <div>
-          <p>{turn.ideaResult ? ideaReceipt(turn, idea, tr) : turn.answer}</p>
-          {(idea || trial) && (
-            <button
-              className="subtle"
-              onClick={() => (idea ? show(true) : trial && go("experiment/" + trial.id))}
-            >
-              {tr("Details", "详情")}
-              {idea && " · " + (turn.resultTitle || idea.spec.title || tr("Idea", "想法"))}{" "}
-              <ArrowUpRight size={14} />
+          {trial && trial.state === "Completed" && trial.remote && trial.result ? (
+            <button className="trial-receipt" onClick={() => go("experiment/" + trial.id)}>
+              <span className="line">
+                <b>{trial.remote.plan.name}</b>
+                <ArrowUpRight size={16} />
+              </span>
+              <span className="trial-figures">
+                <span>
+                  <small>{tr("Backtest", "回测")}</small>
+                  {trial.window} {tr("days", "天")}
+                </span>
+                <span>
+                  <small>{tr("Net P&L")}</small>
+                  <strong className={trial.result.net < 0 ? "neg" : "pos"}>
+                    {usd(trial.result.net, true)}
+                  </strong>
+                </span>
+                <span>
+                  <small>{tr("Max drawdown")}</small>
+                  {Number.isFinite(trial.result.drawdown)
+                    ? trial.result.drawdown.toFixed(2) + "%"
+                    : "—"}
+                </span>
+              </span>
             </button>
+          ) : (
+            <>
+              <p>{turn.ideaResult ? ideaReceipt(turn, idea, tr) : turn.answer}</p>
+              {(idea || trial) && (
+                <button
+                  className="subtle"
+                  onClick={() => (idea ? show(true) : trial && go("experiment/" + trial.id))}
+                >
+                  {tr("Details", "详情")}
+                  <ArrowUpRight size={14} />
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

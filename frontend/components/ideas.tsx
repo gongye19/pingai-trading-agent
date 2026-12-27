@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { brief } from "../lib/sessions";
+import "./experiment-library.css";
 import { Lightbulb } from "lucide-react";
 import { useText } from "./language";
 import { useOps, verdicts, workStates } from "./operations";
@@ -21,23 +23,22 @@ function IdeaCard({ item }: { item: WorkItem }) {
       >
         <span className="line">
           <span className="entity">
-            <Lightbulb size={18} />
+            <Lightbulb size={16} />
             <small>{s.symbols?.join(" · ") || tr("Idea", "想法")}</small>
           </span>
-          <span className="status" data-state={item.state}>
-            {status}
-          </span>
-        </span>
-        <b>{s.title || s.hypothesis}</b>
-        <small>{r.summary || item.error || s.hypothesis}</small>
-        {s.days && (
-          <span className="line lab-foot">
+          {s.days && (
             <small>
               {s.days} {tr("days", "天")}
             </small>
-            <small>{r.period}</small>
+          )}
+        </span>
+        <b>{s.hypothesis || s.title}</b>
+        <span className="idea-outcome">
+          <span className="status" data-verdict={r.verdict} data-state={item.state}>
+            {status}
           </span>
-        )}
+          {(r.summary || item.error) && <span>{brief(r.summary || item.error || "", 90)}</span>}
+        </span>
       </button>
       {open && <IdeaDetail item={item} close={() => show(false)} />}
     </>
@@ -81,7 +82,7 @@ export function IdeaDetail({ item, close }: { item: WorkItem; close: () => void 
             ) : (
               <small>
                 {r.recentError
-                  ? tr("Comparison unavailable · ", "对照不可用 · ") + r.recentError
+                  ? tr("30-day comparison unavailable.", "暂时无法获取近 30 天对照。")
                   : tr(
                       "No comparison saved. Request a 30-day check in chat.",
                       "此报告未保存对照。可在对话中发起 30 天验证。",
@@ -127,7 +128,6 @@ export function IdeaList({ query = "" }: { query?: string }) {
   if (!enabled) return <p className="hint">{tr("Workspace offline", "工作区离线")}</p>;
   return (
     <section className="idea-list" aria-label={tr("Ideas", "想法")}>
-      <h2>{tr("Experiment history", "实验历史")}</h2>
       {ideas.length ? (
         <div className="experiment-cards">
           {ideas.map((i) => (

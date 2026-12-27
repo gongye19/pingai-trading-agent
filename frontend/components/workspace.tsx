@@ -378,35 +378,36 @@ function WorkspaceView({
             />
           )}
           {view === "experiments" && (
-            <>
-              <div className="view-tabs" role="group" aria-label={tr("Experiments")}>
-                {(["ideas", "strategies"] as const).map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={key === experimentTab}
-                    onClick={() => {
-                      setExperimentTab(key);
-                      search("");
-                    }}
-                  >
-                    {key === "ideas"
-                      ? tr("Ideas", "想法")
-                      : tr("Strategies", "策略")}
-                    <span>
-                      {key === "ideas"
-                        ? remote.items.filter((i) => i.kind === "idea" && i.state !== "draft")
-                            .length
-                        : data.trials.length}
-                    </span>
-                  </button>
-                ))}
-              </div>
+            <section className="experiment-library">
+              <header>
+                <h2>{tr("Experiment history", "实验历史")}</h2>
+                <div className="view-tabs" role="group" aria-label={tr("Experiments")}>
+                  {(["ideas", "strategies"] as const).map((key) => (
+                    <button
+                      key={key}
+                      aria-pressed={key === experimentTab}
+                      onClick={() => {
+                        setExperimentTab(key);
+                        search("");
+                      }}
+                    >
+                      {key === "ideas" ? tr("Ideas", "想法") : tr("Strategies", "策略")}
+                      <span>
+                        {key === "ideas"
+                          ? remote.items.filter((i) => i.kind === "idea" && i.state !== "draft")
+                              .length
+                          : data.trials.length}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </header>
               {experimentTab === "ideas" ? (
                 <IdeaList query={query} />
               ) : (
                 <Experiments data={data} query={query} open={experiment} />
               )}
-            </>
+            </section>
           )}
           {view === "experiment" && loaded && (
             <ExperimentView

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { command, type WorkItem } from "../lib/operations";
 import { AlertHistory } from "./alert-history";
 import { useText } from "./language";
-import { ChevronDown, Pause, Play } from "lucide-react";
+import { ChevronRight, Pause, Play, X } from "lucide-react";
 import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
 import { useAction, useOps } from "./operations";
 import "./tracking.css";
@@ -17,7 +17,7 @@ export function TrackingTable({ records }: { records: WorkItem[] }) {
             tr("Condition", "条件"),
             tr("State", "状态"),
             tr("Expires", "到期时间"),
-            tr("Last check", "最近检查"),
+            tr("Last price", "最近价格"),
             tr("Actions", "操作"),
           ].map((label) => (
             <th key={label} scope="col">
@@ -44,22 +44,28 @@ function TrackingRow({ item }: { item: WorkItem }) {
   const history = events.filter((e) => e.ref === id);
   return (
     <tbody id={"work-" + id}>
-      <tr>
+      <tr className="track-summary" data-open={open} onClick={() => setOpen(!open)}>
         <th scope="row">
-          <span className="track-condition">
-            {s.symbol} {above ? "≥" : "≤"}{" "}
-            {s.basis === "utc_open" ? (above ? "+" : "−") + s.threshold + "%" : "$" + s.threshold}
-          </span>
-          <small className="track-frequency">
-            {s.basis === "utc_open" && tr("UTC open", "相对 UTC 开盘")}
-            {s.basis === "utc_open" && s.interval != null && " · "}
-            {s.interval != null && <Frequency seconds={s.interval} />}
-          </small>
+          <button
+            className="track-condition"
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? "history-" + id : undefined}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(!open);
+            }}
+          >
+            <ChevronRight size={15} aria-hidden="true" />
+            <span>
+              {s.symbol} {above ? "≥" : "≤"}{" "}
+              {s.basis === "utc_open" ? (above ? "+" : "−") + s.threshold + "%" : "$" + s.threshold}
+            </span>
+          </button>
           {s.side && (
             <small className="track-risk">
               {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
-              {s.reduce && tr("· Reduce only", "· 仅减仓")} ·{" "}
-              {tr("Testnet · One attempt if signing is enabled", "需签名，仅尝试一次 Testnet 下单")}
+              {s.reduce && tr("· Reduce only", "· 仅减仓")} · Testnet
             </small>
           )}
         </th>
@@ -71,17 +77,12 @@ function TrackingRow({ item }: { item: WorkItem }) {
           <CheckTime time={r.expiresAt} />
         </td>
         <td>
-          <small className="track-label">{tr("Last check", "最近检查")}</small>
-          {r.price ? (
-            <b>
-              ${r.price} {r.change != null && Number(r.change).toFixed(2) + "%"}
-            </b>
-          ) : null}
-          <small>{r.checkedAt ? <CheckTime time={r.checkedAt} /> : r.source || "—"}</small>
+          <small className="track-label">{tr("Last price", "最近价格")}</small>
+          <b>{r.price != null ? "$" + r.price : "—"}</b>
           {item.error && <small role="alert">{item.error}</small>}
         </td>
         <td>
-          <div className="track-actions">
+          <div className="track-actions" onClick={(e) => e.stopPropagation()}>
             {(active || state === "paused") && (
               <>
                 <button
@@ -93,22 +94,14 @@ function TrackingRow({ item }: { item: WorkItem }) {
                   {active ? tr("Pause", "暂停") : tr("Resume", "恢复")}
                 </button>
                 <button
-                  className="subtle"
+                  className="secondary"
                   disabled={busy || offline}
                   onClick={() => void act(() => command(item, "cancel"))}
                 >
-                  {tr("Cancel", "取消")}
+                  <X size={13} /> {tr("Cancel", "取消")}
                 </button>
               </>
             )}
-            <button
-              className="subtle"
-              aria-expanded={open}
-              aria-controls={"history-" + id}
-              onClick={() => setOpen(!open)}
-            >
-              {tr("History", "历史")} <ChevronDown size={13} />
-            </button>
           </div>
           {error && <small role="alert">{error}</small>}
         </td>
@@ -118,12 +111,34 @@ function TrackingRow({ item }: { item: WorkItem }) {
           <td colSpan={5}>
             <div className="tracking-history">
               <div className="track-context">
+                {s.interval != null && (
+                  <span>
+                    <Frequency seconds={s.interval} />
+                  </span>
+                )}
+                {s.basis === "utc_open" && (
+                  <span>
+                    {tr("From UTC open", "较 UTC 开盘")}
+                    {r.change != null && " · " + Number(r.change).toFixed(2) + "%"}
+                  </span>
+                )}
+                <span>
+                  {tr("Last check", "最近检查")} · <CheckTime time={r.checkedAt} />
+                </span>
+                {s.side && (
+                  <span className="track-risk">
+                    {tr(
+                      "One Testnet order attempt if signing is enabled",
+                      "启用签名后仅尝试一次 Testnet 下单",
+                    )}
+                  </span>
+                )}
                 {active && (
                   <span>
                     {tr("Next check", "下次检查")} · <CheckTime time={item.due} />
                   </span>
                 )}
-                {r.source && r.checkedAt && (
+                {r.source && (
                   <span>
                     {tr("Source", "来源")} · {r.source}
                   </span>

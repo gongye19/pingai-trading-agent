@@ -28,7 +28,7 @@
   width: 12%;
 }
 .tracking-table thead th:last-child {
-  width: 250px;
+  width: 220px;
 }
 .tracking-table tbody tr > * {
   border-top: 1px solid var(--hair);
@@ -49,8 +49,28 @@
 }
 .tracking-table .track-risk {
   color: #923f30;
+  padding-left: 22px;
+}
+.track-summary {
+  cursor: pointer;
+}
+.track-summary[data-open="true"] {
+  background: #f7f9fd;
+}
+.track-condition svg {
+  flex: none;
+  color: var(--muted);
+}
+.track-condition[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 .track-condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  min-height: 32px;
+  padding: 0;
   font-size: 14px;
   font-weight: 590;
 }
@@ -71,8 +91,12 @@
 .track-context:empty {
   display: none;
 }
-.track-actions button[aria-expanded="true"] svg {
-  transform: rotate(180deg);
+.track-actions {
+  gap: 8px;
+}
+.track-actions .secondary {
+  flex: 0 1 88px;
+  justify-content: center;
 }
 .track-actions button {
   font-size: 12px;
@@ -145,10 +169,18 @@
   .tracking-table tbody th {
     grid-area: 1 / 1 / 2 / -1;
   }
-  .tracking-table .track-condition,
-  .tracking-table .track-frequency {
-    display: block;
-    padding-right: 94px;
+  .track-summary th:has(.track-risk) {
+    padding-right: 96px;
+  }
+  .track-summary th:has(.track-risk) .track-condition {
+    padding-right: 0;
+  }
+  .tracking-table .track-condition {
+    padding-right: 96px;
+    overflow-wrap: anywhere;
+  }
+  .tracking-table tbody td:last-child:has(.track-actions:empty):not(:has([role="alert"])) {
+    display: none;
   }
   .tracking-table tbody td:first-of-type:not([colspan]) {
     grid-area: 1 / 2;

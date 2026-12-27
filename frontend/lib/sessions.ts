@@ -206,7 +206,7 @@ function deliver(
   return changed ? next : undefined;
 }
 
-function brief(text: string, limit = 150) {
+export function brief(text: string, limit = 150) {
   // Keep decimals and abbreviations such as U.S. intact.
   const line = text
     .trim()

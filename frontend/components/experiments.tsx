@@ -90,7 +90,6 @@ export function Experiments({
   return (
     <div className="studio stack">
       <section className="lab-list">
-        <h2 className="section-title">{tr("Experiment history", "实验历史")}</h2>
         <div className="experiment-cards">
           {list.map((t) => (
             <ExperimentCard key={t.id} trial={t} open={open} />
