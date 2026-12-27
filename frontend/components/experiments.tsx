@@ -22,6 +22,7 @@ import {
   newTrial,
   periodName,
   simulate,
+  canPublish,
   trialTape,
   trialTitle,
   windows,
@@ -321,12 +322,7 @@ export function ExperimentPage({
       ? { ...initial, parent: initial.id, id: "", state: "Draft" }
       : initial,
   );
-  const canPublish =
-    t.state === "Completed" &&
-    !!t.rule &&
-    !t.archived &&
-    !data.strategies.some((s) => s.trialId === t.id) &&
-    (t.result ?? simulate(t)).fills.length > 0;
+  const publishable = canPublish(t, data.strategies);
   const [step, move] = useState(t.state === "Completed" ? 4 : t.idea ? 1 : 0);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -869,7 +865,7 @@ export function ExperimentPage({
                   {existing.name} <ArrowRight />
                 </button>
               ) : (
-                <button className="primary" disabled={!canPublish} onClick={() => publish(t)}>
+                <button className="primary" disabled={!publishable} onClick={() => publish(t)}>
                   {tr("Publish to paper")} <ArrowRight />
                 </button>
               )}

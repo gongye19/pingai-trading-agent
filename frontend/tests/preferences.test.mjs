@@ -35,6 +35,13 @@ test("a unified workspace keeps legacy records, links and separate task IDs", ()
   assert.equal(data.trials.find((t) => t.id === "sample-ETH").parent, draft.id);
   assert.deepEqual(right, saved);
 });
+test("pre-account read flags become per-event read states when markets merge", () => {
+  const data = combine({ ...stocks, read: true }, { ...crypto, read: false });
+  assert.equal("read" in data, false);
+  assert(data.events.filter((e) => e.market === "stocks").every((e) => e.seen === true));
+  assert(data.events.filter((e) => e.market === "crypto").every((e) => e.seen === false));
+  assert(data.events.every((e) => e.sample));
+});
 test("the overview scopes P&L, quotes, signals and activity without mutating the workspace", () => {
   const data = combine(stocks, crypto);
   const saved = structuredClone(data);

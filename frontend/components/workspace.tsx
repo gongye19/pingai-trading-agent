@@ -4,7 +4,14 @@ import { useOps, useOperations, OpsContext, Audit, ForwardForm, ServerSignals } 
 import { bootstrap, syncSessions, type AccountData } from "../lib/persist";
 import { serverItems, tabKind, type SignalTab } from "../lib/operations";
 import { IdentityContext } from "./memory";
-import { useEffect, useState, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -73,7 +80,9 @@ import { TradingAccounts } from "./accounts";
 import { Activity } from "./activity";
 import { workspacePage } from "../lib/commands";
 import { Operator } from "./operator";
-import { appendTurn, sessionFacts, migrateEvents, type Session, type Scope } from "../lib/sessions";
+import { appendTurn, sessionFacts, type Session, type Scope } from "../lib/sessions";
+import { capEvents, localEvent, migrateEvents } from "../lib/events";
+import { localPart, serverPart, withServer } from "../lib/ownership";
 
 import { ClarifyRun, PublishPaper, RunCard, Progress } from "./run-tools";
 import { latestFigures } from "../lib/report-facts";
@@ -88,6 +97,7 @@ import { ExperimentPage, Experiments, TrialReport, propose } from "./experiments
 import { Signals, JobEditor, jobFrom } from "./research";
 import {
   changeRun,
+  canPublish,
   settle,
   duration,
   refine,
@@ -223,7 +233,12 @@ function WorkspaceView({
     crypto: prepare(cryptoExample, "crypto"),
   }));
   const [example] = useState(() => combine(seeds.stocks, seeds.crypto));
-  const [data, write] = useState<Studio>(example);
+  const [data, setData] = useState<Studio>(example);
+  // Every writer passes through here, so the local event list stays bounded.
+  const write: Dispatch<SetStateAction<Studio>> = useCallback(
+    (next) => setData((prev) => capEvents(typeof next === "function" ? next(prev) : next)),
+    [],
+  );
   const [syncError, setSyncError] = useState(false);
   const storageKey = identity.id ? workspaceKey + ":" + identity.id : workspaceKey;
   const [loaded, load] = useState(false);
@@ -260,7 +275,7 @@ function WorkspaceView({
 
   useEffect(() => {
     try {
-      let initial: Studio;
+      let initial: Studio & { read?: boolean };
       try {
         const saved =
           localStorage.getItem(storageKey) ??
@@ -274,18 +289,12 @@ function WorkspaceView({
         storageFail(true);
         initial = { ...example };
       }
-      const savedHistory = identity.history;
-      if (savedHistory?.version) {
-        initial.sessions = [
-          ...(savedHistory.sessions ?? []),
-          ...(initial.sessions ?? []).filter((s) => s.scope.entry !== "workspace"),
-        ];
-        initial.activeSession = savedHistory.activeSession ?? undefined;
-        initial.trials = [...(savedHistory.trials ?? []), ...initial.trials.filter((t) => !t.remote)];
-      }
+      const { read, ...stored } = initial;
+      // A new account keeps this browser's earlier chats until its first sync.
+      const merged = identity.history?.version ? withServer(stored, identity.history) : stored;
       write({
-        ...initial,
-        sessions: initial.sessions?.map((s) => ({
+        ...merged,
+        sessions: merged.sessions?.map((s) => ({
           ...s,
           turns: s.turns.map((t) =>
             t.pending
@@ -298,8 +307,8 @@ function WorkspaceView({
               : t,
           ),
         })),
-        deployments: restoreDrafts(initial.deployments),
-        events: migrateEvents(initial.events, initial.read),
+        deployments: restoreDrafts(merged.deployments),
+        events: migrateEvents(merged.events, read),
       });
     } catch {
       storageFail(true);
@@ -363,15 +372,7 @@ function WorkspaceView({
       try {
         localStorage.setItem(
           storageKey,
-          JSON.stringify(
-            identity.enabled
-              ? {
-                  ...data,
-                  sessions: data.sessions?.filter((s) => s.scope.entry !== "workspace"),
-                  trials: data.trials.filter((t) => !t.remote),
-                }
-              : data,
-          ),
+          JSON.stringify(identity.enabled ? localPart(data) : data),
         );
       } catch {
         storageFail(true);
@@ -525,16 +526,7 @@ function WorkspaceView({
       write((prev) => ({ ...prev, ...values }));
       return;
     }
-    const entry: Item = {
-      id: id(),
-      title,
-      detail,
-      area,
-      time: now(),
-      kind: "update",
-      actor,
-      seen: true,
-    };
+    const entry = localEvent({ title, detail, area, kind: "update", actor });
     write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
   }
   function savePreferences(next: Preferences) {
@@ -656,15 +648,7 @@ function WorkspaceView({
     }
     const requested = requestRun ? draftFromChat(question, base.turns) : undefined;
     if (requested?.rule) clarifyTrial({ ...requested, sessionId: base.id });
-    const candidates = linkedTrials.filter(
-      (t) =>
-        !t.remote &&
-        t.state === "Completed" &&
-        t.rule &&
-        t.result?.fills.length &&
-        !t.archived &&
-        !data.strategies.some((s) => s.trialId === t.id),
-    );
+    const candidates = linkedTrials.filter((t) => canPublish(t, data.strategies));
     if (wantsPaper && candidates.length === 1) preparePaper({ trial: candidates[0], text: question });
     const next = appendTurn(
       base,
@@ -763,29 +747,24 @@ function WorkspaceView({
     open("signal");
   }
   function save(
-    values: Partial<Studio>,
+    values: Partial<Studio> | ((prev: Studio) => Partial<Studio>),
     kind: Item["kind"],
     title: string,
     detail: string,
     strategy?: string,
     scope?: Market,
   ) {
-    const linked = (values.strategies ?? data.strategies).find((s) => s.id === strategy);
-    const tagged = scope ?? (linked ? marketOf(linked.symbol) : undefined);
-    const entry: Item = {
-      id: id(),
-      title,
-      kind,
-      detail,
-      strategy,
-      time: now(),
-      market: tagged,
-      actor: "user",
-      seen: true,
-    };
-    // SignalBell is the only path that turns new reports into unread notifications.
-    if (fromOperator.current) write((prev) => ({ ...prev, ...values }));
-    else write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
+    // Read the ref now. React may run the updater after the operator action returns.
+    const quiet = fromOperator.current;
+    write((prev) => {
+      const patch = typeof values === "function" ? values(prev) : values;
+      if (quiet) return { ...prev, ...patch };
+      const linked = (patch.strategies ?? prev.strategies).find((s) => s.id === strategy);
+      const market = scope ?? (linked ? marketOf(linked.symbol) : undefined);
+      // SignalBell is the only path that turns new reports into unread notifications.
+      const entry = localEvent({ title, kind, detail, strategy, market, actor: "user" });
+      return { ...prev, ...patch, events: [entry, ...prev.events] };
+    });
     notify(title);
     close();
   }
@@ -811,16 +790,13 @@ function WorkspaceView({
         ? prev.notes.map((x) => (x.id === item.id ? item : x))
         : [item, ...prev.notes];
       if (!label) return { ...prev, notes };
-      const entry: Item = {
-        id: id(),
-        time: now(),
+      const entry = localEvent({
         kind: "note",
         title: label,
         detail: tr("Notebook updated locally.", "笔记已在本地更新。"),
         area: "Notebook",
         actor: "user",
-        seen: true,
-      };
+      });
       return { ...prev, notes, events: [entry, ...prev.events] };
     });
   }
@@ -1139,18 +1115,14 @@ function WorkspaceView({
                   write((prev) => ({
                     ...prev,
                     trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
-                    read: false,
                     events: [
-                      {
-                        id: id(),
+                      localEvent({
                         actor: "user",
-                        seen: true,
                         title: "Experiment · " + t.state,
                         market: t.rule ? marketOf(t.rule.symbol) : marketForText(t.idea),
                         kind: "update",
-                        time: now(),
                         detail: trialTitle(t) + " · " + t.idea,
-                      },
+                      }),
                       ...prev.events,
                     ],
                   }));
@@ -1688,11 +1660,12 @@ function WorkspaceView({
                     notify(tr("Could not delete attachment.", "无法删除附件。"));
                     return;
                   }
+                // The attachment delete awaited above; apply to the latest notes, not this render's.
                 save(
-                  {
-                    notes: removeNote(data.notes, note.id),
-                    notebookChats: forgetSource(data.notebookChats, note.id),
-                  },
+                  (prev) => ({
+                    notes: removeNote(prev.notes, note.id),
+                    notebookChats: forgetSource(prev.notebookChats, note.id),
+                  }),
                   "note",
                   "Note deleted",
                   "Removed a local notebook entry.",
@@ -1729,24 +1702,15 @@ function WorkspaceView({
                     return;
                   }
                   write((prev) => ({
-                    ...example,
-                    ...(identity.enabled
-                      ? {
-                          sessions: prev.sessions?.filter((s) => s.scope.entry === "workspace"),
-                          trials: [...prev.trials.filter((t) => t.remote), ...example.trials],
-                        }
-                      : {}),
+                    ...(identity.enabled ? withServer(example, serverPart(prev)) : example),
                     events: [
-                      {
-                        id: id(),
+                      localEvent({
                         title: tr("Demo restored"),
                         kind: "update",
-                        time: now(),
                         detail: tr("Demo restored"),
                         actor: "user",
-                        seen: true,
-                      },
-                      ...migrateEvents(example.events, example.read),
+                      }),
+                      ...migrateEvents(example.events),
                     ],
                   }));
                   resetOperator((x) => x + 1);

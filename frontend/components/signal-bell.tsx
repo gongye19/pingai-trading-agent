@@ -5,7 +5,7 @@ import { Bell, CheckCheck, ChartNoAxesCombined, ClipboardCheck } from "lucide-re
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../lib/demo";
 import type { Studio } from "../lib/studio";
-import { useText } from "./language";
+import { useText, useTime } from "./language";
 import { signalTarget } from "../lib/signal-inbox";
 import { useSignalMessages } from "./signal-feed";
 
@@ -32,7 +32,8 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
       openRemote(e);
     }
   }
-  const tr = useText();
+  const tr = useText(),
+    time = useTime();
   const [open, toggle] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,11 +52,7 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
       kind: "signal",
       actor: "system",
       seen: m.time < asOf,
-      time: new Date(m.time).toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Hong_Kong",
-      }),
+      time: new Date(m.time).toISOString(),
     }));
   useEffect(() => {
     const fresh = missing.filter((e) => !e.seen);
@@ -154,9 +151,7 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
                     </small>
                     <b>{tr(e.title)}</b>
                   </span>
-                  <time title={tr(e.time)}>
-                    {e.time.match(/(\d{1,2}:\d{2}(?: [AP]M)?)/)?.[1] ?? tr(e.time)}
-                  </time>
+                  <time title={time(e.time)}>{time(e.time, true)}</time>
                 </button>
               );
             })}

@@ -1,4 +1,4 @@
-import type { Asset, Item, Market, Data } from "./demo";
+import type { Asset, Market, Data } from "./demo";
 
 export type Scope =
   | { entry: "workspace" }
@@ -34,11 +34,6 @@ export function appendTurn(session: Session, turn: Turn): Session {
     title: session.title || turn.question.slice(0, 64),
     turns: [...session.turns, turn],
   };
-}
-
-// Only the initial migration consults the old inbox-wide flag.
-export function migrateEvents(events: Item[], read: boolean): Item[] {
-  return events.map((event) => ({ ...event, seen: event.seen ?? read }));
 }
 
 // Chat entry points get only the strategy facts they are allowed to use.

@@ -84,7 +84,6 @@ export const stockExample: Data = {
     },
   ],
   watch: ["NVDA", "AAPL", "MSFT", "TSLA", "AMZN"],
-  read: false,
   events: [
     {
       id: "a1",
@@ -92,6 +91,7 @@ export const stockExample: Data = {
       title: "AAPL buy filled",
       strategy: "aapl",
       time: "2m ago",
+      sample: true,
       detail:
         "Demo fill · AAPL Dip Buyer v3. An hourly close was 2.14% below the session open. A simulated $250 buy filled at $250.16.",
     },
@@ -101,6 +101,7 @@ export const stockExample: Data = {
       title: "NVDA signal triggered",
       strategy: "nvda",
       time: "18m ago",
+      sample: true,
       detail:
         "NVDA crossed 2% above the session open. The strategy had already reached its one-buy limit for this session, so it skipped the second entry.",
     },
@@ -110,6 +111,7 @@ export const stockExample: Data = {
       title: "Strategy updated",
       strategy: "msft",
       time: "1h ago",
+      sample: true,
       detail: "MSFT Reversal v1 watches for an hourly close at least 1.5% below the session open.",
     },
     {
@@ -118,6 +120,7 @@ export const stockExample: Data = {
       title: "Strategy paused",
       strategy: "tsla",
       time: "3h ago",
+      sample: true,
       detail: "New simulated entries for TSLA Breakout were paused. Previous results are preserved.",
     },
     {
@@ -126,6 +129,7 @@ export const stockExample: Data = {
       title: "NVDA buy filled",
       strategy: "nvda",
       time: "4h ago",
+      sample: true,
       detail:
         "Demo fill · NVDA Momentum v2. A simulated $500 buy filled after NVDA closed 2.15% above its session open.",
     },

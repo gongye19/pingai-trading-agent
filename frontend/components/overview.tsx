@@ -1,4 +1,4 @@
-import { useText } from "./language";
+import { useText, useTime } from "./language";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { instrument, type Data, type Item, type Strategy, money } from "../lib/demo";
+import { isoTime } from "../lib/events";
 import { Coin } from "./art";
 import { Sparkline } from "./performance";
 
@@ -95,7 +96,8 @@ export function Events({
   data: Data;
   select: (e: Item) => void;
 }) {
-  const tr = useText();
+  const tr = useText(),
+    time = useTime();
   return (
     <div className="events">
       {events.map((e) => {
@@ -108,11 +110,13 @@ export function Events({
             <span>
               <b>{tr(e.title)}</b>
               <small>
-                {e.actor === "ai"
-                  ? "AI · "
-                  : e.actor === "user"
-                    ? tr("You · ", "你 · ")
-                    : tr("System · ", "系统 · ")}
+                {e.sample
+                  ? tr("Sample · ", "示例 · ")
+                  : e.actor === "ai"
+                    ? "AI · "
+                    : e.actor === "user"
+                      ? tr("You · ", "你 · ")
+                      : tr("System · ", "系统 · ")}
                 {(e.area &&
                   tr(e.area) +
                     (e.actor === "user" && ["Watchlist", "Strategies", "Experiments"].includes(e.area)
@@ -128,7 +132,7 @@ export function Events({
                         : tr("Strategies"))}
               </small>
             </span>
-            <time>{tr(e.time)}</time>
+            <time dateTime={isoTime(e.time) ? e.time : undefined}>{time(e.time)}</time>
           </button>
         );
       })}

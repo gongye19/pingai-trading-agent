@@ -1,10 +1,10 @@
 import { research, setWorkspace } from "./research";
 import { withoutReports } from "./report-facts";
-import type { Session } from "./sessions";
-import type { Studio, Trial } from "./studio";
+import { serverPart, type ServerPart } from "./ownership";
+import type { Studio } from "./studio";
 
 export type Identity = { enabled: boolean; id?: string; username?: string | null };
-type Snapshot = { version: number; sessions?: Session[]; activeSession?: string; trials?: Trial[] };
+type Snapshot = ServerPart & { version: number };
 export type AccountData = Identity & { history?: Snapshot; legacy?: boolean };
 let startup: Promise<AccountData> | undefined;
 let version = 0,
@@ -30,12 +30,8 @@ export function bootstrap() {
 }
 
 export function syncSessions(data: Studio, onError: (failed: boolean) => void) {
-  const sessions = (data.sessions ?? []).filter((s) => s.scope.entry === "workspace");
-  const state = {
-    sessions,
-    activeSession: sessions.some((s) => s.id === data.activeSession) ? data.activeSession : null,
-    trials: withoutReports(data.trials),
-  };
+  const part = serverPart(data);
+  const state = { ...part, trials: withoutReports(part.trials) };
   const next = JSON.stringify(state);
   if (next === previous || conflict) return;
   previous = next;

@@ -1,5 +1,6 @@
 import { assets, interpret, label, money, marketQuestion, mentionedAssets, type Data } from "./demo";
 import type { Session, Turn, Scope } from "./sessions";
+import { eventTime } from "./events";
 type Translate = (en: string, zh?: string) => string;
 export function scopeName(scope: Scope, tr: Translate) {
   switch (scope.entry) {
@@ -112,7 +113,9 @@ export function respond(
       const item = data.strategies.find((s) => s.symbol === symbol);
       const related = item && data.events.filter((e) => e.strategy === item.id);
       const event = related?.find((e) => e.kind === "signal") ?? related?.[0];
-      if (item && event) return answer(event.detail, item.name + " · " + tr(event.time));
+      const language = /[\u4e00-\u9fff]/.test(question) ? "zh-CN" : "en";
+      if (item && event)
+        return answer(event.detail, item.name + " · " + eventTime(event.time, tr, language));
     }
   }
   if (scope.entry !== "market" && (rule || /backtest|回测|买入|\bbuy\b/i.test(question))) {

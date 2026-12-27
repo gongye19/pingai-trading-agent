@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { interpret } from "../lib/demo.ts";
-import { appendTurn, migrateEvents, sessionFacts, sessionGroups } from "../lib/sessions.ts";
+import { appendTurn, sessionFacts, sessionGroups } from "../lib/sessions.ts";
+import { capEvents, eventTime, migrateEvents, MAX_EVENTS } from "../lib/events.ts";
+import { localPart, serverPart, withServer } from "../lib/ownership.ts";
 import { parseCommand } from "../lib/commands.ts";
 
 test("session turns retain the original scope, without sharing history", () => {
@@ -23,6 +25,65 @@ test("the old global read flag cannot overwrite individual read states", () => {
     migrateEvents(items, false).map((x) => x.seen),
     [false, false, true],
   );
+});
+test("fixture events are labelled as samples and user events are not", () => {
+  const [fixture, mine, stored] = migrateEvents([
+    { id: "1", time: "2m ago", title: "ETH buy filled" },
+    { id: "2", time: "Dec 27, 3:04 PM HKT", title: "Note saved" },
+    { id: "3", time: "2026-12-27T07:04:00.000Z", title: "Chart changed" },
+  ]);
+  assert.equal(fixture.sample, true);
+  assert.equal(mine.sample, undefined);
+  assert.equal(stored.sample, undefined);
+});
+test("local events are capped on every write", () => {
+  const events = Array.from({ length: MAX_EVENTS + 5 }, (_, i) => ({ id: String(i) }));
+  const capped = capEvents({ events, notes: [] });
+  assert.equal(capped.events.length, MAX_EVENTS);
+  assert.equal(capped.events[0].id, "0");
+  const small = { events: events.slice(0, 3) };
+  assert.equal(capEvents(small), small);
+  assert.equal(migrateEvents(events).length, MAX_EVENTS);
+});
+test("ISO event times follow the reader, older labels stay translatable text", () => {
+  const tr = (s) => "[" + s + "]";
+  assert.equal(eventTime("2m ago", tr, "en"), "[2m ago]");
+  assert.equal(eventTime("Dec 27, 3:04 PM HKT", tr, "en", true), "3:04 PM");
+  const iso = "2026-12-27T07:04:00.000Z";
+  assert.equal(
+    eventTime(iso, tr, "en"),
+    new Date(iso).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+  );
+  assert(!eventTime(iso, tr, "zh-CN").includes("["));
+});
+test("server-owned chats and runs split cleanly from browser data", () => {
+  const chat = { id: "w", title: "", turns: [], scope: { entry: "workspace" } };
+  const market = { id: "m", title: "", turns: [], scope: { entry: "market", markets: ["stocks"] } };
+  const remote = { id: "r", remote: { id: "r" } };
+  const local = { id: "l" };
+  const data = {
+    sessions: [chat, market],
+    activeSession: "m",
+    trials: [remote, local],
+    notes: [],
+    events: [],
+  };
+  assert.deepEqual(serverPart(data), { sessions: [chat], activeSession: null, trials: [remote] });
+  const browser = localPart(data);
+  assert.deepEqual(browser.sessions, [market]);
+  assert.deepEqual(browser.trials, [local]);
+  assert.equal(browser.activeSession, "m");
+  const restored = withServer(browser, { ...serverPart(data), activeSession: "w" });
+  assert.deepEqual(restored.sessions, [chat, market]);
+  assert.deepEqual(restored.trials, [remote, local]);
+  assert.equal(restored.activeSession, "w");
+  // Local data never duplicates a server-owned record.
+  assert.deepEqual(withServer(data, {}).sessions, [market]);
 });
 test("commands are scoped to known page actions and draft bodies are inert", () => {
   const parse = (q) => parseCommand(q, interpret(q).asset);

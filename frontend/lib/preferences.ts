@@ -67,9 +67,10 @@ export function combine(stocks: Studio, crypto: Studio): Studio {
   const jobIds = new Set(stocks.jobs.map((j) => j.id));
   const trialIds = new Set(stocks.trials.map((t) => t.id));
   const ref = (id: string | undefined) => (id && trialIds.has(id) ? "crypto-" + id : id);
-  const tagged = (s: Studio, market: Market) => ({
+  // Pre-account stores kept one read flag per market instead of one per event.
+  const tagged = (s: Studio & { read?: boolean }, market: Market) => ({
     jobs: s.jobs.map((j) => ({ ...j, market })),
-    events: s.events.map((e) => ({ ...e, market })),
+    events: s.events.map((e) => ({ ...e, market, seen: e.seen ?? s.read ?? false })),
   });
   const left = tagged(stocks, "stocks"),
     right = tagged(crypto, "crypto");
@@ -91,7 +92,6 @@ export function combine(stocks: Studio, crypto: Studio): Studio {
     notes: merge(stocks.notes, crypto.notes),
     watch: merge(stocks.watch, crypto.watch),
     deployments: [...stocks.deployments, ...crypto.deployments],
-    read: stocks.read && crypto.read,
   };
 }
 

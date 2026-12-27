@@ -1,6 +1,7 @@
 import zh from "../lib/zh.json";
 import { createContext, useContext } from "react";
 import type { Preferences } from "../lib/preferences";
+import { eventTime } from "../lib/events";
 
 export const Language = createContext<Preferences["language"]>("en");
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -30,6 +31,12 @@ function chinese(text: string): string {
     .replace(/^([A-Z]+) signal triggered$/, "$1 信号已触发")
     .replace(/^Today · /, "今天 · ")
     .replace(/^Previous run · /, "上次运行 · ");
+}
+// Event times: ISO stamps render in the reader's zone, older labels are translated text.
+export function useTime() {
+  const lang = useContext(Language),
+    tr = useText();
+  return (time: string, clock = false) => eventTime(time, tr, lang, clock);
 }
 export function useText() {
   const lang = useContext(Language);

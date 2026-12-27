@@ -83,8 +83,9 @@ export type Studio = Omit<Data, "strategies"> & {
   deployments: Deployment[];
   strategies: Paper[];
 };
+// Pass an updater when the change is computed after an await, so it applies to fresh state.
 export type Commit = (
-  changes: Partial<Studio>,
+  changes: Partial<Studio> | ((prev: Studio) => Partial<Studio>),
   kind: "update" | "pause" | "signal" | "note",
   title: string,
   detail: string,
@@ -153,7 +154,30 @@ export function newTrial(idea: string, stock: boolean): Trial {
 
 // Deterministic sample tape. Each horizon ends at the same point in the fixture.
 // A decision at a close can only create a fill at a subsequent open.
+// Trials are replaced on every change and never mutated, so the trial object is a
+// safe cache key. Lists re-render often and would otherwise replay fixtures each time.
+const replays = new WeakMap<Trial, ReturnType<typeof replay>>();
 export function simulate(t: Trial, window = t.window, candles?: Candle[]) {
+  if (window !== t.window || candles) return replay(t, window, candles);
+  let result = replays.get(t);
+  if (!result) replays.set(t, (result = replay(t, window)));
+  return result;
+}
+
+// One publishable local experiment: finished, priced, with fills and not yet published.
+// Historical (server) experiments go to forward tracking instead.
+export function canPublish(t: Trial, strategies: Pick<Paper, "trialId">[]) {
+  return (
+    t.state === "Completed" &&
+    !!t.rule &&
+    !t.remote &&
+    !t.archived &&
+    !strategies.some((s) => s.trialId === t.id) &&
+    (t.result ?? simulate(t)).fills.length > 0
+  );
+}
+
+function replay(t: Trial, window: number, candles?: Candle[]) {
   if (t.remote) throw Error("Historical experiments require a server report");
   const r = t.rule;
   if (!r) throw Error("This research idea needs a price rule");

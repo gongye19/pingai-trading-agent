@@ -6,7 +6,7 @@ import {
   paperLimits,
   describe,
   periodName,
-  simulate,
+  canPublish,
   trialTitle,
   bases,
   windows,
@@ -95,9 +95,8 @@ export function RunCard({
             {tr("View paper strategy", "查看模拟策略")}
           </button>
         ) : (
-          !t.remote &&
-          !t.archived &&
-          !!t.result?.fills.length && (
+          // No paper strategy links this run, so nothing else can have published it.
+          canPublish(t, []) && (
             <button className="secondary" onClick={publish}>
               {tr("Publish to paper")}
             </button>
@@ -230,11 +229,7 @@ export function PublishPaper({
     amount >= 1 &&
     amount <= capital &&
     capital <= 10000000 &&
-    !t.remote &&
-    t.state === "Completed" &&
-    !t.archived &&
-    !data.strategies.some((s) => s.trialId === t.id) &&
-    !!(t.result ?? simulate(t)).fills.length;
+    canPublish(t, data.strategies);
   return (
     <Sheet
       center

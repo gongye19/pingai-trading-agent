@@ -1,4 +1,4 @@
-import { useText } from "./language";
+import { useText, useTime } from "./language";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronRight, CirclePause, Search, X } from "lucide-react";
 import {
@@ -271,13 +271,16 @@ export function EventDetail({
   go: (s: string) => void;
   close: () => void;
 }) {
-  const tr = useText();
+  const tr = useText(),
+    time = useTime();
   return (
     <Sheet title={event.title} close={close}>
       <div className="sheet-body stack">
         <div className="line">
-          <span className="tag">{tr("Demo event")}</span>
-          <small>{tr(event.time)}</small>
+          <span className="tag">
+            {event.sample ? tr("Demo event") : tr("Local record", "本地记录")}
+          </span>
+          <small>{time(event.time)}</small>
         </div>
         <p className="explain">{tr(event.detail)}</p>
         {strategy && (

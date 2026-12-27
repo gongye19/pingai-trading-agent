@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newTrial, simulate, refine, outcomeStats, prepare, sampleReport } from "../lib/studio.ts";
+import {
+  canPublish,
+  newTrial,
+  simulate,
+  refine,
+  outcomeStats,
+  prepare,
+  sampleReport,
+} from "../lib/studio.ts";
 import { makeRule, cryptoExample } from "../lib/demo.ts";
 import { stockExample } from "../lib/stocks.ts";
 
@@ -59,4 +67,23 @@ test("a holding period or 'higher' never sets the reference price", () => {
   assert.equal(refine(trial, "相对前收，持有5天").basis, "Previous close");
   assert.equal(refine(trial, "rises 2% higher than yesterday").basis, "Previous close");
   assert.equal(refine(trial, "比较20天高点").basis, "20-session high");
+});
+
+test("one publish rule: completed local runs with fills that are not yet published", () => {
+  const done = { ...trial, id: "t1", state: "Completed" };
+  assert.equal(canPublish(done, []), true);
+  assert.equal(canPublish(done, [{ trialId: "t1" }]), false);
+  assert.equal(canPublish({ ...done, state: "Running" }, []), false);
+  assert.equal(canPublish({ ...done, archived: true }, []), false);
+  assert.equal(canPublish({ ...done, rule: undefined }, []), false);
+  assert.equal(canPublish({ ...done, remote: { id: "t1" } }, []), false);
+  const quiet = { ...done, rule: makeRule("GOOGL", "drops", 99) };
+  assert.equal(canPublish(quiet, []), false);
+});
+test("a trial's default replay is computed once and reused", () => {
+  const t = { ...trial };
+  assert.equal(simulate(t), simulate(t));
+  assert.notEqual(simulate(t, 30), simulate(t, 30));
+  // A changed trial is a new object and gets its own replay.
+  assert.notEqual(simulate({ ...t, hold: 2 }), simulate(t));
 });

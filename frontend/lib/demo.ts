@@ -70,6 +70,8 @@ export type Item = {
   actor?: "user" | "ai" | "system";
   area?: string;
   seen?: boolean;
+  // Built-in fixture. User actions never create one.
+  sample?: boolean;
   market?: Market;
   id: string;
   title: string;
@@ -96,7 +98,6 @@ export type Data = {
   notes: Note[];
   events: Item[];
   watch: Asset[];
-  read: boolean;
 };
 export const cryptoExample: Data = {
   strategies: [
@@ -171,7 +172,6 @@ export const cryptoExample: Data = {
     },
   ],
   watch: ["BTC", "ETH", "SOL", "HYPE"],
-  read: false,
   events: [
     {
       id: "1",
@@ -179,6 +179,7 @@ export const cryptoExample: Data = {
       title: "ETH buy filled",
       strategy: "eth",
       time: "2m ago",
+      sample: true,
       detail:
         "Demo fill · ETH Dip Buyer v3. The hourly close was 3.12% below the day open. A simulated $100 buy filled at $3,258.40. No exchange order was sent.",
     },
@@ -188,6 +189,7 @@ export const cryptoExample: Data = {
       title: "BTC signal triggered",
       strategy: "btc",
       time: "18m ago",
+      sample: true,
       detail:
         "BTC crossed +2% from the day open in the example feed. The strategy had already used its one entry for the day, so no new order was created.",
     },
@@ -197,6 +199,7 @@ export const cryptoExample: Data = {
       title: "Strategy updated",
       strategy: "sol",
       time: "1h ago",
+      sample: true,
       detail:
         "SOL Breakout v1 was activated in the demo. It watches for an hourly close at least 4% above the day open.",
     },
@@ -206,6 +209,7 @@ export const cryptoExample: Data = {
       title: "Strategy paused",
       strategy: "hype",
       time: "3h ago",
+      sample: true,
       detail: "New entries for HYPE Reversal were paused. Previous results are preserved.",
     },
     {
@@ -214,6 +218,7 @@ export const cryptoExample: Data = {
       title: "BTC buy filled",
       strategy: "btc",
       time: "5h ago",
+      sample: true,
       detail:
         "Demo fill · BTC Momentum v2. A simulated $250 buy filled after BTC closed 2.08% above the day open.",
     },

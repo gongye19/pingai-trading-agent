@@ -17,6 +17,7 @@ import {
   describe,
   newTrial,
   simulate,
+  canPublish,
   trialTitle,
   periodName,
   type Commit,
@@ -225,7 +226,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
       return;
     }
     if (action === "publish" && card.kind === "experiment") {
-      if (!(card.value.result ?? simulate(card.value)).fills.length) {
+      if (!canPublish(card.value, data.strategies)) {
         say(blocked.finish);
         return;
       }
