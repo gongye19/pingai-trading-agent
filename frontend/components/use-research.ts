@@ -1,7 +1,7 @@
 import { reviewLink } from "../lib/operations";
 import { flushSessions } from "../lib/persist";
 import { restoreReport } from "../lib/report-facts";
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   ApiError,
   askModel,
@@ -16,13 +16,21 @@ import {
   type RunReport,
 } from "../lib/research";
 import { changeRun, type Studio, type Trial } from "../lib/studio";
-import { approvalState, finishTurn, type Session, type Turn } from "../lib/sessions";
+import {
+  approvalState,
+  createPreview,
+  finishTurn,
+  preview,
+  type Session,
+  type Turn,
+} from "../lib/sessions";
 import { useText } from "./language";
 import { useOps } from "./operations";
 
 export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Studio>>) {
   const tr = useText(),
-    { trades, refresh } = useOps();
+    { trades, items, refresh } = useOps();
+  const submitted = useRef(new Set<string>());
   const [model, setModel] = useState<string | null>();
   useEffect(() => {
     // A brief API hiccup must not silently switch the workspace to the local demo.
@@ -128,14 +136,16 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       records: r.evidence,
       tools: tools.length ? tools : undefined,
       toolRead: r.actions.length > 0,
-      suggestion: r.suggestion ? { ...r.suggestion, id: crypto.randomUUID() } : undefined,
-      evidence: r.actions.length
-        ? r.model + " · " + r.actions.map((a) => a.kind).join(", ")
-        : [
-            r.model,
-            ...r.sources,
-            ...(r.earlier ? [r.earlier + tr(" earlier excerpts", " 条早期对话")] : []),
-          ].join(" · ") + tr(" · Research only.", " · 仅供研究。"),
+      memorySaved: r.memorySaved ?? undefined,
+      evidence: r.memorySaved
+        ? r.model + tr(" · Memory saved", " · 记忆已保存")
+        : r.actions.length
+          ? r.model + " · " + r.actions.map((a) => a.kind).join(", ")
+          : [
+              r.model,
+              ...r.sources,
+              ...(r.earlier ? [r.earlier + tr(" earlier excerpts", " 条早期对话")] : []),
+            ].join(" · ") + tr(" · Research only.", " · 仅供研究。"),
     };
   }
   function failed(e: unknown, turn: Turn): Turn {
@@ -150,7 +160,15 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
                 "This request was already decided or has expired. Nothing new was sent.",
                 "该请求已处理或已过期，未重复提交。",
               )
-            : tr("No verified GLM response. Please try again.", "未获得通过校验的 GLM 回复，请重试。");
+            : turn.decision
+              ? tr(
+                  "Review result unavailable. Check the activity log before making another request.",
+                  "未能核实审批结果，请先查看活动记录，再决定是否重新发起。",
+                )
+              : tr(
+                  "Reply interrupted. Check the activity log before retrying.",
+                  "回复中断，请核对活动记录后再重试。",
+                );
     return { ...turn, pending: undefined, error: true, answer };
   }
   function place(sessionId: string, pending: string, result: Turn, run?: string) {
@@ -163,33 +181,39 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       return {
         ...next,
         sessions: next.sessions?.map((s) =>
-          s.id === sessionId
-            ? { ...s, turns: finishTurn(s.turns, pending, result, run) }
-            : s,
+          s.id === sessionId ? { ...s, turns: finishTurn(s.turns, pending, result, run) } : s,
         ),
       };
     });
   }
   async function reply(base: Session, turn: Turn) {
+    if (!turn.pending) return;
+    const live = createPreview();
+    place(base.id, turn.pending, { ...turn, [preview]: live });
     let result: Turn;
     try {
       // The server reads history from the synced session, so send pending edits first.
       await flushSessions();
-      result = toTurn(await askModel(base, turn.question), turn);
+      result = toTurn(await askModel(base, turn.question, live.append), turn);
     } catch (e) {
       result = failed(e, turn);
     }
-    // A follow-up can invalidate an earlier trade before the next polling interval.
-    if (
-      result.approval?.kind === "trade" ||
-      base.turns.some(({ approval }) =>
-        approval?.kind === "trade" && approvalState(approval, trades) === "ready"
-      )
-    ) await refresh();
-    if (turn.pending) place(base.id, turn.pending, result);
+    // A follow-up may supersede an order, alert or strategy before the next poll.
+    const reviewing = base.turns.some(({ approval, tool, tools = tool ? [tool] : [] }) => {
+      if (!approval) return false;
+      const revision = tools.find((link) => link.id === approval.id)?.revision;
+      return approvalState(approval, [...trades, ...items], revision) === "ready";
+    });
+    if (reviewing || result.approval || result.tools?.length) await refresh();
+    place(base.id, turn.pending, result);
   }
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
-    const pending = crypto.randomUUID();
+    // Lock synchronously before the pending state renders. A lost response may still
+    // mean the server has claimed the run, so never send a second decision for it.
+    if (submitted.current.has(approval.run)) return;
+    submitted.current.add(approval.run);
+    const pending = crypto.randomUUID(),
+      live = createPreview();
     const shell: Turn = {
       question: tr("Request review", "请求复核"),
       answer: tr("Continuing…", "正在继续…"),
@@ -201,19 +225,27 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       ...prev,
       sessions: prev.sessions?.map((s) =>
         s.id === sessionId
-          ? { ...s, turns: [...s.turns, { ...shell, model: s.turns[index]?.model }] }
+          ? {
+              ...s,
+              turns: [
+                ...s.turns.map((t) =>
+                  t.approval?.run === approval.run
+                    ? { ...t, approval: { ...t.approval, closed: true } }
+                    : t,
+                ),
+                { ...shell, model: s.turns[index]?.model, [preview]: live },
+              ],
+            }
           : s,
       ),
     }));
     let result: Turn;
     try {
-      const reply = await decideApproval(approval.run, approve);
+      const reply = await decideApproval(approval.run, approve, live.append);
       result = toTurn(reply, {
         ...shell,
         decision: approve ? "approved" : "declined",
-        question: approve
-          ? tr("Approved in review", "已在弹窗中批准")
-          : tr("Declined in review", "已在弹窗中拒绝"),
+        question: approve ? tr("Approved", "已批准") : tr("Declined", "已拒绝"),
       });
     } catch (e) {
       result = failed(e, shell);

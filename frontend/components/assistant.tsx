@@ -1,10 +1,9 @@
 import { ChatOperation, useOps } from "./operations";
-import { IdentityContext, MemorySuggestion, MemoryEvidence } from "./memory";
-import { useContext } from "react";
+import { IdentityContext, MemoryEvidence } from "./memory";
+import { useContext, useEffect, useState, useRef, useSyncExternalStore } from "react";
 import { ResearchPlan } from "./research-plan";
 import type { Approval, Proposal } from "../lib/research";
-import { ApprovalDialog } from "./approval-dialog";
-import { useEffect, useState, useRef } from "react";
+import { ApprovalCard } from "./approval-dialog";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -22,7 +21,7 @@ import {
   Radio,
 } from "lucide-react";
 import type { Data, Note } from "../lib/demo";
-import { approvalState, type Session, type Scope } from "../lib/sessions";
+import { approvalState, preview, type Session, type Scope, type Turn } from "../lib/sessions";
 import { scopeName } from "../lib/chat";
 import { Mark } from "./art";
 import { workspacePage } from "../lib/commands";
@@ -31,9 +30,10 @@ import { SessionList } from "./session-list";
 import { Sheet } from "./panels";
 import { useText, useTime } from "./language";
 import { receiptState } from "../lib/execution";
+import { MemoryReceipt } from "./memory-receipt";
+import "./inline.css";
 
 export function Assistant({
-  resolveMemory,
   session,
   sessions,
   running,
@@ -41,23 +41,19 @@ export function Assistant({
   edit,
   send,
   note,
-  explore,
-  signal,
   notes,
   openNote,
   go,
   linked,
   taskUpdate,
   model,
-  confirmPlan,
   decide,
-  used,
 }: {
-  resolveMemory: (index: number, saved: boolean) => void;
+  resolveMemory?: (index: number, saved: boolean) => void;
   model?: string | null;
-  confirmPlan: (p: Proposal, question: string) => void;
+  confirmPlan?: (p: Proposal, question: string) => void;
   decide: (index: number, approval: Approval, approve: boolean) => void;
-  used: Set<string>;
+  used?: Set<string>;
   go: (path: string) => void;
   taskUpdate?: string;
   linked?: import("react").ReactNode;
@@ -68,8 +64,8 @@ export function Assistant({
   edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
   send: (q: string, scope?: Scope) => void;
   note: (q: string) => void;
-  explore: (q: string) => void;
-  signal: (q: string) => void;
+  explore?: (q: string) => void;
+  signal?: (q: string) => void;
   notes: Data["notes"];
   openNote: (id: string) => void;
 }) {
@@ -88,48 +84,44 @@ export function Assistant({
   const type = (value: string) => setDrafts((old) => ({ ...old, [draftKey]: value }));
   const attached = session ? undefined : reference;
   const turns = session?.turns ?? [],
-    bottom = useRef<HTMLDivElement>(null),
+    scroll = useRef<HTMLDivElement>(null),
+    follow = useRef(true),
     input = useRef<HTMLTextAreaElement>(null);
   const workspace = !attached && (!session || session.scope.entry === "workspace");
   const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
   const identity = useContext(IdentityContext);
-  const remembered = notes.filter((n) => n.memory);
-  const idea =
-    session?.scope.entry === "notebook" && source ? (session.scope.excerpt ?? source.text) : undefined;
-  const [context, show] = useState(false);
-  // A paused run opens its dialog once; closing it leaves a button on the turn.
-  const [review, setReview] = useState<number>(),
-    shown = useRef(new Set<string>());
-  const last = turns.length - 1,
-    waiting = turns[last]?.approval;
   function statusOf(approval: Approval, index: number) {
     const { tool, tools = tool ? [tool] : [] } = turns[index];
     const revision = tools.find((link) => link.id === approval.id)?.revision;
     return approvalState(approval, offline ? [] : [...trades, ...items], revision);
   }
-  const ready = waiting && statusOf(waiting, last) === "ready";
-  useEffect(() => {
-    if (!waiting || !ready || shown.current.has(waiting.run)) return;
-    shown.current.add(waiting.run);
-    setReview(last);
-  }, [waiting, last, ready]);
-  const reviewing = review === undefined ? undefined : turns[review]?.approval;
   function close() {
     setMode(undefined);
     search("");
   }
   function start(id?: string) {
     close();
-    show(false);
     if (narrow()) expand(false);
     choose(id);
     input.current?.focus();
   }
+  // Stay at the latest line during streaming unless the reader has scrolled up.
   useEffect(() => {
-    if (turns.length) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [session?.id, turns.length, busy, taskUpdate]);
+    const el = scroll.current;
+    if (!el || !session || !el.firstElementChild) return;
+    follow.current = true;
+    const observer = new ResizeObserver(() => {
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [session?.id]);
+  useEffect(() => {
+    const el = scroll.current;
+    if (el && turns.length && follow.current) el.scrollTop = el.scrollHeight;
+  }, [turns.length, busy, taskUpdate]);
   const prompts = [
     [
       ChartNoAxesCombined,
@@ -219,18 +211,14 @@ export function Assistant({
             </div>
           </Sheet>
         )}
-        {session && reviewing && review !== undefined && statusOf(reviewing, review) === "ready" && (
-          <ApprovalDialog
-            approval={reviewing}
-            busy={busy}
-            close={() => setReview(undefined)}
-            decide={(approve) => {
-              setReview(undefined);
-              decide(review, reviewing, approve);
-            }}
-          />
-        )}
-        <div className="chat-scroll">
+        <div
+          className="chat-scroll"
+          ref={scroll}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          }}
+        >
           {!session ? (
             <div className="chat-welcome">
               <Mark size={48} />
@@ -245,14 +233,6 @@ export function Assistant({
                   <ArrowUpRight size={14} />
                 </button>
               )}
-              {idea && idea.length > 1500 && (
-                <small>
-                  {tr(
-                    "Select a shorter passage in Notebook to create a draft.",
-                    "请回到笔记选择较短的片段再创建草稿。",
-                  )}
-                </small>
-              )}
               {turns.map(
                 (
                   {
@@ -264,7 +244,8 @@ export function Assistant({
                     tools = tool ? [tool] : [],
                     error,
                     pending,
-                    model: originModel,
+                    [preview]: live,
+                    memorySaved,
                     suggestion,
                     records,
                     recall,
@@ -278,64 +259,69 @@ export function Assistant({
                     <div className="reply">
                       <Mark size={25} />
                       <div>
-                        <p>{bold(answer)}</p>
-                        {session.scope.entry === "workspace" && <PageLink text={question} go={go} />}
-                        <details>
-                          <summary>
-                            <Check size={14} />
-                            {tr("View context", "查看依据")}
-                            {!!records?.length && " · " + records.length + tr(records.length === 1 ? " record" : " records", " 条记录")}
-                            <ChevronDown size={14} />
-                          </summary>
-                          <small>{evidence}</small>
-                          {!!records?.length && (
-                            <ul className="record-evidence">
-                              {records.map((record, index) => (
-                                <li key={record.id + "-" + index}>
-                                  <time dateTime={record.at}>{time(record.at)}</time>
-                                  {record.title} · {receiptState(record.state, tr)}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {!!recall?.length && <MemoryEvidence refs={recall} />}
-                        </details>
-                        {suggestion && identity.enabled && (
-                          <MemorySuggestion
-                            key={suggestion.id}
-                            draft={suggestion}
-                            resolve={(saved) => resolveMemory(i, saved)}
-                          />
+                        {pending && live ? (
+                          <PendingAnswer live={live} fallback={answer} />
+                        ) : (
+                          <p role={error ? "alert" : undefined}>{bold(answer)}</p>
+                        )}
+                        {!pending && !approval && session.scope.entry === "workspace" && (
+                          <PageLink text={question} go={go} />
+                        )}
+                        {!pending && (
+                          <details>
+                            <summary>
+                              <Check size={14} />
+                              {tr("View context", "查看依据")}
+                              {!!records?.length &&
+                                " · " +
+                                  records.length +
+                                  tr(records.length === 1 ? " record" : " records", " 条记录")}
+                              <ChevronDown size={14} />
+                            </summary>
+                            <small>{evidence}</small>
+                            {!!records?.length && (
+                              <ul className="record-evidence">
+                                {records.map((record, index) => (
+                                  <li key={record.id + "-" + index}>
+                                    <time dateTime={record.at}>{time(record.at)}</time>
+                                    {record.title} · {receiptState(record.state, tr)}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {!!recall?.length && <MemoryEvidence refs={recall} />}
+                          </details>
+                        )}
+                        {memorySaved && identity.enabled && (
+                          <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
+                        )}
+                        {suggestion && !memorySaved && (
+                          <small>
+                            {tr("Old suggestion · No memory saved", "历史建议 · 未保存为记忆")}
+                          </small>
                         )}
                         {error && !decision && i === turns.length - 1 && (
                           <button className="subtle" disabled={busy} onClick={() => send(question)}>
                             {tr("Retry", "重试")}
                           </button>
                         )}
-                        {tools.map((link) => (
-                          <ChatOperation
-                            key={link.id}
-                            link={link}
-                            inDialog={link.id === approval?.id}
-                          />
-                        ))}
+                        {tools.map((link) => {
+                          if (approval?.id === link.id && statusOf(approval, i) === "ready")
+                            return null;
+                          // Older drafts must not expose manual start or direct trade buttons here.
+                          if (items.some((item) => item.id === link.id && item.state === "draft"))
+                            return null;
+                          return <ChatOperation key={link.id} link={link} inDialog />;
+                        })}
                         {approval && (
                           <ReviewAction
                             state={statusOf(approval, i)}
+                            approval={approval}
                             busy={busy}
-                            open={() => setReview(i)}
+                            decide={(approve) => decide(i, approval, approve)}
                           />
                         )}
-                        {proposal && (
-                          <ResearchPlan
-                            proposal={proposal}
-                            confirm={
-                              used.has(proposal.id) || busy
-                                ? undefined
-                                : () => confirmPlan(proposal, question)
-                            }
-                          />
-                        )}
+                        {proposal && <ResearchPlan proposal={proposal} />}
                         {i === turns.length - 1 && !pending && !error && !suggestion && (
                           <div className="chat-actions">
                             <button
@@ -347,35 +333,6 @@ export function Assistant({
                                 ? tr("Saved to notebook")
                                 : tr("Save note")}
                             </button>
-                            <button
-                              disabled={!!idea && idea.length > 1500}
-                              onClick={() =>
-                                identity.enabled && workspace && model
-                                  ? send(
-                                      tr(
-                                        "Create a signal for this idea. Ask me for missing details. ",
-                                        "将这个想法设为信号，缺少条件请追问。",
-                                      ) + (idea ?? question),
-                                    )
-                                  : signal(idea ?? question)
-                              }
-                            >
-                              <Radio />
-                              {tr("Create signal")}
-                            </button>
-                            {!proposal && (
-                              <button
-                                disabled={!!idea && idea.length > 1500}
-                                onClick={() =>
-                                  originModel || (model && workspace)
-                                    ? send(tr("Backtest this idea: ", "请回测这个想法：") + question)
-                                    : explore(idea ?? question)
-                                }
-                              >
-                                <FlaskConical />
-                                {tr("Start experiment")}
-                              </button>
-                            )}
                           </div>
                         )}
                       </div>
@@ -384,7 +341,6 @@ export function Assistant({
                 ),
               )}
               {linked}
-              <div ref={bottom} />
             </div>
           )}
         </div>
@@ -406,35 +362,21 @@ export function Assistant({
               ))}
             </div>
           )}
-          {context && (
-            <div className="memory-peek">
-              <div className="line">
-                <b>{tr("Saved preferences", "已确认的偏好")}</b>
-                <button className="icon-btn" onClick={() => show(false)} aria-label={tr("Close")}>
-                  <X />
-                </button>
-              </div>
-              {remembered.map((n) => (
-                <button className="chat-row" key={n.id} onClick={() => openNote(n.id)}>
-                  <Bookmark size={14} />
-                  <span>{n.memory}</span>
-                </button>
-              ))}
-            </div>
-          )}
           <form
             className="chat-box"
             onSubmit={(e) => {
               e.preventDefault();
               const text = draft.trim();
               if (!text || busy) return;
+              follow.current = true;
               send(
                 text,
-                attached ? { entry: "notebook", note: attached.id, excerpt: attached.text } : undefined,
+                attached
+                  ? { entry: "notebook", note: attached.id, excerpt: attached.text }
+                  : undefined,
               );
               type("");
               if (!session) attach(undefined);
-              show(false);
             }}
           >
             {attached && (
@@ -452,7 +394,10 @@ export function Assistant({
               placeholder={
                 session
                   ? tr("Ask a follow-up…", "继续追问…")
-                  : tr("Ask about the markets or describe an idea…", "询问行情，或写下一个投资想法…")
+                  : tr(
+                      "Ask about the markets or describe an idea…",
+                      "询问行情，或写下一个投资想法…",
+                    )
               }
               rows={2}
               onChange={(e) => type(e.target.value)}
@@ -476,27 +421,12 @@ export function Assistant({
                   {session.scope.entry === "workspace"
                     ? model
                       ? identity.enabled
-                        ? tr("Actions require review", "操作需确认")
+                        ? tr("Orders require approval", "交易需审批")
                         : tr("Research only", "仅研究")
                       : tr("Local actions", "本地操作")
                     : tr("Read only", "只读")}
                 </small>
               )}
-              {identity.enabled && workspace && (
-                <button className="memory-control" type="button" onClick={() => go("settings/memory")}>
-                  <Bookmark size={14} />
-                  {tr("Memory", "记忆")}
-                </button>
-              )}
-              {!identity.enabled &&
-                !attached &&
-                (!session || session.scope.entry === "workspace") &&
-                !!remembered.length && (
-                  <button className="memory-control" type="button" onClick={() => show(!context)}>
-                    <Bookmark size={14} />
-                    {tr("Preferences", "偏好")} · {remembered.length}
-                  </button>
-                )}
               <small className="chat-model">
                 {workspace && model
                   ? model
@@ -521,7 +451,9 @@ export function Assistant({
 
 // Model answers are plain text; only **bold** is rendered. React escapes the rest.
 function bold(text: string) {
-  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+  return text
+    .split(/\*\*(.+?)\*\*/g)
+    .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
 }
 
 function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
@@ -536,25 +468,37 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
   );
 }
 
+function PendingAnswer({
+  live,
+  fallback,
+}: {
+  live: NonNullable<Turn[typeof preview]>;
+  fallback: string;
+}) {
+  const text = useSyncExternalStore(live.subscribe, live.read, live.read);
+  return (
+    <p className="pending-answer" aria-busy="true">
+      {bold(text || fallback)}
+    </p>
+  );
+}
+
 function ReviewAction({
   state,
+  approval,
   busy,
-  open,
+  decide,
 }: {
   state: ReturnType<typeof approvalState>;
+  approval: Approval;
   busy: boolean;
-  open: () => void;
+  decide: (approve: boolean) => void;
 }) {
   const tr = useText();
-  if (state === "ready")
-    return (
-      <button className="primary" disabled={busy} onClick={open}>
-        {tr("Review request", "核对请求")}
-      </button>
-    );
+  if (state === "ready") return <ApprovalCard approval={approval} busy={busy} decide={decide} />;
   const labels = {
-    approved: tr("Approved in review", "已在弹窗中批准"),
-    declined: tr("Declined in review", "已在弹窗中拒绝"),
+    approved: tr("Approved", "已批准"),
+    declined: tr("Declined", "已拒绝"),
     closed: tr("This request is no longer pending.", "该审批已失效或已处理。"),
     unavailable: tr("Cannot verify this request yet.", "暂时无法核实此请求。"),
   };

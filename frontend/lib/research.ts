@@ -46,11 +46,12 @@ let owner: string | undefined;
 export function setWorkspace(id?: string) {
   owner = id;
 }
-export async function research<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+async function request(path: string, method: string, body?: unknown, stream = false) {
   const res = await fetch("/api/v1/" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
+      ...(stream ? { Accept: "application/x-ndjson" } : {}),
       "X-PingAI": "workspace",
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
@@ -64,15 +65,21 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
     const body = await res.json().catch(() => null);
     throw new ApiError(res.status, typeof body?.detail === "string" ? body.detail : "");
   }
-  return res.json();
+  return res;
+}
+
+export async function research<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  return (await request(path, method, body)).json();
 }
 
 // A read returns text for this reply only; a write returns its server review card.
 export type ChatAction = import("./operations").Op | { kind: string; text: string };
-// The run is paused until the person approves or declines this record in a dialog.
+// The run is paused until the person approves or declines this record in chat.
 export type Approval = { run: string; id: string; kind: string };
 export type RecordEvidence = { id: string; kind: string; state: string; title: string; at: string };
+export type SavedMemory = { id: string; version: number; kind: string; body: string };
 export type ChatReply = {
+  memorySaved?: SavedMemory | null;
   evidence?: RecordEvidence[];
   answer: string;
   model: string;
@@ -85,18 +92,67 @@ export type ChatReply = {
   sources: string[];
   suggestion?: import("./sessions").Turn["suggestion"];
 };
-// The server rebuilds history from the synced session, so only the question is sent.
-export function askModel(session: Session, question: string) {
-  return research<ChatReply>("chat", "POST", { question, session_id: session.id });
+type Delta = (text: string) => void;
+
+function checkedReply(value: ChatReply): ChatReply {
+  if (
+    typeof value?.answer !== "string" ||
+    !Array.isArray(value.actions) ||
+    !Array.isArray(value.sources)
+  )
+    throw new ApiError(502, "Invalid chat reply");
+  return value;
 }
-// Resumes the paused run once; a second decision on the same run is refused (409).
+
+// Only done commits a turn. Never reopen a POST to fall back to the old protocol.
+async function chat(path: string, body: object, onDelta?: Delta): Promise<ChatReply> {
+  const res = await request(path, "POST", body, true);
+  if (!res.headers.get("content-type")?.startsWith("application/x-ndjson"))
+    return checkedReply(await res.json());
+  if (!res.body) throw new ApiError(502, "Missing chat stream");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = done ? "" : lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event?.type === "done") return checkedReply(event.reply);
+        if (event?.type === "error" && Number.isInteger(event.status))
+          throw new ApiError(event.status, typeof event.detail === "string" ? event.detail : "");
+        if (event?.type !== "delta" || typeof event.text !== "string")
+          throw new ApiError(502, "Invalid chat event");
+        onDelta?.(event.text);
+      }
+      if (done) throw new ApiError(502, "Chat stream ended before completion");
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+// The server rebuilds history from the synced session, so only the question is sent.
+export function askModel(session: Session, question: string, onDelta?: Delta) {
+  return chat("chat", { question, session_id: session.id }, onDelta);
+}
+
+export function decideApproval(run: string, approve: boolean, onDelta?: Delta) {
+  return chat("chat/approve", { run, approve }, onDelta);
+}
+
+export function undoMemory({ id, version }: SavedMemory) {
+  return research<{ deleted: boolean }>("memories/delete", "POST", { id, version });
+}
+
 // Where a remote backtest read its daily bars.
 export function dataName(plan?: { source?: "yahoo" | "hyperliquid" }) {
   return plan?.source === "hyperliquid" ? "Hyperliquid Testnet" : "Yahoo Finance";
-}
-
-export function decideApproval(run: string, approve: boolean) {
-  return research<ChatReply>("chat/approve", "POST", { run, approve });
 }
 
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {
