@@ -1,0 +1,80 @@
+.work-overview {
+  display: grid;
+  gap: 20px;
+}
+.work-overview h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.overview-counts,
+.overview-columns {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.overview-columns {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+}
+.work-overview .card {
+  padding: 20px;
+  text-align: left;
+  min-width: 0;
+}
+.overview-counts span,
+.overview-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.overview-counts span {
+  font-weight: 550;
+  font-size: 14px;
+}
+.work-overview svg {
+  flex-shrink: 0;
+}
+.overview-counts b {
+  font-size: 30px;
+  display: block;
+  margin: 16px 0 4px;
+  font-weight: 550;
+}
+.overview-row {
+  padding: 15px 0;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--hair);
+}
+.overview-columns .line {
+  min-height: 32px;
+  margin-bottom: 14px;
+}
+.overview-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.overview-row small {
+  font-variant-numeric: tabular-nums;
+}
+.overview-counts button:hover,
+.overview-row:hover {
+  color: var(--blue);
+}
+@container workspace (max-width:830px) {
+  .overview-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .overview-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .work-overview .card {
+    padding: 14px;
+  }
+  .overview-counts span {
+    font-size: 13px;
+  }
+}

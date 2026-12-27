@@ -68,7 +68,7 @@ export function useChat({
     }
     const next = appendTurn(
       base,
-      workspace
+      base.scope.entry !== "notebook"
         ? offlineReply(question, tr)
         : respond(
             base,

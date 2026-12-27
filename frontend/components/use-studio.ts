@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { cryptoExample, markets, now, type Market } from "../lib/demo";
-import { stockExample } from "../lib/stocks";
+import {
+  useMemo,
+  useCallback,
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { markets, type Market } from "../lib/demo";
+import { emptyStudio, workspaceRecords } from "../lib/workspace-records";
 import { combine, workspaceKey } from "../lib/preferences";
 import { hydrate, syncSessions, type AccountData } from "../lib/persist";
 import { restoreChatTurn } from "../lib/sessions";
 import { restoreDrafts } from "../lib/board";
 import { capEvents, migrateEvents } from "../lib/events";
 import { localPart } from "../lib/ownership";
-import { duration, prepare, settle, type Studio } from "../lib/studio";
+import { type Studio } from "../lib/studio";
 
-// Workspace data: load once, persist every change, sync server-owned parts, settle demo runs.
+// Workspace data: load once, persist every change, sync server-owned parts.
 export function useStudio(identity: AccountData) {
-  const [seeds] = useState(() => ({
-    stocks: prepare(stockExample, "stocks"),
-    crypto: prepare(cryptoExample, "crypto"),
-  }));
-  const [example] = useState(() => combine(seeds.stocks, seeds.crypto));
-  const [data, setData] = useState<Studio>(example);
+  const [data, setData] = useState<Studio>(emptyStudio);
   // Every writer passes through here, so the local event list stays bounded.
   const write: Dispatch<SetStateAction<Studio>> = useCallback(
     (next) => setData((prev) => capEvents(typeof next === "function" ? next(prev) : next)),
@@ -25,7 +27,6 @@ export function useStudio(identity: AccountData) {
   const [syncError, setSyncError] = useState(false);
   const [storageError, storageFail] = useState(false);
   const [loaded, load] = useState(false);
-  const [asOf, setTime] = useState(Date.UTC(2026, 11, 25));
   const storageKey = identity.id ? workspaceKey + ":" + identity.id : workspaceKey;
 
   useEffect(() => {
@@ -36,13 +37,16 @@ export function useStudio(identity: AccountData) {
           localStorage.getItem(storageKey) ??
           (identity.legacy ? localStorage.getItem(workspaceKey) : null);
         function legacy(m: Market) {
-          const raw = identity.id && !identity.legacy ? null : localStorage.getItem(markets[m].storage);
-          return raw ? { ...seeds[m], ...JSON.parse(raw) } : seeds[m];
+          const raw =
+            identity.id && !identity.legacy ? null : localStorage.getItem(markets[m].storage);
+          return raw ? { ...emptyStudio, ...JSON.parse(raw) } : emptyStudio;
         }
-        initial = saved ? JSON.parse(saved) : combine(legacy("stocks"), legacy("crypto"));
+        initial = saved
+          ? { ...emptyStudio, ...JSON.parse(saved) }
+          : combine(legacy("stocks"), legacy("crypto"));
       } catch {
         storageFail(true);
-        initial = { ...example };
+        initial = emptyStudio;
       }
       const { read, ...stored } = initial;
       // A new account keeps this browser's earlier chats until its first sync.
@@ -60,8 +64,7 @@ export function useStudio(identity: AccountData) {
       storageFail(true);
     }
     load(true);
-    setTime(Date.now());
-  }, [seeds, storageKey, identity, example, write]);
+  }, [storageKey, identity, write]);
 
   useEffect(() => {
     if (loaded && identity.enabled) syncSessions(data, setSyncError);
@@ -73,24 +76,6 @@ export function useStudio(identity: AccountData) {
       }
   }, [data, loaded, storageError, identity, storageKey]);
 
-  // Demo runs finish on a local clock. Server runs report through polling instead.
-  const due = Math.min(
-    ...data.trials
-      .filter((t) => t.state === "Running" && !t.remote)
-      .map((t) => (t.started ?? 0) + duration),
-  );
-  useEffect(() => {
-    if (!loaded || !Number.isFinite(due)) return;
-    const timer = setTimeout(
-      () => {
-        const at = Date.now(),
-          stamp = now();
-        write((prev) => settle(prev, at, stamp));
-      },
-      Math.max(0, due - Date.now()) + 10,
-    );
-    return () => clearTimeout(timer);
-  }, [due, loaded, write]);
-
-  return { data, write, example, loaded, asOf, storageError, syncError };
+  const records = useMemo(() => workspaceRecords(data), [data]);
+  return { data: records, write, loaded, storageError, syncError };
 }
