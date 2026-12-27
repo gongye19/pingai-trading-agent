@@ -1,27 +1,31 @@
 # PingAI Trading Agent
 
-用自己的话提出市场观点，先研究、验证或设置提醒。**需要查看账户时再绑定钱包。** 当前仅在本机使用，暂不开放公网，交易仅限 Hyperliquid Testnet。
+用自己的话提出市场观点，先研究、验证或设置提醒。**需要查看账户时再绑定钱包。** 交易仅限 Hyperliquid Testnet。当前可在本机使用。
+
+**公网访客体验（候选，未部署）**　打开链接即可进入独立工作区，无需邀请、注册、模型密钥或钱包。点推荐问题只会填入草稿。发送后使用站主提供的模型，按 UTC 日计算[请求额度](docs/development/railway.md#隔离预算与交易边界)，默认每人 50 次、同一 IP 合计 150 次、全站合计 500 次。一次回答可能发起多次请求。
+
+**访客记录跟随浏览器会话。** 换设备或浏览器会进入另一个访客工作区。清除 Cookie 或会话过期可能失去原工作区和代理的控制权。跨设备登录恢复尚待验收。重新连接同一钱包不会恢复记录。已授权的代理仍可到 [Testnet 官方页面](https://app.hyperliquid-testnet.xyz/API)撤权。
 
 | 你想做什么 | 需要准备什么 |
 | --- | --- |
-| AI 研究、定时任务、价格提醒、想法验证、历史回测、本地模拟策略 | 无需钱包。AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
-| 查看余额、持仓、委托和成交 | 在设置 → Connections 填写 Testnet **主账户公开地址**，选择只读连接。可在 Trading Account 查看，不能签名 |
-| 下单、撤单、按条件下单或让策略自动交易 | 还需主账户已授权的 Testnet API Wallet 和[本机签名配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。带单任务和自动交易策略需事先审批，启动和恢复时都要有有效授权，触发后可在批准范围内自动送单 |
+| AI 研究、定时任务、价格提醒、想法验证、历史回测、本地模拟策略 | 无需钱包。本机 AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
+| 查看余额、持仓、委托和成交 | 在设置 → Connections 填写 Testnet **主账户公开地址**，或在候选流程中连接浏览器钱包，均先只读。可在 Trading Account 查看，不能签名 |
+| 下单、撤单、按条件下单或让策略自动交易 | 需本人另行授权专用 Testnet API Wallet。候选支持[浏览器钱包签名](docs/modules/execution.md#浏览器钱包授权)，基线使用[本机手动配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。带单任务和自动交易策略需事先审批，启动和恢复时都要有有效授权，触发后可在批准范围内自动送单 |
 
-**不要在聊天或网页中发送任何密钥、私钥或助记词。** PingAI 不代办钱包授权。测试网代理密钥仅由本机操作者写入后端私有文件 `backend/.local/testnet.json`。签名默认关闭，授权和审批缺一不可。
+**不要在聊天或网页中发送任何密钥、私钥或助记词。** 候选允许访客自助授权，签名前核对 Testnet、主账户和代理地址。已有本机手动签名时不能叠加自助代理。授权不等于批准订单，状态未知只刷新。
 
 **[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
-[原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 邀请试用设计（未部署）](docs/development/railway.md)
+[原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册（未部署）](docs/development/railway.md)
 
 ## 本机双环境
 
-两个环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。已有双环境的工作树跳过全新克隆步骤。
+按[三环境发布规约](AGENTS.md#三环境发布)，先在 3101 联调，再由用户在 3100 验收。用户明确确认后，00 才可将相同 SHA 部署到 Railway。两个本机环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。已有双环境的工作树跳过全新克隆步骤。
 
 | 前端端口 | 用途 | 使用注意 |
 | --- | --- | --- |
-| 3100 | 用户体验 | 00 已完成[账户、代理授权与签名、日报、实验和跟踪回放核验](docs/development/todo.md#3100-真实数据验收)，无新增订单。开发与测试不访问 |
 | 3101 | 独立开发快照 | 关闭外部模型与钱包，以快照 `REVISION` 核对版本。仅由 00 更新，角色分支提交不自动刷新 |
+| 3100 | 用户验收 | 早期已完成[账户、代理授权与签名、日报、实验和跟踪回放核验](docs/development/todo.md#3100-真实数据验收)，无新增订单。开发与测试不访问 |
 
 **现有工作树默认不要运行 `make db`。** 开发工作树的 `backend/.local/` 已配置独立开发库 55438 和 E5。运行 `make db-test` 前核对实际连接目标，确认是本机开发库 55438 后再用临时 schema 测试。配置不符时停止数据库检查，保留原配置，不切换到体验库。不要在两套环境间复制凭据或重启共享服务。
 
@@ -60,7 +64,7 @@ make db
 
 **验证观点**　可以直接说「验证过去 90 天 BTC 涨幅是否超过 ETH」。未指定时长时，助手会先询问，默认建议近 30 天。只计算选定的区间，需要比较时可继续说「再看近 30 天」。带单的 UTC 开盘条件可在对话内审批卡查看 4 小时 K 线历史模拟。两者与日线策略回测分别核验，见[验收进度](docs/development/todo.md#交付前)。
 
-**数据与费用**　研究 API 限本机回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
+**数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
 ## 体验工作区
 

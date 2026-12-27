@@ -45,11 +45,11 @@ flowchart TD
     Venue --> Receipt["订单回执与后续对账"]
 ```
 
-[审批](../../backend/app/conversation/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/execution.md#本机签名配置)。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+[审批](../../backend/app/conversation/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/permissions.md#当前授权方式)。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
 
 ## 产品目标
 
-**工作区更新（#30–33）。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 Hyperliquid Testnet 标的和行情，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。暂不开放公网。
+**工作区更新（#30–33）。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 Hyperliquid Testnet 标的和行情，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。基线仅本机使用。
 
 [产品范围](../development/delivery-scope.md)按用户想完成的事区分研究、历史检验、一次性跟踪、持续策略和即时交易。它们可以独立发起。查询与研究不需要先建策略，直接交易无需先做回测。只有持续策略的发布依赖已完成且有成交的历史实验。
 
@@ -96,7 +96,9 @@ flowchart LR
 
 ## 建议部署
 
-当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。Worker 内一个独立线程串行处理想法验证，主循环继续检查条件和对账。其他任务仍共享主循环。线上部署还需处理[回环限制、服务鉴权和数据库迁移](../development/railway.md)。
+当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。Worker 内一个独立线程串行处理想法验证，主循环继续检查条件和对账。其他任务仍共享主循环。
+
+**公网候选，待验收。** Railway 边缘只接 Web。Web 校验来源并携服务凭据访问私网 API。API 从浏览器会话确定访客工作区，来源 IP 用于额度控制。API 和 Worker 共用站主模型与持久额度账本，按本人工作区取用独立的 [Testnet 代理](../modules/execution.md#浏览器钱包授权)。部署和迁移见[生产手册](../development/railway.md)。
 
 目标是让长研究不占用交易检查与对账时间，业务写入与待投递事件同事务提交，消费者按事件 ID 去重。
 
