@@ -405,16 +405,24 @@ def decline(owner, meta):
         work.change(owner, meta["id"], "cancel", meta["revision"])
 
 
-def idea_object(value):
+def decoded(value, name):
     """Some providers encode the nested object as a JSON string. Decode once."""
     if not isinstance(value, str):
         return value
     if len(value) > 16_384:
-        raise ValueError("Pass a short idea object")
+        raise ValueError(f"Pass a short {name} object")
     try:
         return json.loads(value)
     except (ValueError, RecursionError):
-        raise ValueError("Pass idea as a JSON object") from None
+        raise ValueError(f"Pass {name} as a JSON object") from None
+
+
+def idea_object(value):
+    return decoded(value, "idea")
+
+
+def plan_object(value):
+    return decoded(value, "plan")
 
 
 def build(model, model_settings=None):
@@ -554,7 +562,9 @@ def build(model, model_settings=None):
 
     @agent.tool(retries=2, prepare=allow_write)
     async def propose_strategy(
-        ctx: RunContext[Deps], plan: Plan, window_quote: str = ""
+        ctx: RunContext[Deps],
+        plan: Annotated[Plan, BeforeValidator(plan_object)],
+        window_quote: str = "",
     ) -> dict:
         """Create one strategy backtest in Experiments and start it. Only after every
         condition and the user-selected look-back are clear. Copy the selection

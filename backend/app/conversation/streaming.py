@@ -49,7 +49,7 @@ from pydantic_ai.messages import (
 
 from app.contracts import TRADES, dangerous, notification_only
 from app.conversation import progress as details
-from app.conversation.agent import idea_object
+from app.conversation.agent import idea_object, plan_object
 from app.errors import Problem
 
 MEDIA = "application/x-ndjson"
@@ -183,11 +183,13 @@ def arguments(call):
         return {}
     if not isinstance(args, dict):
         return {}
-    if call.tool_name == "validate_idea":
-        try:
+    try:
+        if call.tool_name == "validate_idea":
             return args | {"idea": idea_object(args.get("idea"))}
-        except ValueError:
-            return {}
+        if call.tool_name == "propose_strategy":
+            return args | {"plan": plan_object(args.get("plan"))}
+    except ValueError:
+        return {}
     return args
 
 
