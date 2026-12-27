@@ -354,3 +354,39 @@ def test_conflicting_review_is_never_saved(
     answer = post(a, "chat", question=question)
     assert not answer["approval"] and not answer["actions"]
     assert op(a)["trades"] == before
+
+
+@pytest.mark.parametrize(
+    "question,minutes,randomize",
+    [
+        ("用 TWAP 在半小时内买入40美元 ETH。", 30, False),
+        ("使用 TWAP 在5分钟内买入40美元 ETH，不要随机。", 5, False),
+        ("用 TWAP 半个小时随机买入40美元 ETH", 30, True),
+        ("用 TWAP 一个半小时不随机买入40美元 ETH", 90, False),
+        ("Buy $40 ETH via TWAP over half an hour without randomization", 30, False),
+        ("Buy $40 ETH with a randomized half-hour TWAP", 30, True),
+        ("Buy $40 ETH via TWAP over 5 minutes, do not randomize", 5, False),
+        ("Buy $40 ETH via TWAP over 5 minutes, randomize the timing", 5, True),
+        ("使用 TWAP 在5分钟内买入40美元 ETH，随机执行。", 5, True),
+    ],
+)
+def test_twap_duration_and_randomization_match_both_ways(
+    clients, venue, monkeypatch, question, minutes, randomize
+):
+    a, _ = clients
+    for duration, random in [
+        (5 if minutes == 30 else 30, randomize),
+        (minutes, not randomize),
+        (minutes, randomize),
+    ]:
+        if random != randomize and "随机" not in question and "random" not in question:
+            continue
+        action = TWAP | dict(minutes=duration, randomize=random)
+        model(monkeypatch, prepare(**action), "Review")
+        answer = post(a, "chat", question=question)
+        if (duration, random) != (minutes, randomize):
+            assert not answer["approval"] and not op(a)["trades"]
+        else:
+            assert answer["approval"]
+            assert answer["actions"][0]["spec"]["randomize"] == random
+        assert not venue[-1]
