@@ -64,6 +64,20 @@ def claim(owner, key):
     )
 
 
+def abandon(owner, session, cards):
+    """A stop can land between creating a review and saving its pending run."""
+    supersede(owner, session)
+    with connect() as db:
+        for card in cards:
+            if card.get("kind") == "trade" and card.get("state") == "review":
+                orders.supersede_review(db, owner, card["id"])
+            elif (
+                card.get("kind") in ("strategy", "alert")
+                and card.get("state") == "draft"
+            ):
+                work.supersede_draft(db, owner, card["id"], card["revision"])
+
+
 def supersede(owner, session):
     """A pending chat review is valid only until this conversation continues."""
     if not session:

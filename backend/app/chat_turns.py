@@ -51,11 +51,13 @@ async def stop(owner, body):
     return True
 
 
-async def write(fn, *args):
+async def write(fn, *args, interrupted=None):
     """A thread cannot be cancelled. Finish its write before releasing the turn."""
     task = asyncio.create_task(asyncio.to_thread(fn, *args))
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
         await asyncio.gather(task, return_exceptions=True)
+        if interrupted and not task.cancelled() and not task.exception():
+            interrupted(task.result())
         raise

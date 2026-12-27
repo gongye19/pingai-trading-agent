@@ -353,7 +353,12 @@ def build(model, model_settings=None):
             }
         try:
             card = await chat_turns.write(
-                tools.dispatch, deps.owner, action, deps.session, True
+                tools.dispatch,
+                deps.owner,
+                action,
+                deps.session,
+                True,
+                interrupted=deps.actions.append,
             )
         except Exception as exc:
             return failure(exc) | {"note": "Nothing was created."}
@@ -590,7 +595,12 @@ async def ask(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
     )
-    return await run(deps, prompt, events=events)
+    try:
+        return await run(deps, prompt, events=events)
+    except asyncio.CancelledError:
+        if deps.actions:
+            await chat_turns.write(approvals.abandon, owner, session, deps.actions)
+        raise
 
 
 async def resume(owner, key, approve, events=None) -> Deps:
