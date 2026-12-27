@@ -235,10 +235,10 @@ def test_digest_keeps_both_ends_and_the_correcting_sentence():
     assert len(plain["question"]) == 100 and "possibleCorrection" not in plain
     fixed = "预算改成 620.75 美元。不要交易。"
     late = context.line(4, dict(question=ask + "改为只看 MSFT。" + fixed, answer="好"))
-    assert late == dict(turn=4, question="改为只看 MSFT。" + fixed) | {
-        "possibleCorrection": True,
-        "answer": "好",
-    }
+    assert late["possibleCorrection"] and len(late["question"]) <= 200
+    # The matched sentences lead, then both ends of the rest of the message.
+    said = "改为只看 MSFT。 预算改成 620.75 美元。 不要交易。 先看 NVDA"
+    assert late["question"].startswith(said) and late["question"].endswith("资金流向。")
     # A short message stays whole, so "no trading" keeps its symbol.
     short = "看看 MSFT 吧，不要交易。"
     assert context.line(5, dict(question=short, answer="好"))["question"] == short
@@ -257,5 +257,37 @@ def test_keyword_matches_keep_the_end_of_a_long_question(clients, monkeypatch):
     seen = model(monkeypatch, "ok")
     post(a, "chat", session_id="k", question="MSFT 预算多少？")
     (earlier,) = prompt(seen)["context"]["earlier"]
-    assert earlier["question"].endswith(tail)
-    assert len(earlier["question"]) == 250
+    assert earlier["question"].startswith(tail) and earlier["possibleCorrection"]
+    # The correction is not repeated at the end.
+    assert earlier["question"].endswith("都怎么看？") and earlier["turn"] == 1
+    assert earlier["question"].count("620.75") == 1 and len(earlier["question"]) == 250
+
+
+def test_keyword_matches_keep_a_correction_from_the_middle(clients, monkeypatch):
+    a, _ = clients
+    fix = "更正：改为只看 MSFT，预算 620.75 美元。不要交易。"
+    ask = "请分析估值与市场的关系。" * 10 + fix + "再分析云业务和近三年利润率。" * 12
+    filler = "请分析行业竞争情况。" * 28
+    turns = [human(1, "最初预算 990.50 美元。"), human(2, ask)]
+    turns += [human(i, f"研究进展第{i}轮。" + filler) for i in range(3, 17)]
+    post(a, "sessions", version=0, sessions=[chat("m", turns)], trials=[])
+    for question in ("继续", "MSFT 预算多少？", "云业务利润率怎么样？"):
+        seen = model(monkeypatch, "ok")
+        post(a, "chat", session_id="m", question=question)
+        sent = prompt(seen)["context"]
+        early = sent.get("earlier", []) + sent.get("digest", [])
+        (old,) = [e for e in early if e["turn"] == 1]
+        (new,) = [e for e in early if e["turn"] == 2]
+        assert old["question"] == "最初预算 990.50 美元。" and old["possibleCorrection"]
+        assert new["question"].startswith(fix.replace("。不", "。 不"))
+        assert new["possibleCorrection"] and len(new["question"]) <= 250
+        assert len(json.dumps(early, ensure_ascii=False)) <= context.EARLY
+    # A keyword follow-up keeps the topic around the correction too.
+    assert "利润率" in new["question"] and sent["earlier"][0]["turn"] == 2
+
+
+def test_excerpt_splits_on_line_breaks_before_tidying_spaces():
+    ask = "看看 NVDA 的走势\n" * 20 + "改为只看 MSFT\n" + "再看看云业务\n" * 20
+    question, corrects = context.excerpt(ask, 120)
+    assert corrects and question.startswith("改为只看 MSFT 看看 NVDA")
+    assert question.count("MSFT") == 1 and len(question) == 120

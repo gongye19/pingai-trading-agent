@@ -108,18 +108,31 @@ def clip(text, size, ends=False):
     return text[:head] + "…" + text[head + 1 - size :]
 
 
+def excerpt(question, size):
+    """The question in at most `size` characters: whole if it fits, otherwise the
+    sentences that may correct something, wherever they are, then both ends of the
+    other sentences. Also says whether any sentence may be a correction."""
+    text = " ".join(str(question).split())
+    # Split the original text, so line breaks still end sentences. A full stop ends
+    # one too; the point in 620.75 does not.
+    parts = re.split(r"(?<=[。！？；!?;\n])|(?<=\.)(?=\s|$)", str(question))
+    parts = [" ".join(x.split()) for x in parts if x.strip()]
+    said = " ".join(x for x in parts if CORRECTION.search(x))
+    if len(text) <= size or not said:
+        return clip(text, size, True), bool(said)
+    said = clip(said, size, True)
+    rest = " ".join(x for x in parts if not CORRECTION.search(x))
+    room = size - len(said) - 1
+    return said + (" " + clip(rest, room, True) if rest and room >= 20 else ""), True
+
+
 def line(n, t):
     """One early turn in a few words, with what it created or decided."""
-    question = t["question"]
-    # A full stop ends a sentence; the point in 620.75 does not.
-    sentences = re.split(r"(?<=[。！？；!?;\n])|(?<=\.)(?=\s|$)", question)
-    said = "".join(x for x in sentences if CORRECTION.search(x))
-    # A possible correction keeps a short message whole, or the sentences that
-    # matched; anything else keeps both ends.
-    if said and len(" ".join(question.split())) > 200:
-        question = clip(said, 200, True)
-    entry = {"turn": n, "question": clip(question, 200 if said else 100, True)}
-    if said:
+    question, corrects = excerpt(t["question"], 200)
+    if not corrects:
+        question = clip(question, 100, True)
+    entry = {"turn": n, "question": question}
+    if corrects:
         entry["possibleCorrection"] = True
     entry["answer"] = clip(t["answer"], 100)
     plan = (t.get("proposal") or {}).get("plan")
@@ -209,10 +222,14 @@ def assemble(owner, query):
         picked = sorted(
             (t for t in reversed(older) if score(t)), key=score, reverse=True
         )[:3]
-        context["earlier"] = [
-            {"question": clip(t["question"], 250, True), "answer": t["answer"][:300]}
-            for t in reversed(picked)
-        ]
+        context["earlier"] = []
+        for n, t in numbered:
+            if any(t is p for p in picked):
+                question, corrects = excerpt(t["question"], 250)
+                entry = {"turn": n, "question": question}
+                if corrects:
+                    entry["possibleCorrection"] = True
+                context["earlier"].append(entry | {"answer": t["answer"][:300]})
         # Everything else early in the conversation, in what is left of the budget.
         left = EARLY - len(json.dumps(context["earlier"], ensure_ascii=False))
         chosen = {id(t) for t in picked}
