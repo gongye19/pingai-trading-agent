@@ -46,7 +46,7 @@ def reviewed_account(spec, current):
 def require_signing(owner, account):
     if not account:
         raise AddressRequired()
-    if not testnet.credentials(owner, account):
+    if not testnet.signing_allowed(owner, account):
         raise SigningRequired()
 
 
@@ -69,10 +69,17 @@ def check_activation(owner, row):
 def bind(owner, address):
     """Store or clear the public Testnet address. It never grants signing authority."""
     with connect() as db:
-        db.execute("DELETE FROM testnet_accounts WHERE owner=%s", (owner,))
+        # A real change cascades to the managed agent. Reconnecting the same
+        # address must not silently erase its authorization.
+        db.execute(
+            "DELETE FROM testnet_accounts WHERE owner=%s "
+            "AND address IS DISTINCT FROM %s",
+            (owner, address and address.lower()),
+        )
         if address:
             db.execute(
-                "INSERT INTO testnet_accounts(owner,address) VALUES(%s,%s)",
+                "INSERT INTO testnet_accounts(owner,address) VALUES(%s,%s) "
+                "ON CONFLICT(owner) DO NOTHING",
                 (owner, address.lower()),
             )
         work.event(

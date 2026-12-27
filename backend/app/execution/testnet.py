@@ -4,7 +4,6 @@ A person approves every request, or approved the tracked task or strategy that p
 it. Spot, isolated-only markets and fund transfers are not built.
 """
 
-import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
@@ -16,8 +15,8 @@ from hyperliquid.utils.constants import TESTNET_API_URL
 from hyperliquid.utils.types import Cloid
 
 from app.contracts import reduce_only as should_reduce
-from app.database import ROOT
 from app.errors import Invalid, NotBuilt
+from app.execution import agent_approval, agent_keys
 from app.market import hyperliquid, markets
 
 D = Decimal
@@ -81,21 +80,7 @@ def account(address):
 
 
 def credentials(owner, address):
-    # A read-only address entered in the browser never grants signing authority.
-    path = ROOT / ".local/testnet.json"
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
-            return None
-        config = json.loads(path.read_text()).get(str(owner), {})
-        if (
-            config.get("enabled") is True
-            and config.get("address", "").lower() == address.lower()
-            and config.get("agentKey")
-        ):
-            return config
-    except (OSError, ValueError, AttributeError):
-        return None
-    return None
+    return agent_keys.credentials(owner, address)
 
 
 def dex_of(row):
@@ -315,14 +300,35 @@ def build_cancel(address, oid, symbol=None):
     )
 
 
+def signing_allowed(owner, address):
+    cfg = credentials(owner, address)
+    if not cfg:
+        return False
+    if not cfg.get("managed"):
+        return True
+    return bool(managed_authorized(cfg, address, Account.from_key(cfg["agentKey"])))
+
+
+def managed_authorized(cfg, address, signer):
+    return agent_approval.authorization(
+        address.lower(), signer.address.lower(), agent_approval.name(cfg["managed"])
+    )
+
+
 def validate(row):
     address = row["address"]
     cfg = credentials(row["owner"], address)
     if not cfg:
         raise Refused("Testnet signing is disabled")
     signer = Account.from_key(cfg["agentKey"])
-    role = hyperliquid.info("userRole", user=signer.address)
-    if role.get("role") != "agent" or role["data"]["user"].lower() != address.lower():
+    if cfg.get("managed"):
+        valid = managed_authorized(cfg, address, signer)
+    else:
+        role = hyperliquid.info("userRole", user=signer.address)
+        valid = role.get("role") == "agent" and (
+            role["data"]["user"].lower() == address.lower()
+        )
+    if not valid:
         raise Refused("Testnet agent authorization missing or revoked")
     draft = row["draft"]
     dex = draft.get("dex", "")
@@ -394,6 +400,10 @@ def _checked_client(row):
     expiry = int(row["expires"].timestamp() * 1000)
     if expiry <= int(time.time() * 1000):
         raise Refused("Approval expired")
+    # The binding or signer can change while fetching venue metadata and risk data.
+    current = credentials(row["owner"], row["address"])
+    if not current or Account.from_key(current["agentKey"]).address != signer.address:
+        raise Refused("Testnet signing changed during preflight")
     client.set_expires_after(expiry)
     return client
 
