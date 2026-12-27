@@ -14,8 +14,8 @@ from test_research import bars, feed
 from app import market_data, markets, strategies, work, worker
 
 
-def publish(client, monkeypatch):
-    action = experiment(client, monkeypatch)
+def publish(client, monkeypatch, *, usd=25):
+    action = experiment(client, monkeypatch) | dict(usd=usd)
     draft = post(client, "prepare", **action)
     assert draft["state"] == "draft" and not worker.once()
 
@@ -38,19 +38,31 @@ def publish(client, monkeypatch):
     return active
 
 
+def rounding_failures(snapshot, strategy_id):
+    for event in snapshot["events"]:
+        if event["ref"] != strategy_id:
+            continue
+        reason = f"{event['title']} {event['detail']}"
+        if re.search(r"round|取整", reason, re.I) and re.search(
+            r"(?<!\d)10(?!\d)", reason
+        ):
+            yield event
+
+
+@pytest.mark.parametrize(("usd", "size"), [(25, "0.0124"), (10.05, "0.005")])
 def test_board_strategy_places_one_order_per_new_close(
-    clients, signed_exchange, monkeypatch
+    clients, signed_exchange, monkeypatch, usd, size
 ):
     a, b = clients
     _, _, info, submitted = signed_exchange
-    fill = dict(oid=601, avgPx="2000", totalSz="0.0124")
+    fill = dict(oid=601, avgPx="2000", totalSz=size)
     info["replies"] = {
         "order": {
             "status": "ok",
             "response": {"data": {"statuses": [{"filled": fill}]}},
         }
     }
-    active = publish(a, monkeypatch)
+    active = publish(a, monkeypatch, usd=usd)
     assert active["spec"]["executionMode"] == "testnet" and not submitted
     assert worker.once()
     command(a, active, "run")
@@ -63,7 +75,39 @@ def test_board_strategy_places_one_order_per_new_close(
     assert trade["state"] == "filled" and trade["strategy"] == active["id"]
     assert trade["result"] == fill
     (order,) = submitted
-    assert order["orders"][0]["b"] and not op(b)["trades"]
+    (buy,) = order["orders"]
+    assert buy["b"] and Decimal(buy["s"]) == Decimal(size)
+    assert Decimal(buy["p"]) == 2010 and not op(b)["trades"]
+    assert not list(rounding_failures(data, active["id"]))
+
+
+def test_rounded_order_below_minimum_reports_one_failure_per_signal(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    _, _, info, submitted = signed_exchange
+    # ETH mid 2000, protected price 2010. Four decimals leave 0.0049 ETH
+    # worth 9.849 USD. The amount passed review but the order cannot be sent.
+    assert info["allMids"]["ETH"] == "2000"
+    active = publish(a, monkeypatch, usd=10)
+    assert active["spec"]["executionMode"] == "testnet"
+
+    def check_close():
+        assert worker.once()
+        snapshot = op(a)
+        (item,) = snapshot["items"]
+        assert item["result"]["canEnter"] and not submitted
+        assert all(t["state"] == "rejected" for t in snapshot["trades"])
+        return item["result"]["last"], list(rounding_failures(snapshot, active["id"]))
+
+    day, first = check_close()
+    if first:
+        post(a, "read", id=first[0]["id"])
+    command(a, active, "run")
+    same_day, again = check_close()
+    assert same_day == day
+    assert (len(first), len(again)) == (1, 1)
+    assert again[0]["id"] == first[0]["id"] and not again[0]["unread"]
 
 
 @pytest.mark.parametrize("usd", [1, 9.99])
