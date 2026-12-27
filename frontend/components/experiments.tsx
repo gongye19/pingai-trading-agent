@@ -1,5 +1,6 @@
 import { Progress } from "./run-tools";
 import { TradeChart } from "./trade-chart";
+import { dataName } from "../lib/research";
 import { useText } from "./language";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, FlaskConical, GitBranch, Play, Sparkles } from "lucide-react";
@@ -71,7 +72,7 @@ function ExperimentCard({
           {t.rule ? <Coin asset={t.rule.symbol} size={29} /> : <FlaskConical size={20} />}
           <small>
             {t.rule?.symbol ?? tr("Research", "研究")}
-            {t.remote ? " · Yahoo Finance" : " · " + tr("Sample", "示例")} · {tr(t.date)}
+            {t.remote ? " · " + dataName(t.remote.plan) : " · " + tr("Sample", "示例")} · {tr(t.date)}
           </small>
         </span>
         <span className={"status " + (published ? "published" : run ? "running" : "")}>
@@ -185,8 +186,8 @@ export function Experiments({
       <small className="demo-foot">
         <FlaskConical size={14} />
         {tr(
-          "Yahoo Finance runs use historical daily bars. Samples use synthetic prices.",
-          "Yahoo Finance 实验使用历史日线，示例使用合成行情。",
+          "Server runs use historical daily bars from Yahoo Finance or Hyperliquid Testnet. Samples use synthetic prices.",
+          "服务端实验使用 Yahoo Finance 或 Hyperliquid Testnet 的历史日线，示例使用合成行情。",
         )}
       </small>
     </div>
@@ -282,7 +283,8 @@ export function TrialReport({ t }: { t: Trial }) {
       </small>
       <small>
         {t.remote
-          ? "Yahoo Finance · " +
+          ? dataName(t.remote.plan) +
+            " · " +
             candles[0]?.date +
             " – " +
             candles.at(-1)?.date +

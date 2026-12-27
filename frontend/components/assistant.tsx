@@ -2,7 +2,8 @@ import { ChatOperation } from "./operations";
 import { IdentityContext, MemorySuggestion, MemoryEvidence } from "./memory";
 import { useContext } from "react";
 import { ResearchPlan } from "./research-plan";
-import type { Proposal } from "../lib/research";
+import type { Approval, Proposal } from "../lib/research";
+import { ApprovalDialog } from "./approval-dialog";
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowUp,
@@ -48,11 +49,13 @@ export function Assistant({
   taskUpdate,
   model,
   confirmPlan,
+  decide,
   used,
 }: {
   resolveMemory: (index: number, saved: boolean) => void;
   model?: string | null;
   confirmPlan: (p: Proposal, question: string) => void;
+  decide: (index: number, approval: Approval, approve: boolean) => void;
   used: Set<string>;
   go: (path: string) => void;
   taskUpdate?: string;
@@ -93,6 +96,17 @@ export function Assistant({
   const idea =
     session?.scope.entry === "notebook" && source ? (session.scope.excerpt ?? source.text) : undefined;
   const [context, show] = useState(false);
+  // A paused run opens its dialog once; closing it leaves a button on the turn.
+  const [review, setReview] = useState<number>(),
+    shown = useRef(new Set<string>());
+  const last = turns.length - 1,
+    waiting = turns[last]?.approval;
+  useEffect(() => {
+    if (!waiting || waiting.decided || shown.current.has(waiting.run)) return;
+    shown.current.add(waiting.run);
+    setReview(last);
+  }, [waiting, last]);
+  const reviewing = review === undefined ? undefined : turns[review]?.approval;
   function close() {
     setMode(undefined);
     search("");
@@ -196,6 +210,17 @@ export function Assistant({
             </div>
           </Sheet>
         )}
+        {session && reviewing && !reviewing.decided && review !== undefined && (
+          <ApprovalDialog
+            approval={reviewing}
+            busy={busy}
+            close={() => setReview(undefined)}
+            decide={(approve) => {
+              setReview(undefined);
+              decide(review, reviewing, approve);
+            }}
+          />
+        )}
         <div className="chat-scroll">
           {!session ? (
             <div className="chat-welcome">
@@ -233,6 +258,8 @@ export function Assistant({
                     model: originModel,
                     suggestion,
                     recall,
+                    approval,
+                    decision,
                   },
                   i,
                 ) => (
@@ -259,14 +286,30 @@ export function Assistant({
                             resolve={(saved) => resolveMemory(i, saved)}
                           />
                         )}
-                        {error && i === turns.length - 1 && (
+                        {error && !decision && i === turns.length - 1 && (
                           <button className="subtle" disabled={busy} onClick={() => send(question)}>
                             {tr("Retry", "重试")}
                           </button>
                         )}
                         {tools.map((link) => (
-                          <ChatOperation key={link.id} link={link} />
+                          <ChatOperation
+                            key={link.id}
+                            link={link}
+                            inDialog={!!approval && !approval.decided && link.id === approval.id}
+                          />
                         ))}
+                        {approval &&
+                          (approval.decided ? (
+                            <small className="approval-state">
+                              {approval.decided === "approved"
+                                ? tr("Approved in review", "已在弹窗中批准")
+                                : tr("Declined in review", "已在弹窗中拒绝")}
+                            </small>
+                          ) : (
+                            <button className="primary" disabled={busy} onClick={() => setReview(i)}>
+                              {tr("Review request", "核对请求")}
+                            </button>
+                          ))}
                         {proposal && (
                           <ResearchPlan
                             proposal={proposal}

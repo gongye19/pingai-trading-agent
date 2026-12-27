@@ -101,3 +101,74 @@
   cursor: pointer;
   margin-block: 16px;
 }
+.idea-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+.idea-list > .line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.idea-list h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.idea-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.idea-figures span {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--faint, #f7f7f6);
+}
+.idea-figures b {
+  font-variant-numeric: tabular-nums;
+}
+.approval-dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.approval-dialog small {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--muted, #75777f);
+}
+.approval-dialog small svg {
+  flex: none;
+  margin-top: 3px;
+}
+.approval-lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: 14px;
+}
+.approval-lines dt {
+  color: var(--muted, #75777f);
+}
+.approval-lines dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.approval-state {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted, #75777f);
+}
+.tracking-done > summary {
+  margin-bottom: 12px;
+  color: var(--muted, #75777f);
+  font-size: 13px;
+  cursor: pointer;
+}

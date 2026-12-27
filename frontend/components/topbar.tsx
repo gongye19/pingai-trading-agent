@@ -89,7 +89,10 @@ export function Topbar({
         )}
       </div>
       <div className="top-actions">
-        {(view === "signals" || view === "experiments" || view === "strategies") && (
+        {(view === "signals" ||
+          view === "tracking" ||
+          view === "experiments" ||
+          view === "strategies") && (
           <ListTools view={view} query={query} search={search} />
         )}
         {bell}

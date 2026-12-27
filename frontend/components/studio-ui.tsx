@@ -6,7 +6,7 @@ export function ListTools({
   query,
   search,
 }: {
-  view: "signals" | "experiments" | "strategies";
+  view: "signals" | "tracking" | "experiments" | "strategies";
   query: string;
   search: (s: string) => void;
 }) {
@@ -14,7 +14,9 @@ export function ListTools({
   const label =
     view === "signals"
       ? tr("Search signals", "搜索信号")
-      : view === "experiments"
+      : view === "tracking"
+        ? tr("Search tracked tasks", "搜索跟踪任务")
+        : view === "experiments"
         ? tr("Search experiments", "搜索实验")
         : tr("Search strategies", "搜索策略");
   return (

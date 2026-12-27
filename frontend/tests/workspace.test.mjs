@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { interpret } from "../lib/demo.ts";
-import { appendTurn, sessionFacts, sessionGroups } from "../lib/sessions.ts";
+import { appendTurn, reportIdeas, sessionFacts, sessionGroups } from "../lib/sessions.ts";
 import { capEvents, eventTime, migrateEvents, MAX_EVENTS } from "../lib/events.ts";
 import { localPart, serverPart, withServer } from "../lib/ownership.ts";
 import { parseCommand } from "../lib/commands.ts";
@@ -150,4 +150,34 @@ test("chat sidebar keeps recent order and searches pinned titles, questions and 
   assert.deepEqual(sessionGroups(chats, "thursday").pinned, [chats[1]]);
   assert.deepEqual(sessionGroups(chats, "策略").recent, [chats[2]]);
   assert.equal(appendTurn(chats[1], { question: "Follow-up", answer: "reply" }).pinned, true);
+});
+
+test("a finished idea check reports into its own chat once, and running ones wait", () => {
+  const tr = (en) => en;
+  const sessions = [
+    { id: "a", title: "A", scope: { entry: "workspace" }, turns: [{ question: "q", answer: "x" }] },
+    { id: "b", title: "B", scope: { entry: "workspace" }, turns: [] },
+  ];
+  const idea = (id, state, extra = {}) => ({
+    id,
+    kind: "idea",
+    state,
+    session_id: "a",
+    spec: { title: "Biotech vs Nasdaq" },
+    result: {},
+    ...extra,
+  });
+  assert.equal(reportIdeas(sessions, [idea("1", "active")], tr), undefined);
+  const done = idea("1", "completed", {
+    result: { verdict: "refuted", summary: "XBI lagged.", figures: [{ label: "XBI", value: "-4.1%" }] },
+  });
+  const next = reportIdeas(sessions, [done], tr);
+  const turn = next[0].turns.at(-1);
+  assert.equal(turn.ideaResult, "1");
+  assert.match(turn.answer, /\*\*Not supported\*\*\nXBI lagged\.\n- XBI: -4\.1%/);
+  assert.equal(next[1], sessions[1]);
+  assert.equal(reportIdeas(next, [done], tr), undefined);
+  const failed = reportIdeas(sessions, [idea("2", "failed", { error: "Idea check unavailable: Timeout" })], tr);
+  assert.match(failed[0].turns.at(-1).answer, /could not finish: Idea check unavailable/);
+  assert.equal(reportIdeas(sessions, [idea("3", "completed", { session_id: "gone" })], tr), undefined);
 });

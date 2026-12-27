@@ -17,6 +17,12 @@ export type Turn = {
   pending?: string;
   error?: boolean;
   proposal?: import("./research").Proposal;
+  // A paused agent run waiting for the person's decision in a dialog.
+  approval?: import("./research").Approval & { decided?: "approved" | "declined" };
+  // Set on the turn that reports how a paused run continued after the dialog.
+  decision?: "approved" | "declined";
+  // The idea check whose finding this turn reports.
+  ideaResult?: string;
   question: string;
   answer: string;
   symbol?: Asset;
@@ -35,6 +41,62 @@ export function appendTurn(session: Session, turn: Turn): Session {
     ...session,
     title: session.title || turn.question.slice(0, 64),
     turns: [...session.turns, turn],
+  };
+}
+
+type Translate = (en: string, zh?: string) => string;
+const verdictText: Record<string, [string, string]> = {
+  supported: ["Supported", "成立"],
+  refuted: ["Not supported", "不成立"],
+  mixed: ["Mixed", "部分成立"],
+  inconclusive: ["Inconclusive", "无法判断"],
+};
+
+// A finished idea check reports back into the chat that started it, exactly once.
+// Returns undefined when nothing new finished, so callers can skip the write.
+export function reportIdeas(
+  sessions: Session[],
+  items: import("./operations").WorkItem[],
+  tr: Translate,
+): Session[] | undefined {
+  const done = items.filter(
+    (i) => i.kind === "idea" && i.session_id && (i.state === "completed" || i.state === "failed"),
+  );
+  if (!done.length) return undefined;
+  let changed = false;
+  const next = sessions.map((s) => {
+    const reported = new Set(s.turns.map((t) => t.ideaResult));
+    const fresh = done.filter((i) => i.session_id === s.id && !reported.has(i.id));
+    if (!fresh.length) return s;
+    changed = true;
+    return { ...s, turns: [...s.turns, ...fresh.map((i) => ideaTurn(i, tr))] };
+  });
+  return changed ? next : undefined;
+}
+
+function ideaTurn(item: import("./operations").WorkItem, tr: Translate): Turn {
+  const r = item.result,
+    title = item.spec.title ?? tr("Idea", "想法");
+  const verdict = r.verdict ? tr(...verdictText[r.verdict]) : undefined;
+  const answer =
+    item.state === "failed"
+      ? tr("The idea check could not finish: ", "想法验证未能完成：") +
+        (item.error ?? r.reason ?? tr("unknown error", "未知错误"))
+      : [
+          verdict && "**" + verdict + "**",
+          r.summary,
+          ...(r.figures ?? []).map((f) => "- " + f.label + ": " + f.value),
+          r.caveats?.length ? tr("Caveats:", "注意：") : undefined,
+          ...(r.caveats ?? []).map((c) => "· " + c),
+        ]
+          .filter(Boolean)
+          .join("\n");
+  return {
+    question: tr("Idea check · ", "想法验证 · ") + title,
+    answer,
+    model: "PingAI idea check",
+    ideaResult: item.id,
+    evidence: [r.period, ...(r.sources ?? [])].filter(Boolean).join(" · "),
   };
 }
 

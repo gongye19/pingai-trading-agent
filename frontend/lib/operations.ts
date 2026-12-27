@@ -17,11 +17,21 @@ type Detail = {
   totalSz?: string;
   avgPx?: string;
   fills?: unknown[];
+  count?: number;
+  expiresAt?: string;
+  // Idea checks: the background agent's finding.
+  verdict?: "supported" | "refuted" | "mixed" | "inconclusive";
+  summary?: string;
+  figures?: { label: string; value: string }[];
+  period?: string;
+  caveats?: string[];
+  sources?: string[];
 };
 type Base = { id: string; state: string; revision: number; result: Detail };
-// Durable work items: scheduled research, price alerts and forward-tracking strategies.
+// Durable work items: research tasks, tracked conditions, Testnet strategies and ideas.
 export type WorkItem = Base & {
-  kind: "task" | "alert" | "strategy";
+  kind: "task" | "alert" | "strategy" | "idea";
+  session_id?: string | null;
   testnet?: { quantity: string; due: string; net: string | null; busy: boolean } | null;
   error?: string;
   due: string;
@@ -45,6 +55,12 @@ export type WorkItem = Base & {
     side?: "buy" | "sell";
     usd?: number;
     reduce?: boolean;
+    lasts?: "today" | "24h" | "7d" | "30d";
+    title?: string;
+    hypothesis?: string;
+    symbols?: string[];
+    days?: number;
+    method?: string;
   };
 };
 // Two-phase Testnet requests. The spec is the server-built draft, never edited by the client.
@@ -55,7 +71,7 @@ export type Trade = Base & {
   strategy?: string | null;
   operation?: undefined;
   spec: {
-    action: "order" | "cancel";
+    action: "order" | "cancel" | "modify" | "cancel_all" | "leverage";
     symbol: string;
     side?: string;
     quantity?: string;
@@ -64,6 +80,12 @@ export type Trade = Base & {
     tif?: string;
     oid?: string;
     reduceOnly?: boolean;
+    close?: boolean;
+    trigger?: string;
+    tpsl?: "tp" | "sl";
+    leverage?: number;
+    cross?: boolean;
+    orders?: { coin: string; oid: string }[];
   };
 };
 export type Op = WorkItem | Trade;
@@ -134,6 +156,7 @@ export function serverItems(items: WorkItem[], kind: WorkItem["kind"], query = "
 export function itemName(i: WorkItem) {
   const s = i.spec;
   if (i.kind === "task") return (s.query ?? "") + " · " + (s.source ?? "");
+  if (i.kind === "idea") return s.title ?? i.id;
   if (i.kind === "alert")
     return (
       (s.symbol ?? "") +
@@ -143,9 +166,28 @@ export function itemName(i: WorkItem) {
   return s.name || s.symbol || i.id;
 }
 // Worker deliveries the user can open: reports, price checks and strategy notices.
-export const triggerKinds = ["task", "alert", "strategy"];
+export const triggerKinds = ["task", "alert", "strategy", "idea"];
 export function triggers(events: WorkEvent[]) {
   return events.filter(
     (e) => triggerKinds.includes(e.kind) && (e.unread || e.detail.items || e.detail.price),
   );
+}
+
+// One plain line for what a Testnet request will do, shared by the card and the dialog.
+export function tradeLabel(s: Trade["spec"], tr: (en: string, zh?: string) => string) {
+  if (s.action === "cancel") return tr("Cancel order", "撤单") + " #" + s.oid;
+  if (s.action === "cancel_all") return tr("Cancel all open orders", "撤销全部挂单") + " · " + s.quantity;
+  if (s.action === "leverage")
+    return tr("Set leverage", "设置杠杆") + " " + s.leverage + "x · " + (s.cross ? tr("cross", "全仓") : tr("isolated", "逐仓"));
+  if (s.action === "modify") return tr("Modify order", "改单") + " #" + s.oid;
+  if (s.trigger)
+    return (s.tpsl === "tp" ? tr("Take-profit", "止盈") : tr("Stop-loss", "止损")) + " @ " + s.trigger;
+  if (s.close) return tr("Close position", "平仓");
+  return s.side === "buy"
+    ? s.reduceOnly
+      ? tr("Buy · close short", "买入 · 平空")
+      : tr("Buy", "买入")
+    : s.reduceOnly === false
+      ? tr("Sell · open short", "卖出 · 开空")
+      : tr("Sell · reduce only", "卖出 · 只减仓");
 }

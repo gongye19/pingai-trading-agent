@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Play, Pause, RefreshCw, ExternalLink } from "lucide-react";
+import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { ApiError, research } from "../lib/research";
 import {
   command,
   prepare,
   serverItems,
   tabKind,
+  tradeLabel,
   type Op,
   type Ops,
   type OpLink,
@@ -99,10 +100,136 @@ const tradeStates: Record<string, [string, string]> = {
   canceled: ["Cancelled", "已撤单"],
   rejected: ["Rejected", "已拒绝"],
   expired: ["Expired", "已过期"],
+  applied: ["Applied", "已生效"],
+  triggered: ["Triggered", "已触发"],
 };
+const workStates: Record<string, [string, string]> = {
+  paused: ["Paused", "已暂停"],
+  completed: ["Done", "已完成"],
+  expired: ["Expired", "已过期"],
+  cancelled: ["Cancelled", "已取消"],
+  failed: ["Failed", "失败"],
+};
+const verdicts: Record<string, [string, string]> = {
+  supported: ["Supported", "成立"],
+  refuted: ["Not supported", "不成立"],
+  mixed: ["Mixed", "部分成立"],
+  inconclusive: ["Inconclusive", "无法判断"],
+};
+// One idea check: running, or the background agent's finding with its figures.
+export function IdeaCard({ item }: { item: WorkItem }) {
+  const tr = useText(),
+    { spec: s, result: r } = item;
+  return (
+    <section className="op-card card idea-card" id={"work-" + item.id}>
+      <div className="line">
+        <strong>{s.title}</strong>
+        <small>
+          {item.state === "active"
+            ? tr("Checking in the background…", "后台验证中…")
+            : r.verdict
+              ? tr(...verdicts[r.verdict])
+              : workStates[item.state]
+                ? tr(...workStates[item.state])
+                : item.state}
+        </small>
+      </div>
+      <small>
+        {s.symbols?.join(", ")} · {tr("last", "最近")} {s.days} {tr("days", "天")}
+      </small>
+      <p>{r.summary ?? s.hypothesis}</p>
+      {!!r.figures?.length && (
+        <div className="idea-figures">
+          {r.figures.map((f) => (
+            <span key={f.label}>
+              <small>{f.label}</small>
+              <b>{f.value}</b>
+            </span>
+          ))}
+        </div>
+      )}
+      {r.period && <small>{r.period}</small>}
+      {!!r.caveats?.length && <small>{r.caveats.join(" · ")}</small>}
+      {!!r.sources?.length && <small>{r.sources.join(" · ")}</small>}
+      {item.error && <small role="alert">{item.error}</small>}
+    </section>
+  );
+}
+export function IdeaList() {
+  const { items, enabled } = useOps(),
+    tr = useText();
+  const ideas = items.filter((i) => i.kind === "idea");
+  if (!enabled) return null;
+  return (
+    <section className="idea-list" aria-label={tr("Ideas", "想法")}>
+      <div className="line">
+        <h2>{tr("Ideas", "想法验证")}</h2>
+        <small>{tr("Checked against history in the background", "后台用历史数据验证")}</small>
+      </div>
+      {ideas.length ? (
+        <div className="op-grid">
+          {ideas.map((i) => (
+            <IdeaCard item={i} key={i.id} />
+          ))}
+        </div>
+      ) : (
+        <p className="empty">
+          {tr(
+            "Ask AI Workspace to check an idea, for example how biotech did against the Nasdaq last quarter.",
+            "在 AI Workspace 里让它验证一个想法，例如上个季度生物科技相对纳斯达克的表现。",
+          )}
+        </p>
+      )}
+    </section>
+  );
+}
+// One-off tracked conditions, such as "if ETH drops 3% today, buy $100".
+export function Tracking({ query }: { query: string }) {
+  const { items, offline, enabled } = useOps(),
+    tr = useText();
+  const tracked = serverItems(items, "alert", query);
+  const live = tracked.filter((i) => i.state === "active" || i.state === "paused");
+  const done = tracked.filter((i) => i.state !== "active" && i.state !== "paused");
+  return (
+    <>
+      {offline && <p role="alert">{tr("Server sync interrupted", "服务端同步中断")}</p>}
+      {!enabled && (
+        <p className="empty">{tr("Sign in to track conditions on the server.", "登录后可在服务端跟踪条件。")}</p>
+      )}
+      {enabled && !tracked.length && (
+        <p className="empty">
+          {tr(
+            "Ask AI Workspace, for example: if ETH drops 3% today, buy $100.",
+            "在 AI Workspace 中设置，例如：ETH 今天跌 3% 就买 100 美元。",
+          )}
+        </p>
+      )}
+      {live.length > 0 && (
+        <div className="op-grid">
+          {live.map((x) => (
+            <WorkCard item={x} key={x.id} />
+          ))}
+        </div>
+      )}
+      {done.length > 0 && (
+        <details className="tracking-done">
+          <summary>
+            {tr("Finished", "已结束")} · {done.length}
+          </summary>
+          <div className="op-grid">
+            {done.map((x) => (
+              <WorkCard item={x} key={x.id} />
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
 // Only these states can still change on the exchange. Submitting is left to the worker.
 const settling = ["unknown", "resting", "open", "partial"];
-export function TradeReview({ item }: { item: Trade }) {
+export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
     { signing, address } = useOps(),
@@ -110,21 +237,13 @@ export function TradeReview({ item }: { item: Trade }) {
     r = item.result;
   const pending = item.state === "review",
     expired = Date.parse(item.expires ?? "") <= Date.now(),
-    cancel = s.action === "cancel";
+    cancel = s.action === "cancel" || s.action === "cancel_all",
+    order = s.action === "order" || s.action === "modify";
   return (
     <section className="op-card card">
       <div className="line">
         <strong>
-          Testnet · {s.symbol} ·{" "}
-          {cancel
-            ? tr("Cancel order", "撤单")
-            : s.side === "buy"
-              ? s.reduceOnly
-                ? tr("Buy · close short", "买入 · 平空")
-                : tr("Buy", "买入")
-              : s.reduceOnly === false
-                ? tr("Sell · open short", "卖出 · 开空")
-                : tr("Sell · reduce only", "卖出 · 只减仓")}
+          Testnet · {s.symbol || tr("all markets", "全部市场")} · {tradeLabel(s, tr)}
         </strong>
         <small>
           {pending && expired
@@ -135,10 +254,12 @@ export function TradeReview({ item }: { item: Trade }) {
         </small>
       </div>
       <small>{item.address}</small>
-      <div>
-        {s.quantity} {s.symbol} × ${s.price} · {s.tif}{" "}
-        {s.notional && " · $" + Number(s.notional).toFixed(2)} {s.oid && "#" + s.oid}
-      </div>
+      {order && (
+        <div>
+          {s.quantity} {s.symbol} × ${s.price} · {s.tif}{" "}
+          {s.notional && " · $" + Number(s.notional).toFixed(2)} {s.oid && "#" + s.oid}
+        </div>
+      )}
       {pending ? (
         <>
           <small>
@@ -148,22 +269,26 @@ export function TradeReview({ item }: { item: Trade }) {
           {!signing && (
             <small>{tr("Read only · Testnet signing disabled", "只读 · 测试网签名未启用")}</small>
           )}
-          <button
-            className="primary"
-            disabled={!signing || address !== item.address || expired || busy}
-            onClick={() =>
-              void act(() => research("trade", "POST", { id: item.id, operation: "confirm" }))
-            }
-          >
-            {cancel
-              ? tr("Confirm Testnet cancellation", "确认测试网撤单")
-              : tr("Confirm Testnet order", "确认测试网下单")}
-          </button>
+          {inDialog ? (
+            <small>{tr("Waiting for your decision in the dialog", "等待你在弹窗中决定")}</small>
+          ) : (
+            <button
+              className="primary"
+              disabled={!signing || address !== item.address || expired || busy}
+              onClick={() =>
+                void act(() => research("trade", "POST", { id: item.id, operation: "confirm" }))
+              }
+            >
+              {cancel
+                ? tr("Confirm Testnet cancellation", "确认测试网撤单")
+                : tr("Confirm Testnet request", "确认测试网请求")}
+            </button>
+          )}
         </>
       ) : (
         <>
           <span>
-            {r.oid && "#" + r.oid} {r.reason}{" "}
+            {r.oid && "#" + r.oid} {r.reason} {r.count && r.count + tr(" cancelled", " 笔已撤")}{" "}
             {!cancel && Number(r.totalSz) > 0 && tr("Filled", "已成交") + " " + r.totalSz}{" "}
             {!cancel && r.avgPx && " @ " + r.avgPx}
           </span>
@@ -211,12 +336,13 @@ export function WorkCard({
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
     draft = item.state === "draft",
-    active = item.state === "active";
-  const [order, setOrder] = useState<Trade>();
+    active = item.state === "active",
+    ended = ["completed", "expired", "cancelled", "failed"].includes(item.state);
   const points = r.points?.map((x) => x[1]) ?? [],
     lo = Math.min(0, ...points),
     hi = Math.max(0, ...points);
   const history = events.filter((e) => e.ref === item.id && e.detail.items);
+  if (item.kind === "idea") return <IdeaCard item={item} />;
   const op = operation ?? (draft ? "start" : active ? "pause" : "resume");
   const label =
     op === "start"
@@ -231,13 +357,25 @@ export function WorkCard({
       <div className="line">
         <strong>{s.name || s.query || s.symbol}</strong>
         <small>
-          {draft ? tr("Review", "待确认") : active ? tr("Running", "运行中") : tr("Paused", "已暂停")}
+          {draft
+            ? tr("Review", "待确认")
+            : active
+              ? tr("Running", "运行中")
+              : workStates[item.state]
+                ? tr(...workStates[item.state])
+                : tr("Paused", "已暂停")}
         </small>
       </div>
       {strategy ? (
         <>
           <small>
-            {tr("Forward tracking · separate ledger", "前向跟踪 · 独立账本")} · {s.symbol}
+            {(r.source ? r.source.includes("Testnet") : s.source === "hyperliquid")
+              ? tr(
+                  "Testnet · each signal places its order automatically",
+                  "Testnet · 每个信号自动下单",
+                )
+              : tr("Simulated · not tradable on Testnet", "模拟 · Testnet 无此标的")}{" "}
+            · {s.symbol}
           </small>
           <div>
             {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
@@ -299,46 +437,7 @@ export function WorkCard({
               {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
             </small>
           )}
-          {active &&
-            !item.error &&
-            r.source?.includes("Testnet") &&
-            (["buy", "sell"] as const).map((side) => {
-              if (side === "buy" ? !r.canEnter : !(Number(item.testnet?.due) > 0)) return null;
-              if (!address)
-                return (
-                  <small key={side}>
-                    {tr(
-                      "Connect a Testnet address to review orders.",
-                      "连接测试网公开地址后可复核订单。",
-                    )}
-                  </small>
-                );
-              return (
-                <button
-                  key={side}
-                  disabled={busy || item.testnet?.busy}
-                  className="secondary"
-                  onClick={() =>
-                    void act(async () =>
-                      setOrder(
-                        await prepare<Trade>({
-                          kind: "order",
-                          strategy: item.id,
-                          symbol: s.symbol,
-                          side,
-                          usd: s.amount,
-                        }),
-                      ),
-                    )
-                  }
-                >
-                  {side === "buy"
-                    ? tr("Review Testnet entry", "复核测试网买入")
-                    : tr("Review Testnet exit", "复核测试网减仓")}
-                </button>
-              );
-            })}
-          {order && <ChatOperation link={order} />}
+
         </>
       ) : (
         <>
@@ -382,13 +481,18 @@ export function WorkCard({
         <small>
           {tr("When it fires", "触发后")} ·{" "}
           {s.side === "buy" ? tr("buy", "买入") : tr("sell", "卖出")} ${s.usd} ·{" "}
-          {tr("Testnet order card for your review", "生成 Testnet 订单卡，由你确认")}
+          {tr("placed on Testnet automatically, once", "自动在 Testnet 下单一次")}
+        </small>
+      )}
+      {r.expiresAt && !ended && (
+        <small>
+          {tr("Expires", "到期")} · {stamp(r.expiresAt)}
         </small>
       )}
       {draft && (
         <small>
           {s.side
-            ? tr("First run on confirmation. Orders still need your approval.", "确认后首次执行。订单仍需你批准。")
+            ? tr("Approve to arm it. The order is placed when it fires.", "批准后生效，触发时自动下单。")
             : tr("First run on confirmation. No automatic orders.", "确认后首次执行。不会自动下单。")}
         </small>
       )}
@@ -399,15 +503,23 @@ export function WorkCard({
       )}
       {item.error && <small role="alert">{item.error}</small>}
       <div className="actions start">
-        <button
-          className={draft ? "primary" : "secondary"}
-          disabled={busy}
-          onClick={() => void act(() => command(item, op))}
-        >
-          {active ? <Pause size={14} /> : <Play size={14} />}
-          {label}
-        </button>
-        {active && !operation && (
+        {!ended && !(draft && s.side) && (
+          <button
+            className={draft ? "primary" : "secondary"}
+            disabled={busy}
+            onClick={() => void act(() => command(item, op))}
+          >
+            {active ? <Pause size={14} /> : <Play size={14} />}
+            {label}
+          </button>
+        )}
+        {!ended && !draft && (item.kind === "alert" || strategy) && (
+          <button className="subtle" disabled={busy} onClick={() => void act(() => command(item, "cancel"))}>
+            <X size={14} />
+            {tr("Cancel", "取消")}
+          </button>
+        )}
+        {active && !operation && item.kind !== "alert" && (
           <button
             className="subtle"
             disabled={busy}
@@ -423,7 +535,7 @@ export function WorkCard({
   );
 }
 
-export function ChatOperation({ link }: { link: OpLink }) {
+export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boolean }) {
   const { items, trades, refresh } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
@@ -441,7 +553,7 @@ export function ChatOperation({ link }: { link: OpLink }) {
           : tr("Checking server record…", "正在核实服务端记录…")}
       </small>
     );
-  if (item.kind === "trade") return <TradeReview item={item} />;
+  if (item.kind === "trade") return <TradeReview item={item} inDialog={inDialog} />;
   return (
     <WorkCard item={item} operation={item.revision === link.revision ? link.operation : undefined} />
   );
@@ -478,8 +590,8 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       </strong>
       <small>
         {tr(
-          "Uses completed daily bars. Testnet orders require separate review.",
-          "根据已完成日线独立记账。测试网下单需逐笔复核。",
+          "Approving runs it on Testnet: each signal places its order automatically within these amounts. Symbols not on Testnet are simulated.",
+          "批准后在 Testnet 运行：每个信号按以下金额自动下单。Testnet 没有的标的会模拟运行。",
         )}
       </small>
       <div className="op-fields">
@@ -493,7 +605,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
         </label>
       </div>
       <button className="primary" disabled={busy}>
-        {tr("Confirm & start tracking", "确认并跟踪")}
+        {tr("Approve & run on Testnet", "批准并在 Testnet 运行")}
       </button>
       {error && <small role="alert">{error}</small>}
     </form>
@@ -505,6 +617,14 @@ export function ServerSignals({ tab, query }: { tab: SignalTab; query: string })
     tr = useText();
   const published = serverItems(items, tabKind(tab));
   const jobs = serverItems(published, tabKind(tab), query);
+  // Price conditions live on the Tracking page; this tab only points there.
+  if (tab === "alerts")
+    return enabled ? (
+      <p className="empty">
+        {tr("Price conditions and one-off trades are on", "价格条件和一次性交易任务在")}{" "}
+        <a href="#tracking">{tr("Tracking", "跟踪任务")}</a> · {published.length}
+      </p>
+    ) : null;
   return (
     <>
       {offline && <p role="alert">{tr("Server sync interrupted", "服务端同步中断")}</p>}
@@ -517,9 +637,7 @@ export function ServerSignals({ tab, query }: { tab: SignalTab; query: string })
       )}
       {enabled && !published.length && (
         <p className="empty">
-          {tab === "alerts"
-            ? tr("Ask AI Workspace to monitor a price.", "在 AI Workspace 中设置价格提醒。")
-            : tr("Ask AI Workspace to schedule research.", "在 AI Workspace 中创建定时研究。")}
+          {tr("Ask AI Workspace to schedule research.", "在 AI Workspace 中创建定时研究。")}
         </p>
       )}
     </>

@@ -12,7 +12,7 @@ async function forward(req: NextRequest) {
     return new Response(null, { status: 403 });
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|runs\/[a-f0-9-]{36})$/.test(
+    !/^(operations|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|runs\/[a-f0-9-]{36})$/.test(
       path,
     )
   )

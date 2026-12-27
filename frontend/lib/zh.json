@@ -489,5 +489,6 @@
   "BTC crossed +2% from the day open in the example feed. The strategy had already used its one entry for the day, so no new order was created.": "示例行情中，BTC 较开盘价上涨超过 2%。策略今天已经买入一次，没有创建新订单。",
   "SOL Breakout v1 was activated in the demo. It watches for an hourly close at least 4% above the day open.": "示例策略 SOL Breakout v1 已启用，监控小时收盘价较开盘价上涨至少 4% 的情况。",
   "New entries for HYPE Reversal were paused. Previous results are preserved.": "HYPE Reversal 已暂停新增买入，保留历史结果。",
-  "Demo fill · BTC Momentum v2. A simulated $250 buy filled after BTC closed 2.08% above the day open.": "模拟成交 · BTC Momentum v2。收盘价较开盘价上涨 2.08% 后，模拟买入 250 美元。"
+  "Demo fill · BTC Momentum v2. A simulated $250 buy filled after BTC closed 2.08% above the day open.": "模拟成交 · BTC Momentum v2。收盘价较开盘价上涨 2.08% 后，模拟买入 250 美元。",
+  "Tracking": "跟踪任务"
 }

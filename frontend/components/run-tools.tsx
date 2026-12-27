@@ -14,6 +14,7 @@ import {
   type Studio,
   type Paper,
 } from "../lib/studio";
+import { dataName } from "../lib/research";
 import { useText } from "./language";
 import { Sheet } from "./panels";
 
@@ -28,7 +29,9 @@ export function Progress({ trial: t }: { trial: Trial }) {
   if (t.remote)
     return (
       <span className="run-progress" role="status">
-        <small>Yahoo Finance · {tr("Running historical backtest", "正在回放历史行情")}</small>
+        <small>
+          {dataName(t.remote.plan)} · {tr("Running historical backtest", "正在回放历史行情")}
+        </small>
         <progress />
       </span>
     );
@@ -71,7 +74,7 @@ export function RunCard({
         t.result && (
           <p>
             {t.remote
-              ? "Yahoo Finance · " + t.remote.plan.mode.toUpperCase()
+              ? dataName(t.remote.plan) + " · " + t.remote.plan.mode.toUpperCase()
               : tr("Sample replay", "示例回测")}{" "}
             · {tr(periodName(t.window))} · {tr("Net P&L")}{" "}
             <b className={t.result.net < 0 ? "neg" : "pos"}>{money(t.result.net, true)}</b> ·{" "}

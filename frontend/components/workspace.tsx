@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { useOps, useOperations, OpsContext, Audit, ServerSignals } from "./operations";
+import { useOps, useOperations, OpsContext, Audit, ServerSignals, Tracking, IdeaList } from "./operations";
 import { bootstrap, type AccountData } from "../lib/persist";
 import { IdentityContext } from "./memory";
 import {
@@ -30,6 +30,7 @@ import { Operator } from "./operator";
 import { localEvent } from "../lib/events";
 import { ClarifyRun, PublishPaper, RunCard } from "./run-tools";
 import { useResearch } from "./use-research";
+import { reportIdeas } from "../lib/sessions";
 import { Assistant } from "./assistant";
 import { StrategyBoard, LiveDetail } from "./board";
 import { Experiments, propose } from "./experiments";
@@ -122,6 +123,14 @@ function WorkspaceView({
   const { data, write, example, loaded, asOf, storageError, syncError } = useStudio(identity);
   const ai = useResearch(data.trials, write);
   const remote = useOps();
+  useEffect(() => {
+    write((prev) => {
+      const sessions = prev.sessions && reportIdeas(prev.sessions, remote.items, tr);
+      return sessions ? { ...prev, sessions } : prev;
+    });
+    // tr changes identity each render; the language only affects the copy.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote.items, write]);
   const selected = followed(prefs.interest);
   const [clarifying, clarifyTrial] = useState<Trial>();
   const [publishing, preparePaper] = useState<{ trial: Trial; text?: string }>();
@@ -452,6 +461,7 @@ function WorkspaceView({
               commit={save}
             />
           )}
+          {view === "experiments" && <IdeaList />}
           {view === "experiments" && <Experiments data={data} query={query} open={experiment} />}
           {view === "experiment" && loaded && (
             <ExperimentView
@@ -491,6 +501,9 @@ function WorkspaceView({
               model={ai.model}
               confirmPlan={(p, q) => {
                 if (session) ai.confirm(p, session.id, q);
+              }}
+              decide={(i, approval, approve) => {
+                if (session) void ai.decide(session.id, i, approval, approve);
               }}
               used={new Set(linkedTrials.map((t) => t.id))}
               go={go}
@@ -548,6 +561,7 @@ function WorkspaceView({
             />
           )}
           {view === "signals" && <ServerSignals tab={signals.tab} query={query} />}
+          {view === "tracking" && <Tracking query={query} />}
           {view === "signals" && (
             <details className="sample-signals" open={!remote.enabled}>
               <summary>{tr("Local examples and browser drafts", "本地示例与浏览器草稿")}</summary>

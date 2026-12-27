@@ -55,7 +55,9 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "chat" ? 145000 : path === "trade" ? 65000 : 20000),
+    signal: AbortSignal.timeout(
+      path.startsWith("chat") ? 145000 : path === "trade" ? 65000 : 20000,
+    ),
     cache: "no-store",
   });
   if (!res.ok) {
@@ -67,19 +69,32 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
 
 // A read returns text for this reply only; a write returns its server review card.
 export type ChatAction = import("./operations").Op | { kind: string; text: string };
+// The run is paused until the person approves or declines this record in a dialog.
+export type Approval = { run: string; id: string; kind: string };
+export type ChatReply = {
+  answer: string;
+  model: string;
+  id: string | null;
+  plan: Plan | null;
+  recall: import("./sessions").Turn["recall"];
+  earlier: number;
+  actions: ChatAction[];
+  approval?: Approval | null;
+  sources: string[];
+  suggestion?: import("./sessions").Turn["suggestion"];
+};
 // The server rebuilds history from the synced session, so only the question is sent.
 export function askModel(session: Session, question: string) {
-  return research<{
-    answer: string;
-    model: string;
-    id: string | null;
-    plan: Plan | null;
-    recall: import("./sessions").Turn["recall"];
-    earlier: number;
-    actions: ChatAction[];
-    sources: string[];
-    suggestion?: import("./sessions").Turn["suggestion"];
-  }>("chat", "POST", { question, session_id: session.id });
+  return research<ChatReply>("chat", "POST", { question, session_id: session.id });
+}
+// Resumes the paused run once; a second decision on the same run is refused (409).
+// Where a remote backtest read its daily bars.
+export function dataName(plan?: { source?: "yahoo" | "hyperliquid" }) {
+  return plan?.source === "hyperliquid" ? "Hyperliquid Testnet" : "Yahoo Finance";
+}
+
+export function decideApproval(run: string, approve: boolean) {
+  return research<ChatReply>("chat/approve", "POST", { run, approve });
 }
 
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {
