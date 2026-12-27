@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Ellipsis,
   LoaderCircle,
@@ -37,6 +37,20 @@ export function SessionList<T extends ChatSummary>({
   const [editing, setEditing] = useState<{ target: T; action: "rename" | "delete" }>();
   const { pinned, recent } = sessionGroups(sessions, query);
   const current = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const reveal = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !reveal.current) return;
+    const row = Array.from(el.querySelectorAll<HTMLElement>(".session-item")).find(
+      (node) => node.dataset.session === reveal.current,
+    );
+    reveal.current = null;
+    if (!row) return;
+    row.querySelector<HTMLButtonElement>(".session-more")?.focus({ preventScroll: true });
+    if (row.dataset.pinned === "true") el.scrollTop = 0;
+    else row.scrollIntoView({ block: "nearest" });
+  }, [sessions]);
   useEffect(() => {
     if (!menu) return;
     function outside(e: Event) {
@@ -75,6 +89,8 @@ export function SessionList<T extends ChatSummary>({
               className="session-item"
               ref={expanded ? current : undefined}
               data-active={active === s.id}
+              data-session={s.id}
+              data-pinned={!!s.pinned}
             >
               <button
                 type="button"
@@ -120,11 +136,16 @@ export function SessionList<T extends ChatSummary>({
                   <button
                     onClick={() => {
                       showMenu(undefined);
+                      if (!notebook) reveal.current = s.id;
                       edit(s, { pinned: !s.pinned });
                     }}
                   >
                     {s.pinned ? <PinOff /> : <Pin />}
-                    {s.pinned ? tr("Unpin", "取消置顶") : tr("Pin", "置顶")}
+                    {s.pinned
+                      ? tr("Unpin", "取消置顶")
+                      : notebook
+                        ? tr("Pin", "置顶")
+                        : tr("Pin to top", "置顶会话")}
                   </button>
                   <button
                     onClick={() => {
@@ -138,7 +159,8 @@ export function SessionList<T extends ChatSummary>({
                   <button
                     onClick={() => {
                       showMenu(undefined);
-                      setEditing({ target: s, action: "delete" });
+                      if (notebook) setEditing({ target: s, action: "delete" });
+                      else edit(s);
                     }}
                   >
                     <Trash2 />
@@ -194,7 +216,7 @@ export function SessionList<T extends ChatSummary>({
         <SquarePen size={17} />
         <span>{tr("New chat", "新对话")}</span>
       </button>
-      <div className="session-scroll">
+      <div className="session-scroll" ref={list}>
         {group(tr("Pinned", "置顶"), pinned)}
         {group(tr("Recent", "最近会话"), recent)}
         {!pinned.length && !recent.length && (
@@ -236,15 +258,10 @@ export function SessionList<T extends ChatSummary>({
               />
             ) : (
               <p>
-                {notebook
-                  ? tr(
-                      "Delete this conversation? Notes and sources will stay in your notebook.",
-                      "删除这条会话？笔记和来源会保留。",
-                    )
-                  : tr(
-                      "Delete this chat and its messages? Linked signals and experiments will remain.",
-                      "删除这条会话及其消息？关联的信号和实验会保留。",
-                    )}
+                {tr(
+                  "Delete this conversation? Notes and sources will stay in your notebook.",
+                  "删除这条会话？笔记和来源会保留。",
+                )}
                 <br />
                 <b>{editing.target.title}</b>
               </p>

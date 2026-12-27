@@ -97,6 +97,7 @@ export type Turn = {
 };
 export type Session = {
   pinned?: boolean;
+  pinnedAt?: number;
   id: string;
   title: string;
   scope: Scope;
@@ -259,8 +260,24 @@ export function sessionFacts(scope: Scope, data: Data): Pick<Data, "strategies" 
   return { strategies, events: data.events.filter((e) => e.strategy && ids.has(e.strategy)) };
 }
 
-// Keep the original last-message order inside each group, including older local sessions.
-export type ChatSummary = Pick<Session, "id" | "title" | "pinned"> & {
+// Apply sidebar actions to the latest snapshot, including any replies that arrived meanwhile.
+export function editConversation(
+  data: Pick<import("./studio").Studio, "sessions" | "activeSession">,
+  id: string,
+  patch: { title: string } | { pinned: boolean } | undefined,
+  now: number,
+) {
+  const sessions = data.sessions ?? [];
+  if (!patch) return {
+    sessions: sessions.filter((s) => s.id !== id),
+    activeSession: data.activeSession === id ? undefined : data.activeSession,
+  };
+  const change = "pinned" in patch ? { ...patch, pinnedAt: patch.pinned ? now : undefined } : patch;
+  return { sessions: sessions.map((s) => s.id === id ? { ...s, ...change } : s) };
+}
+
+// Pin order is independent of conversation activity. Legacy pins retain their relative order.
+export type ChatSummary = Pick<Session, "id" | "title" | "pinned" | "pinnedAt"> & {
   turns: Pick<Turn, "question" | "answer">[];
 };
 export function sessionGroups<T extends ChatSummary>(sessions: T[], query: string) {
@@ -269,5 +286,8 @@ export function sessionGroups<T extends ChatSummary>(sessions: T[], query: strin
   const visible = sessions.filter(
     (s) => !term || match(s.title) || s.turns.some((t) => match(t.question) || match(t.answer)),
   );
-  return { pinned: visible.filter((s) => s.pinned), recent: visible.filter((s) => !s.pinned) };
+  return {
+    pinned: visible.filter((s) => s.pinned).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
+    recent: visible.filter((s) => !s.pinned),
+  };
 }
