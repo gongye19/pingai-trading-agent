@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from eth_account import Account
 from fastapi.testclient import TestClient
 
 from app import database, worker
@@ -16,7 +17,7 @@ from tests.api.test_public import HEADERS, configure
 from tests.conversation.test_chat_stream import sse
 from tests.experiments.test_idea_dedupe_db import ask
 from tests.support.http import stream
-from tests.support.workspace import P, model, op, wait_for_job
+from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
 @pytest.fixture
@@ -82,7 +83,7 @@ def test_daily_budget_prevents_steering_and_approval_preserves_reads(web, monkey
         web.post(
             P + "chat/approve", json=dict(run=str(uuid4()), approve=True)
         ).status_code
-        == 429
+        == 404
     )
     assert web.get(P + "sessions").status_code == 200
     web.post(
@@ -169,3 +170,97 @@ def test_worker_charged_to_original_network(web, monkeypatch):
     (idea,) = op(web)["items"]
     assert idea["state"] == "failed"
     assert "Daily AI request" in str(idea)
+
+
+@pytest.mark.parametrize("conditional", [False, True])
+def test_quota_allows_only_owner_to_decline_once(
+    web, exchange, monkeypatch, conditional
+):
+    address, cfg, _, submitted = exchange
+    web.post(P + "identity").raise_for_status()
+    post(web, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    action = dict(kind="order", symbol="ETH", side="buy", usd=20)
+    question = "现在买入 20 美元 ETH"
+    if conditional:
+        action.update(kind="alert", direction="below", threshold=1900, lasts="today")
+        question = "今天跌到1900买入20美元ETH"
+    seen = model(monkeypatch, prepare(**action), "unexpected model call")
+    approval = post(web, "chat", question=question, session_id="s")["approval"]
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "0")
+    route = P + "chat/approve"
+    yes = dict(run=approval["run"], approve=True)
+    no = dict(run=approval["run"], approve=False)
+    assert web.post(route, json=yes).status_code == 429
+    assert (
+        web.post(P + "chat", json=dict(question="continue", session_id="s")).status_code
+        == 429
+    )
+    with TestClient(app, base_url="https://api.internal", headers=HEADERS) as other:
+        other.post(P + "identity").raise_for_status()
+        assert other.post(route, json=no).status_code == 404
+    (done,) = stream(web, "chat/approve", **no)
+    assert done["type"] == "done" and done["reply"]["answer"] == "已拒绝该请求。"
+    assert not done["reply"]["approval"] and not done["reply"]["actions"]
+    record = op(web)["items" if conditional else "trades"][0]
+    assert record["state"] == ("cancelled" if conditional else "rejected")
+    assert web.post(route, json=no).status_code == 409
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "10")
+    assert web.post(route, json=yes).status_code == 409
+    assert len(seen) == 1 and not submitted
+
+
+def test_invalid_and_stopped_requests_do_not_spend_last_credit(web, monkeypatch):
+    seen = model(monkeypatch, "ok")
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "1")
+    web.post(P + "identity").raise_for_status()
+    stopped = dict(request_id=str(uuid4()), session_id="late")
+    post(web, "chat/stop", **stopped)
+    assert web.post(P + "chat", json=stopped | dict(question="Late")).status_code == 409
+    assert (
+        web.post(
+            P + "chat/approve", json=dict(run=str(uuid4()), approve=True)
+        ).status_code
+        == 404
+    )
+    assert not seen
+    assert post(web, "chat", question="Normal")["answer"] == "ok"
+    assert len(seen) == 1
+    assert web.post(P + "chat", json={"question": "Again"}).status_code == 429
+
+
+def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypatch):
+    address, cfg, _, submitted = exchange
+    web.post(P + "identity").raise_for_status()
+    post(web, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    alert = prepare(
+        kind="alert",
+        symbol="ETH",
+        side="buy",
+        usd=20,
+        direction="below",
+        threshold=1900,
+        lasts="today",
+    )
+    seen = model(monkeypatch, alert, alert, "activated")
+
+    def create(session):
+        reply = post(
+            web, "chat", question="今天跌到1900买入20美元ETH", session_id=session
+        )
+        return dict(run=reply["approval"]["run"], approve=True)
+
+    expired = create("one")
+    valid = create("two")
+    with database.connect() as db:
+        db.execute(
+            "UPDATE agent_runs SET expires=now()-interval '1 minute' WHERE id=%s",
+            (expired["run"],),
+        )
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "3")
+    assert web.post(P + "chat/approve", json=expired).status_code == 409
+    assert post(web, "chat/approve", **valid)["answer"] == "activated"
+    assert web.post(P + "chat/approve", json=valid).status_code == 409
+    assert web.post(P + "chat", json=dict(question="extra")).status_code == 429
+    assert len(seen) == 3 and not submitted

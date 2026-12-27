@@ -293,12 +293,15 @@ waiting = set()
 
 
 @asynccontextmanager
-async def turn(owner, session=None):
+async def turn(owner, session=None, *, use_model=True):
     key = (owner, session or None)
     if key in waiting:
         raise Busy("Your previous question is still being answered")
     waiting.add(key)
     try:
+        if not use_model:
+            yield
+            return
         slots = capacity()
         try:
             async with asyncio.timeout(QUEUE_SECONDS):
@@ -733,7 +736,12 @@ async def ask(
 
 async def resume(owner, key, approve, events=None) -> Deps:
     """Continue a paused run with the person's decision, exactly once."""
-    row = await asyncio.to_thread(approvals.claim, owner, key)
+    if approve and public_access.enabled():
+        row = await public_access.begin(
+            owner, claim=lambda db: approvals.claim_in(db, owner, key)
+        )
+    else:
+        row = await asyncio.to_thread(approvals.claim, owner, key)
     (pending,) = row["pending"]
     meta = {k: pending[k] for k in ("id", "kind")}
     if meta["kind"] != "trade":
@@ -750,9 +758,17 @@ async def resume(owner, key, approve, events=None) -> Deps:
         if not card or card.get("revision") != current["revision"]:
             raise Conflict("Draft changed. Request a new approval.")
         meta["revision"] = card["revision"]
+    deps = Deps(row["question"], owner, row["session_id"])
     if not approve:
         await asyncio.to_thread(decline, owner, meta)
-    deps = Deps(row["question"], owner, row["session_id"])
+        if public_access.enabled():
+            deps.reviewed_id = meta["id"]
+            deps.answer = (
+                "已拒绝该请求。"
+                if re.search(r"[\u4e00-\u9fff]", deps.question)
+                else "Request declined."
+            )
+            return deps
     carried = row["carry"].get("actions", [])
     deps.actions = list(carried)
     deps.reads = [{"source": s} for s in row["carry"].get("sources", [])]

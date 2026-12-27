@@ -26,10 +26,10 @@ def model():
     return {"model": name if key and database.url() else None}
 
 
-async def guarded(uid, work, session=None):
+async def guarded(uid, work, session=None, *, use_model=True):
     """One reply per conversation. Map provider failures to HTTP errors."""
     try:
-        async with agent.turn(uid, session):
+        async with agent.turn(uid, session, use_model=use_model):
             return await work()
     except agent.Busy as exc:
         raise HTTPException(429, str(exc)) from None
@@ -67,9 +67,10 @@ async def chat(query: Chat, request: Request):
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
-    await public_access.begin(uid)
 
     async def respond(events=None):
+        # A stopped or rejected turn pays nothing. A denied turn retires nothing.
+        await public_access.begin(uid)
         await chat_turns.write(approvals.supersede, uid, query.session_id)
         context, refs, history = await asyncio.to_thread(assemble, uid, query)
         done = await agent.ask(
@@ -106,18 +107,23 @@ async def approve(body: Decision, request: Request):
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
-    await public_access.begin(uid)
 
     async def respond(events=None):
+        decline_only = not body.approve and public_access.enabled()
         session = await asyncio.to_thread(approvals.session_for, uid, body.run)
         done = await guarded(
             uid,
             lambda: agent.resume(uid, body.run, body.approve, events=events),
             session,
+            use_model=not decline_only,
         )
         rows = await asyncio.to_thread(
             explanations.records, uid, done.session, done.reviewed_id
         )
+        if decline_only and not any(
+            r["state"] in {"cancelled", "rejected"} for r in rows
+        ):
+            raise HTTPException(409, "Request is no longer pending")
         return reply(done) | {
             "evidence": explanations.references(rows),
             "recall": [],

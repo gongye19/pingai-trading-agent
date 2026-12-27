@@ -48,16 +48,21 @@ def session_for(owner, key):
 def claim(owner, key):
     """Take a waiting run exactly once; a repeat or late decision is a conflict."""
     with connect() as db:
-        row = db.execute(
-            """UPDATE agent_runs SET state='resumed' WHERE owner=%s AND id=%s
-            AND state='waiting' AND expires>now() RETURNING *""",
-            (owner, key),
-        ).fetchone()
-        if row:
-            return row
-        old = db.execute(
-            "SELECT state FROM agent_runs WHERE owner=%s AND id=%s", (owner, key)
-        ).fetchone()
+        return claim_in(db, owner, key)
+
+
+def claim_in(db, owner, key):
+    """Consume inside the caller's transaction, including any usage checks."""
+    row = db.execute(
+        """UPDATE agent_runs SET state='resumed' WHERE owner=%s AND id=%s
+        AND state='waiting' AND expires>now() RETURNING *""",
+        (owner, key),
+    ).fetchone()
+    if row:
+        return row
+    old = db.execute(
+        "SELECT state FROM agent_runs WHERE owner=%s AND id=%s", (owner, key)
+    ).fetchone()
     if not old:
         raise NotFound("Unknown approval")
     raise Conflict(
