@@ -92,6 +92,10 @@ export function baseQuantity({ unit, size, perContract }: OrderInputs) {
   return quantityPattern.test(exact) ? exact : undefined;
 }
 
+export function changesMargin(f: AlertForm, values: OrderInputs) {
+  return f.leverage != null || f.cross != null || !!values.leverage || !!values.margin;
+}
+
 export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
   const { unit, size, interval, lasts, margin, leverage } = input;
   if (
@@ -104,7 +108,7 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
     return;
   const reduce = f.reduce ?? f.side === "sell";
   if (
-    !reduce &&
+    changesMargin(f, input) &&
     ((margin !== "cross" && margin !== "isolated") || !/^(?:[1-9]|[1-4]\d|50)$/.test(leverage))
   )
     return;
@@ -124,7 +128,9 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
   const mode = margin === "cross" ? tr("cross", "全仓") : tr("isolated", "逐仓");
   const risk = reduce
     ? tr("reduce only", "仅减仓")
-    : tr(leverage + "x " + mode, mode + " " + leverage + " 倍");
+    : leverage
+      ? tr(leverage + "x " + mode, mode + " " + leverage + " 倍")
+      : tr("keep current leverage and margin mode", "沿用当前杠杆和保证金模式");
   const way =
     f.direction === "above" ? tr("at or above", "涨到或高于") : tr("at or below", "跌到或低于");
   const action =

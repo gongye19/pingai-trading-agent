@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   alertQuestion,
   baseQuantity,
+  changesMargin,
   durationLabel,
   initialInputs,
   usableQuote,
@@ -45,15 +46,16 @@ export function AlertEditor({
   const base = form.symbol.split(":").at(-1);
   const unit = values.unit;
   const question = alertQuestion(form, values, tr);
+  const paired = changesMargin(form, values);
   const complete =
     unit &&
     values.size &&
     (unit !== "contracts" || values.perContract) &&
-    (reduce || (values.margin && values.leverage));
+    (reduce || !paired || (values.margin && values.leverage));
   const field = (key: keyof OrderInputs) => ({
     name: key,
     value: values[key],
-    required: true,
+    required: key === "margin" || key === "leverage" ? paired : true,
     onChange: (event: React.ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
       const value = event.target.value;
       set((prev) => ({
@@ -137,8 +139,10 @@ export function AlertEditor({
             <label>
               {tr("Margin mode", "保证金模式")}
               <select {...field("margin")}>
-                <option value="" disabled>
-                  {tr("Choose margin", "选择仓位模式")}
+                <option value="">
+                  {paired
+                    ? tr("Choose margin", "选择仓位模式")
+                    : tr("Keep current", "沿用当前设置")}
                 </option>
                 <option value="isolated">{tr("Isolated", "逐仓")}</option>
                 <option value="cross">{tr("Cross", "全仓")}</option>
@@ -149,7 +153,7 @@ export function AlertEditor({
               <input
                 {...field("leverage")}
                 inputMode="numeric"
-                placeholder="1–50×"
+                placeholder={paired ? "1–50×" : tr("Keep current", "沿用当前设置")}
                 maxLength={2}
                 autoComplete="off"
               />
@@ -171,6 +175,14 @@ export function AlertEditor({
           </select>
         </label>
       </div>
+      {paired && !reduce && (!values.margin || !values.leverage) && (
+        <small role="status">
+          {tr(
+            "Choose both leverage and margin mode to change them.",
+            "如需调整，请同时填写杠杆和保证金模式。",
+          )}
+        </small>
+      )}
       {complete && !question && (
         <small role="alert">
           {tr(
