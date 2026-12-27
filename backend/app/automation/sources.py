@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 
+from app import public_access
 from app.automation import signals
 from app.errors import Unavailable
 
@@ -48,6 +49,8 @@ METRICS = (
 
 
 def treg_credentials():
+    if public_access.enabled():
+        return None
     if token := os.getenv("TREG_TOKEN"):
         return "https://treg.to", token, os.getenv("TREG_ORG")
     path = Path(os.getenv("TREG_CONFIG") or "~/.treg/config.json").expanduser()

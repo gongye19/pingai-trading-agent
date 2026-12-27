@@ -1,0 +1,218 @@
+"""Public trial configuration and persistent limits shared by API and worker.
+
+Charge one provider attempt up front, even if the caller cancels or the wire
+fails. Each additional model call must first obtain another unit. There is no
+billing estimate here: use a separate currency cap at the model provider.
+"""
+
+import asyncio
+import hmac
+import ipaddress
+import os
+import re
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+import psycopg
+
+from app import database
+from app.errors import Forbidden, Problem, Unavailable
+
+# Per UTC minute, by source and across the site. Do not let reads consume the
+# stop/disable budget or a model limit block access to history.
+LIMITS = {
+    "identity": (30, 300),
+    "password": (8, 50),
+    "authorize": (10, 100),
+    "turn": (24, 120),
+    "stop": (60, 400),
+    "market": (150, 900),
+    "action": (45, 300),
+    "workspace": (300, 1800),
+}
+DAILY = {"SITE": 500, "IP": 150, "USER": 50}
+source = ContextVar("source", default=None)
+
+
+class Limit(Problem):
+    status = 429
+    kind = "policy_blocked"
+
+
+def enabled():
+    return (
+        "PINGAI_PUBLIC_ORIGIN" in os.environ or "RAILWAY_ENVIRONMENT_ID" in os.environ
+    )
+
+
+def daily():
+    caps = {}
+    for key, default in DAILY.items():
+        value = os.getenv(f"PINGAI_{key}_DAILY_REQUESTS", str(default))
+        if not re.fullmatch(r"[0-9]{1,8}", value):
+            raise Unavailable("Invalid daily request limit")
+        caps[key] = int(value)
+    return caps
+
+
+def config():
+    origin = os.getenv("PINGAI_PUBLIC_ORIGIN", "")
+    token = os.getenv("PINGAI_SERVICE_TOKEN", "")
+    if not (
+        re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", origin)
+        and re.fullmatch(r"[!-~]{32,256}", token)
+        and os.getenv("DATABASE_URL")
+        and os.getenv("GLM_PROFILE", "standard") == "standard"
+        and os.getenv("LLM_API_KEY", "").strip()
+    ):
+        raise Unavailable("Public workspace is not configured")
+    daily()
+    return origin, token
+
+
+def ready():
+    if enabled():
+        config()
+        with database.connect() as db:
+            db.execute("SELECT 1 FROM public_usage,public_job_sources LIMIT 0")
+
+
+def authenticate(origin, service, client_ip):
+    expected, token = config()
+    if origin != expected or not hmac.compare_digest(service.encode(), token.encode()):
+        raise Forbidden("Invalid workspace proxy")
+    try:
+        ip = ipaddress.ip_address(client_ip)
+    except ValueError:
+        raise Forbidden("Missing client address") from None
+    if "%" in client_ip:
+        raise Forbidden("Invalid client address")
+    if isinstance(ip, ipaddress.IPv6Address):
+        ip = (
+            ip.ipv4_mapped
+            or ipaddress.ip_network((ip, 64), strict=False).network_address
+        )
+    return hmac.digest(token.encode(), ip.packed, "sha256").hex()
+
+
+def debit(db, group, scopes, *, day=False):
+    """Always lock global first. Any exceeded cap rolls back all increments."""
+    for scope, cap in scopes:
+        row = db.execute(
+            """INSERT INTO public_usage AS u(bucket,window_start,used)
+            VALUES (%s,date_trunc(%s, now(), 'UTC'),1)
+            ON CONFLICT(bucket) DO UPDATE SET
+              window_start=greatest(u.window_start, excluded.window_start),
+              used=CASE WHEN u.window_start<excluded.window_start
+                        THEN 1 ELSE u.used+1 END
+            WHERE u.used<%s OR u.window_start<excluded.window_start
+            RETURNING used""",
+            (f"{group}:{scope}", "day" if day else "minute", cap),
+        ).fetchone()
+        if cap == 0 or not row:
+            raise Limit(
+                "Daily AI request limit reached. Resets at 00:00 UTC."
+                if day
+                else "Too many requests. Try again in one minute."
+            )
+
+
+def rate(group, network):
+    ip, site = LIMITS[group]
+    try:
+        with database.connect() as db:
+            debit(db, group, [("site", site), (network, ip)])
+            if group == "identity":
+                db.execute(
+                    "DELETE FROM public_usage "
+                    "WHERE window_start<now()-interval '2 days'"
+                )
+    except psycopg.Error:
+        raise Unavailable("Workspace usage unavailable") from None
+
+
+def workspace(db, group, owner):
+    # Authenticated actions also have a per-account budget across networks.
+    if enabled():
+        ip, _ = LIMITS[group]
+        debit(db, group, [("user:" + str(owner), ip)])
+
+
+def remember(db, key):
+    """Associate a background run with its originating browser's network."""
+    if enabled():
+        if not source.get():
+            raise Forbidden("Missing job origin")
+        db.execute(
+            """INSERT INTO public_job_sources(work_id,source) VALUES(%s,%s)""",
+            (key, source.get()),
+        )
+
+
+def model_unit(owner, network, *, first=False):
+    if not network or not owner:
+        raise Forbidden("Missing AI request origin")
+    caps = daily()
+    try:
+        with database.connect() as db:
+            if first:
+                debit(db, "chat", [("user:" + str(owner), 12)])
+            debit(
+                db,
+                "glm",
+                [
+                    ("site", caps["SITE"]),
+                    (network, caps["IP"]),
+                    ("user:" + str(owner), caps["USER"]),
+                ],
+                day=True,
+            )
+    except psycopg.Error:
+        raise Unavailable("AI usage unavailable") from None
+
+
+@dataclass
+class Allowance:
+    owner: object
+    network: str
+    prepaid: bool = True
+
+
+_run = ContextVar("paid_request", default=None)
+
+
+async def begin(owner):
+    """Before streaming or consuming an approval, reserve the first GLM call."""
+    if enabled():
+        network = source.get()
+        await asyncio.to_thread(model_unit, owner, network, first=True)
+        _run.set(Allowance(owner, network))
+
+
+async def before_model():
+    if enabled():
+        current = _run.get()
+        if not current:
+            raise Forbidden("Missing AI request budget")
+        if current.prepaid:
+            current.prepaid = False
+        else:
+            await asyncio.to_thread(model_unit, current.owner, current.network)
+
+
+def begin_job(job):
+    if not enabled():
+        return
+    _run.set(None)
+    with database.connect() as db:
+        row = db.execute(
+            "SELECT source FROM public_job_sources WHERE work_id=%s", (job["id"],)
+        ).fetchone()
+        if not row:
+            raise Forbidden("Missing background job origin")
+        network = row["source"]
+        owner = job["owner"]
+        debit(db, "worker", [("site", 240), (network, 90), ("user:" + str(owner), 30)])
+    if job["kind"] == "idea":
+        model_unit(owner, network)
+        _run.set(Allowance(owner, network))

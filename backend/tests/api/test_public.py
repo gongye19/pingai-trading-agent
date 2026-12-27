@@ -1,0 +1,93 @@
+"""Public API rejects incomplete Railway config and untrusted browser headers."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import public_access as access
+from app.automation import signals, sources
+from app.errors import Unavailable
+from app.main import app, group
+
+ORIGIN = "https://workspace.example"
+TOKEN = "test-only-" * 5
+HEADERS = {
+    "origin": ORIGIN,
+    "x-pingai": "workspace",
+    "x-pingai-service": TOKEN,
+    "x-pingai-client-ip": "192.0.2.1",
+}
+
+
+def configure(monkeypatch):
+    monkeypatch.setenv("PINGAI_PUBLIC_ORIGIN", ORIGIN)
+    monkeypatch.setenv("PINGAI_SERVICE_TOKEN", TOKEN)
+    monkeypatch.setenv("GLM_PROFILE", "standard")
+    monkeypatch.setenv("LLM_API_KEY", "fixture")
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("PINGAI_PUBLIC_ORIGIN", "http://workspace.example"),
+        ("PINGAI_PUBLIC_ORIGIN", ORIGIN + "/"),
+        ("PINGAI_PUBLIC_ORIGIN", ""),
+        ("PINGAI_SERVICE_TOKEN", "short"),
+        ("LLM_API_KEY", ""),
+        ("GLM_PROFILE", "coding"),
+        ("DATABASE_URL", ""),
+        ("PINGAI_SITE_DAILY_REQUESTS", "-1"),
+    ],
+)
+def test_fail_closed(monkeypatch, name, value):
+    configure(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "unused")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(Unavailable):
+        access.ready()
+
+
+def test_railway_without_origin_is_not_local(monkeypatch):
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", "fixture")
+    monkeypatch.delenv("PINGAI_PUBLIC_ORIGIN", raising=False)
+    monkeypatch.setenv("TREG_TOKEN", "fixture")
+    assert access.enabled()
+    with pytest.raises(Unavailable):
+        access.ready()
+    assert signals.x_token("u") is None and sources.treg_credentials() is None
+
+
+def test_service_and_source_required_before_parsing(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setenv("DATABASE_URL", "unused")
+    with_client = TestClient(app)
+    assert with_client.get("/api/v1/status").status_code == 200
+    for name, value in [
+        ("origin", "https://another.example"),
+        ("x-pingai", ""),
+        ("x-pingai-service", "unknown"),
+        ("x-pingai-client-ip", ""),
+        ("x-pingai-client-ip", "1.2.3.4, 2.3.4.5"),
+        ("x-pingai-client-ip", "fe80::1%zone"),
+    ]:
+        assert (
+            with_client.post(
+                "/api/v1/chat", headers=HEADERS | {name: value}, content=b"{"
+            ).status_code
+            == 403
+        )
+    duplicate = [*HEADERS.items(), ("x-pingai-service", TOKEN)]
+    assert with_client.get("/api/v1/model", headers=duplicate).status_code == 403
+    assert (
+        with_client.post(
+            "/api/v1/register", headers=HEADERS, content=b" " * 65537
+        ).status_code
+        == 413
+    )
+    assert access.authenticate(
+        ORIGIN, TOKEN, "::ffff:192.0.2.1"
+    ) == access.authenticate(ORIGIN, TOKEN, "192.0.2.1")
+    assert access.authenticate(ORIGIN, TOKEN, "2001:db8::1") == access.authenticate(
+        ORIGIN, TOKEN, "2001:db8::2"
+    )
+    for action in ("prepare", "confirm"):
+        assert group(f"wallet/agent/{action}", "POST") == "authorize"

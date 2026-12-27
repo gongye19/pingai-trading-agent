@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app import public_access
 from app.database import ROOT
 from app.market import hyperliquid, market_data, markets
 
@@ -20,6 +21,8 @@ def quote(symbol):
 
 
 def x_token(owner):
+    if public_access.enabled():
+        return None
     path = ROOT / ".local/x-tokens.json"
     if path.is_file() and not path.stat().st_mode & 0o077:
         return json.loads(path.read_text()).get(str(owner))

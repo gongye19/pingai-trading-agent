@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
 from pydantic import Field, SecretStr, model_validator
 
-from app import database
+from app import database, public_access
 from app.contracts import Strict
 
 router = APIRouter()
@@ -38,6 +38,8 @@ def user(request: Request):
         raise HTTPException(503, "Database disabled")
     with database.connect() as db:
         row = lookup(request, db)
+        if row and public_access.enabled():
+            public_access.workspace(db, request.state.access_group, row["id"])
     if not row:
         raise HTTPException(401, "Sign in again")
     if request.headers.get("x-workspace-id", str(row["id"])) != str(row["id"]):
@@ -55,7 +57,13 @@ def issue(db, response, uid):
         (digest(token), uid),
     )
     response.set_cookie(
-        COOKIE, token, max_age=2592000, httponly=True, samesite="strict", path="/api"
+        COOKIE,
+        token,
+        secure=public_access.enabled(),
+        max_age=2592000,
+        httponly=True,
+        samesite="strict",
+        path="/api",
     )
 
 
@@ -131,7 +139,13 @@ def login(body: Credentials, request: Request, response: Response, owner: Owner)
 def logout(request: Request, response: Response, owner: Owner):
     with database.connect() as db:
         revoke(db, request)
-    response.delete_cookie(COOKIE, path="/api")
+    response.delete_cookie(
+        COOKIE,
+        path="/api",
+        secure=public_access.enabled(),
+        httponly=True,
+        samesite="strict",
+    )
     return {"ok": True}
 
 

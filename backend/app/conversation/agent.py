@@ -42,6 +42,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
+from app import public_access
 from app.automation import work
 from app.contracts import (
     Action,
@@ -236,9 +237,17 @@ MAX_IDEAS = 3
 
 @lru_cache(maxsize=1)
 def config():
-    local = dotenv_values(ROOT / ".env", interpolate=False)
+    local = (
+        {}
+        if public_access.enabled()
+        else dotenv_values(ROOT / ".env", interpolate=False)
+    )
     path = os.getenv("GLM_ENV_FILE") or local.get("GLM_ENV_FILE")
-    shared = dotenv_values(path, interpolate=False) if path else {}
+    shared = (
+        dotenv_values(path, interpolate=False)
+        if path and not public_access.enabled()
+        else {}
+    )
 
     def read(key, default=""):
         return os.getenv(key) or local.get(key) or shared.get(key) or default
@@ -262,7 +271,11 @@ def config():
 
 
 def concurrency():
-    local = dotenv_values(ROOT / ".env", interpolate=False)
+    local = (
+        {}
+        if public_access.enabled()
+        else dotenv_values(ROOT / ".env", interpolate=False)
+    )
     value = os.getenv("GLM_CONCURRENCY") or local.get("GLM_CONCURRENCY") or "3"
     return max(1, min(int(value), 8))
 
@@ -568,6 +581,7 @@ class Writer(WrapperModel):
     Streamed chat replies take the same path."""
 
     async def request(self, messages, model_settings, model_request_parameters):
+        await public_access.before_model()
         messages, model_settings = answer_only(
             messages, model_settings, model_request_parameters
         )
@@ -577,6 +591,7 @@ class Writer(WrapperModel):
     async def request_stream(
         self, messages, model_settings, model_request_parameters, run_context=None
     ):
+        await public_access.before_model()
         messages, model_settings = answer_only(
             messages, model_settings, model_request_parameters
         )
@@ -588,6 +603,8 @@ class Writer(WrapperModel):
 
 def glm(name, key, url, http_client=None):
     provider = OpenAIProvider(base_url=url, api_key=key, http_client=http_client)
+    if public_access.enabled():
+        provider.client.max_retries = 0
     return Writer(OpenAIChatModel(name, provider=provider))
 
 
@@ -654,6 +671,12 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
                 else "I couldn't prepare the check, so no idea check started. Please "
                 "confirm the symbols, period and comparison metric in one sentence."
             )
+        deps.approval = None
+        return deps
+    except public_access.Limit as exc:
+        if not deps.actions and not deps.memory_saved:
+            raise
+        deps.answer = exc.detail
         deps.approval = None
         return deps
     except (UsageLimitExceeded, TimeoutError):
