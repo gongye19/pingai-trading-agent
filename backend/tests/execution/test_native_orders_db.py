@@ -245,6 +245,11 @@ def test_overdue_twap_final_read_and_manual_verification(
     def age():
         with database.connect() as db:
             db.execute(
+                """UPDATE work_events SET created=now()-interval '16 minutes'
+                WHERE ref=%s AND title='Testnet · twap_active'""",
+                (card["id"],),
+            )
+            db.execute(
                 """UPDATE trade_requests SET created=now()-interval '17 minutes',
                 updated=now()-interval '2 minutes' WHERE id=%s""",
                 (card["id"],),
@@ -274,3 +279,37 @@ def test_overdue_twap_final_read_and_manual_verification(
     done = decide(a, card, "reconcile")
     assert done["state"] == "filled" and "reason" not in done["result"]
     assert done["result"]["totalSz"] == "0.02" and len(sent) == 1
+
+
+def test_twap_final_check_uses_first_acceptance_not_review_or_partial(clients, venue):
+    from app import database
+    from app.execution import orders
+
+    a, _ = clients
+    _, _, info, sent = venue
+    card = post(a, "prepare", **TWAP)
+    decide(a, card)
+    info["userTwapSliceFills"] = [
+        dict(twapId=81, fill=dict(tid=1, coin="ETH", side="B", px="1990", sz="0.01"))
+    ]
+
+    def tick(seconds):
+        with database.connect() as db:
+            db.execute(
+                """UPDATE trade_requests SET created=now()-make_interval(secs=>%s),
+                updated=now()-interval '1 minute' WHERE id=%s""",
+                (seconds + 60, card["id"]),
+            )
+            db.execute(
+                """UPDATE work_events SET created=now()-make_interval(secs=>%s)
+                WHERE id=(SELECT min(id) FROM work_events
+                    WHERE ref=%s AND title='Testnet · twap_active')""",
+                (seconds, card["id"]),
+            )
+        orders.due_reconciliation()
+        return op(a)["trades"][0]
+
+    partial = tick(870)
+    assert partial["state"] == "twap_active" and partial["result"]["totalSz"] == "0.01"
+    assert tick(901)["state"] == "unknown"
+    assert len(sent) == 1

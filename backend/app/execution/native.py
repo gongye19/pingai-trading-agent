@@ -159,7 +159,8 @@ def reconcile_twap(row):
     if state == "filled":
         receipt.pop("reason", None)
         return state, receipt
-    deadline = row["created"] + timedelta(minutes=d["minutes"] + 10)
+    accepted = row.get("accepted_at") or row["created"]
+    deadline = accepted + timedelta(minutes=d["minutes"] + 10)
     if datetime.now(UTC) >= deadline or row["state"] == "unknown":
         return "unknown", receipt | {
             "reason": "TWAP completion unverified. Check by TWAP ID. Do not resubmit."
