@@ -55,6 +55,8 @@ def test_replace_pending_buy_with_alert(
     model(monkeypatch, order, "请检查回执")
     question = "现在买入 20 美元 ETH"
     reply = post(a, "chat", session_id="intent", question=question)
+    assert "这条消息中的卡片" in reply["answer"]
+    assert "弹窗" not in reply["answer"]
     approval = reply["approval"]
     turn = dict(
         question=question,

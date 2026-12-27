@@ -1,7 +1,6 @@
 """Allow-listed Agent tools. No FastAPI here.
 
-Reads return data to the model. Writes create records a person confirms: a card, or a
-dialog for anything that trades.
+Reads return data to the model. Trades pause for review on a card in chat.
 """
 
 import re
