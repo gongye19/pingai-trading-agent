@@ -28,6 +28,7 @@ function complete(value: Balance) {
 export function accountSnapshot(owner: string | undefined, address: string | null | undefined) {
   if (!owner || !address) return;
   const bound = address.toLowerCase();
+  const listeners = new Set<() => void>();
   let state: AccountSnapshot = {};
   let pending: Promise<AccountSnapshot> | undefined;
 
@@ -43,6 +44,7 @@ export function accountSnapshot(owner: string | undefined, address: string | nul
       state = lostBinding(error) ? { unverified: true } : { ...state, failed: true };
     } finally {
       pending = undefined;
+      listeners.forEach((notify) => notify());
     }
     return state;
   }
@@ -50,6 +52,12 @@ export function accountSnapshot(owner: string | undefined, address: string | nul
     key: JSON.stringify([owner, bound]),
     address,
     current: () => state,
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
     refresh: (read: () => Promise<Balance>) => (pending ??= update(read)),
   };
 }
