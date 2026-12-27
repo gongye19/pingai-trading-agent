@@ -1,6 +1,14 @@
 import { Check, ChevronRight, Clock3, Minus, X } from "lucide-react";
 import { resultCount, stepTrail } from "../../lib/chat/step-trail";
-import { useEffect, useState, useDeferredValue, useMemo, type ReactNode } from "react";
+import {
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  useState,
+  useDeferredValue,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { marked, type MarkedToken, type Token, type Tokens } from "marked";
 import type { Progress, StepProgress, createPreview } from "../../lib/chat/sessions";
 import { receiptState } from "../../lib/accounts/execution";
@@ -273,6 +281,48 @@ function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
   return facts.join(" · ");
 }
 
+// Keep all rows in the DOM. Wrapped tool results may make the last three
+// entries taller than three ordinary lines, including after a resize.
+function StepList({ count, children }: { count: number; children: ReactNode }) {
+  const tr = useText();
+  const list = useRef<HTMLOListElement>(null);
+  const follow = useRef(true);
+  useLayoutEffect(() => {
+    const el = list.current!;
+    const fit = () => {
+      if (!el.clientWidth) {
+        follow.current = true;
+        return;
+      }
+      const tail = Array.from(el.children).slice(-3);
+      el.style.maxHeight = tail.reduce((height, row) => height + row.clientHeight, 0) + "px";
+      if (follow.current) el.scrollTop = el.scrollHeight;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    for (const row of el.children) observer.observe(row);
+    return () => observer.disconnect();
+  }, [count]);
+
+  return (
+    <ol
+      ref={list}
+      tabIndex={count > 3 ? 0 : undefined}
+      aria-label={tr("Execution steps", "执行步骤")}
+      onScroll={({ currentTarget: el }) => {
+        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+      }}
+      onWheel={(event) => {
+        if (count <= 3) return;
+        event.stopPropagation();
+        if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) follow.current = false;
+      }}
+    >
+      {children}
+    </ol>
+  );
+}
+
 export function Steps({
   steps = [],
   live,
@@ -301,7 +351,7 @@ export function Steps({
     </>
   );
   const list = rows.length > 0 && (
-    <ol>
+    <StepList count={rows.length}>
       {rows.map((s, i) => {
         const status = s.status === "start" && !live ? "open" : s.status;
         const label =
@@ -333,7 +383,7 @@ export function Steps({
           </li>
         );
       })}
-    </ol>
+    </StepList>
   );
   if (live || !rows.length)
     return (

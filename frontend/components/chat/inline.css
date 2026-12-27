@@ -203,9 +203,16 @@
   transform: rotate(90deg);
 }
 .answer-steps ol {
+  max-height: 84px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-y: contain;
   list-style: none;
   margin: 5px 0 12px;
   padding: 0;
+}
+.answer-steps ol:not([tabindex]) {
+  overscroll-behavior-y: auto;
 }
 .call-steps li {
   position: relative;
