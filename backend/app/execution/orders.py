@@ -486,6 +486,8 @@ def process(owner, key, confirm, *, alert=None, recover=False):
                 (key,),
             )
             work.event(db, owner, key, "trade", "Testnet · confirmed")
+        elif row["state"] == "twap_active":
+            row["accepted_at"] = work.twap_accepted_at(db, owner, key)
         elif row["state"] == "submitting" and not recover:
             # Only the worker may recover a stalled submission after its grace period.
             return public(row)

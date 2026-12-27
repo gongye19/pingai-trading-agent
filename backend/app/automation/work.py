@@ -610,6 +610,17 @@ def overview(db, owner):
     return items, events, notifications, count
 
 
+def twap_accepted_at(db, owner, key):
+    """First persisted acceptance, independent of later slice updates and reads."""
+    row = db.execute(
+        """SELECT created FROM work_events WHERE owner=%s AND ref=%s
+           AND kind='trade' AND title='Testnet · twap_active'
+           ORDER BY id LIMIT 1""",
+        (owner, key),
+    ).fetchone()
+    return row and row["created"]
+
+
 def latest_trade_events(db, owner, keys):
     if not keys:
         return {}
