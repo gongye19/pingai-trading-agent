@@ -1,3 +1,5 @@
+import { filterTracking, noFilters } from "../../lib/signals/tracking-filters";
+import { TrackingFilters } from "./tracking-filters";
 import { Field } from "./monitor-meta";
 import { TrackingTable } from "./tracking-table";
 import { useEffect, useState } from "react";
@@ -15,6 +17,7 @@ export function WatchList({
   focus,
   eventId,
   query,
+  clearSearch,
   ask,
 }: {
   tracking: boolean;
@@ -22,12 +25,16 @@ export function WatchList({
   focus: string;
   eventId?: number;
   query: string;
+  clearSearch: () => void;
   ask: () => void;
 }) {
   const tr = useText(),
     { items, enabled, offline, loading, refresh } = useOps();
   const groups = monitorGroups(items, tracking ? "tracking" : "signals", query);
   const [filter, setFilter] = useState<keyof typeof groups>("all");
+  const [fields, setFields] = useState(noFilters);
+  const filtered = !!query.trim() || Object.values(fields).some((values) => values.length > 0);
+  const rows = tracking ? filterTracking(groups.all, fields) : [];
   const archive = tracking
     ? []
     : [
@@ -72,21 +79,36 @@ export function WatchList({
   return (
     <section className="monitor">
       <div className="line monitor-tools">
-        <div className="view-tabs" role="group" aria-label={tr("Status", "状态")}>
-          {(
-            [
-              ["all", tr("All", "全部")],
-              ["active", tr("Running", "运行中")],
-              ["paused", tr("Paused", "已暂停")],
-              ["ended", tr("Ended", "已结束")],
-            ] as const
-          ).map(([key, label]) => (
-            <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-              {label}
-              <span>{count(key)}</span>
-            </button>
-          ))}
-        </div>
+        {tracking ? (
+          <TrackingFilters
+            records={query.trim() ? monitorGroups(items, "tracking", "").all : groups.all}
+            filters={fields}
+            count={rows.length}
+            loading={loading}
+            filtered={filtered}
+            change={setFields}
+            clear={() => {
+              setFields(noFilters);
+              clearSearch();
+            }}
+          />
+        ) : (
+          <div className="view-tabs" role="group" aria-label={tr("Status", "状态")}>
+            {(
+              [
+                ["all", tr("All", "全部")],
+                ["active", tr("Running", "运行中")],
+                ["paused", tr("Paused", "已暂停")],
+                ["ended", tr("Ended", "已结束")],
+              ] as const
+            ).map(([key, label]) => (
+              <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                {label}
+                <span>{count(key)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         <button className="secondary" onClick={ask}>
           {tr("Ask PingAI", "询问 PingAI")} <ArrowUpRight size={15} />
         </button>
@@ -101,9 +123,9 @@ export function WatchList({
       )}
       {loading ? (
         <p role="status">{tr("Loading…", "正在加载…")}</p>
-      ) : count(filter) ? (
+      ) : (tracking ? rows.length : count(filter)) ? (
         tracking ? (
-          <TrackingTable records={groups[filter]} open={(item) => select("work-" + item.id)} />
+          <TrackingTable records={rows} open={(item) => select("work-" + item.id)} />
         ) : (
           <>
             {!!groups[filter].length && (
@@ -140,7 +162,7 @@ export function WatchList({
             <h2>
               {!enabled
                 ? tr("Workspace offline", "工作区离线")
-                : query || filter !== "all"
+                : filtered || filter !== "all"
                   ? tr("No matches", "没有匹配的记录")
                   : tracking
                     ? tr("No conditional orders", "暂无条件订单")
