@@ -61,8 +61,14 @@ def terms(query):
 
 
 def recall(owner, query, context=False):
-    vector = embed(query, True) if query else None
     with connect() as db:
+        # Most accounts have no memories yet: skip the query embedding for them.
+        if not db.execute(
+            "SELECT 1 FROM memories WHERE owner=%s AND (enabled OR NOT %s) LIMIT 1",
+            (owner, context),
+        ).fetchone():
+            return []
+        vector = embed(query, True) if query else None
         rows = db.execute(
             """
         WITH scores AS (

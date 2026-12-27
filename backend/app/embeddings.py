@@ -25,6 +25,13 @@ def engine():
     )
 
 
+def warm():
+    """Load the model ahead of the first message; that load takes about 0.6 s."""
+    if (assets / "model_quantized.onnx").exists():
+        with lock:
+            engine()
+
+
 def embed(body: str, query=False):
     if not (assets / "model_quantized.onnx").exists():
         return None

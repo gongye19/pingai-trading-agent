@@ -6,7 +6,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 from test_operations_db import P, model, post
 
-from app import database
+from app import context, database, memory
 
 
 def prompt(seen):
@@ -126,7 +126,10 @@ def test_receipts_are_not_questions_and_results_come_from_the_server(
     assert "secret code" not in text and "close" not in text
 
     # Another account syncing the same conversation id sees none of it.
-    post(b, "sessions", version=0, sessions=[chat("s", [human(9)])], trials=[])
+    theirs = dict(question="", answer="x", ideaResult=foreign, evidence="")
+    mine = dict(question="", answer="y", ideaResult=idea, evidence="")
+    snapshot = dict(version=0, sessions=[chat("s", [human(9), theirs, mine])])
+    post(b, "sessions", **snapshot, trials=[])
     seen = model(monkeypatch, "ok")
     post(b, "chat", session_id="s", question="结论？")
     sent = prompt(seen)
@@ -146,3 +149,113 @@ def test_receipts_sync_with_an_empty_question_but_chat_needs_one(clients):
         body["sessions"] = [chat("s", [ok | dict(ideaResult=bad)])]
         assert a.post(P + "sessions", json=body).status_code == 422
     assert a.post(P + "chat", json=dict(question="", session_id="s")).status_code == 422
+
+
+CORRECTION = "改为只看微软 MSFT，预算改成 620 美元。不要交易。"
+
+
+def chatter(i):
+    long = "背景说明，" * 60
+    return dict(
+        question=f"第{i}轮：随便聊聊行情 {long}",
+        answer=f"第{i}轮回答 {long}",
+        model="test",
+        evidence="",
+    )
+
+
+def test_long_chats_keep_corrections_in_a_bounded_digest(clients, monkeypatch):
+    a, b = clients
+    m = dict(id=str(uuid4()), kind="preference", body="只看美股", version=0)
+    m["version"] = post(a, "memories", **m)["version"]
+    turns = [chatter(i) for i in range(1, 38)]
+    turns[4] |= dict(proposal=dict(id=str(uuid4()), plan=PLAN))
+    # A turn that relied on a memory that is later turned off is never compressed.
+    turns[9] |= dict(question="旧偏好轮 只看美股", recall=[dict(id=m["id"], version=1)])
+    turns.append(dict(question=CORRECTION, answer="好的，只看 MSFT。", model="t"))
+    turns += [chatter(i) for i in range(39, 52)]
+    snapshot = dict(version=0, sessions=[chat("long", turns)], trials=[])
+    post(a, "sessions", **snapshot)
+    post(a, "memories", **(m | dict(enabled=False)))
+
+    seen = model(monkeypatch, "ok")
+    reply = post(a, "chat", session_id="long", question="继续")
+    sent = prompt(seen)
+    assert [q[:5] for q, _ in sent["history"]] == [f"第{i}轮：" for i in range(46, 52)]
+    lines = sent["context"]["digest"]
+    assert sent["context"]["earlier"] == [] and reply["earlier"] == 0
+    assert len(json.dumps(lines, ensure_ascii=False)) <= context.EARLY
+    # 45 early turns, less the one that used the turned-off memory.
+    assert sent["context"]["digestOmitted"] == 44 - len(lines)
+    (kept,) = [e for e in lines if e.get("possibleCorrection")]
+    assert kept == dict(turn=38, question=CORRECTION, possibleCorrection=True) | {
+        "answer": "好的，只看 MSFT。"
+    }
+    # Then the turn that proposed a backtest, then the newest, in conversation order.
+    assert lines[0] == dict(turn=5, question=lines[0]["question"]) | {
+        "answer": lines[0]["answer"],
+        "backtest": "ETH dip ETH",
+    }
+    assert [e["turn"] for e in lines] == sorted(e["turn"] for e in lines)
+    assert lines[-1]["turn"] == 45 and len(lines[-1]["question"]) == 100
+    assert "旧偏好轮" not in json.dumps(sent, ensure_ascii=False)
+    # The stored conversation is unchanged and another account sees none of it.
+    stored_turns = a.get(P + "sessions").json()["sessions"][0]["turns"]
+    assert stored_turns == turns
+    post(b, "sessions", version=0, sessions=[chat("long", [human(1)])], trials=[])
+    seen = model(monkeypatch, "ok")
+    post(b, "chat", session_id="long", question="继续")
+    assert "MSFT" not in json.dumps(prompt(seen), ensure_ascii=False)
+
+
+def test_recall_skips_the_embedding_without_memories(clients, monkeypatch):
+    a, _ = clients
+    me = a.post(P + "identity").json()["id"]
+    calls = []
+    monkeypatch.setattr(memory, "embed", lambda *args: calls.append(args))
+    assert memory.recall(me, "ETH 今天怎么样", True) == []
+    assert not calls
+    m = dict(id=str(uuid4()), kind="preference", body="只看 Testnet", version=0)
+    post(a, "memories", **m)
+    calls.clear()
+    (row,) = memory.recall(me, "ETH 今天怎么样", True)
+    assert row["body"] == "只看 Testnet" and len(calls) == 1
+    post(a, "memories", **(m | dict(version=1, enabled=False)))
+    calls.clear()
+    # Turned-off memories stay out of chat context, without an embedding, and still
+    # show up when the person searches their own memories.
+    assert memory.recall(me, "ETH", True) == [] and not calls
+    assert [r["body"] for r in memory.recall(me, "Testnet")] == ["只看 Testnet"]
+
+
+def test_digest_keeps_both_ends_and_the_correcting_sentence():
+    ask = "先看 NVDA 和 AMD 的近况，再比较估值和半导体 ETF 资金流向。" * 6
+    plain = context.line(3, dict(question=ask + "最后总结一下", answer="好"))
+    assert plain["question"].endswith("最后总结一下") and "…" in plain["question"]
+    assert len(plain["question"]) == 100 and "possibleCorrection" not in plain
+    fixed = "预算改成 620.75 美元。不要交易。"
+    late = context.line(4, dict(question=ask + "改为只看 MSFT。" + fixed, answer="好"))
+    assert late == dict(turn=4, question="改为只看 MSFT。" + fixed) | {
+        "possibleCorrection": True,
+        "answer": "好",
+    }
+    # A short message stays whole, so "no trading" keeps its symbol.
+    short = "看看 MSFT 吧，不要交易。"
+    assert context.line(5, dict(question=short, answer="好"))["question"] == short
+    lines = [(n, dict(question=f"问题 {n}", answer="答")) for n in range(1, 40)]
+    lines[2] = (3, dict(question="以后只看 ETH", answer="好"))
+    kept, omitted = context.digest(lines, 300)
+    assert [e["turn"] for e in kept] == [3, 36, 37, 38, 39] and omitted == 34
+
+
+def test_keyword_matches_keep_the_end_of_a_long_question(clients, monkeypatch):
+    a, _ = clients
+    tail = "预算改成 620.75 美元，不要交易。"
+    ask = "MSFT 的估值、现金流和云业务都怎么看？" * 12 + tail
+    turns = [human(0, ask), *[human(i) for i in range(1, 7)]]
+    post(a, "sessions", version=0, sessions=[chat("k", turns)], trials=[])
+    seen = model(monkeypatch, "ok")
+    post(a, "chat", session_id="k", question="MSFT 预算多少？")
+    (earlier,) = prompt(seen)["context"]["earlier"]
+    assert earlier["question"].endswith(tail)
+    assert len(earlier["question"]) == 250

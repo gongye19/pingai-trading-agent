@@ -1,13 +1,23 @@
+import threading
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import accounts, memory, operations, quotes, research
+from . import accounts, embeddings, memory, operations, quotes, research
 from .errors import Problem
 
-app = FastAPI(title="PingAI", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app):
+    # In the background, so startup and status checks never wait for it.
+    threading.Thread(target=embeddings.warm, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="PingAI", version="0.1.0", lifespan=lifespan)
 
 
 class Status(BaseModel):
