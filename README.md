@@ -18,13 +18,13 @@
 
 [账户操作候选](docs/modules/execution.md#本人签名的账户操作)要求本人用浏览器钱包逐次签署 Testnet 站内划转、质押委托与解委托、账户模式变更。`4ef09ee` 另支持向当前绑定地址模拟提现 USDC，以及在现货与质押余额间转入、转出 HYPE。受理后仍须核实到账。金库只读，充值请到官方测试网。禁止 Mainnet 和真实重要账户变更。
 
-**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。基线策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。策略管理默认查看 Testnet 账本，可切换查看仅模拟记录。切换视图不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
 [原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册（未部署）](docs/development/railway.md)
 
 ## 本机双环境
 
-按[三环境发布规约](AGENTS.md#三环境发布)，先在 3101 联调，再由用户在 3100 验收。用户明确确认后，00 才可将相同 SHA 部署到 Railway。两个本机环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。已有双环境的工作树跳过全新克隆步骤。
+按[三环境发布规约](AGENTS.md#三环境发布)，先在 3101 联调，再由用户在 3100 验收。用户明确确认后，00 才可将相同 SHA 部署到 Railway。两个本机环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。`4db82dd` 已在两套本机环境完成升级和同版验收，未部署 Railway。已有双环境的工作树跳过全新克隆步骤。
 
 | 前端端口 | 用途 | 使用注意 |
 | --- | --- | --- |
@@ -85,8 +85,8 @@ make db
 
 ### 页面与记录
 
-- **[桌面改版待验收](docs/development/delivery-scope.md#实验与策略管理)**　Ideas 将独立列出问题、结论和时间，Experiments 只看策略回测。实验 AI 入口预填新对话，发送后结合本人历史分析。移动策略时先向只读顾问核对条件，会使用 AI 额度。核对通过后仍需手动准备并确认发布。运行中的 Testnet 盈亏与已有模拟记录分开。
-- **[任务删除待验收](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
+- **[桌面实验与策略](docs/development/delivery-scope.md#实验与策略管理)**　Ideas 独立列出问题、结论和时间，Experiments 只看策略回测。实验 AI 入口预填新对话，发送后结合本人历史分析。移动策略时先向只读顾问核对条件，会使用 AI 额度。核对通过后仍需手动准备并确认发布。运行中的 Testnet 盈亏与已有模拟记录分开。
+- **[任务删除](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
 - [本机已验收 `07ee7d6`](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。
 
