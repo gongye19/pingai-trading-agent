@@ -145,6 +145,8 @@ def completed(action, content):
         state = obj(result.get("order")).get("status", result.get("status"))
         return facts(state=state if state in STATES else None)
     if action == "read_experiment":
+        if isinstance(data.get("items"), list):
+            return facts(count=len(data["items"]))
         return facts(days=bounded(obj(data.get("plan")).get("days"), 1095, 1))
     lists = {
         "read_news": "results",

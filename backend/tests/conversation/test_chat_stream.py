@@ -378,6 +378,10 @@ def test_every_agent_tool_has_a_progress_stage(monkeypatch):
 
     monkeypatch.setattr(agent, "assistant", lambda: agent.build(FunctionModel(answer)))
     asyncio.run(agent.ask("hi", [], owner="u", session="s"))
+    assert "workspace_experiments" not in names
+    asyncio.run(
+        agent.ask("review my experiments", [], {"workspaceExperiments": {"items": []}})
+    )
     # A new tool must be given a stage; a removed one must leave the table.
     assert set(names) == set(streaming.STAGE) | {"prepare_action"}
 
