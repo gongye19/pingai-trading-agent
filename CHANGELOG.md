@@ -4,6 +4,10 @@
 
 ## 2026-12-27
 
+### Signals 与 Tracking 分类验收（#33）
+
+按[问法对照](docs/development/delivery-scope.md#从对话到交易账户)修正提醒归属，避免把「跟踪」误判为下单。更新整卡跳转和 QA 回归要求，移除 Tracking 展开区的 30 天模拟，保留对话审批回放。仅改文档。基线隔离 `make check` 和 `make smoke` 通过，分类与交互待集成验证。
+
 ### 会话引导、自选与钱包权限（#30–32）
 
 修订 [README](README.md) 与[验收范围](docs/development/delivery-scope.md#从请求到回执)，区分无需钱包、公开地址只读和授权交易。对齐会话并发与停止契约、[自选标识与涨跌基准](docs/modules/sources/README.md#当前接入与费用)、[发布模式](docs/modules/strategies/README.md#目标设计)和启动、恢复时的授权检查，避免把本地模拟误作 Testnet 交易。

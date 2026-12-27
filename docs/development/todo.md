@@ -4,7 +4,7 @@
 
 ## 工作区优化
 
-**2026-12-27 · #30–32 待验收**　基线 `f9a37b6`。核对[会话并发、停止、补充引导与钱包权限](delivery-scope.md#从请求到回执)，以及[右侧留白和 Testnet 自选搜索](../design/ui-references.md#交互验收)。按[行情契约](../modules/sources/README.md#当前接入与费用)区分 Testnet 与 Yahoo。已有 Yahoo 图表不作为 Testnet 验收证据。
+**2026-12-27 · #30–33 待验收**　基线 `f9a37b6`。核对[会话并发、停止、补充引导与钱包权限](delivery-scope.md#从请求到回执)，以及[右侧留白和 Testnet 自选搜索](../design/ui-references.md#交互验收)。按[行情契约](../modules/sources/README.md#当前接入与费用)区分 Testnet 与 Yahoo。已有 Yahoo 图表不作为 Testnet 验收证据。#33 由 04 按[问法对照](delivery-scope.md#从对话到交易账户)独立复验任务归属、整卡跳转与审批边界。
 
 **2026-12-27 · #27–29**　以 `d212b33` 为基线，按[界面验收](../design/ui-references.md#交互验收)核对看板点击与拖动复核、实验卡和跟踪行详情、聊天操作进度、账户回访及首页五条预览。隔离浏览器用回测账本逐日核对盈亏图与 K 线，桌面与窄屏共 164 次选日，覆盖空头、缺日、同日开平仓和切换周期。修复清空自选后刷新仍请求行情的问题。行情可能延迟，账户首次读取仍需等待交易所响应。以下为历次联调记录。
 
@@ -30,7 +30,7 @@
 | Signals | Hacker News 的 Bitcoin 日报首批返回 10 条 |
 | 想法实验 | BTC 与 ETH 近 30 天对比已完成 |
 | 策略实验 | 180 天历史回测中，BTC（Testnet 行情）有 15 条回测买入记录，XBI（Yahoo 行情）有 27 条。两者均为回测记录 |
-| Tracking | ETH 相对 UTC 当日开盘下跌 3% 的跟踪任务有效期为 24 小时，仅通知。近 30 天回放有效 30 天，缺失 0 天 |
+| 价格提醒（当时在 Tracking） | ETH 相对 UTC 当日开盘下跌 3%，有效期 24 小时，仅通知。历史回放有效 30 天，缺失 0 天。#33 要求此类提醒改在 Signals 展示 |
 
 聊天到 Testnet 成交仍按[独立验收路径](delivery-scope.md#3-聊天到-testnet-成交回显)记录。
 

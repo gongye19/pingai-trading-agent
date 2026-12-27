@@ -9,7 +9,7 @@
 - 研究：免费的 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`；按 treg 计费的 `web_search`、`news_search`、`x_posts`、`search_trends`、`fundamentals`，每轮最多 5 次，每次上限 0.02 美元。
 
 写工具：
-- `prepare_action`：危险操作（下单、平仓、止盈止损、改单、撤单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行并弹窗，用户批准后执行并继续回答；其他卡片直接返回。
+- `prepare_action`：危险操作（下单、平仓、止盈止损、改单、撤单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行，在原对话中请求审批。用户批准后执行并继续回答。其他卡片直接返回。
 - `propose_strategy`：先按计划预取数据，再直接开始回测。
 - `validate_idea`：交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
