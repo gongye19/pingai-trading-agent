@@ -1,0 +1,120 @@
+.strategy-view,
+.strategy-lane,
+.running-summary,
+.candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.strategy-view :is(h2, h3) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.strategy-view h2 span {
+  border-radius: 6px;
+  background: #e6eaf1;
+  color: #485063;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.running-summary {
+  padding: 20px;
+  gap: 12px;
+}
+.running-summary button {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 2fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  text-align: left;
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.running-summary button:hover {
+  color: var(--blue);
+}
+.strategy-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.strategy-lane {
+  padding: 14px;
+  border-radius: 14px;
+  background: #eff1f5;
+  min-height: 270px;
+  overflow-wrap: anywhere;
+  border: 1px solid transparent;
+}
+.testnet-lane {
+  background: #edf2fb;
+}
+.testnet-lane[data-over="true"] {
+  border-color: var(--blue);
+  background: #dfebff;
+}
+.lane-empty {
+  padding: 26px 14px;
+  text-align: center;
+  border: 1px dashed #c8cfdc;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.strategy-lane :is(.candidate, .op-card) {
+  padding: 15px;
+  font-size: 13px;
+  min-width: 0;
+  background: white;
+}
+.strategy-lane .op-card:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.strategy-lane .actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.strategy-lane .actions button {
+  font-size: 12px;
+  padding-inline: 9px;
+}
+.candidate[draggable="true"] {
+  cursor: grab;
+}
+.candidate strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+}
+.candidate strong svg {
+  color: var(--muted);
+  flex: none;
+}
+.strategy-lane small {
+  line-height: 1.55;
+}
+@container workspace (max-width:1000px) {
+  .strategy-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .strategy-lane {
+    min-height: 0;
+  }
+  .running-summary button {
+    grid-template-columns: 1fr 1fr;
+  }
+  .running-summary button svg {
+    display: none;
+  }
+}

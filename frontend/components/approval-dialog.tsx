@@ -1,9 +1,10 @@
+import { accountChanged } from "../lib/strategy-board";
 import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../lib/operations";
 import type { Approval } from "../lib/research";
 import { executionNotice, hasExecutionMode } from "../lib/execution";
 import { AlertHistory } from "./alert-history";
-import { useOps } from "./operations";
+import { PublicationAccount, useOps } from "./operations";
 import { useText } from "./language";
 
 // The parent verifies the record state and revision against this turn before rendering.
@@ -17,7 +18,7 @@ export function ApprovalCard({
   decide: (approve: boolean) => void;
 }) {
   const tr = useText(),
-    { items, trades, signing, address } = useOps();
+    { items, trades, signing, address, offline, loading } = useOps();
   const item = [...items, ...trades].find((x) => x.id === approval.id && x.kind === approval.kind);
   if (!item) return null;
   const trade = item.kind === "trade" ? item : undefined;
@@ -30,6 +31,7 @@ export function ApprovalCard({
     <section className="op-card card approval-dialog" aria-label={title}>
       <strong>{title}</strong>
       {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
+      {item.kind === "strategy" && <PublicationAccount spec={item.spec} />}
       {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
       {trade && (
         <small>
@@ -62,7 +64,11 @@ export function ApprovalCard({
             busy ||
             (trade && !signing) ||
             mismatch ||
-            (item.kind === "strategy" && !hasExecutionMode(item.spec))
+            (item.kind === "strategy" &&
+              (offline ||
+                loading ||
+                accountChanged(item.spec, address) ||
+                !hasExecutionMode(item.spec)))
           }
           onClick={() => decide(true)}
         >

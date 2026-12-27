@@ -20,6 +20,7 @@ type Detail = {
   count?: number;
   expiresAt?: string;
   checkedAt?: string;
+  activeSince?: string;
   recent?: Finding | null;
   recentError?: string | null;
 } & Finding;
@@ -44,6 +45,7 @@ export type WorkItem = Base & {
   spec: {
     query?: string;
     source?: string;
+    account?: string | null;
     executionMode?: "simulation" | "testnet";
     symbol?: string;
     direction?: string;

@@ -1,564 +1,257 @@
-import { WorkCard, useOps } from "./operations";
-import { serverItems } from "../lib/operations";
-import { useState } from "react";
-import {
-  Archive,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Ellipsis,
-  GripVertical,
-  ShieldCheck,
-  Wallet,
-} from "lucide-react";
-import { instrument, money, now, isStock, id } from "../lib/demo";
-import { type Commit, type Deployment, type Studio, type Paper } from "../lib/studio";
-import {
-  boardCards,
-  cardId,
-  laneOf,
-  lanes,
-  setArchived,
-  transition,
-  type Card,
-  type Lane,
-} from "../lib/board";
-import { Coin } from "./art";
-import { Sparkline } from "./performance";
+import { useState, type ReactNode } from "react";
+import { ArrowUpRight, GripVertical, Radio } from "lucide-react";
+import { ForwardForm, WorkCard, useOps } from "./operations";
 import { Sheet } from "./panels";
 import { useText } from "./language";
+import { money } from "../lib/demo";
+import { strategyBoard } from "../lib/strategy-board";
+import type { Trial } from "../lib/studio";
+import type { WorkItem } from "../lib/operations";
+import "./strategy-board.css";
 
-const icons = { paper: Wallet, live: ShieldCheck, archived: Archive };
-const title = (c: Card) => c.value.name;
-const path = (c: Card) =>
-  c.kind === "paper"
-    ? "strategy/" + c.value.id
-    : "deployment/" + (c.value.previewId ?? c.value.paperId);
-type BoardProps = {
-  query: string;
-  data: Studio;
-  go: (path: string) => void;
-  commit: Commit;
-};
-
-function Ticket({ card, open, options }: { card: Card; open: () => void; options: () => void }) {
-  const tr = useText();
-  const symbol = card.value.symbol;
-  const pnl = card.kind === "paper" ? card.value.pnl : null;
-  const status =
-    card.kind === "live" ? tr("No trading", "不可交易") : card.value.active ? tr("Running") : tr("Paused");
-  const summary = card.kind === "paper" ? tr("Net P&L") : tr("Exposure cap");
+function Lane({
+  title,
+  count,
+  empty,
+  children,
+}: {
+  title: string;
+  count: number;
+  empty: string;
+  children: ReactNode;
+}) {
   return (
     <>
-      <button
-        className="ticket-link"
-        data-strategy={card.kind === "paper" ? card.value.id : undefined}
-        aria-label={title(card)}
-        onClick={open}
-      >
-        <span className="ticket-asset">
-          <Coin asset={symbol} size={26} />
-          {symbol} <span>·</span> v{card.value.version}
-        </span>
-        <b className="ticket-name">{tr(title(card))}</b>
-        <small className="ticket-summary">{summary}</small>
-        <span className="ticket-value">
-          {card.kind === "live" ? (
-            <strong>{money(card.value.cap)}</strong>
-          ) : pnl != null ? (
-            <strong className={pnl < 0 ? "neg" : "pos"}>{money(pnl, true)}</strong>
-          ) : (
-            <small>{tr("No fills yet")}</small>
-          )}
-          {card.kind === "paper" && pnl != null && <Sparkline value={pnl} seed={card.value.seed} />}
-        </span>
-        <span className="ticket-meta">
-          <span>
-            {card.value.archived
-              ? card.kind === "paper"
-                ? tr("Paper trading", "模拟盘")
-                : tr("Local preview", "本地预览")
-              : status}
-          </span>
-          {card.kind === "paper" && isStock(card.value.symbol) ? (
-            <small>{tr("Local replay", "本地回放")}</small>
-          ) : (
-            <GripVertical size={14} />
-          )}
-        </span>
-      </button>
-      <button
-        className="icon-btn ticket-menu"
-        onClick={options}
-        aria-label={tr("Move ", "移动 ") + title(card)}
-      >
-        <Ellipsis size={16} />
-      </button>
+      <h2>
+        {title}
+        <span>{count}</span>
+      </h2>
+      {children}
+      {!count && <p className="lane-empty">{empty}</p>}
     </>
   );
 }
 
-export function StrategyBoard({ query, data, go, commit }: BoardProps) {
-  const tr = useText();
-  const [dragging, drag] = useState("");
-  const [over, hover] = useState<Lane>();
-  const [menu, options] = useState<Card>();
-  const [target, choose] = useState<Paper>();
-  const [pending, review] = useState<{
-    card: Card;
-    action: "archive" | "restore" | "returnPaper";
-  }>();
-  const [message, say] = useState("");
-  const [filter, set] = useState("All");
-  const ops = useOps();
-  const tracking = serverItems(ops.items, "strategy", query).filter(
-    (x) => filter === "All" || (filter === "Running") === (x.state === "active"),
-  );
-  const names = {
-    paper: tr("Paper trading", "模拟盘"),
-    live: tr("Local preview", "本地预览"),
-    archived: tr("Archived", "废弃"),
-  };
-  const empty = {
-    paper: tr("Publish a backtest from Experiments.", "从实验页发布完成的回测。"),
-    live: tr(
-      "Drag a running crypto paper strategy here to preview limits. No orders can be sent.",
-      "拖入运行中的虚拟资产模拟策略，在本地预览限额，无法下单。",
-    ),
-    archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
-  };
-  const cards = boardCards(data)
-    .filter((c) => {
-      return [title(c), tr(title(c)), c.value.symbol, names[laneOf(c)]]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase());
-    })
-    .filter(
-      (c) =>
-        filter === "All" ||
-        (c.kind === "paper" && !c.value.archived && c.value.active === (filter === "Running")),
-    );
-  const blocked = {
-    paused: tr("Resume this paper strategy before previewing limits.", "请先恢复模拟策略。"),
-    unsupported: tr("US stocks support local replay only.", "美股目前仅支持本地回放。"),
-    liveExists: tr(
-      "Archive the existing local preview first. The paper strategy stays separate.",
-      "请先归档现有本地预览。模拟盘独立保留。",
-    ),
-    restoreFirst: tr("Restore this card to its original stage first.", "请先将卡片恢复到原阶段。"),
-    reviewAgain: tr(
-      "Use the original paper card to create a new local preview.",
-      "请从原模拟卡片重新创建本地预览。",
-    ),
-  };
-  function move(card: Card, to: Lane) {
-    options(undefined);
-    say("");
-    const action = transition(data, card, to, card.kind === "paper" && isStock(card.value.symbol));
-    if (action === "none") return;
-    if (action === "openPaper" && card.kind === "live") {
-      go("strategy/" + card.value.paperId);
-      return;
-    }
-    if (action === "review" && card.kind === "paper") {
-      choose(card.value);
-      return;
-    }
-    if (action === "archive" || action === "restore" || action === "returnPaper") {
-      review({ card, action });
-      return;
-    }
-    if (action in blocked) say(blocked[action as keyof typeof blocked]);
-  }
-  const descriptions = {
-    archive: tr(
-      "Archive this card and preserve its history?",
-      "废弃该卡片并停止它的运行？历史记录会保留。",
-    ),
-    restore: tr(
-      "Restore this card to its previous stage? Paper strategies return paused.",
-      "恢复到原阶段？恢复后的模拟策略保持暂停。",
-    ),
-    returnPaper: tr(
-      "Archive this local preview? The original paper strategy and its history will remain.",
-      "归档此本地预览并返回模拟盘？原模拟策略及其历史会保留。",
-    ),
-  };
-  function apply() {
-    if (!pending) return;
-    const { card, action } = pending;
-    const values = setArchived(data, card, action !== "restore");
-    const messages = {
-      archive: tr("Archived", "已废弃"),
-      restore: tr("Restored", "已恢复"),
-      returnPaper: tr("Returned to paper", "已返回模拟盘"),
-    };
-    commit(
-      values,
-      "update",
-      messages[action],
-      names[card.kind] + " · " + title(card),
-      card.kind === "paper" ? card.value.id : card.value.paperId,
-    );
-    review(undefined);
-    set("All");
-  }
-  return (
-    <div className="board-view">
-      <div className="line board-tools">
-        <div className="seg">
-          {["All", "Running", "Paused"].map((f) => (
-            <button key={f} aria-pressed={filter === f} onClick={() => set(f)}>
-              {tr(f)}
-            </button>
-          ))}
-        </div>
-        <small>
-          <ShieldCheck size={15} />
-          {!ops.enabled
-            ? tr("Hyperliquid disconnected · Local records only", "Hyperliquid 未连接 · 仅本地记录")
-            : tr(
-                "Simulation sends no orders. Testnet automation requires signing.",
-                "模拟跟踪不下单。Testnet 自动下单需要签名。",
-              )}
-        </small>
-      </div>
-      {message && (
-        <div role="status" className="hint board-feedback">
-          {message}
-          <button onClick={() => say("")}>{tr("Dismiss", "知道了")}</button>
-        </div>
-      )}
-      <div className="board">
-        {lanes.map((lane) => {
-          const list = cards.filter((c) => laneOf(c) === lane);
-          const Icon = icons[lane];
-          return (
-            <section
-              key={lane}
-              data-lane={lane}
-              className={"lane " + (over === lane ? "is-over" : "")}
-              onDragOver={(e) => {
-                if (!dragging) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = lane === "live" ? "copy" : "move";
-                hover(lane);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) hover(undefined);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const card = cards.find(
-                  (c) =>
-                    cardId(c) === dragging && cardId(c) === e.dataTransfer.getData("text/plain"),
-                );
-                if (card) move(card, lane);
-                drag("");
-                hover(undefined);
-              }}
-            >
-              <div className="lane-title">
-                <Icon size={16} />
-                <h2>{names[lane]}</h2>
-                <span className="count">
-                  {list.length + (lane === "paper" ? tracking.length : 0)}
-                </span>
-                {(lane === "paper" || lane === "live") && (
-                  <small>
-                    {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : tr("No trading", "不可交易")}
-                  </small>
-                )}
-              </div>
-              {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}
-              {list.map((card) => (
-                <article
-                  key={cardId(card)}
-                  data-card={cardId(card)}
-                  className={"card ticket " + (dragging === cardId(card) ? "moving" : "")}
-                  draggable
-                  onDragStart={(e) => {
-                    say("");
-                    drag(cardId(card));
-                    e.dataTransfer.setData("text/plain", cardId(card));
-                    e.dataTransfer.effectAllowed = "copyMove";
-                  }}
-                  onDragEnd={() => {
-                    drag("");
-                    hover(undefined);
-                  }}
-                >
-                  <Ticket card={card} open={() => go(path(card))} options={() => options(card)} />
-                </article>
-              ))}
-              {!list.length && !(lane === "paper" && tracking.length) && (
-                <p className="blank-lane">
-                  {filter === "All" && !query.trim()
-                    ? empty[lane]
-                    : tr("No matches", "没有符合条件的卡片")}
-                </p>
-              )}
-            </section>
-          );
-        })}
-      </div>
-      {menu && (
-        <Sheet center title={title(menu)} close={() => options(undefined)}>
-          <div className="sheet-body stack">
-            {lanes
-              .filter((l) => l !== laneOf(menu) && (!menu.value.archived || l === "paper"))
-              .map((l) => (
-                <button className="secondary" key={l} onClick={() => move(menu, l)}>
-                  {names[l]}
-                  <ArrowRight />
-                </button>
-              ))}
-          </div>
-        </Sheet>
-      )}
-      {pending && (
-        <Sheet center title={title(pending.card)} close={() => review(undefined)}>
-          <div className="sheet-body stack">
-            <p>{descriptions[pending.action]}</p>
-            <div className="actions">
-              <button className="secondary" onClick={() => review(undefined)}>
-                {tr("Cancel")}
-              </button>
-              <button className="primary" onClick={apply}>
-                {tr("Confirm", "确认")}
-              </button>
-            </div>
-          </div>
-        </Sheet>
-      )}
-      {target && (
-        <Approval
-          paper={target}
-          close={() => choose(undefined)}
-          add={(d) => {
-            const paper = data.strategies.find(
-              (s) => s.id === target.id && s.version === target.version,
-            );
-            if (
-              paper &&
-              transition(data, { kind: "paper", value: paper }, "live", isStock(paper.symbol)) ===
-                "review"
-            ) {
-              commit(
-                {
-                  deployments: [
-                    d,
-                    ...data.deployments.map((x) =>
-                      x.paperId === paper.id && !x.previewId ? { ...x, previewId: id() } : x,
-                    ),
-                  ],
-                },
-                "update",
-                tr("Local preview saved", "已保存本地预览"),
-                d.name + " · Separate local copy. No order sent.",
-                d.paperId,
-              );
-            }
-            choose(undefined);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-export function LiveDetail({
-  deployment: d,
-  go,
-}: Pick<BoardProps, "go"> & { deployment: Deployment }) {
+function Summary({ running }: { running: WorkItem[] }) {
   const tr = useText();
   return (
-    <section className="card padded stack live-detail">
-      <div className="line">
-        <h1>{d.name}</h1>
-        <span className="tag">
-          {tr("Local preview · No trading", "本地预览 · 不可交易")}
-        </span>
-      </div>
-      {d.archived && <small>{tr("Archived", "已废弃")}</small>}
-      <p>
-        {tr(
-          "No orders sent. Open the paper strategy for its backtest chart.",
-          "未发送订单，可在原模拟策略中查看回测 K 线。",
-        )}
-      </p>
-      <div className="summary">
-        {[
-          [tr("Version"), "v" + d.version],
-          [tr("Created"), d.date],
-          [tr("Exposure cap"), money(d.cap)],
-          [tr("Per order"), money(d.limit)],
-          [tr("Loss limit"), money(d.stop)],
-          [tr("Validity"), tr(d.expiry)],
-        ].map(([key, val]) => (
-          <div key={key}>
-            <span>{key}</span>
-            {val}
-          </div>
-        ))}
-      </div>
-      <p className="hint">
-        {tr("Local review only. No account or execution permissions are connected.")}
-      </p>
-      <div className="actions">
-        <button className="secondary" onClick={() => go("strategy/" + d.paperId)}>
-          <ArrowLeft />
-          {tr("Paper trading")}
-        </button>
-      </div>
+    <section className="running-summary card">
+      <h2>
+        <Radio size={17} />
+        {tr("Running strategies", "正在运行的策略")}
+        <span>{running.length}</span>
+      </h2>
+      {running.length ? (
+        running.map(({ id, spec: s, due, error }) => (
+          <button key={id} onClick={() => document.getElementById("work-" + id)?.focus()}>
+            <strong>{s.name || s.symbol}</strong>
+            <span>
+              {s.executionMode === "testnet"
+                ? "Testnet"
+                : s.executionMode === "simulation"
+                  ? tr("Simulation only · No orders", "仅模拟 · 不会送单")
+                  : tr("Mode unverified", "模式未核实")}
+            </span>
+            <span>
+              {s.symbol} · {tr("Per order", "每笔")} ${s.amount}
+            </span>
+            <small>
+              {error ||
+                tr("Running · Next check", "运行中 · 下次检查") +
+                  " " +
+                  new Date(due).toLocaleString()}
+            </small>
+            <ArrowUpRight size={15} />
+          </button>
+        ))
+      ) : (
+        <small>{tr("No running strategies", "暂无运行中的策略")}</small>
+      )}
     </section>
   );
 }
-function Approval({
-  paper: s,
-  close,
-  add,
+
+export function StrategyBoard({
+  trials,
+  query,
+  go,
 }: {
-  paper: Paper;
-  close: () => void;
-  add: (d: Deployment) => void;
+  trials: Trial[];
+  query: string;
+  go: (path: string) => void;
 }) {
-  const tr = useText();
-  const [cap, setCap] = useState(s.capital ?? Math.max(1000, s.amount * 5)),
-    [limit, setLimit] = useState(s.amount),
-    [stop, setStop] = useState(100),
-    [expiry, setExpiry] = useState("7 days");
-  const [checked, check] = useState(false);
+  const tr = useText(),
+    ops = useOps();
+  const [selected, select] = useState<string>();
+  const [dragging, drag] = useState<string>();
+  const [over, hover] = useState(false);
+  const { experiments, running, current, archived } = strategyBoard(trials, ops.items, query);
+  const unavailable = !ops.enabled || ops.offline || ops.loading;
+  const trial = experiments.find((t) => t.id === selected);
+  const cards = (items: WorkItem[]) =>
+    items.map((item) => (
+      <WorkCard
+        key={item.id}
+        item={item}
+        go={
+          trials.some((t) => t.id === item.source_id)
+            ? () => go("experiment/" + item.source_id + "/board")
+            : undefined
+        }
+      />
+    ));
+  const noMatch = tr("No matches", "没有匹配的记录");
   return (
-    <Sheet title={tr("Local preview · No trading", "本地预览 · 不可交易")} close={close}>
-      <form
-        className="sheet-body stack"
-        onChange={(e) => {
-          if ((e.target as Element).getAttribute("type") !== "checkbox") check(false);
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (checked)
-            add({
-              paperId: s.id,
-              name: s.name,
-              symbol: s.symbol,
-              version: s.version,
-              cap,
-              limit,
-              stop,
-              expiry,
-              date: now(),
-              target: "local",
-              active: false,
-            });
-        }}
-      >
-        <div className="entity">
-          <Coin asset={s.symbol} />
-          <div>
-            <h2>{s.name}</h2>
-            <small>
-              {instrument(s.symbol)} {tr("· Frozen v")}
-              {s.version}
-            </small>
-          </div>
-        </div>
-        <div className="summary">
-          <div>
-            <span>{tr("Target")}</span>
-            {tr("Local preview", "本地预览")}
-          </div>
-          <div>
-            <span>{tr("Account")}</span>
-            {tr("Disconnected", "未连接")}
-          </div>
-          <div>
-            <span>{tr("Opening position")}</span>
-            {tr("None")}
-          </div>
-          <div>
-            <span>{tr("Entries")}</span>
-            {tr("No trading", "不可交易")}
-          </div>
-        </div>
-        <div className="two-fields">
-          <label>
-            {tr("Exposure cap ($)")}{" "}
-            <input
-              type="number"
-              required
-              min={limit}
-              max={10000000}
-              step=".01"
-              value={cap || ""}
-              onChange={(e) => setCap(+e.target.value)}
-            />
-          </label>
-          <label>
-            {tr("Per order ($)")}{" "}
-            <input
-              type="number"
-              required
-              min={s.amount}
-              max={cap}
-              step=".01"
-              value={limit || ""}
-              onChange={(e) => setLimit(+e.target.value)}
-            />
-          </label>
-        </div>
-        <div className="two-fields">
-          <label>
-            {tr("Loss limit ($)")}{" "}
-            <input
-              type="number"
-              required
-              min="0.01"
-              max={cap}
-              step=".01"
-              value={stop || ""}
-              onChange={(e) => setStop(+e.target.value)}
-            />
-          </label>
-          <label>
-            {tr("Validity")}{" "}
-            <select value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-              <option value="1 day">{tr("1 day")}</option>
-              <option value="7 days">{tr("7 days")}</option>
-              <option value="30 days">{tr("30 days")}</option>
-            </select>
-          </label>
-        </div>
-        <p className="hint">
-          {tr("Order cap must cover")} {money(s.amount)}
-          {tr(
-            ". No paper balances, positions or returns will transfer. No account is connected and no order will be sent.",
+    <div className="strategy-view">
+      {(!ops.enabled || ops.offline) && (
+        <div role="alert">
+          {tr("Workspace offline. Updates are unavailable.", "工作区离线，暂时无法更新。")}{" "}
+          {ops.enabled && (
+            <button className="subtle" onClick={() => void ops.refresh()}>
+              {tr("Retry", "重试")}
+            </button>
           )}
-        </p>
-        <label className="checkline">
-          <input
-            required
-            type="checkbox"
-            checked={checked}
-            onChange={(e) => check(e.target.checked)}
-          />
-          {tr(
-            "I reviewed the limits. This local preview cannot place orders.",
-            "我已核对限额，本地预览无法下单。",
-          )}
-        </label>
-        <div className="actions">
-          <button className="secondary" type="button" onClick={close}>
-            {tr("Cancel")}
-          </button>
-          <button disabled={!checked} className="primary">
-            <Check />
-            {tr("Save preview", "保存预览")}
-          </button>
         </div>
-      </form>
-    </Sheet>
+      )}
+      {ops.loading ? (
+        <p role="status">{tr("Loading…", "加载中…")}</p>
+      ) : (
+        <>
+          <Summary running={running} />
+          <div className="strategy-columns">
+            <section className="strategy-lane">
+              <Lane
+                title={tr("Experiments", "实验")}
+                count={experiments.length}
+                empty={
+                  query
+                    ? noMatch
+                    : tr(
+                        "Completed backtests with fills appear here.",
+                        "完成并有成交的策略回测会显示在这里。",
+                      )
+                }
+              >
+                {experiments.map((t) => (
+                  <article
+                    key={t.id}
+                    className="candidate card"
+                    draggable={!unavailable}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("application/x-pingai-experiment", t.id);
+                      drag(t.id);
+                    }}
+                    onDragEnd={() => {
+                      drag(undefined);
+                      hover(false);
+                    }}
+                  >
+                    <strong>
+                      <GripVertical size={16} />
+                      {t.remote!.plan.name}
+                    </strong>
+                    <small>
+                      {t.remote!.plan.symbol} · {t.window} {tr("days", "天")} ·{" "}
+                      {t.result!.fills.length} {tr("fills", "次成交")}
+                    </small>
+                    <div>
+                      {tr("Backtest P&L", "回测盈亏")}{" "}
+                      <b className={t.result!.net < 0 ? "neg" : "pos"}>
+                        {money(t.result!.net, true)}
+                      </b>
+                    </div>
+                    <div className="actions start">
+                      <button
+                        className="secondary"
+                        disabled={unavailable}
+                        onClick={() => select(t.id)}
+                      >
+                        {tr("Review publication", "复核发布")}
+                      </button>
+                      <button
+                        className="subtle"
+                        onClick={() => go("experiment/" + t.id + "/board")}
+                      >
+                        {tr("Report", "报告")} <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </Lane>
+            </section>
+            <section
+              className="strategy-lane testnet-lane"
+              data-over={over}
+              onDragOver={(e) => {
+                if (!dragging || unavailable) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                hover(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hover(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                hover(false);
+                drag(undefined);
+                const id = e.dataTransfer.getData("application/x-pingai-experiment");
+                if (!unavailable && id === dragging && experiments.some((t) => t.id === id))
+                  select(id);
+              }}
+            >
+              <Lane
+                title={tr("Testnet & simulations", "Testnet 模拟盘")}
+                count={current.length}
+                empty={
+                  query
+                    ? noMatch
+                    : tr(
+                        "Drop an experiment here or choose Review publication to check its mode.",
+                        "将实验拖到这里，或选择「复核发布」检查模式。",
+                      )
+                }
+              >
+                <small>
+                  {ops.signing
+                    ? tr(
+                        "Signing enabled · Eligible signals may submit Testnet orders.",
+                        "签名已启用，满足条件可提交测试网订单。",
+                      )
+                    : tr(
+                        "Signing disabled · No Testnet orders.",
+                        "签名未启用，不会提交测试网订单。",
+                      )}
+                </small>
+                {cards(current)}
+              </Lane>
+            </section>
+            <section className="strategy-lane">
+              <Lane
+                title={tr("Archived", "已归档")}
+                count={archived.length}
+                empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}
+              >
+                {cards(archived)}
+              </Lane>
+            </section>
+          </div>
+        </>
+      )}
+      {trial && (
+        <Sheet title={tr("Review publication", "复核发布")} center close={() => select(undefined)}>
+          <div className="sheet-body stack">
+            <p>
+              {tr(
+                "Preview the amounts and server-selected mode. Only confirmation starts tracking.",
+                "预览金额与服务端确定的模式，确认后才会启动跟踪。",
+              )}
+            </p>
+            <ForwardForm trial={trial} key={trial.id} done={() => select(undefined)} />
+          </div>
+        </Sheet>
+      )}
+    </div>
   );
 }
