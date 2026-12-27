@@ -1,4 +1,3 @@
-import { eligibleExperiment } from "../../lib/strategies/strategy-board";
 import { TrialReport } from "./experiments";
 import { Progress } from "../chat/run-tools";
 import { useText } from "../shared/language";
@@ -9,12 +8,10 @@ export function ExperimentView({
   data,
   stop,
   openChat,
-  board,
 }: {
   trial?: Trial;
   data: Studio;
   stop: (t: Trial) => void;
-  board: () => void;
   openChat: (sessionId?: string) => void;
 }) {
   const tr = useText();
@@ -45,15 +42,11 @@ export function ExperimentView({
         <div>
           <h2>{trial.remote.plan.name}</h2>
           <small>
-            {trial.remote.plan.symbol} · {tr(trial.state)} · {trial.window} {tr("days", "天")}
+            {trial.remote.plan.symbol} · {tr("Historical simulation", "历史模拟")} ·{" "}
+            {tr(trial.state)} · {trial.window} {tr("days", "天")}
           </small>
         </div>
         <div className="actions">
-          {eligibleExperiment(trial) && (
-            <button className="secondary" onClick={board}>
-              {tr("Strategy board", "策略看板")}
-            </button>
-          )}
           {sourceChat(trial) && (
             <button className="secondary" onClick={() => openChat(trial.sessionId)}>
               {tr("Source chat", "来源对话")}
@@ -61,11 +54,12 @@ export function ExperimentView({
           )}
         </div>
       </div>
-      {!trial.result && trial.outcome && <p>{tr(trial.outcome)}</p>}
-      {trial.result && (
+      {trial.state === "Completed" && trial.result ? (
         <div className="card padded">
           <TrialReport key={trial.id} t={trial} />
         </div>
+      ) : (
+        <p>{tr(trial.outcome || trial.state)}</p>
       )}
     </section>
   );

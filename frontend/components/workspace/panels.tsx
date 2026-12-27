@@ -1,3 +1,4 @@
+import { ideaQuestion } from "../../lib/experiments/ideas";
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { monitorPage } from "../../lib/signals/monitors";
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
@@ -75,7 +76,8 @@ export function Finder({
     ...items
       .filter((x) => (x.kind === "strategy" ? publishedStrategy(x) : x.state !== "draft"))
       .map((x) => [
-        itemName(x) + tr(" · Server", " · 服务端"),
+        (x.kind === "idea" ? ideaQuestion(x) || itemName(x) : itemName(x)) +
+          tr(" · Server", " · 服务端"),
         x.kind === "strategy"
           ? "Strategy"
           : x.kind === "idea"
@@ -87,7 +89,7 @@ export function Finder({
       ]),
 
     ...data.jobs.map((j) => [j.title, "Signals", "job/" + j.id]),
-    ...data.trials.map((t) => [trialTitle(t), "Experiment", "experiment/" + t.id]),
+    ...data.trials.map((t) => [trialTitle(t), "Strategy backtests", "experiment/" + t.id]),
     ...data.signals.map((s) => [label(s), "Signals", "job/" + s.id]),
     ...data.notes.map((n) => [
       [n.title, n.text, n.url].filter(Boolean).join(" · "),

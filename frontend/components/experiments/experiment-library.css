@@ -19,7 +19,7 @@
   font-size: 15px;
   font-weight: 600;
 }
-.experiment-library :is(.idea-list, .lab-list) {
+.experiment-library .lab-list {
   padding: 16px;
 }
 .experiment-library .experiment-cards {
@@ -27,60 +27,84 @@
   grid-auto-rows: 1fr;
   gap: 14px;
 }
-.experiment-library .lab-row.idea-card {
-  padding: 16px 18px;
-  gap: 12px;
-  align-items: stretch;
+
+.analyze-history svg {
+  color: var(--blue);
 }
-.experiment-library .idea-card .entity {
-  gap: 7px;
-  min-width: 0;
+.experiment-library .idea-list {
+  margin-bottom: 0;
+  overflow: auto;
+  border-radius: 0 0 16px 16px;
+  background: #fff;
 }
-.idea-card .entity small {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.idea-card .line > small {
-  flex: none;
-  color: var(--muted);
-}
-.idea-card > b {
-  line-height: 1.45;
-  margin: 0;
-  min-height: 2.9em;
-}
-.idea-outcome {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: auto;
-  min-height: 54px;
-  border-top: 1px solid var(--hair);
-  padding-top: 12px;
+.idea-table {
+  width: 100%;
+  min-width: 825px;
+  text-align: left;
   font-size: 13px;
   line-height: 1.55;
+  border-spacing: 0;
 }
-.idea-outcome > span + span {
+.idea-table :is(th, td) {
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.idea-table thead th {
+  background: #fafbfc;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.idea-table thead th:first-child {
+  width: 29%;
+}
+.idea-table thead th:nth-child(5) {
+  width: 28%;
+}
+.idea-table tbody tr {
+  cursor: pointer;
+}
+.idea-table tbody :is(td, th) {
+  border-top: 1px solid var(--hair);
+}
+.idea-table tbody tr:is(:hover, :focus-within) {
+  background: var(--faint);
+}
+.idea-table tbody th {
+  font-weight: 560;
+}
+.idea-table time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.idea-table button,
+.idea-summary {
+  text-align: left;
+  padding: 0;
+  font-weight: inherit;
+  line-height: inherit;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  overflow-wrap: anywhere;
+}
+.idea-summary {
   color: #475267;
 }
-.idea-card .idea-outcome .status {
-  flex: none;
-  padding: 2px 8px;
-  font-size: 11px;
+.idea-table .status {
+  white-space: nowrap;
+  padding: 4px 9px;
+  font-size: 12px;
   color: #556178;
   background: #eff2f6;
+  border-radius: 20px;
 }
-.idea-outcome .status[data-verdict="supported"] {
+.idea-table .status[data-verdict="supported"] {
   color: #11674b;
   background: #e6f7ef;
 }
-.idea-outcome .status:is([data-verdict="refuted"], [data-state="failed"]) {
+.idea-table .status:is([data-verdict="refuted"], [data-state="failed"]) {
   color: #a53740;
   background: #fff0f1;
 }
@@ -88,15 +112,10 @@
   .experiment-library > header {
     padding: 12px;
   }
-  .experiment-library :is(.idea-list, .lab-list) {
+  .experiment-library .lab-list {
     padding: 9px;
   }
   .experiment-library .view-tabs {
     width: 100%;
-  }
-  .idea-outcome {
-    min-height: 82px;
-    flex-direction: column;
-    gap: 6px;
   }
 }

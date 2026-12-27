@@ -35,7 +35,7 @@ export function Topbar({
 
         {back ? (
           <button className="subtle" onClick={() => go(back)}>
-            <ArrowLeft /> {back === "experiments" ? tr("Experiments") : tr("Strategies")}
+            <ArrowLeft /> {back === "experiments" ? tr("Strategy backtests") : tr("Strategies")}
           </button>
         ) : (
           <h1>
@@ -47,6 +47,7 @@ export function Topbar({
       <div className="top-actions">
         {(view === "signals" ||
           view === "tracking" ||
+          view === "ideas" ||
           view === "experiments" ||
           view === "strategies") && <ListTools view={view} query={query} search={search} />}
         {bell}

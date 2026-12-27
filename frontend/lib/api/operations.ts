@@ -42,6 +42,8 @@ type Base = { id: string; state: string; revision: number; result: Detail };
 export type WorkItem = Base & {
   kind: "task" | "alert" | "strategy" | "idea";
   created?: string;
+  updated?: string;
+  question?: string;
   startedAt?: string | null;
   session_id?: string | null;
   testnet?: { quantity: string; due: string; net: string | null; busy: boolean } | null;

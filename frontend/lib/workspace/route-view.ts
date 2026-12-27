@@ -28,8 +28,8 @@ export function routeView(
         ? "experiment"
         : section === "strategy" || section === "deployment"
           ? "missing"
-          : route === "experiments"
-            ? "experiments"
+          : route === "experiments" || route === "ideas"
+            ? route
             : (page ?? "overview");
   // Experiments opened from the board return there; others return to the list.
   const returnTo: "experiments" | "strategies" =
