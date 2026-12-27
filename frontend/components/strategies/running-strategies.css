@@ -1,0 +1,153 @@
+.running-view,
+.running-detail {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.running-line,
+.running-title,
+.running-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.running-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.running-line > span,
+.running-detail small,
+.running-title small,
+.running-labels,
+.running-empty {
+  color: var(--muted);
+}
+.running-switch {
+  background: #edf1f6;
+  border-radius: 9px;
+  padding: 4px;
+  gap: 3px;
+}
+.running-switch button {
+  padding: 6px 13px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 13px;
+}
+.running-switch button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #12192416;
+  color: #192434;
+}
+.running-empty,
+.running-list {
+  background: white;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  overflow: hidden;
+}
+.running-empty {
+  padding: 50px 12px;
+  text-align: center;
+}
+.running-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 2fr) minmax(140px, 1.2fr) 1fr 1fr 18px;
+  align-items: center;
+  text-align: left;
+  gap: 14px;
+  padding: 17px 22px;
+  font-size: 14px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.running-row + .running-row {
+  border-top: 1px solid var(--hair);
+}
+.running-row:not(.running-labels):is(:hover, :focus-visible) {
+  background: #f4f8ff;
+  color: var(--blue);
+}
+.running-labels {
+  background: #f9fafc;
+  font-size: 12px;
+}
+.running-row > :nth-child(3),
+.running-row > :nth-child(4) {
+  text-align: right;
+}
+.running-title small {
+  display: block;
+  margin-top: 5px;
+}
+.running-title > span,
+.running-title b {
+  min-width: 0;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.running-view .run-buy,
+.running-detail .run-buy {
+  color: var(--green);
+}
+.running-view .run-sell,
+.running-detail .run-sell {
+  color: var(--red);
+}
+dialog.center:has(.running-detail) {
+  width: min(960px, 95vw);
+}
+.running-detail table {
+  font-size: 13px;
+  border-spacing: 0;
+}
+.running-detail td,
+.running-detail th {
+  text-align: right;
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--hair);
+}
+.running-detail th {
+  color: var(--muted);
+  background: #f7f9fc;
+  font-weight: 550;
+}
+.running-detail td:first-child,
+.running-detail th:first-child {
+  text-align: left;
+}
+.running-chart {
+  background: #fbfcfe;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  padding: 12px;
+}
+.running-chart svg {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.running-chart text {
+  font-size: 12px;
+  fill: var(--muted);
+}
+.running-chart .running-line {
+  font-size: 12px;
+  justify-content: flex-start;
+  gap: 16px;
+}
+.running-chart svg + .running-line {
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+.running-detail p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}

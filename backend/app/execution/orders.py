@@ -116,6 +116,7 @@ def positions(db, owner, address, jobs):
         (owner, address, list(indexed)),
     ).fetchall()
     balances = {}
+    filled = set()
     for row in rows:
         key = row["strategy_id"]
         job = indexed[key]
@@ -137,6 +138,8 @@ def positions(db, owner, address, jobs):
             continue
         sign = 1 if row["draft"]["side"] == "buy" else -1
         q = D(rec["totalSz"]) * sign
+        if q:
+            filled.add(key)
         data["quantity"] += q
         data["cash"] -= q * D(rec["avgPx"])
         # Exits always count; entries count once their holding period has passed.
@@ -146,7 +149,11 @@ def positions(db, owner, address, jobs):
             data["due"] += q
     for key, data in balances.items():
         price = indexed[key]["result"].get("price")
-        data["net"] = str(data["cash"] + data["quantity"] * D(price)) if price else None
+        data["net"] = (
+            str(data["cash"] + data["quantity"] * D(price))
+            if price and key in filled
+            else None
+        )
         for field in ("quantity", "cash", "due"):
             data[field] = str(data[field])
     return balances
