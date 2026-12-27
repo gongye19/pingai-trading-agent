@@ -2,6 +2,7 @@
 
 import { useOps, useOperations, OpsContext, Audit, ForwardForm, ServerSignals } from "./operations";
 import { bootstrap, syncSessions, type AccountData } from "../lib/persist";
+import { serverItems, tabKind, type SignalTab } from "../lib/operations";
 import { IdentityContext } from "./memory";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -235,7 +236,7 @@ function WorkspaceView({
   const [mobile, menu] = useState(false);
   const [trial, setTrial] = useState<Trial>(() => newTrial("", true));
   const [job, setJob] = useState<Job>();
-  const [signalTab, switchSignals] = useState<"tasks" | "alerts">("tasks");
+  const [signalTab, switchSignals] = useState<SignalTab>("tasks");
   const [jobTarget, setJobTarget] = useState<{ id: string; run?: number; revision: number }>({
     id: "",
     revision: 0,
@@ -1397,9 +1398,7 @@ function WorkspaceView({
           {view === "signals" && <ServerSignals tab={signalTab} query={query} />}
           {view === "signals" &&
             remote.enabled &&
-            !remote.items.some(
-              (x) => x.kind === (signalTab === "alerts" ? "alert" : "task") && x.state !== "draft",
-            ) && (
+            !serverItems(remote.items, tabKind(signalTab)).length && (
               <p className="empty">
                 {signalTab === "alerts"
                   ? tr("Ask AI Workspace to monitor a price.", "在 AI Workspace 中设置价格提醒。")

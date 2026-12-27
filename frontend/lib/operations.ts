@@ -18,17 +18,15 @@ type Detail = {
   avgPx?: string;
   fills?: unknown[];
 };
-export type Op = {
-  id: string;
-  kind: "task" | "alert" | "trade" | "strategy";
+type Base = { id: string; state: string; revision: number; result: Detail };
+// Durable work items: scheduled research, price alerts and forward-tracking strategies.
+export type WorkItem = Base & {
+  kind: "task" | "alert" | "strategy";
   testnet?: { quantity: string; due: string; net: string | null; busy: boolean } | null;
-  state: string;
-  revision: number;
   error?: string;
   due: string;
-  expires?: string;
-  address?: string;
   source_id?: string;
+  operation?: string;
   spec: {
     query?: string;
     source?: string;
@@ -44,18 +42,28 @@ export type Op = {
     capital?: number;
     hold?: number;
     condition?: string;
-    price?: string;
-    quantity?: string;
-    notional?: string;
-    action?: string;
+  };
+};
+// Two-phase Testnet requests. The spec is the server-built draft, never edited by the client.
+export type Trade = Base & {
+  kind: "trade";
+  expires?: string;
+  address?: string;
+  strategy?: string | null;
+  operation?: undefined;
+  spec: {
+    action: "order" | "cancel";
+    symbol: string;
     side?: string;
+    quantity?: string;
+    price?: string;
+    notional?: string;
     tif?: string;
     oid?: string;
     reduceOnly?: boolean;
   };
-  result: Detail;
-  operation?: string;
 };
+export type Op = WorkItem | Trade;
 export type OpLink = Pick<Op, "id" | "kind" | "operation" | "revision">;
 export type WorkEvent = {
   id: number;
@@ -67,8 +75,8 @@ export type WorkEvent = {
   created: string;
 };
 export type Ops = {
-  items: Op[];
-  trades: Op[];
+  items: WorkItem[];
+  trades: Trade[];
   events: WorkEvent[];
   unread: number;
   address?: string;
@@ -96,13 +104,25 @@ export type Balance = {
   }[];
 };
 type Order = { coin: string; side: string; limitPx: string; sz: string; oid: number; origSz: string };
-export function prepare(body: object) {
-  return research<Op>("prepare", "POST", body);
+// Orders and cancels return a Trade; every other kind returns a WorkItem.
+export function prepare<T extends Op = Op>(body: object) {
+  return research<T>("prepare", "POST", body);
 }
-export function command(op: Op, action: string) {
-  return research<Op>("command", "POST", { id: op.id, revision: op.revision, action });
+export function command(op: WorkItem, action: string) {
+  return research<WorkItem>("command", "POST", { id: op.id, revision: op.revision, action });
 }
 export function reviewLink(action?: Op): OpLink | undefined {
   if (action?.id)
     return { id: action.id, kind: action.kind, operation: action.operation, revision: action.revision };
+}
+
+export type SignalTab = "tasks" | "alerts";
+export const tabKind = (tab: SignalTab) => (tab === "alerts" ? "alert" : "task");
+// Published server records of one kind. Drafts stay on their review card.
+export function serverItems(items: WorkItem[], kind: WorkItem["kind"], query = "") {
+  const term = query.trim().toLowerCase();
+  return items.filter(
+    (i) =>
+      i.kind === kind && i.state !== "draft" && JSON.stringify(i.spec).toLowerCase().includes(term),
+  );
 }

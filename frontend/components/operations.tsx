@@ -4,10 +4,15 @@ import { ApiError, research } from "../lib/research";
 import {
   command,
   prepare,
+  serverItems,
+  tabKind,
   type Op,
   type Ops,
   type OpLink,
+  type SignalTab,
+  type Trade,
   type WorkEvent,
+  type WorkItem,
   type LinkItem,
 } from "../lib/operations";
 import type { Trial } from "../lib/studio";
@@ -98,7 +103,7 @@ const tradeStates: Record<string, [string, string]> = {
 };
 // Only these states can still change on the exchange. Submitting is left to the worker.
 const settling = ["unknown", "resting", "open", "partial"];
-export function TradeReview({ item }: { item: Op }) {
+export function TradeReview({ item }: { item: Trade }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
     { signing, address } = useOps(),
@@ -193,7 +198,7 @@ export function WorkCard({
   operation,
   go,
 }: {
-  item: Op;
+  item: WorkItem;
   operation?: string;
   go?: (path: string) => void;
 }) {
@@ -204,7 +209,7 @@ export function WorkCard({
     strategy = item.kind === "strategy",
     draft = item.state === "draft",
     active = item.state === "active";
-  const [order, setOrder] = useState<Op>();
+  const [order, setOrder] = useState<Trade>();
   const points = r.points?.map((x) => x[1]) ?? [],
     lo = Math.min(0, ...points),
     hi = Math.max(0, ...points);
@@ -313,7 +318,7 @@ export function WorkCard({
                   onClick={() =>
                     void act(async () =>
                       setOrder(
-                        await prepare({
+                        await prepare<Trade>({
                           kind: "order",
                           strategy: item.id,
                           symbol: s.symbol,
@@ -410,7 +415,7 @@ export function ChatOperation({ link }: { link: OpLink }) {
   const { items, trades, refresh } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
-  const item = [...items, ...trades].find((x) => x.id === link.id);
+  const item: Op | undefined = [...items, ...trades].find((x) => x.id === link.id);
   // Fetch once for a card that is not in the shared list yet, not once per mounted card.
   useEffect(() => {
     if (item || checked) return;
@@ -445,7 +450,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
         e.preventDefault();
         const form = new FormData(e.currentTarget);
         void act(async () => {
-          const item = await prepare({
+          const item = await prepare<WorkItem>({
             kind: "publish",
             target: trial.id,
             capital: Number(form.get("capital")),
@@ -483,15 +488,10 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
   );
 }
 
-export function ServerSignals({ tab, query }: { tab: string; query: string }) {
+export function ServerSignals({ tab, query }: { tab: SignalTab; query: string }) {
   const { items, offline } = useOps(),
     tr = useText();
-  const jobs = items.filter(
-    (i) =>
-      i.kind === (tab === "tasks" ? "task" : "alert") &&
-      i.state !== "draft" &&
-      JSON.stringify(i.spec).toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const jobs = serverItems(items, tabKind(tab), query);
   if (!offline && !jobs.length && !query) return null;
   return (
     <>

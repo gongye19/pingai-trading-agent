@@ -1,4 +1,5 @@
 import { ForwardForm, WorkCard, useOps } from "./operations";
+import { serverItems } from "../lib/operations";
 import { useState } from "react";
 import {
   Archive,
@@ -149,12 +150,8 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
   const [filter, set] = useState("All");
   const [forward, configure] = useState<import("../lib/studio").Trial>();
   const ops = useOps();
-  const tracking = ops.items.filter(
-    (x) =>
-      x.kind === "strategy" &&
-      x.state !== "draft" &&
-      (filter === "All" || (filter === "Running") === (x.state === "active")) &&
-      JSON.stringify(x.spec).toLowerCase().includes(query.trim().toLowerCase()),
+  const tracking = serverItems(ops.items, "strategy", query).filter(
+    (x) => filter === "All" || (filter === "Running") === (x.state === "active"),
   );
   const names = {
     experiment: tr("Experiments"),
@@ -171,9 +168,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
-  const published = new Set(
-    ops.items.filter((x) => x.kind === "strategy" && x.state !== "draft").map((x) => x.source_id),
-  );
+  const published = new Set(serverItems(ops.items, "strategy").map((x) => x.source_id));
   const cards = boardCards(data)
     .filter((c) => c.kind !== "experiment" || !published.has(c.value.id))
     .filter((c) => {
