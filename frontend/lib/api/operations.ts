@@ -12,6 +12,8 @@ type Detail = {
   newCount?: number;
   net?: string;
   quantity?: string;
+  leverage?: number;
+  cross?: boolean;
   cash?: string;
   canEnter?: boolean;
   change?: string;

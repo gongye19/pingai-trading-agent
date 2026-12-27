@@ -1,4 +1,4 @@
-import { triggerNotice } from "../../lib/signals/conditional-order";
+import { eventOrderSize, triggerNotice } from "../../lib/signals/conditional-order";
 import { useEffect, useRef, type ReactNode } from "react";
 import { signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
@@ -122,7 +122,7 @@ export function SignalDetails({
   const price = item.kind === "alert";
   const history = [
     ...new Map(
-      [...notifications, ...events]
+      [...events, ...notifications]
         .filter((e) => e.kind === item.kind && e.ref === id)
         .map((e) => [e.id, e]),
     ).values(),
@@ -171,9 +171,7 @@ export function SignalDetails({
             <Field label={tr("On trigger · Testnet", "触发后 · Testnet")}>
               <OrderTerms spec={spec} />
             </Field>
-            <Field label={tr("Execution", "执行方式")}>
-              {triggerNotice(spec, tr)}
-            </Field>
+            <Field label={tr("Execution", "执行方式")}>{triggerNotice(spec, tr)}</Field>
           </>
         )}
         {active && (
@@ -205,7 +203,7 @@ export function SignalDetails({
               >
                 <span className="monitor-field">
                   <CheckTime time={e.created} />
-                  <span>{tr(e.title)}</span>
+                  <span>{[tr(e.title), eventOrderSize(e, tr)].filter(Boolean).join(" · ")}</span>
                 </span>
               </section>
             ))}

@@ -105,7 +105,7 @@ export function SignalBell({ open, toggle, openRemote }: Props) {
           )}
           <div className="delivery-list">
             {list.map((e) => {
-              const { Icon, label, title } = delivery(e, ops.items, tr);
+              const { Icon, label, title } = delivery(e, ops.items, tr, ops.trades);
               return (
                 <button
                   key={e.id}

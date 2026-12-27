@@ -1,3 +1,4 @@
+import { replayAssumption } from "../../lib/signals/replay";
 import { useState } from "react";
 import { replayAlert, type AlertReplay, type WorkItem } from "../../lib/api/operations";
 import { useText } from "../shared/language";
@@ -38,26 +39,23 @@ export function AlertHistory({ item }: { item: WorkItem }) {
         {result === "failed" && (
           <p role="alert">{tr("History unavailable. Try again.", "历史数据暂不可用，请重试。")}</p>
         )}
-        {result && typeof result === "object" && <ReplayResult data={result} />}
+        {result && typeof result === "object" && <ReplayResult data={result} spec={item.spec} />}
       </div>
     </div>
   );
 }
 
-function ReplayResult({ data }: { data: AlertReplay }) {
+function ReplayResult({ data, spec }: { data: AlertReplay; spec: WorkItem["spec"] }) {
   const tr = useText();
-  const assumptions = data.assumption
-    .replace(
-      "Simulation only. One touch per UTC day. Incomplete days excluded.",
-      "仅模拟，每个 UTC 日最多计一次触及，排除数据不完整的日期。",
-    )
-    .replace(
-      "Fixed USD size at the threshold, or at a 4h open that gapped past it. Exit at the UTC close. No fees, funding or slippage.",
-      "按固定美元金额在阈值处入场。若 4 小时 K 线跳空越过阈值，则按该根 K 线开盘价入场。于 UTC 当日收盘退出，不计手续费、资金费或滑点。",
-    )
-    .replace(
-      "Touches only. A reduce-only order needs a real position, so no P&L.",
-      "仅统计触及次数。仅减仓订单需要实际持仓，因此不计算盈亏。",
+  const assumptions = replayAssumption(spec, data.assumption, tr);
+  if (assumptions === null)
+    return (
+      <p role="alert">
+        {tr(
+          "Simulation size does not match this condition. Results unavailable.",
+          "模拟仓位与当前条件不符，无法展示结果。",
+        )}
+      </p>
     );
   return (
     <div className="replay-result">
@@ -82,7 +80,7 @@ function ReplayResult({ data }: { data: AlertReplay }) {
         </b>
       )}
       <small>
-        {tr("Assumptions", "模拟假设")} · {tr(data.assumption, assumptions)}
+        {tr("Assumptions", "模拟假设")} · {assumptions}
       </small>
       {!!data.entries.length && (
         <details>

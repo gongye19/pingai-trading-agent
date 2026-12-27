@@ -122,6 +122,10 @@ export function tradeLabel(s: TradeSpec, tr: Translate) {
   return [
     market,
     side,
+    !spot &&
+      s.leverage != null &&
+      typeof s.cross === "boolean" &&
+      s.leverage + "× " + (s.cross ? tr("Cross", "全仓") : tr("Isolated", "逐仓")),
     !spot && s.reduceOnly && tr("Reduce only", "只减仓"),
     !spot && s.reduceOnly === false && s.side === "sell" && tr("Can open short", "可开空"),
     s.action === "twap" && "TWAP",

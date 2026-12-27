@@ -53,7 +53,7 @@ export function ApprovalCard({
       <strong>{title}</strong>
       {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
       {item.kind === "strategy" && <PublicationAccount spec={item.spec} />}
-      {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
+      {item.kind === "alert" && <AlertHistory key={item.id + ":" + item.revision} item={item} />}
       {(trade || item.kind === "alert") && <AccessLink need="signing" />}
       {trade && (
         <small>

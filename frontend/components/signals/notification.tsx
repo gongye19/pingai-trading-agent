@@ -1,3 +1,4 @@
+import { eventOrderSize } from "../../lib/signals/conditional-order";
 import {
   AlertCircle,
   Bell,
@@ -9,7 +10,7 @@ import {
   Newspaper,
   Wallet,
 } from "lucide-react";
-import type { WorkEvent, WorkItem } from "../../lib/api/operations";
+import type { Trade, WorkEvent, WorkItem } from "../../lib/api/operations";
 import { receiptState } from "../../lib/accounts/execution";
 import { notificationKind, signalLabel } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
@@ -17,7 +18,12 @@ import { useText, useTime } from "../shared/language";
 import { useOps, verdicts } from "../operations/operations";
 import { ReportLinks } from "./signal-card";
 
-export function delivery(event: WorkEvent, items: WorkItem[], tr: ReturnType<typeof useText>) {
+export function delivery(
+  event: WorkEvent,
+  items: WorkItem[],
+  tr: ReturnType<typeof useText>,
+  trades?: Trade[],
+) {
   const d = event.detail,
     category = notificationKind(items, event);
   const item = items.find((i) => i.kind === event.kind && i.id === event.ref);
@@ -61,7 +67,7 @@ export function delivery(event: WorkEvent, items: WorkItem[], tr: ReturnType<typ
   return {
     Icon: d.reason ? AlertCircle : Icon,
     label: [label, market?.market, d.reason && tr("Issue", "异常")].filter(Boolean).join(" · "),
-    title,
+    title: [title, eventOrderSize(event, tr, trades)].filter(Boolean).join(" · "),
   };
 }
 
@@ -76,10 +82,10 @@ export function NotificationDetail({
   close: () => void;
   open: (kind: string, id: string) => void;
 }) {
-  const { items } = useOps(),
+  const { items, trades } = useOps(),
     tr = useText(),
     time = useTime();
-  const { title, label } = delivery(event, items, tr),
+  const { title, label } = delivery(event, items, tr, trades),
     d = event.detail;
   const related = d.alert
     ? "alert"
