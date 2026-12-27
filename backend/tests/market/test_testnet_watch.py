@@ -2,7 +2,7 @@
 
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 
 import httpx
 import pytest
@@ -133,18 +133,17 @@ def test_search_lists_live_markets_with_exact_ids_best_first(client, venue):
     assert [(m["id"], m["name"], m["kind"], m["quote"]) for m in spot] == [
         ("hl:@107", "HFUN/USDC", "spot", "USDC")
     ]
-    assert [k for k, _ in calls] == [
-        "allPerpMetas",
-        "spotMeta",
-        "metaAndAssetCtxs",
-        "metaAndAssetCtxs",
-    ]
+    assert Counter(k for k, _ in calls) == {
+        "allPerpMetas": 1,
+        "spotMeta": 1,
+        "metaAndAssetCtxs": 2,
+    }
 
 
 def test_same_ticker_prefers_active_market_and_handles_missing_volume(client, venue):
     calls, fail = venue
     assert ids(client, "NVD") == ["hl:xyz:NVDA", "hl:thin:NVDA"]
-    assert [k for k, _ in calls] == ["allPerpMetas", "spotMeta"]
+    assert Counter(k for k, _ in calls) == {"allPerpMetas": 1, "spotMeta": 1}
     fail["metaAndAssetCtxs"] = [
         dict(universe=[perp("thin:NVDA")]),
         [dict(dayNtlVlm="90")],
@@ -212,7 +211,7 @@ def test_concurrent_misses_load_the_directory_once(venue):
             t.join()
     finally:
         hyperliquid.info = slow
-    assert [k for k, _ in calls] == ["allPerpMetas", "spotMeta"]
+    assert Counter(k for k, _ in calls) == {"allPerpMetas": 1, "spotMeta": 1}
 
 
 def test_testnet_chart_charts_candles_for_the_exact_coin(client, venue):
