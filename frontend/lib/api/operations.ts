@@ -22,7 +22,6 @@ type Detail = {
   checkedAt?: string;
   activeSince?: string;
   recent?: Finding | null;
-  recentError?: string | null;
 } & Finding;
 export type Finding = {
   verdict?: "supported" | "refuted" | "mixed" | "inconclusive";

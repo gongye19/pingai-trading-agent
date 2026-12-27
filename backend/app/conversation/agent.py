@@ -102,10 +102,15 @@ approval in chat and resumes with the result; report the state the tool returned
 Account questions (positions, orders, fills, funding paid, fees, order status) are
 reads: testnet_account, testnet_history, order_status.
 3. Idea to check against history ("how did X do", "does Y usually follow Z", "what if I
-had bought"): make sure you know the look-back window and what to measure; if the user
-did not say, ask in one short question (a week, a month, three months, a year...).
-Then call validate_idea. It runs in the background and posts the result to this
-conversation, so never invent its findings. context.results
+had bought"): use the user's chosen look-back (1 to 1095 calendar days). Distinguish
+look-back from holding period or cadence. If unclear, ask one short question offering
+the last 30 days as the default: "想验证多长时间？默认近 30 天，也可以指定其他时长。"
+Wait for their choice before calling validate_idea. Accept the default if they agree
+or explicitly delegate the choice. If they already gave a period, use it directly
+(e.g. 3 months ≈ 90 days). Keep the hypothesis and method from the same conversation
+when they reply with just a duration. Run only the selected window, no automatic
+comparison. Call validate_idea once per requested check. It runs in the background
+and posts the result to this conversation, so never invent its findings. context.results
 holds the stored results of this conversation's finished checks and backtests: answer
 follow-ups about them from there, with the verdict, figures and period.
 4. Signals are notifications and scheduled research. "Track the price and tell me"
@@ -184,6 +189,51 @@ WATCH_REQUEST = re.compile(
     r"\b(?:set\s+up|create|add|start)\s+(?:an?\s+)?(?:alert|watch|reminder)\b",
     re.I,
 )
+
+
+DAY_COUNT = re.compile(r"(?<![\d.])(\d{1,4})\s*[- ]?(?:天|日|days?\b|d\b)", re.I)
+HOLDING_PERIOD = re.compile(
+    r"(?:持有|持仓|\bhold(?:ing)?(?:\s+for)?)\s*"
+    r"[\d一二两三四五六七八九十百半]+\s*个?(?:天|日|周|月|年|days?|weeks?|months?|years?)",
+    re.I,
+)
+
+
+def chosen_window(deps, days, quote):
+    """Check user wording, never the assistant's own offer."""
+    quote = quote.strip()
+    question = HOLDING_PERIOD.sub(" ", deps.question)
+    if quote and quote not in question:
+        # Never extract "3 days" from "hold for 3 days" or override a correction.
+        if quote in deps.question or DAY_COUNT.search(question):
+            return False
+        if not any(quote in HOLDING_PERIOD.sub(" ", q) for q in deps.prior_questions):
+            return False
+    choice = quote or question
+    counts = DAY_COUNT.findall(choice)
+    if counts:
+        return str(days) in counts
+    if re.search(r"默认|\bdefault\b", choice, re.I):
+        return days == 30
+    # Do not treat a ticker or a copy of a bare hypothesis as a window.
+    if re.search(
+        r"[\d一二两三四五六七八九十百半上本今去]\s*个?(?:天|日|周|星期|月|季|年)"
+        r"|\b(?:days?|weeks?|months?|quarters?|years?|ytd)\b",
+        choice,
+        re.I,
+    ):
+        return True
+    if re.search(
+        r"你(?:来)?(?:决定|定|选)|你看着办|\byou (?:choose|decide)\b", choice, re.I
+    ):
+        return days == 30
+    # A short reply can refer to a period discussed in the preceding turn.
+    return bool(
+        deps.prior_questions
+        and quote
+        and len(quote) <= 24
+        and quote == question.strip()
+    )
 
 
 def declined_watch(question):
@@ -423,13 +473,23 @@ def build(model, model_settings=None):
         return {"status": "backtest_running_in_experiments", "id": str(row["id"])}
 
     @agent.tool
-    async def validate_idea(ctx: RunContext[Deps], idea: Idea) -> dict:
+    async def validate_idea(
+        ctx: RunContext[Deps], idea: Idea, window_quote: str = ""
+    ) -> dict:
         """Check an idea against history in the background. The result is posted to
         this conversation and the Ideas list in Experiments when it is done. The
-        same check already running in this conversation is returned, not repeated."""
+        same check already running in this conversation is returned, not repeated.
+        In window_quote copy the user's exact phrase choosing the look-back or
+        accepting the default. Without a choice ask first, don't guess."""
         deps = ctx.deps
         if explaining(ctx.deps.question):
             return read_only
+        if not chosen_window(deps, idea.days, window_quote):
+            return {
+                "error": "clarification_required",
+                "detail": "No check started. Use the user's exact period or ask "
+                "what period to check, offering the last 30 days as the default.",
+            }
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
             return {"error": "policy_blocked", "detail": "Three idea checks per reply"}
         row, started = await chat_turns.write(
@@ -607,6 +667,9 @@ async def ask(
     """Run one reply. The returned Deps hold the answer, reads and created records."""
     deps = Deps(question, owner, session)
     deps.decisions = (context or {}).get("decisionRecords")
+    deps.prior_questions = tuple(
+        (context or {}).get("interruptedQuestions", ())
+    ) + tuple(q for q, _ in history or ())
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,

@@ -71,24 +71,13 @@ export function IdeaDetail({ item, close }: { item: WorkItem; close: () => void 
           {s.days && " · " + s.days + tr(" days", " 天")}
         </strong>
         <FindingSummary report={r} />
-        {item.state === "completed" && s.days !== 30 && (
+        {item.state === "completed" && s.days !== 30 && r.recent && (
           <div className="idea-comparison">
             <div className="line">
               <strong>{tr("Last 30 days", "近 30 天对照")}</strong>
-              {r.recent?.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
+              {r.recent.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
             </div>
-            {r.recent ? (
-              <FindingSummary report={r.recent} />
-            ) : (
-              <small>
-                {r.recentError
-                  ? tr("30-day comparison unavailable.", "暂时无法获取近 30 天对照。")
-                  : tr(
-                      "No comparison saved. Request a 30-day check in chat.",
-                      "此报告未保存对照。可在对话中发起 30 天验证。",
-                    )}
-              </small>
-            )}
+            <FindingSummary report={r.recent} />
           </div>
         )}
         {item.error && <small role="alert">{item.error}</small>}

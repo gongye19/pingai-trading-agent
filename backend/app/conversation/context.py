@@ -91,8 +91,6 @@ def finding(row):
         out["sources"] = r.get("sources", [])[:5]
     if isinstance(r.get("recent"), dict) and spec.get("days") != 30:
         out["last30Days"] = brief(r["recent"], 300)
-    elif r.get("recentError"):
-        out["last30Days"] = {"error": str(r["recentError"])[:200]}
     return out
 
 

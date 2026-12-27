@@ -24,7 +24,12 @@ QUESTION = "比较最近90天BTC和ETH涨幅"
 
 def ask(client, monkeypatch, idea=IDEA, session="s"):
     seen = model(monkeypatch, call("validate_idea", idea=idea), "已在后台验证。")
-    reply = post(client, "chat", question=QUESTION, session_id=session)
+    reply = post(
+        client,
+        "chat",
+        question=QUESTION.replace("90", str(idea["days"])),
+        session_id=session,
+    )
     return returns(seen)[0], reply
 
 

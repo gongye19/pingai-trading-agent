@@ -35,7 +35,7 @@ def price_history(symbol, days=30, source="yahoo"):
     data = market_data.series(symbol, source, "skip")
     end = datetime.now(ZoneInfo(data.zone)).date()
     start = end - timedelta(days=max(1, min(days, 1095)))
-    bars = [b for b in data.bars if start <= b.day < end][-400:]
+    bars = [b for b in data.bars if start <= b.day < end]
     if not bars:
         raise market_data.MissingData(f"No {symbol} bars in the last {days} days")
     return {
