@@ -35,8 +35,11 @@ class AgentAddress(Strict):
     address: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
 
 
-class SignedAgent(Strict):
+class AgentRef(Strict):
     id: UUID
+
+
+class SignedAgent(AgentRef):
     signature: SecretStr
 
 
@@ -56,8 +59,8 @@ def confirm_agent(body: SignedAgent, owner: Owner) -> agents.Status:
 
 
 @router.post("/wallet/agent/disable")
-def disable_agent(body: Strict, owner: Owner) -> agents.Status:
-    return agents.disable(owner)
+def disable_agent(body: AgentRef, owner: Owner) -> agents.Status:
+    return agents.disable(owner, body.id)
 
 
 @router.get("/account")
