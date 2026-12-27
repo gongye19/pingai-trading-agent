@@ -81,7 +81,11 @@ export function SideNav({
   hide: () => void;
 }) {
   const tr = useText();
-  const { username } = useContext(IdentityContext);
+  const { username, publicSite } = useContext(IdentityContext);
+  const accountName =
+    prefs.displayName ||
+    username ||
+    (publicSite ? tr("Guest workspace", "访客工作区") : tr("My account", "我的账户"));
   const [pop, show] = useState<"main" | "interest" | "language">();
   const area = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null);
@@ -226,7 +230,7 @@ export function SideNav({
               <div className="user-id">
                 {/* One entry point: settings open on the profile tab. */}
                 <button data-user="profile" onClick={() => openTab("profile")}>
-                  <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
+                  <b>{accountName}</b>
                   <small>{tr("Preferences and connections", "偏好与连接")}</small>
                 </button>
               </div>
@@ -284,7 +288,7 @@ export function SideNav({
               onClick={() => show(pop ? undefined : "main")}
             >
               <Avatar prefs={prefs} />
-              <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
+              <b>{accountName}</b>
               <span className="dock-icon">
                 <Ellipsis size={14} />
               </span>

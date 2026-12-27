@@ -3,7 +3,12 @@ import { withoutReports } from "../chat/report-facts";
 import { serverPart, withServer, type ServerPart } from "./ownership";
 import type { Studio } from "../local/studio";
 
-export type Identity = { enabled: boolean; id?: string; username?: string | null };
+export type Identity = {
+  publicSite?: boolean;
+  enabled: boolean;
+  id?: string;
+  username?: string | null;
+};
 type Snapshot = ServerPart & { version: number };
 export type AccountData = Identity & { history?: Snapshot; legacy?: boolean };
 let startup: Promise<AccountData> | undefined;
@@ -12,13 +17,20 @@ let version = 0,
   queue = Promise.resolve(),
   conflict = false,
   retry: ReturnType<typeof setTimeout> | undefined;
-export function bootstrap() {
+export function bootstrap(publicSite = false) {
   return (startup ??= (async () => {
     const account = await research<Identity>("identity", "POST");
+    if (
+      publicSite &&
+      (account.enabled !== true || !account.id || !/^[\w-]{1,80}$/.test(account.id))
+    )
+      throw new Error("Guest unavailable");
     if (!account.enabled) return account;
     setWorkspace(account.id);
     const history = await research<Snapshot>("sessions");
     version = history.version;
+    // Public visitors never inherit the local demo or a previous guest's archives.
+    if (publicSite) return { ...account, publicSite: true, history, legacy: false };
     let legacy = false;
     try {
       const key = "pingai-first-workspace";
