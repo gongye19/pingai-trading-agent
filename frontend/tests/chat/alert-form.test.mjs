@@ -160,3 +160,28 @@ It triggers once. No task, leverage change or order has been made.`;
   ])
     assert.equal(alertPrompt(form, answer, en), answer);
 });
+
+test("review text preserves explicit position intent and leaves unspecified intent absent", () => {
+  for (const side of ["buy", "sell"]) {
+    const order = { ...f, side, usd: 50 };
+    const inputs = initialInputs(order);
+    assert.match(
+      alertQuestion({ ...order, reduce: true }, inputs, en),
+      /50 USD notional, reduce only,/,
+    );
+    assert.match(alertQuestion({ ...order, reduce: true }, inputs, zh), /50 美元，仅减仓，/);
+    const open = { ...order, reduce: false };
+    assert.match(
+      alertQuestion(open, values, en),
+      side === "buy" ? /open a long, 5x isolated/ : /open a short, 5x isolated/,
+    );
+    assert.match(
+      alertQuestion(open, values, zh),
+      side === "buy" ? /开多，逐仓 5 倍/ : /开空，逐仓 5 倍/,
+    );
+    assert.doesNotMatch(alertQuestion(order, inputs, en), /open a|reduce only/);
+    assert.doesNotMatch(alertQuestion(order, inputs, zh), /开多|开空|减仓/);
+    assert.equal(alertQuestion({ ...order, missing: ["reduce"] }, inputs, en), undefined);
+    assert.equal(alertQuestion({ ...order, reduce: true }, values, en), undefined);
+  }
+});

@@ -100,6 +100,7 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
   const { unit, size, interval, lasts, margin, leverage } = input;
   if (
     !usableQuote(f) ||
+    f.missing?.includes("reduce") ||
     !Object.hasOwn(duration, lasts) ||
     !/^\d{2,6}$/.test(interval) ||
     Number(interval) < 60 ||
@@ -126,23 +127,23 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
     ? count + tr("quantity ", "实际数量 ") + qty + " " + base
     : tr(size + " USD notional", "名义金额 " + size + " 美元");
   const mode = margin === "cross" ? tr("cross", "全仓") : tr("isolated", "逐仓");
-  const risk = reduce
-    ? tr("reduce only", "仅减仓")
-    : leverage
-      ? tr(leverage + "x " + mode, mode + " " + leverage + " 倍")
-      : "";
-  const terms = risk ? amount + tr(", ", "，") + risk : amount;
+  // Side defaults affect validation, but only explicit intent belongs in the message.
+  const intent =
+    f.reduce === true
+      ? tr("reduce only", "仅减仓")
+      : f.reduce === false
+        ? f.side === "buy"
+          ? tr("open a long", "开多")
+          : tr("open a short", "开空")
+        : "";
+  const risk = leverage && tr(leverage + "x " + mode, mode + " " + leverage + " 倍");
+  const terms = [amount, intent, risk].filter(Boolean).join(tr(", ", "，"));
   // Without a quantity or leverage, "contract" distinguishes this request
   // from the older USD-only path even when the previous turn is unavailable.
   const market = usd && !leverage ? "perpetual contract" : "perpetual";
   const way =
     f.direction === "above" ? tr("at or above", "涨到或高于") : tr("at or below", "跌到或低于");
-  const action =
-    f.side === "buy"
-      ? tr("buy", "买入")
-      : reduce
-        ? tr("sell", "卖出")
-        : tr("sell to open a short", "卖出开空");
+  const action = f.side === "buy" ? tr("buy", "买入") : tr("sell", "卖出");
   const expiry = durationLabel(lasts, tr);
   return tr(
     `Track Hyperliquid Testnet ${f.symbol} ${market}. If the mid price is ${way} ${f.threshold} USD, ${action} ${terms}, valid for ${expiry}, check every ${interval} seconds.`,
