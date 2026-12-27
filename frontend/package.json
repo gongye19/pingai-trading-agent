@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start -H 0.0.0.0",
-    "check": "tsc --noEmit && node --experimental-strip-types --test tests/*.test.mjs"
+    "check": "tsc --noEmit && node --experimental-strip-types --test tests/*/*.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "6.0.0",

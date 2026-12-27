@@ -1,0 +1,404 @@
+import { AccessLink } from "../accounts/wallet-access";
+import { TaskReceipt, TaskStatus } from "./background-tasks";
+import type { Trial } from "../../lib/local/studio";
+import { ChatOperation, useOps } from "../operations/operations";
+import { IdentityContext, MemoryEvidence } from "../knowledge/memory";
+import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
+import { RecordCard } from "./record-card";
+import type { Approval } from "../../lib/api/research";
+import { ApprovalCard } from "./approval-dialog";
+import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
+import type { Data } from "../../lib/local/demo";
+import { approvalState, preview, type Session, type Turn } from "../../lib/chat/sessions";
+import { Answer, Steps } from "./answer";
+import { Mark } from "../shared/art";
+import { workspacePage } from "../../lib/chat/commands";
+import { nav } from "../workspace/navigation";
+import { SessionList } from "./session-list";
+import { ChatComposer } from "./chat-composer";
+import { useText, useTime } from "../shared/language";
+import { receiptState } from "../../lib/accounts/execution";
+import { MemoryReceipt } from "./memory-receipt";
+import "./inline.css";
+
+export function Assistant({
+  session,
+  sessions,
+  running,
+  choose,
+  edit,
+  send,
+  stop,
+  note,
+  notes,
+  openNote,
+  go,
+  linked,
+  trials,
+  stopRun,
+  openServer,
+  model,
+  decide,
+}: {
+  model?: string | null;
+  decide: (index: number, approval: Approval, approve: boolean) => void;
+  go: (path: string) => void;
+  trials: Trial[];
+  stopRun: (t: Trial) => void;
+  openServer: (kind: string, id: string) => void;
+  linked?: import("react").ReactNode;
+  session?: Session;
+  sessions: Session[];
+  running: Set<string>;
+  choose: (id?: string) => void;
+  edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
+  send: (q: string, priorQuestions?: string[]) => boolean;
+  stop: (turn: Turn) => void;
+  note: (q: string) => void;
+  notes: Data["notes"];
+  openNote: (id: string) => void;
+}) {
+  const tr = useText(),
+    time = useTime(),
+    { trades, items, offline, refresh } = useOps();
+  // On a narrow workspace the session list replaces the thread instead of squeezing it.
+  const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
+  const [expanded, expand] = useState(() => !narrow());
+  const turns = session?.turns ?? [],
+    scroll = useRef<HTMLDivElement>(null),
+    follow = useRef(true),
+    sent = useRef(false),
+    lastTop = useRef(0),
+    input = useRef<HTMLTextAreaElement>(null);
+  const workspace = !session || session.scope.entry === "workspace";
+  const activeReply = turns.find((t) => t.pending);
+  const canGuide = activeReply && !activeReply.decision && !activeReply.stopping;
+  const busy = !!activeReply || (workspace && model === undefined);
+  const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
+  const source = notes.find((n) => n.id === from);
+  const identity = useContext(IdentityContext);
+  function statusOf(approval: Approval, index: number) {
+    const { tool, tools = tool ? [tool] : [] } = turns[index];
+    const revision = tools.find((link) => link.id === approval.id)?.revision;
+    return approvalState(approval, offline ? [] : [...trades, ...items], revision);
+  }
+  function start(id?: string) {
+    if (narrow()) expand(false);
+    choose(id);
+    input.current?.focus();
+  }
+  function ask(question: string, priorQuestions?: string[]) {
+    if (!send(question, priorQuestions)) return false;
+    sent.current = true;
+    return true;
+  }
+  function followEnd() {
+    const el = scroll.current;
+    if (!el || !follow.current) return;
+    el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
+  }
+  // Reset after the new turn mounts, never for a delta or a background result.
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el || !session || !el.firstElementChild) return;
+    follow.current = true;
+    followEnd();
+    const observer = new ResizeObserver(followEnd);
+    observer.observe(el.firstElementChild);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [session?.id]);
+  useLayoutEffect(() => {
+    if (sent.current) {
+      sent.current = false;
+      follow.current = true;
+    }
+    followEnd();
+  }, [turns.length, busy]);
+  return (
+    <div className={"chat-layout" + (expanded ? "" : " sessions-hidden")}>
+      {expanded && (
+        <SessionList
+          sessions={sessions}
+          active={session?.id}
+          running={running}
+          replying={(s) => s.turns.some((t) => !!t.pending)}
+          deleteLocked={(s) => s.turns.some((t) => !!t.pending && !!t.decision)}
+          choose={start}
+          edit={edit}
+        />
+      )}
+      <section className={"chat-room " + (session ? "in-thread" : "new-chat")}>
+        <div className="chat-tools">
+          <button
+            className="icon-btn"
+            aria-label={
+              expanded ? tr("Hide sessions", "收起会话列表") : tr("Show sessions", "展开会话列表")
+            }
+            aria-expanded={expanded}
+            aria-controls="chat-sessions"
+            onClick={() => expand(!expanded)}
+          >
+            <PanelLeft />
+          </button>
+          {!expanded && (
+            <button
+              data-new-chat
+              className="icon-btn"
+              aria-label={tr("New chat", "新对话")}
+              onClick={() => start()}
+            >
+              <SquarePen />
+            </button>
+          )}
+        </div>
+        <div
+          className="chat-scroll"
+          ref={scroll}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            // A growing answer changes the gap without the reader scrolling up.
+            if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) follow.current = true;
+            else if (el.scrollTop < lastTop.current) follow.current = false;
+            lastTop.current = el.scrollTop;
+          }}
+        >
+          {!session ? (
+            <div className="chat-welcome">
+              <Mark size={48} />
+            </div>
+          ) : (
+            <div className="thread-content" key={session.id}>
+              {source && (
+                <button className="source-link" onClick={() => openNote(source.id)}>
+                  <BookOpen size={15} />
+                  {source.title || source.text.slice(0, 50)}
+                  <ArrowUpRight size={14} />
+                </button>
+              )}
+              {turns.map(
+                (
+                  {
+                    question,
+                    answer,
+                    steps,
+                    durationMs,
+                    proposal,
+                    tool,
+                    tools = tool ? [tool] : [],
+                    error,
+                    retryable,
+                    pending,
+                    [preview]: live,
+                    memorySaved,
+                    suggestion,
+                    records,
+                    recall,
+                    approval,
+                    decision,
+                  },
+                  i,
+                ) =>
+                  turns[i].interrupted && !answer ? (
+                    <article key={i}>
+                      <div className="question">{question}</div>
+                    </article>
+                  ) : turns[i].ideaResult || turns[i].trialResult ? (
+                    <TaskReceipt
+                      key={i}
+                      turn={turns[i]}
+                      sessionId={session.id}
+                      trials={trials}
+                      go={go}
+                    />
+                  ) : (
+                    <article key={i}>
+                      {question && <div className="question">{question}</div>}
+                      <div className="reply">
+                        <Mark size={25} />
+                        <div>
+                          {pending && live ? (
+                            <PendingAnswer live={live} />
+                          ) : (
+                            <>
+                              <Steps steps={steps} durationMs={durationMs} />
+                              {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
+                              {turns[i].access && <AccessLink need={turns[i].access!} />}
+                            </>
+                          )}
+                          {!pending &&
+                            !error &&
+                            !approval &&
+                            !tools.length &&
+                            !proposal &&
+                            session.scope.entry === "workspace" && (
+                              <PageLink text={question} go={go} />
+                            )}
+                          {!pending && (
+                            <>
+                              {!!records?.length && (
+                                <ul className="record-evidence">
+                                  {records.map((record, index) => (
+                                    <li key={record.id + "-" + index}>
+                                      <time dateTime={record.at}>{time(record.at)}</time>
+                                      {record.title} · {receiptState(record.state, tr)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              {!!recall?.length && <MemoryEvidence refs={recall} />}
+                            </>
+                          )}
+                          {memorySaved && identity.enabled && (
+                            <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
+                          )}
+                          {suggestion && !memorySaved && (
+                            <small>
+                              {tr("Old suggestion · No memory saved", "历史建议 · 未保存为记忆")}
+                            </small>
+                          )}
+                          {error &&
+                            !pending &&
+                            (retryable === true && !decision && !approval ? (
+                              i === turns.length - 1 && (
+                                <button
+                                  className="subtle"
+                                  disabled={busy || !model}
+                                  onClick={() => ask(question, turns[i].priorQuestions)}
+                                >
+                                  {tr("Retry", "重试")}
+                                </button>
+                              )
+                            ) : (
+                              <button
+                                className="subtle"
+                                onClick={() => {
+                                  go("activity");
+                                  void refresh();
+                                }}
+                              >
+                                {tr("View activity", "查看活动记录")} <ArrowUpRight size={15} />
+                              </button>
+                            ))}
+                          {tools.map((link) => {
+                            if (link.kind === "idea") return null;
+                            if (approval?.id === link.id && statusOf(approval, i) === "ready")
+                              return null;
+                            // Older drafts must not expose manual start or direct trade buttons here.
+                            if (items.some((item) => item.id === link.id && item.state === "draft"))
+                              return null;
+                            return (
+                              <ChatOperation key={link.id} link={link} openServer={openServer} />
+                            );
+                          })}
+                          {approval && (
+                            <ReviewAction
+                              state={statusOf(approval, i)}
+                              approval={approval}
+                              busy={busy}
+                              decide={(approve) => decide(i, approval, approve)}
+                            />
+                          )}
+                          {proposal &&
+                            !turns.some((t) => t.trialResult === proposal.id) &&
+                            trials.some(
+                              (t) =>
+                                t.id === proposal.id &&
+                                t.sessionId === session.id &&
+                                t.state === "Running",
+                            ) && (
+                              <RecordCard
+                                kind="backtest"
+                                state="active"
+                                status={tr("Running", "运行中")}
+                                title={proposal.plan.name}
+                                open={() => go("experiment/" + proposal.id)}
+                              >
+                                {proposal.plan.days} {tr("days", "天")}
+                              </RecordCard>
+                            )}
+                          {i === turns.length - 1 && !pending && !error && !suggestion && (
+                            <div className="chat-actions">
+                              <button
+                                disabled={notes.some((n) => n.text === question)}
+                                onClick={() => note(question)}
+                              >
+                                <Bookmark />
+                                {notes.some((n) => n.text === question)
+                                  ? tr("Saved to notebook")
+                                  : tr("Save note")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  ),
+              )}
+              {linked}
+            </div>
+          )}
+        </div>
+        <ChatComposer
+          ref={input}
+          background={
+            session &&
+            workspace && <TaskStatus sessionId={session.id} trials={trials} stop={stopRun} />
+          }
+          notes={notes}
+          sessionId={session?.id}
+          offline={workspace && model === null}
+          busy={busy && !canGuide}
+          stop={canGuide ? () => stop(activeReply) : undefined}
+          send={ask}
+        />
+      </section>
+    </div>
+  );
+}
+
+function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
+  const tr = useText(),
+    path = workspacePage(text);
+  if (!path) return null;
+  return (
+    <button className="secondary" onClick={() => go(path)}>
+      {tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
+      <ArrowUpRight size={15} />
+    </button>
+  );
+}
+
+function PendingAnswer({ live }: { live: NonNullable<Turn[typeof preview]> }) {
+  const steps = useSyncExternalStore(live.subscribe, live.steps, live.steps);
+  const text = useSyncExternalStore(live.subscribe, live.read, live.read);
+  return (
+    <div className="pending-answer" aria-busy="true">
+      <Steps steps={steps} live={live} />
+      {text && <Answer text={text} />}
+    </div>
+  );
+}
+
+function ReviewAction({
+  state,
+  approval,
+  busy,
+  decide,
+}: {
+  state: ReturnType<typeof approvalState>;
+  approval: Approval;
+  busy: boolean;
+  decide: (approve: boolean) => void;
+}) {
+  const tr = useText();
+  if (state === "ready") return <ApprovalCard approval={approval} busy={busy} decide={decide} />;
+  const labels = {
+    approved: tr("Approved", "已批准"),
+    declined: tr("Declined", "已拒绝"),
+    closed: tr("This request is no longer pending.", "该审批已失效或已处理。"),
+    unavailable: tr("Cannot verify this request yet.", "暂时无法核实此请求。"),
+  };
+  return <small className="approval-state">{labels[state]}</small>;
+}

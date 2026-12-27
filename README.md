@@ -12,7 +12,7 @@
 
 **[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
 
-[产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署准备](docs/development/railway.md)
+[代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署准备](docs/development/railway.md)
 
 ## 本机双环境
 

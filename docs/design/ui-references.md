@@ -4,13 +4,13 @@
 
 ## Contra 浅色工作台
 
-**工作区界面（#30–33）。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/art.tsx)。
+**工作区界面（#30–33）。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/overview/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/shared/art.tsx)。
 
 | 依据 | 已知范围 | PingAI 对应实现 |
 | --- | --- | --- |
-| [Mobbin · Contra](https://mobbin.com/screens/639c8b71-704e-4e72-aa9e-f2663a9ef25b?utm_source=codex&utm_medium=ai-assistant&utm_source_platform=mcp) | 截图可见浅灰画布、白色面板、浅蓝选中态、紧凑行和细边框。登录后真实交互未验证 | [工作台样式](../../frontend/app/workbench.css)定义画布 `#f6f7fa`、白色侧栏与对话区、选中底色 `#edf2ff`、细边框 `#e4e7ed`。导航按钮最小高度 37px，悬停、选中与禁用须可分辨 |
-| [shadcn/ui · sidebar-07](https://ui.shadcn.com/view/new-york-v4/sidebar-07) | 参考示例实测从 256px 收至 48px，保留图标入口 | [SideNav](../../frontend/components/navigation.tsx) 在视口至少 1051px 时从 224px 收至 64px。品牌右侧按钮切换，主内容同步让位，当前页保留浅蓝高亮、图标和可访问名称 |
-| [AI Elements · Confirmation](https://elements.ai-sdk.dev/components/confirmation) | 参考对话内呈现请求、操作和结果的方式 | [ReviewAction](../../frontend/components/assistant.tsx) 在原消息中选择状态，[ApprovalCard](../../frontend/components/approval-dialog.tsx) 渲染复核内容。能否操作取决于服务端记录和版本 |
+| [Mobbin · Contra](https://mobbin.com/screens/639c8b71-704e-4e72-aa9e-f2663a9ef25b?utm_source=codex&utm_medium=ai-assistant&utm_source_platform=mcp) | 截图可见浅灰画布、白色面板、浅蓝选中态、紧凑行和细边框。登录后真实交互未验证 | [工作台样式](../../frontend/components/workspace/workbench.css)定义画布 `#f6f7fa`、白色侧栏与对话区、选中底色 `#edf2ff`、细边框 `#e4e7ed`。导航按钮最小高度 37px，悬停、选中与禁用须可分辨 |
+| [shadcn/ui · sidebar-07](https://ui.shadcn.com/view/new-york-v4/sidebar-07) | 参考示例实测从 256px 收至 48px，保留图标入口 | [SideNav](../../frontend/components/workspace/navigation.tsx) 在视口至少 1051px 时从 224px 收至 64px。品牌右侧按钮切换，主内容同步让位，当前页保留浅蓝高亮、图标和可访问名称 |
+| [AI Elements · Confirmation](https://elements.ai-sdk.dev/components/confirmation) | 参考对话内呈现请求、操作和结果的方式 | [ReviewAction](../../frontend/components/chat/assistant.tsx) 在原消息中选择状态，[ApprovalCard](../../frontend/components/chat/approval-dialog.tsx) 渲染复核内容。能否操作取决于服务端记录和版本 |
 
 ## 从入口到结果
 
@@ -18,16 +18,16 @@
 
 | 需求 | 用户路径与组件 | 状态与边界 |
 | --- | --- | --- |
-| 1、5、6 | [Workspace](../../frontend/components/workspace.tsx) → [Sessions](../../frontend/components/session-list.tsx) → [对话区](../../frontend/components/assistant.tsx) | 会话栏默认 170px，最窄 90px。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
-| 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和耗时，旧记录保留原阶段名。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
-| 2 | [Agent](../../backend/app/conversation/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
-| 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
-| 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 展示定时任务、报告和纯价格提醒。Tracking 只展示带单条件任务。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
-| 9 | [想法实验](../../frontend/components/ideas.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。[看板](../modules/strategies/README.md#三列看板)只保留 Experiments、Testnet、Archived 三列，移除运行概览 |
-| 10、13 | [偏好与 Connections](../../frontend/components/profile.tsx) → [TradingAccounts](../../frontend/components/accounts.tsx) → [TestnetPanel](../../frontend/components/testnet.tsx) | 去掉 Local account 区块。区分未连接、只读、签名可用、空记录、断线与地址不一致。账户与权限仍由服务端核验 |
-| 11 | [Notebook](../../frontend/components/notebook.tsx) 中栏 Chat ↔ Sessions | 左侧保留来源，选择历史会话返回对应对话。Notebook 独立保存会话与勾选来源，不使用工作区拖宽控件 |
-| 12、14 | [Activity](../../frontend/components/activity.tsx) 时间线与 [SignalBell](../../frontend/components/signal-bell.tsx) 通知 | 活动合并非样例本地事件与服务端记录，可按 AI、本人、系统筛选。[通知列表](../../frontend/lib/signal-inbox.ts)合并服务端事件与用户本地投递，过滤内置样例，按时间倒序排列。列表限高可滚动，单条或全部已读保留记录，写入失败提示重试 |
-| 15 | [工作台样式](../../frontend/app/workbench.css) → 导航、内容区、消息和弹层 | 默认侧栏宽度与主区边距过渡 220ms，面板进入 210ms。系统开启减少动态效果时，工作台内关闭动画、过渡和平滑滚动 |
+| 1、5、6 | [Workspace](../../frontend/components/workspace/workspace.tsx) → [Sessions](../../frontend/components/chat/session-list.tsx) → [对话区](../../frontend/components/chat/assistant.tsx) | 会话栏默认 170px，最窄 90px。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
+| 2、3 | [useResearch](../../frontend/components/chat/use-research.ts) → [聊天客户端](../../frontend/lib/api/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和耗时，旧记录保留原阶段名。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
+| 2 | [Agent](../../backend/app/conversation/agent.py) → [MemoryReceipt](../../frontend/components/chat/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
+| 4 | 原消息 → [审批状态判断](../../frontend/lib/chat/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
+| 7、8 | [Signals 与 Tracking](../../frontend/components/signals/monitors.tsx) → [任务记录](../../frontend/components/operations/operations.tsx) | Signals 展示定时任务、报告和纯价格提醒。Tracking 只展示带单条件任务。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
+| 9 | [想法实验](../../frontend/components/experiments/ideas.tsx) / [策略实验](../../frontend/components/experiments/experiments.tsx) → [看板](../../frontend/components/strategies/board.tsx) | 实验展示见[验收表第 9 项](../development/delivery-scope.md#ai-入口如何联通)。[看板](../modules/strategies/README.md#三列看板)只保留 Experiments、Testnet、Archived 三列，移除运行概览 |
+| 10、13 | [偏好与 Connections](../../frontend/components/workspace/profile.tsx) → [TradingAccounts](../../frontend/components/accounts/accounts.tsx) → [TestnetPanel](../../frontend/components/accounts/testnet.tsx) | 去掉 Local account 区块。区分未连接、只读、签名可用、空记录、断线与地址不一致。账户与权限仍由服务端核验 |
+| 11 | [Notebook](../../frontend/components/knowledge/notebook.tsx) 中栏 Chat ↔ Sessions | 左侧保留来源，选择历史会话返回对应对话。Notebook 独立保存会话与勾选来源，不使用工作区拖宽控件 |
+| 12、14 | [Activity](../../frontend/components/workspace/activity.tsx) 时间线与 [SignalBell](../../frontend/components/signals/signal-bell.tsx) 通知 | 活动合并非样例本地事件与服务端记录，可按 AI、本人、系统筛选。[通知列表](../../frontend/lib/signals/signal-inbox.ts)合并服务端事件与用户本地投递，过滤内置样例，按时间倒序排列。列表限高可滚动，单条或全部已读保留记录，写入失败提示重试 |
+| 15 | [工作台样式](../../frontend/components/workspace/workbench.css) → 导航、内容区、消息和弹层 | 默认侧栏宽度与主区边距过渡 220ms，面板进入 210ms。系统开启减少动态效果时，工作台内关闭动画、过渡和平滑滚动 |
 
 ## 交互验收
 

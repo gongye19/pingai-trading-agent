@@ -17,7 +17,7 @@
 | 首页与对话 | 自选保存在当前浏览器，行情来自 Yahoo Finance，可能延迟。Chrome 桌面与窄屏输入多行时，上方正文位置不变。Notebook 只作界面选择，未接入检索。 |
 | 实验详情 | 想法显示假设和结果。策略实验直接展示盈亏与买卖点日 K 线，已复验 320px 和 375px 宽度下六位数价格完整可见。 |
 | 工作区与跟踪 | Chrome 验证会话栏拖动与键盘调宽、流式 Markdown、工具阶段、会话内审批、断流重发与否定表达。Tracking 用表格展示，移除 Local account 和对话内多余标签。阶段来自工具事件，不显示模型内部推理 |
-| 实验与策略 | [实验](../../frontend/components/experiments.tsx)按想法和策略分类，隐藏预置研究草稿。实测在[三列看板](../../frontend/components/board.tsx)拖放后预览，单独确认启动，刷新仍只有一个实例。持续模拟在中列单独标明 |
+| 实验与策略 | [实验](../../frontend/components/experiments/experiments.tsx)按想法和策略分类，隐藏预置研究草稿。实测在[三列看板](../../frontend/components/strategies/board.tsx)拖放后预览，单独确认启动，刷新仍只有一个实例。持续模拟在中列单独标明 |
 | 发布与授权 | [#20](../modules/strategies/README.md#发布审批验收) 的 7 个失败用例修复后通过。使用隔离库、固定行情和交易所替身复验拒绝后重试、旧审批失效、账户换绑、金额下限和自动送单去重。本轮没有提交真实 Testnet 订单 |
 
 ### 3100 真实数据验收

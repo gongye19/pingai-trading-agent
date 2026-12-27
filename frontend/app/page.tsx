@@ -1,5 +1,5 @@
-import { checkApi } from "../lib/api";
-import { Workspace } from "../components/workspace";
+import { checkApi } from "../lib/api/status";
+import { Workspace } from "../components/workspace/workspace";
 
 export const dynamic = "force-dynamic";
 export default async function Home() {

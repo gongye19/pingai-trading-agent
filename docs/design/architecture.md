@@ -18,6 +18,8 @@
 
 [后端测试](../../backend/tests)按同名目录定位。共享替身、HTTP 调用、工作区和发布样本放在 `tests/support`，数据库用例以 `_db.py` 结尾，统一使用隔离 schema。新增任务不另建守护进程。
 
+[前端路由](../../frontend/app)只保留页面入口、全局基础样式和 HTTP 代理。组件、样式和交互按功能放在 [components](../../frontend/components)，从 [workspace](../../frontend/components/workspace/workspace.tsx) 进入，首页自选在 [overview](../../frontend/components/overview/watchlist.tsx)，提醒与条件单在 [signals](../../frontend/components/signals/monitors.tsx)。[lib/api](../../frontend/lib/api) 集中后端请求，[lib/local](../../frontend/lib/local) 隔离本地预览逻辑，不能充当账户或交易回执。前端测试与功能对应，位于 [tests](../../frontend/tests)。
+
 ## 当前请求流程
 
 下图对应基线 `f9a37b6` 的[对话流程](../development/delivery-scope.md#从请求到回执)。Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
