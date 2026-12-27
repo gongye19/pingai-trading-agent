@@ -177,6 +177,17 @@ export function ReadOnlyConnection() {
   );
 }
 
+// A soft break keeps the address a single copyable string on small screens.
+function WalletAddress({ value }: { value: string }) {
+  return (
+    <code className="wallet-address">
+      {value.slice(0, 21)}
+      <wbr />
+      {value.slice(21)}
+    </code>
+  );
+}
+
 type Review = { draft: Challenge; session: WalletSession };
 type Action = "refresh" | "prepare" | "sign" | "disable" | "disconnect";
 
@@ -341,7 +352,7 @@ export function AgentAccess({ owner }: { owner: string }) {
           </button>
         )}
       </div>
-      <code>{owner}</code>
+      <WalletAddress value={owner} />
       <section className="agent-panel" aria-busy={!!busy || loading}>
         <header className="line">
           <strong>
@@ -368,7 +379,7 @@ export function AgentAccess({ owner }: { owner: string }) {
             {status.agentAddress && (
               <div className="agent-identity">
                 <span>{status.agentName}</span>
-                <code>{status.agentAddress}</code>
+                <WalletAddress value={status.agentAddress} />
               </div>
             )}
             {status.expiresAt && (
@@ -444,7 +455,7 @@ export function AgentAccess({ owner }: { owner: string }) {
                 <strong>{tr("Review Testnet delegation", "复核测试网委托")}</strong>
                 <span>Hyperliquid Testnet · Arbitrum Sepolia (421614) · ApproveAgent</span>
                 <span>{tr("Main account", "主账户")}</span>
-                <code>{owner}</code>
+                <WalletAddress value={owner} />
                 <p>
                   {tr(
                     "Your signature authorizes the dedicated API Wallet above to trade on your behalf on Testnet. PingAI keeps its signing key on the server. It can place or cancel orders for approved actions, including automated orders. Signing here places no order.",
