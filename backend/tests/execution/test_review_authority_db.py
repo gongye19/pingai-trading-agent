@@ -166,10 +166,23 @@ def test_chat_cannot_confirm_an_earlier_grant(
     post(a, AGENT + "/disable", id=first)
     assert authorize() != first
     decision = dict(run=reply["approval"]["run"], approve=True)
-    post(a, "chat/approve", **decision)
-    assert returns(seen)[-1]["error"] == "conflict"
+    calls_before = len(seen)
+    result = post(a, "chat/approve", **decision)
+    if conditional:
+        assert "监控未启动" in result["answer"]
+        assert not result["approval"] and not result["actions"]
+    else:
+        assert returns(seen)[-1]["error"] == "conflict"
     assert a.post(P + "chat/approve", json=decision).status_code == 409
     assert not exchange[-1]
     state = op(a)
+    if conditional:
+        assert len(seen) == calls_before
+        (draft,) = state["items"]
+        assert draft["id"] == card["id"] and draft["state"] == "draft"
+        assert (
+            draft["revision"] == card["revision"] and draft["spec"]["agentId"] == first
+        )
+        assert not state["trades"]
     assert not any(item["state"] == "active" for item in state["items"])
     assert all(t["state"] == "review" for t in state["trades"])
