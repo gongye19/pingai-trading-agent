@@ -79,3 +79,154 @@ export function changedAgent(
 ) {
   return (spec.agentId ?? null) !== (current ?? null);
 }
+
+type TradeSpec = Trade["spec"];
+
+export function tradeSymbol(s: TradeSpec) {
+  if (s.market !== "spot" || !s.base || !s.quote) return s.symbol;
+  const pair = s.base + "/" + s.quote;
+  return pair === s.symbol ? pair : pair + " (" + s.symbol + ")";
+}
+
+export function tradeLabel(s: TradeSpec, tr: Translate) {
+  if (s.action === "cancel_all")
+    return tr("Cancel all open orders", "撤销全部挂单") + " · " + s.quantity;
+  if (s.action === "leverage")
+    return (
+      tr("Set leverage", "设置杠杆") +
+      " " +
+      s.leverage +
+      "x · " +
+      (s.cross ? tr("cross", "全仓") : tr("isolated", "逐仓"))
+    );
+  const spot = s.market === "spot";
+  const market = spot ? tr("Spot", "现货") : tr("Perpetual", "永续");
+  if (s.action === "cancel") {
+    const side =
+      s.side === "B" || s.side === "buy"
+        ? tr("Buy", "买入")
+        : s.side === "A" || s.side === "sell"
+          ? tr("Sell", "卖出")
+          : "";
+    return [market, tr("Cancel order", "撤单") + " #" + s.oid, side].filter(Boolean).join(" · ");
+  }
+  if (s.action === "twap_cancel")
+    return market + tr(" · Cancel TWAP", " · 撤销 TWAP") + (s.twapId ? " #" + s.twapId : "");
+  if (s.action === "modify") return market + tr(" · Modify order", " · 改单") + " #" + s.oid;
+  if (s.trigger)
+    return (
+      (s.tpsl === "tp" ? tr("Take-profit", "止盈") : tr("Stop-loss", "止损")) + " @ " + s.trigger
+    );
+  if (s.close) return tr("Close position", "平仓");
+  const side = s.side === "buy" ? tr("Buy", "买入") : s.side === "sell" ? tr("Sell", "卖出") : "";
+  return [
+    market,
+    side,
+    !spot && s.reduceOnly && tr("Reduce only", "只减仓"),
+    !spot && s.reduceOnly === false && s.side === "sell" && tr("Can open short", "可开空"),
+    s.action === "twap" && "TWAP",
+    s.tif === "Alo" && tr("Post-only", "只挂单"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function tradeSize(s: TradeSpec) {
+  if (!["order", "modify", "twap", "cancel"].includes(s.action)) return "";
+  // Preserve the reviewed decimals. A TWAP estimate is not an execution price.
+  return [
+    s.quantity && s.quantity + " " + (s.market === "spot" && s.base ? s.base : s.symbol),
+    s.action !== "twap" && s.price && "× $" + s.price,
+    s.notional && "≈ $" + s.notional,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export function tradeTerms(s: TradeSpec, tr: Translate) {
+  if (s.action === "twap_cancel")
+    return tr(
+      "Stops remaining slices only. Earlier fills stand.",
+      "只停止后续分单，不撤回已有成交。",
+    );
+  if (s.action === "twap") {
+    return [
+      s.minutes != null && s.minutes + tr(" min", " 分钟"),
+      s.randomize === true
+        ? tr("Randomized", "随机分单")
+        : s.randomize === false && tr("Not randomized", "不随机分单"),
+      tr(
+        "Orders execute in slices. Prices and fills may vary.",
+        "分批下单，成交价格与数量可能变化。",
+      ),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (s.tif === "Alo")
+    return tr(
+      "Post-only limit (Alo). Cancel if immediately marketable.",
+      "只挂单限价（Alo），若会立即成交则取消。",
+    );
+  if (s.tif === "Ioc")
+    return tr("Market, limited to 0.5% from the mid", "市价，偏离中间价不超过 0.5%");
+  if (s.tif === "Trigger")
+    return tr("Market order when the mark crosses the trigger", "标记价格触及时提交市价单");
+  if (s.tif === "Gtc") return tr("Limit (GTC)", "限价（GTC）");
+  return s.tif ?? "";
+}
+
+export function tradeReceipt({ spec: s, result: r, state }: Trade, tr: Translate) {
+  if (state === "review") return "";
+  const twap = s.action === "twap" || s.action === "twap_cancel";
+  return [
+    r.twapId && r.twapId !== s.twapId && "TWAP #" + r.twapId,
+    r.oid != null && "#" + r.oid,
+    r.count != null && r.count + tr(" cancelled", " 笔已撤"),
+    state === "unknown" && tr("Check the receipt. Do not resubmit.", "请核对回执，勿重复提交。"),
+    s.action === "twap" &&
+      (Number(r.totalSz) > 0 || state === "twap_active" || state === "filled") &&
+      fillNotice(r, tr),
+    twap &&
+      (state === "cancelled" || state === "canceled") &&
+      tr("Earlier fills stand.", "已有成交不受影响。"),
+    (s.action === "order" || s.action === "modify") && fillNotice(r, tr),
+    r.reason,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function canCheckReceipt({ spec, state, result }: Trade) {
+  if (spec.action === "twap_cancel") return false;
+  if (spec.action === "twap") return state === "twap_active" && !!result.twapId;
+  return (
+    ["unknown", "resting", "open", "partial", "triggered"].includes(state) ||
+    (state === "filled" && !result.fills)
+  );
+}
+
+export function incompleteTrade(s: TradeSpec) {
+  if (s.market === "spot" && s.reduceOnly) return true;
+  const side = s.side === "buy" || s.side === "sell";
+  if (s.market === "spot" && s.action === "cancel") return !s.symbol || !s.oid;
+  if (s.action === "twap_cancel")
+    return !s.symbol || typeof s.twapId !== "string" || !/^[1-9]\d*$/.test(s.twapId);
+  if (s.action === "twap")
+    return (
+      !s.symbol ||
+      !s.quantity ||
+      !s.notional ||
+      !side ||
+      typeof s.randomize !== "boolean" ||
+      s.minutes == null ||
+      !Number.isInteger(s.minutes) ||
+      s.minutes < 5 ||
+      s.minutes > 1440
+    );
+  if (s.action === "order" && (s.market === "spot" || s.tif === "Alo"))
+    return (
+      !s.symbol || !side || !s.quantity || !s.price || !["Gtc", "Ioc", "Alo"].includes(s.tif ?? "")
+    );
+  return false;
+}
