@@ -4,6 +4,7 @@ import pytest
 
 from app import database
 from app.automation import work
+from app.conversation import evidence
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan, returns
 from tests.support.workspace import P, model, op, post
@@ -34,19 +35,25 @@ def check(client, monkeypatch, question, days, quote, prior=(), symbols=("XBI", 
 
 
 @pytest.mark.parametrize(
-    "question,symbols",
+    "question,symbols,error",
     [
-        ("我认为 Anthropic 估值过高", ("AMZN",)),
-        (BIOTECH, ("XBI", "SPY")),
-        ("我担心这个月的市场", ("SPY",)),
+        # Valuation views and market worries are read-only research turns.
+        ("我认为 Anthropic 估值过高", ("AMZN",), "policy_blocked"),
+        (BIOTECH, ("XBI", "SPY"), "clarification_required"),
+        ("我担心这个月的市场", ("SPY",), "policy_blocked"),
     ],
 )
 def test_view_alone_does_not_accept_a_proxy_or_default(
-    clients, monkeypatch, question, symbols
+    clients, monkeypatch, question, symbols, error
 ):
     a, _ = clients
+    monkeypatch.setattr(
+        evidence,
+        "gather",
+        lambda found, q: dict(kind=found[0], status="unavailable", items=[]),
+    )
     reply, results = check(a, monkeypatch, question, 30, "", symbols=symbols)
-    assert results[0]["error"] == "clarification_required"
+    assert results[0]["error"] == error
     assert not reply["actions"] and not reply["approval"]
     assert not op(a)["items"] and not op(a)["trades"]
 

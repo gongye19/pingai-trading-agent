@@ -56,6 +56,7 @@ from app.conversation import (
     approvals,
     chat_turns,
     controls,
+    evidence,
     reads,
     tools,
     tracking,
@@ -210,6 +211,7 @@ for a close above the previous 3-session mean: def signal(closes): return
 len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true and
 [4,3,2,1] false.
 """
+    + evidence.GUIDE
 )
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
 # A claim that a card exists must match a card this reply actually created.
@@ -453,7 +455,7 @@ def build(model, model_settings=None):
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
             return await asyncio.to_thread(execute, deps.owner, meta)
-        if explaining(ctx.deps.question):
+        if explaining(ctx.deps.question) or deps.research is not None:
             return read_only
         if controls.replace_order_with_notice(deps.question):
             if action.kind != "alert":
@@ -547,7 +549,7 @@ def build(model, model_settings=None):
         condition and the user-selected look-back are clear. Copy the selection
         into window_quote. Results arrive on the card, so never report them now."""
         deps = ctx.deps
-        if restricted(deps):
+        if restricted(deps) or deps.research is not None:
             return read_only
         if not chosen_window(deps, plan.days, window_quote):
             return need_window(deps)
@@ -592,7 +594,7 @@ def build(model, model_settings=None):
         user's exact phrase choosing the look-back or confirming a specific offer.
         Without a choice ask first, don't guess."""
         deps = ctx.deps
-        if restricted(deps):
+        if restricted(deps) or deps.research is not None:
             return read_only
         if not chosen_window(deps, idea.days, window_quote):
             return need_window(deps)
@@ -844,6 +846,12 @@ async def ask(
             deps.answer = tracking.clarify(question, found)
             await public_access.unused()
             return deps
+    if not deps.control and deps.workspace_experiments is None and not deps.tracking:
+        if found := evidence.topic(question):
+            # Ground an opinion or a worry in dated evidence before the model replies.
+            deps.research = await asyncio.to_thread(evidence.gather, found, question)
+            deps.reads.extend(i for i in deps.research["items"] if "error" not in i)
+            context = (context or {}) | {"research": deps.research}
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,

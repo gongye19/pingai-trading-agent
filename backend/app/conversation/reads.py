@@ -74,6 +74,8 @@ class Deps:
     # The user's messages for a conditional order in this session, if any.
     tracking: tuple[str, ...] | None = None
     tracking_checked: bool = False
+    # Evidence fetched before the model for an opinion or a market worry.
+    research: dict | None = None
     prior_questions: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None
