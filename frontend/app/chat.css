@@ -136,6 +136,13 @@ main[data-view="notebook"] .content {
 .session-item:is(:hover, :focus-within, [data-active="true"]) .session-more {
   opacity: 1;
 }
+@media (hover: none) {
+  .chat-layout .session-more {
+    opacity: 1;
+    min-width: 34px;
+    min-height: 34px;
+  }
+}
 .session-more:hover {
   background: #dededd;
 }
