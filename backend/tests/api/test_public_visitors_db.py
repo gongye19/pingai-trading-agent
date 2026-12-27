@@ -1,17 +1,19 @@
 """Public workspace contract using only ASGI and disposable guest identities."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from http.cookies import SimpleCookie
 from secrets import token_urlsafe
 from threading import Barrier
+from uuid import uuid4
 
 import httpx2
 import pytest
+from eth_account import Account
 from fastapi.testclient import TestClient
 
 from app import worker
-from app.automation import work
-from app.conversation import agent
+from app.conversation import agent, approvals
 from app.experiments import ideas
 from app.main import app
 from tests.support.workspace import P, op, post, wait_for_job
@@ -24,6 +26,8 @@ IP = "192.0.2.41"
 def public(clients, monkeypatch):
     # The clients fixture creates the schema in local mode before we switch modes.
     token = token_urlsafe(32)
+    monkeypatch.setenv("GLM_PROFILE", "standard")
+    monkeypatch.setenv("LLM_API_KEY", "fixture")
     monkeypatch.setenv("PINGAI_PUBLIC_ORIGIN", ORIGIN)
     monkeypatch.setenv("PINGAI_SERVICE_TOKEN", token)
     return {
@@ -105,18 +109,37 @@ def test_railway_missing_configuration_never_falls_back_to_local(clients, monkey
 
 @pytest.mark.parametrize("token", ["", "short"])
 def test_incomplete_public_configuration_is_unavailable(public, monkeypatch, token):
-    monkeypatch.setenv("PINGAI_SERVICE_TOKEN", token)
     with visitor(public) as client:
+        # Start with a valid service, then verify the per-request check.
+        monkeypatch.setenv("PINGAI_SERVICE_TOKEN", token)
         assert client.post(P + "identity").status_code == 503
 
 
 @pytest.fixture
-def upstream(monkeypatch):
+def pending_tools():
+    return []
+
+
+@pytest.fixture
+def upstream(monkeypatch, pending_tools):
     """Count model requests below the chat and worker code, without a provider."""
     calls = []
 
     def reply(request):
         calls.append(request.method)
+        message = dict(role="assistant", content="Which period?")
+        if pending_tools:
+            name, params = pending_tools.pop(0)
+            message = dict(
+                role="assistant",
+                tool_calls=[
+                    dict(
+                        id="fixture-call",
+                        type="function",
+                        function=dict(name=name, arguments=json.dumps(params)),
+                    )
+                ],
+            )
         return httpx2.Response(
             200,
             json={
@@ -127,8 +150,10 @@ def upstream(monkeypatch):
                 "choices": [
                     dict(
                         index=0,
-                        message=dict(role="assistant", content="Which period?"),
-                        finish_reason="stop",
+                        message=message,
+                        finish_reason="tool_calls"
+                        if "tool_calls" in message
+                        else "stop",
                     )
                 ],
             },
@@ -182,11 +207,13 @@ def test_zero_budget_keeps_history_readable(public, upstream, monkeypatch, scope
         assert not upstream
 
 
-def test_worker_observes_site_budget_consumed_by_chat(public, upstream, monkeypatch):
-    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "1")
+def test_worker_observes_site_budget_consumed_by_chat(
+    public, upstream, monkeypatch, pending_tools
+):
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "3")
     with visitor(public) as a, visitor(public) as b:
         post(a, "identity")
-        owner = post(b, "identity")["id"]
+        post(b, "identity")
         idea = dict(
             title="BTC",
             hypothesis="BTC rose",
@@ -194,12 +221,17 @@ def test_worker_observes_site_budget_consumed_by_chat(public, upstream, monkeypa
             method="Total return",
             days=14,
         )
-        row, started = work.start_idea(owner, idea, "idea")
-        assert started and ask(a).status_code == 200 and len(upstream) == 1
+        # Two provider calls for the tool and answer, one in another workspace.
+        pending_tools.append(("validate_idea", dict(idea=idea, window_quote="14 days")))
+        reply = post(b, "chat", session_id="idea", question="Check BTC over 14 days")
+        (row,) = reply["actions"]
+        assert len(upstream) == 2
+        assert ask(a).status_code == 200 and len(upstream) == 3
         wait_for_job(lambda: worker.once(True))
-        assert len(upstream) == 1
+        assert len(upstream) == 3
         (job,) = op(b)["items"]
-        assert job["id"] == str(row["id"]) and job["state"] != "completed"
+        assert job["id"] == row["id"] and job["state"] == "failed"
+        assert "Daily AI request" in str(job)
         assert not op(a)["items"]
 
 
@@ -217,3 +249,64 @@ def test_two_visitors_share_the_final_site_request(public, upstream, monkeypatch
         with ThreadPoolExecutor(2) as pool:
             assert sorted(pool.map(chat, [a, b])) == [200, 429]
         assert len(upstream) == 1
+
+
+@pytest.mark.parametrize("prior", ["stopped", "unknown-approval"])
+def test_refused_turn_does_not_consume_model_budget(
+    public, upstream, monkeypatch, prior
+):
+    monkeypatch.setenv("PINGAI_USER_DAILY_REQUESTS", "1")
+    with visitor(public) as a:
+        post(a, "identity")
+        if prior == "stopped":
+            token = dict(request_id=str(uuid4()), session_id="cancelled")
+            post(a, "chat/stop", **token)
+            refused = a.post(P + "chat", json=dict(question="Late question", **token))
+            assert refused.status_code == 409
+        else:
+            decision = dict(run=str(uuid4()), approve=False)
+            assert a.post(P + "chat/approve", json=decision).status_code == 404
+        assert not upstream
+        assert ask(a).status_code == 200 and len(upstream) == 1
+        assert ask(a).status_code == 429 and len(upstream) == 1
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_exhausted_guest_review_decisions(
+    public, upstream, pending_tools, exchange, monkeypatch, expired
+):
+    if expired:
+        monkeypatch.setattr(approvals, "MINUTES", 0)
+    monkeypatch.setenv("PINGAI_USER_DAILY_REQUESTS", "1")
+    address, cfg, _, submitted = exchange
+    cfg["agentKey"] = Account.create().key
+    order = dict(kind="order", symbol="ETH", side="buy", usd=20)
+    pending_tools.append(("prepare_action", {"action": order}))
+    with visitor(public) as a:
+        post(a, "identity")
+        post(a, "wallet", address=address)
+        reply = post(a, "chat", session_id="s", question="Buy $20 of ETH now")
+        review = reply["approval"]
+        assert review and len(upstream) == 1 and not submitted
+        for choice in (True, False):
+            missing = dict(run=str(uuid4()), approve=choice)
+            assert a.post(P + "chat/approve", json=missing).status_code == 404
+        if expired:
+            for choice in (True, False):
+                old = dict(run=review["run"], approve=choice)
+                response = a.post(P + "chat/approve", json=old)
+                assert (
+                    response.status_code == 409
+                    and "expired" in response.json()["detail"]
+                )
+            assert len(upstream) == 1 and not submitted
+            return
+        decision = dict(run=review["run"], approve=True)
+        assert a.post(P + "chat/approve", json=decision).status_code == 429
+        assert op(a)["trades"][0]["state"] == "review" and not submitted
+        decision["approve"] = False
+        denied = post(a, "chat/approve", **decision)
+        assert not denied["approval"]
+        (trade,) = op(a)["trades"]
+        assert trade["state"] == "rejected" and trade["id"] == review["id"]
+        assert len(upstream) == 1 and not submitted
