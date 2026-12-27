@@ -354,7 +354,13 @@ function WorkspaceView({
             </div>
           )}
           {view === "overview" && (
-            <HomeOverview data={data} go={go} openServer={showServer} choose={choose} />
+            <HomeOverview
+              data={data}
+              go={go}
+              openServer={showServer}
+              save={(changes) => write((prev) => ({ ...prev, ...changes }))}
+              ask={(q) => chat.ask(q, { entry: "workspace" })}
+            />
           )}
           {view === "strategies" && (
             <StrategyBoard
