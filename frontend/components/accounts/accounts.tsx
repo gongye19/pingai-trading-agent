@@ -1,3 +1,4 @@
+import { AdvancedOrders } from "./advanced-orders";
 import { AccessGuide, SigningGuide } from "./wallet-access";
 import { AgentAccess, ReadOnlyConnection } from "./agent-access";
 import { Cable, Wallet } from "lucide-react";
@@ -63,7 +64,10 @@ export function TradingAccounts({ settings }: { settings: () => void }) {
       {(!enabled || offline) && <ConnectionStatus />}
       {loading && <AccountSkeleton />}
       {account ? (
-        <TestnetPanel key={account.key} reader={account} />
+        <>
+          <TestnetPanel key={account.key} reader={account} />
+          <AdvancedOrders key={"advanced-" + account.key} reader={account} />
+        </>
       ) : (
         enabled && !loading && !offline && <AccessGuide settings={settings} />
       )}
