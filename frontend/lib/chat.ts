@@ -1,4 +1,4 @@
-import { assets, interpret, label, money, marketQuestion, mentionedAssets, type Data } from "./demo";
+import { info, interpret, label, money, marketQuestion, mentionedAssets, type Data } from "./demo";
 import type { Session, Turn, Scope } from "./sessions";
 import { eventTime } from "./events";
 type Translate = (en: string, zh?: string) => string;
@@ -152,10 +152,10 @@ export function respond(
             (a) =>
               a +
               "  " +
-              money(assets[a].price) +
+              money(info(a).price) +
               "  " +
-              (assets[a].move > 0 ? "+" : "") +
-              assets[a].move +
+              (info(a).move > 0 ? "+" : "") +
+              info(a).move +
               "%",
           )
           .join("\n"),

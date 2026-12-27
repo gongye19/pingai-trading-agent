@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { interpret, makeRule, ranges, replay, series, symbols } from "../lib/demo.ts";
+import { info, interpret, isStock, makeRule, onTestnet, ranges, replay, series, symbols } from "../lib/demo.ts";
 
 test("parse a single, explicit buy proposal without losing the user's limits", () => {
   assert.deepEqual(interpret("If ETH drops 3% today, buy $100 of it.").rule, {
@@ -95,4 +95,14 @@ test("stock ideas use stock symbols. Mixed-market instructions cannot create an 
   assert.equal(interpret("今天英伟达跌 3%，买入 100 美元").rule.symbol, "NVDA");
   assert.equal(interpret("If Apple drops 2%, buy $100").rule.symbol, "AAPL");
   assert.equal(interpret("If AAPL drops 2%, buy $100 of ETH").rule, null);
+});
+
+test("any ticker or Hyperliquid coin is labelled without a fixture", () => {
+  assert.equal(isStock("XBI"), true);
+  assert.equal(instrument("XBI"), "XBI · US");
+  assert.equal(onTestnet("xyz:NVDA"), true);
+  assert.equal(onTestnet("NVDA"), false);
+  assert.equal(onTestnet("NVDA", "hyperliquid"), true);
+  assert.equal(info("XBI").name, "XBI");
+  assert.equal(info("ETH").name, "Ethereum");
 });

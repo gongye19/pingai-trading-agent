@@ -7,7 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 from app import market_data
-from app.market_data import MissingData, history
+from app.errors import NotBuilt
+from app.market_data import MissingData, history, series
 
 
 @pytest.fixture
@@ -19,7 +20,12 @@ def quote(monkeypatch):
 
     monkeypatch.setattr(market_data, "datetime", Clock)
     data = {
-        "meta": {"symbol": "ETH-USD", "currency": "USD"},
+        "meta": {
+            "symbol": "ETH-USD",
+            "currency": "USD",
+            "instrumentType": "CRYPTOCURRENCY",
+            "exchangeTimezoneName": "UTC",
+        },
         "timestamp": [
             int(datetime(2026, 12, day, tzinfo=UTC).timestamp()) for day in (21, 22)
         ],
@@ -58,3 +64,31 @@ def test_invalid_ohlc_cannot_reach_the_ledger(quote, high):
 def test_reject_another_symbol(quote):
     with pytest.raises(MissingData):
         history("BTC")
+
+
+def test_flawed_rows_are_named_and_the_plan_chooses(quote):
+    quote["timestamp"].insert(0, int(datetime(2026, 12, 20, tzinfo=UTC).timestamp()))
+    for values in quote["indicators"]["quote"][0].values():
+        values.insert(0, 100)
+    quote["indicators"]["quote"][0]["close"][1] = None
+    with pytest.raises(MissingData, match="2026-12-21.*missing='skip'"):
+        history("ETH")
+    data = series("ETH", missing="skip")
+    assert [b.day for b in data.bars] == [date(2026, 12, 20)]
+    assert data.skipped == ["2026-12-21"] and data.daily and data.zone == "UTC"
+
+
+def test_stock_sessions_use_the_exchange_zone_and_usd_only(quote):
+    quote["meta"] = {
+        "symbol": "XBI",
+        "currency": "USD",
+        "instrumentType": "ETF",
+        "exchangeTimezoneName": "America/New_York",
+    }
+    data = series("XBI")
+    # UTC-midnight stamps fall on the previous New York day.
+    assert not data.daily
+    assert [b.day for b in data.bars] == [date(2026, 12, 20), date(2026, 12, 21)]
+    quote["meta"] = {"symbol": "0700.HK", "currency": "HKD"}
+    with pytest.raises(NotBuilt):
+        history("0700.HK")

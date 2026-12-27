@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from eth_account import Account
 from hyperliquid.api import API
-from test_research import bars, call, python_plan, scripted
+from test_research import bars, call, feed, python_plan, scripted
 
 from app import agent, database, market_data, signals, strategies, testnet, work, worker
 
@@ -146,7 +146,7 @@ def test_report_and_x_policy(clients, monkeypatch):
 def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     a, b = clients
     model(monkeypatch, backtest(), "Backtest card ready")
-    monkeypatch.setattr(market_data, "history", lambda symbol: bars())
+    monkeypatch.setattr(market_data, "series", feed(bars))
     key = post(a, "chat", question="experiment", session_id="one")["id"]
     path = "runs/" + key
     publish = dict(kind="publish", target=key, capital=1500, usd=100)
@@ -341,7 +341,7 @@ def test_strategy_order_attribution_exit_and_pause(clients, exchange, monkeypatc
     result = job["result"] | dict(through=yesterday, last=yesterday, canEnter=True)
     leased = work.claim()
     monkeypatch.setattr(
-        market_data, "history", lambda s: pytest.fail("already current")
+        market_data, "series", lambda *a: pytest.fail("already current")
     )
     updated, _, _ = strategies.evaluate(leased | dict(result=result))
     assert updated["price"] == "2000"
@@ -390,10 +390,10 @@ def test_worker_failures_recover_and_stop(clients, monkeypatch):
     path = "runs/" + key
     post(a, path)
 
-    def missing(symbol):
+    def missing(*args):
         raise market_data.MissingData()
 
-    monkeypatch.setattr(market_data, "history", missing)
+    monkeypatch.setattr(market_data, "series", missing)
     for state in ("Running", "Running", "Needs data"):
         force_due()
         assert worker.once() and not worker.once()

@@ -2,12 +2,14 @@ import type { Asset } from "./demo";
 import type { Session } from "./sessions";
 import type { Basis, Trial, Studio, simulate } from "./studio";
 import type { Candle } from "./candles";
-import { isStock, now } from "./demo";
+import { now, onTestnet } from "./demo";
 import { newTrial, changeRun } from "./studio";
 
 export type Plan = {
   name: string;
-  symbol: Asset;
+  symbol: string;
+  source?: "yahoo" | "hyperliquid";
+  missing?: "fail" | "skip";
   mode: "python" | "dsl";
   condition: string;
   days: number;
@@ -83,7 +85,7 @@ export function askModel(session: Session, question: string) {
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {
   const { id, plan: p } = proposal;
   return {
-    ...newTrial(idea, isStock(p.symbol)),
+    ...newTrial(idea, !onTestnet(p.symbol, p.source)),
     id,
     sessionId,
     date: now(),

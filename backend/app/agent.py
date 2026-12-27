@@ -20,10 +20,9 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
-from . import markets, tools, work
+from . import market_data, markets, tools, work
 from .contracts import Action, Plan, Suggestion, Symbol
 from .errors import Problem
-from .market_data import MissingData
 from .sandbox import InvalidSignal, monty_signal
 
 PROMPT = """
@@ -175,7 +174,7 @@ class Deps:
 def failure(exc):
     if isinstance(exc, Problem):
         return {"error": exc.kind, "detail": exc.detail}
-    if isinstance(exc, MissingData):
+    if isinstance(exc, market_data.MissingData):
         return {"error": "data_issue", "detail": str(exc)}
     return {"error": "unavailable", "detail": "Source unreachable. Do not estimate."}
 
@@ -202,15 +201,23 @@ def build(model, model_settings=None):
 
     @agent.tool
     async def quote(ctx: RunContext[Deps], symbol: Symbol) -> dict:
-        """Current price. Crypto: Hyperliquid Testnet mid. Stocks: last daily close."""
+        """Current price: Hyperliquid Testnet mid for an exact coin (ETH, xyz:NVDA),
+        otherwise Yahoo's latest price for any USD ticker (NVDA, XBI, ^NDX)."""
         return await read(ctx, tools.quote, symbol)
 
     @agent.tool
     async def daily_closes(
         ctx: RunContext[Deps], symbol: Symbol, sessions: int = 10
     ) -> dict:
-        """Yahoo Finance completed daily opens and closes, oldest first, at most 30."""
+        """Yahoo Finance completed daily opens and closes for any USD ticker, oldest
+        first, at most 30. droppedRows lists days Yahoo returned empty or invalid."""
         return await read(ctx, tools.daily_closes, symbol, sessions)
+
+    @agent.tool
+    async def search_symbols(ctx: RunContext[Deps], query: str) -> dict:
+        """Yahoo tickers for a company, theme or ETF name (stocks, ETFs, indices,
+        crypto). Use it to find proxies; private companies have no ticker."""
+        return await read(ctx, market_data.search, query)
 
     @agent.tool
     async def find_market(ctx: RunContext[Deps], query: str) -> dict:
@@ -294,6 +301,13 @@ def build(model, model_settings=None):
             raise ModelRetry(
                 f"{exc}. Correct the implementation without changing the hypothesis."
             ) from exc
+        try:
+            # The same data the run will read, so flaws surface before the card.
+            await asyncio.to_thread(
+                market_data.series, plan.symbol, plan.source, plan.missing
+            )
+        except Exception as exc:
+            return failure(exc) | {"note": "No card was created."}
         row = await asyncio.to_thread(
             work.add, deps.owner, "experiment", plan.model_dump(), deps.session
         )

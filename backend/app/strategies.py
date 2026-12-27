@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
-from . import market_data, signals, work
-from .contracts import CRYPTO, MAX_CLOSES, Plan
+from . import market_data, markets, signals, work
+from .contracts import MAX_CLOSES, Plan
 from .database import connect
 from .errors import Conflict
 from .replay import decision
@@ -35,15 +35,17 @@ def evaluate(job):
     p = Plan.model_validate(job["spec"])
     # A failed run keeps the stored ledger. Never age lots or log fills in place.
     r = deepcopy(job["result"])
-    zone = ZoneInfo("UTC" if p.symbol in CRYPTO else "America/New_York")
-    since = datetime.fromisoformat(r["activeSince"]).astimezone(zone).date()
     last = r.get("last", "")
-    # Crypto marks refresh independently of the daily decision clock.
+    # Hyperliquid marks refresh independently of the daily decision clock.
+    live = markets.venue(p.symbol)
     yesterday = datetime.now(UTC).date() - timedelta(days=1)
-    fresh = p.symbol in CRYPTO and r.get("through") == yesterday.isoformat()
-    bars = [] if fresh else market_data.history(p.symbol)
-    if not fresh and len(bars) < MAX_CLOSES + 1:
+    fresh = live is not None and r.get("through") == yesterday.isoformat()
+    data = None if fresh else market_data.series(p.symbol, p.source, p.missing)
+    bars = data.bars if data else []
+    if data and len(bars) < MAX_CLOSES + 1:
         raise market_data.MissingData()
+    zone = ZoneInfo(data.zone if data else "UTC")
+    since = datetime.fromisoformat(r["activeSince"]).astimezone(zone).date()
     if bars:
         r["through"] = bars[-1].day.isoformat()
     lots = r.get("lots", [])
@@ -94,9 +96,7 @@ def evaluate(job):
             if r["exitDue"]:
                 notices.append(f"{day} · exit")
     price, source = (
-        signals.quote(p.symbol)
-        if p.symbol in CRYPTO
-        else (str(bars[-1].close), "Yahoo Finance")
+        signals.quote(p.symbol) if live else (str(bars[-1].close), data.source)
     )
     qty = sum((D(x["quantity"]) for x in lots), D(0))
     net = cash + qty * D(price) - D(str(p.capital))

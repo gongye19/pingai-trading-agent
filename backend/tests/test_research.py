@@ -14,7 +14,7 @@ from app import agent, database, signals, strategies, worker
 from app.contracts import ACTIONS, Action, Plan
 from app.errors import VenueUnsupported
 from app.main import app
-from app.market_data import Bar, MissingData
+from app.market_data import Bar, MissingData, Series
 from app.replay import decision, replay
 from app.sandbox import InvalidSignal
 
@@ -44,6 +44,13 @@ def python_plan(code="return len(closes)>1 and closes[-1]*100<=closes[-2]*97"):
             dict(closes=[100, 97], expected=True),
             dict(closes=[100, 98], expected=False),
         ],
+    )
+
+
+def feed(data, daily=True):
+    """A market_data.series stand-in returning fixed bars."""
+    return lambda symbol, source="yahoo", missing="fail": Series(
+        symbol, "fixture", "UTC", daily, data() if callable(data) else data, []
     )
 
 
@@ -136,8 +143,8 @@ def test_local_access_and_no_model_without_accounts(client, monkeypatch):
 @pytest.mark.parametrize(
     "history, state, message",
     [
-        (lambda s: [], "missing", "Historical data unavailable"),
-        (lambda s: bars(), "failed", "Signal rejected"),
+        (lambda: [], "missing", "Historical data unavailable"),
+        (bars, "failed", "Signal rejected"),
     ],
 )
 def test_worker_never_stores_synthetic_results(monkeypatch, history, state, message):
@@ -153,7 +160,7 @@ def test_worker_never_stores_synthetic_results(monkeypatch, history, state, mess
     monkeypatch.setattr(
         worker.work, "finish", lambda *args, **kw: finished.append((args, kw))
     )
-    monkeypatch.setattr(worker.market_data, "history", history)
+    monkeypatch.setattr(worker.market_data, "series", feed(history))
     assert worker.once()
     ((args, kw),) = finished
     assert args[1] == {} and kw == dict(error=message, terminal=state)
@@ -222,9 +229,31 @@ def test_backtest_card_is_checked_and_created_once(monkeypatch):
     assert done.answer.startswith("Backtest card ready")
 
 
+def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
+    def series(symbol, source="yahoo", missing="fail"):
+        if missing == "fail":
+            raise MissingData("Yahoo Finance ETH has empty rows on 2026-12-26.")
+        return feed(bars)(symbol)
+
+    monkeypatch.setattr(agent.market_data, "series", series)
+    monkeypatch.setattr(agent.work, "add", lambda *a: {"id": "exp-2"})
+    eth = plan(symbol="ETH", name="ETH dip")
+    seen = use(
+        monkeypatch,
+        call("propose_backtest", plan=eth.model_dump()),
+        call("propose_backtest", plan=eth.model_dump() | {"missing": "skip"}),
+        "Yahoo had an empty row on 2026-12-26, so I skipped it. Card ready.",
+    )
+    done = ask("Backtest buying ETH after a 3% drop", owner="u")
+    first, second = returns(seen)
+    assert first["error"] == "data_issue" and "2026-12-26" in first["detail"]
+    assert "No card" in first["note"] and second["id"] == "exp-2"
+    assert done.plan.missing == "skip" and done.plan_id == "exp-2"
+
+
 def test_model_reads_public_prices_through_tools(monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda symbol: ("3500", "fixture mid"))
-    monkeypatch.setattr(strategies.market_data, "history", lambda symbol: bars())
+    monkeypatch.setattr(strategies.market_data, "series", feed(bars))
     seen = use(
         monkeypatch,
         ToolCallPart("quote", {"symbol": "ETH"}),
@@ -276,6 +305,7 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "candles",
         "funding_history",
         "order_book",
+        "search_symbols",
         "testnet_account",
         "workspace_records",
         "prepare_action",
@@ -392,7 +422,7 @@ def test_failed_forward_run_keeps_the_stored_ledger(monkeypatch):
     )
     job = dict(spec=spec, result=stored)
     snapshot = repr(stored)
-    monkeypatch.setattr(strategies.market_data, "history", lambda symbol: bars())
+    monkeypatch.setattr(strategies.market_data, "series", feed(bars))
 
     def offline(symbol):
         raise MissingData()

@@ -8,7 +8,7 @@ from datetime import timedelta
 from decimal import Decimal
 from itertools import pairwise
 
-from .contracts import CRYPTO, MAX_CLOSES, Plan
+from .contracts import MAX_CLOSES, Plan
 from .market_data import Bar, MissingData
 from .sandbox import monty_signal
 
@@ -115,11 +115,13 @@ def replay(plan: Plan, bars: list[Bar]):
     warmup = MAX_CLOSES if plan.mode == "python" else 21
     if first < warmup:
         raise MissingData("Insufficient warmup")
-    if any(
-        (b.day - a.day).days > (1 if plan.symbol in CRYPTO else 6)
-        for a, b in pairwise(bars[max(0, first - MAX_CLOSES) :])
+    window = bars[max(0, first - MAX_CLOSES) :]
+    # Weekend bars mean the market trades daily. Skip-mode plans accepted dropped days.
+    allowed = 1 if any(b.day.weekday() >= 5 for b in window) else 6
+    if plan.missing == "fail" and any(
+        (b.day - a.day).days > allowed for a, b in pairwise(window)
     ):
-        raise MissingData("Gaps in price series")
+        raise MissingData("Gaps in price series. Choose missing='skip' to accept them.")
     hits = {}
     deadline = time.monotonic() + 20
     runtime = monty_signal(plan) if plan.mode == "python" else nullcontext()

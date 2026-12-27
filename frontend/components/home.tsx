@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, Sparkles, X, MessagesSquare } from "lucide-react";
 import {
-  assets,
+  info,
   homeData,
   marketOf,
   money,
@@ -179,7 +179,7 @@ export function MarketUpdates({
                 <button key={symbol} onClick={() => show(symbol)}>
                   <small>
                     {m === "stocks" ? tr("US Stocks", "美股") : tr("Digital Assets", "虚拟资产")}{" "}
-                    <span>·</span> {symbol} <span className="pos">{change(assets[symbol].move)}</span>
+                    <span>·</span> {symbol} <span className="pos">{change(info(symbol).move)}</span>
                   </small>
                   <b>{tr(en, zh)}</b>
                 </button>
@@ -204,9 +204,9 @@ export function MarketUpdates({
                 {result.map((symbol) => (
                   <button className="line" key={symbol} onClick={() => show(symbol)}>
                     <b>{symbol}</b>
-                    <span>{money(assets[symbol].price)}</span>
-                    <strong className={assets[symbol].move < 0 ? "neg" : "pos"}>
-                      {change(assets[symbol].move)}
+                    <span>{money(info(symbol).price)}</span>
+                    <strong className={info(symbol).move < 0 ? "neg" : "pos"}>
+                      {change(info(symbol).move)}
                     </strong>
                   </button>
                 ))}

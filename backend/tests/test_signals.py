@@ -1,8 +1,9 @@
 import pytest
 from pydantic import ValidationError
 
-from app import signals, testnet
+from app import signals, testnet, tools
 from app.contracts import Action
+from app.errors import VenueUnsupported
 
 
 def test_open_percentage_separate_from_dollars(monkeypatch):
@@ -21,8 +22,12 @@ def test_open_percentage_separate_from_dollars(monkeypatch):
     assert title and result["change"] == "-3"
     assert not signals.evaluate(job | dict(result=result))[1]
     assert signals.evaluate(job | dict(result=result | dict(day="2000-01-01")))[1]
+    # A UTC-open alert needs Hyperliquid candles, so a Yahoo ticker is a venue limit.
+    stock = Action.model_validate(spec.model_dump() | dict(symbol="AAPL"))
+    with pytest.raises(VenueUnsupported):
+        tools.dispatch("owner", stock)
     with pytest.raises(ValidationError):
-        Action.model_validate(spec.model_dump() | dict(symbol="AAPL"))
+        Action.model_validate(spec.model_dump() | dict(threshold=100))
 
 
 def test_x_uses_only_configured_access(monkeypatch):

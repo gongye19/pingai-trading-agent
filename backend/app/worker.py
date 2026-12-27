@@ -17,8 +17,10 @@ def once():
     try:
         if experiment:
             plan = Plan.model_validate(job["spec"])
-            bars = market_data.history(plan.symbol)
+            data = market_data.series(plan.symbol, plan.source, plan.missing)
+            bars = data.bars
             result = replay(plan, bars)
+            result["data"] = dict(source=data.source, dropped=data.skipped)
             result["bars"] = [
                 [
                     b.day.isoformat(),
@@ -37,7 +39,11 @@ def once():
         missing = isinstance(exc, market_data.MissingData)
         invalid = isinstance(exc, InvalidSignal)
         reason = (
-            "Historical data unavailable"
+            (
+                f"Historical data: {exc}"[:240]
+                if str(exc)
+                else "Historical data unavailable"
+            )
             if missing
             else "Signal rejected"
             if invalid

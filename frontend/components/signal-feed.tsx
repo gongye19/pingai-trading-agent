@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUp, Newspaper, Radio } from "lucide-react";
-import { assets, money, type Asset, type Signal } from "../lib/demo";
+import { info, money, type Asset, type Signal } from "../lib/demo";
 import { triggered } from "../lib/signal-inbox";
 import type { Job } from "../lib/studio";
 import { useText } from "./language";
@@ -159,7 +159,7 @@ export function useSignalMessages(jobs: Job[], signals: Signal[], asOf: number) 
   }
   for (const signal of signals) {
     const { symbol, pct } = signal;
-    const { price, move } = assets[symbol];
+    const { price, move } = info(symbol);
     if (!triggered(signal, move)) continue;
     const percent = (move > 0 ? "+" : "") + move.toFixed(2) + "%";
     messages.push({

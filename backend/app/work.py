@@ -180,7 +180,10 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
         delay = min(900, 15 * 2 ** min(failures - 1, 6))
     else:
         delay = job["spec"].get("interval", 300)
-        if job["kind"] == "strategy" and job["spec"]["symbol"] in CRYPTO:
+        spec = job["spec"]
+        if job["kind"] == "strategy" and (
+            spec.get("source") == "hyperliquid" or spec["symbol"] in CRYPTO
+        ):
             delay = 15
     now = datetime.now(UTC)
     due = now + timedelta(seconds=delay)

@@ -17,7 +17,7 @@ import {
   Bell,
 } from "lucide-react";
 import {
-  assets,
+  assets, info,
   interpret,
   marketOf,
   id,
@@ -210,7 +210,7 @@ export function Signals({
     );
   }
   const prices = data.signals.filter(
-    (j) => visible(j.active) && match(j.symbol, assets[j.symbol].name, label(j)),
+    (j) => visible(j.active) && match(j.symbol, info(j.symbol).name, label(j)),
   );
   const filters = (
     <div className="seg">
@@ -244,7 +244,7 @@ export function Signals({
           <span>{tr("Status", "状态")}</span>
         </div>
         {prices.map((s) => {
-          const { move, price, name } = assets[s.symbol];
+          const { move, price, name } = info(s.symbol);
           const hit = triggered(s, move);
           return (
             <div className="alert-columns price-line" key={s.id} id={"alert-" + s.id} tabIndex={-1}>

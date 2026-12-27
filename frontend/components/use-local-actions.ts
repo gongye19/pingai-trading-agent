@@ -1,4 +1,4 @@
-import { assets, id, interpret, marketOf, money, now, type Item, type Market, type Note } from "../lib/demo";
+import { info, id, interpret, marketOf, money, now, type Item, type Market, type Note } from "../lib/demo";
 import { demoFill } from "../lib/accounts";
 import { localEvent, migrateEvents } from "../lib/events";
 import { serverPart, withServer } from "../lib/ownership";
@@ -129,7 +129,7 @@ export function useTrialActions({
     })
       .format(new Date())
       .replace(",", "");
-    const order = demoFill(s, assets[s.symbol].price, time);
+    const order = demoFill(s, info(s.symbol).price, time);
     save(
       {
         paperOrders: [order, ...orders],

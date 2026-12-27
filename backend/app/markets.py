@@ -147,6 +147,22 @@ def lookup(coin):
     return row
 
 
+def venue(symbol):
+    """The live market row for an exact Hyperliquid coin, or None for other tickers."""
+    try:
+        return lookup(symbol)
+    except VenueUnsupported:
+        return None
+
+
+def mid(row):
+    params = {} if row["dex"] in {"main", "spot"} else {"dex": row["dex"]}
+    value = number(call("allMids", **params).get(row["coin"]))
+    if not value or value <= 0:
+        raise Unavailable(f"No {SOURCE} mid for {row['coin']}")
+    return value
+
+
 def live(row):
     ctx = contexts(row["dex"]).get(row["coin"], {})
     mark = number(ctx.get("markPx"))

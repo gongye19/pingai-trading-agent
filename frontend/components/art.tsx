@@ -1,4 +1,4 @@
-import { isStock, type Asset } from "../lib/demo";
+import { isStock, known, type Asset } from "../lib/demo";
 
 export function Mark({ size = 34 }: { size?: number }) {
   return (
@@ -84,11 +84,20 @@ const companyMarks = {
   ),
 };
 export function Coin({ asset, size = 34 }: { asset: Asset; size?: number }) {
+  if (!known(asset))
+    return (
+      <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="17.5" stroke="#e7e7e5" fill="#f4f4f2" />
+        <text x="18" y="23" fontSize="14" fontWeight="600" textAnchor="middle" fill="#55554f">
+          {asset.replace(/^.*:/, "").replace(/^\W+/, "").slice(0, 1).toUpperCase()}
+        </text>
+      </svg>
+    );
   if (isStock(asset))
     return (
       <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="17.5" stroke="#e7e7e5" fill="white" />
-        <g transform="translate(3.6 3.6) scale(.8)">{companyMarks[asset]}</g>
+        <g transform="translate(3.6 3.6) scale(.8)">{companyMarks[asset as keyof typeof companyMarks]}</g>
       </svg>
     );
   return (
@@ -98,7 +107,9 @@ export function Coin({ asset, size = 34 }: { asset: Asset; size?: number }) {
         cy="18"
         r="18"
         fill={
-          { ETH: "#667ded", BTC: "#ff9616", SOL: "#161719", HYPE: "#143c39", AVAX: "#e54848" }[asset]
+          ({ ETH: "#667ded", BTC: "#ff9616", SOL: "#161719", HYPE: "#143c39", AVAX: "#e54848" } as Record<string, string>)[
+            asset
+          ]
         }
       />
       {asset === "ETH" ? (

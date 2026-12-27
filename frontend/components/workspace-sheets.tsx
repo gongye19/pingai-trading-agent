@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Plus } from "lucide-react";
-import { assets, marketOf, money, symbols, type Asset, type Market } from "../lib/demo";
+import { assets, info, marketOf, money, symbols, type Asset, type Market } from "../lib/demo";
 import { Coin } from "./art";
 import { useText } from "./language";
 import { Sheet } from "./panels";
@@ -16,7 +16,7 @@ export function AssetSheet({
   explore: (idea: string) => void;
 }) {
   const tr = useText();
-  const data = assets[asset];
+  const data = info(asset);
   return (
     <Sheet title={data.name} close={close}>
       <div className="sheet-body stack">
@@ -71,7 +71,7 @@ export function WatchSheet({
             >
               <span className="entity">
                 <Coin asset={s} size={27} />
-                {assets[s].name}
+                {info(s).name}
               </span>
               {watch.includes(s) && <Check />}
             </button>

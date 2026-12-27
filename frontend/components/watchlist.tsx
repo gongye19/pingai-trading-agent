@@ -7,7 +7,7 @@ import {
   Plus,
   SlidersHorizontal,
 } from "lucide-react";
-import { assets, days, money, quoteHistory, type Asset, type Period } from "../lib/demo";
+import { assets, info, days, money, quoteHistory, type Asset, type Period } from "../lib/demo";
 import { Coin } from "./art";
 import { useText } from "./language";
 import { Plot, PeriodPicker } from "./performance";
@@ -46,7 +46,7 @@ export function Watchlist({
         </div>
       </section>
     );
-  const quote = assets[symbol],
+  const quote = info(symbol),
     change = quote.price - points[0];
   const Icon = change < 0 ? ArrowDownRight : ArrowUpRight;
   return (
@@ -66,7 +66,7 @@ export function Watchlist({
             >
               {watch.map((a) => (
                 <option value={a} key={a}>
-                  {a} · {assets[a].name}
+                  {a} · {info(a).name}
                 </option>
               ))}
             </select>

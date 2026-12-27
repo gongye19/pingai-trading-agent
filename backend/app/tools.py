@@ -3,10 +3,10 @@
 Reads return data to the model. Writes only create cards a human must confirm.
 """
 
-from . import market_data, orders, signals, strategies, testnet, work
+from . import market_data, markets, orders, signals, strategies, testnet, work
 from .context import facts
 from .database import connect
-from .errors import Conflict, Unavailable
+from .errors import Conflict, Unavailable, VenueUnsupported
 
 MAX_CLOSES = 30
 
@@ -17,14 +17,18 @@ def quote(symbol):
 
 
 def daily_closes(symbol, sessions=10):
-    bars = market_data.history(symbol)[-max(1, min(sessions, MAX_CLOSES)) :]
+    data = market_data.series(symbol, "yahoo", "skip")
+    bars = data.bars[-max(1, min(sessions, MAX_CLOSES)) :]
     return {
         "symbol": symbol,
         "source": "Yahoo Finance · completed daily bars",
+        "zone": data.zone,
         "bars": [
             {"day": b.day.isoformat(), "open": str(b.opening), "close": str(b.close)}
             for b in bars
         ],
+        # Rows Yahoo returned empty or inconsistent. A backtest must choose to skip.
+        "droppedRows": data.skipped[-10:],
     }
 
 
@@ -145,6 +149,8 @@ def dispatch(owner, a, session=None):
         return work.public(strategies.prepare(owner, target, a.capital, a.usd, session))
     if k in {"pause", "resume", "run"}:
         return work.public(work.controllable(owner, a.target)) | {"operation": k}
+    if a.basis == "utc_open" and not markets.venue(a.symbol):
+        raise VenueUnsupported("UTC-open alerts need an exact Hyperliquid coin")
     if a.source == "X" and not signals.x_token(owner):
         raise Conflict("X access is not configured. Select an authorized source.")
     spec = a.model_dump(

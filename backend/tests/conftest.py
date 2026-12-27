@@ -9,10 +9,35 @@ from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
-from app import database
+from app import database, markets
 from app.main import app
 
 prefix = "/api/v1/"
+PERPS = ("BTC", "ETH", "SOL", "HYPE", "AVAX")
+
+
+@pytest.fixture(autouse=True)
+def offline_markets(request, monkeypatch):
+    """No test fetches the live Hyperliquid directory; test_markets fakes the API."""
+    if request.module.__name__.endswith("test_markets"):
+        return
+    rows = [
+        dict(
+            coin=c,
+            base=c,
+            kind="perp",
+            dex="main",
+            collateral="USDC",
+            maxLeverage=10,
+            szDecimals=4,
+            isolatedOnly=False,
+            delisted=False,
+        )
+        for c in PERPS
+    ]
+    monkeypatch.setattr(markets, "directory", lambda: rows)
+
+
 headers = {"x-pingai": "workspace"}
 
 

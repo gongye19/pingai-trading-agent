@@ -48,9 +48,13 @@ export function ResearchPlan({ proposal, confirm }: { proposal: Proposal; confir
         </details>
       )}
       <small>
-        {tr(
-          "Yahoo Finance · Daily bars, next-open fills, no costs. No orders sent.",
-          "Yahoo Finance 日线 · 次日开盘成交，不计费用。不会下单。",
+        {p.source === "hyperliquid" ? "Hyperliquid Testnet" : "Yahoo Finance"} ·{" "}
+        {tr("Daily bars, next-open fills, no costs. No orders sent.", "日线 · 次日开盘成交，不计费用。不会下单。")}
+        {p.missing === "skip" && (
+          <>
+            {" "}
+            · {tr("Empty or invalid rows are skipped.", "跳过空值或异常行。")}
+          </>
         )}
       </small>
       {confirm && (

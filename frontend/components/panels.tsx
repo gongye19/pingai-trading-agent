@@ -4,7 +4,7 @@ import { itemName } from "../lib/operations";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronRight, CirclePause, Search, X } from "lucide-react";
 import {
-  assets,
+  info,
   label,
   makeRule,
   money,
@@ -81,7 +81,7 @@ function Conditions({ rule, set }: { rule: Rule; set: (next: Rule) => void }) {
         >
           {symbols.map((s) => (
             <option key={s} value={s}>
-              {assets[s].name} · {s}
+              {info(s).name} · {s}
             </option>
           ))}
         </select>

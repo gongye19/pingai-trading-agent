@@ -17,7 +17,15 @@ const equities = {
   META: { name: "Meta", price: 637.44, move: -1.09 },
 };
 export const assets = { ...cryptoAssets, ...equities };
-export type Asset = keyof typeof assets;
+type Known = keyof typeof assets;
+// Fixture names keep autocomplete; server plans may carry any ticker or Hyperliquid coin.
+export type Asset = Known | (string & {});
+export const known = (symbol: Asset): symbol is Known => Object.hasOwn(assets, symbol);
+// Unknown tickers have no fixture price; views show the ticker as the name.
+export const info = (symbol: Asset) => (known(symbol) ? assets[symbol] : { name: symbol, price: NaN, move: 0 });
+// Hyperliquid coins (ETH, xyz:NVDA) can paper-trade on Testnet; other tickers replay locally.
+export const onTestnet = (symbol: Asset, source?: string) =>
+  source === "hyperliquid" || Object.hasOwn(cryptoAssets, symbol) || symbol.includes(":");
 export type Market = "stocks" | "crypto";
 export const markets = {
   stocks: {
@@ -31,8 +39,8 @@ export const markets = {
     zone: "Hong Kong",
   },
 } as const;
-export function isStock(symbol: Asset): symbol is keyof typeof equities {
-  return Object.hasOwn(equities, symbol);
+export function isStock(symbol: Asset) {
+  return Object.hasOwn(equities, symbol) || !onTestnet(symbol);
 }
 export const marketOf = (asset: Asset): Market => (isStock(asset) ? "stocks" : "crypto");
 export const instrument = (asset: Asset) => (isStock(asset) ? asset + " · US" : asset + "-PERP");
@@ -267,7 +275,7 @@ export function mentionedAssets(text: string) {
   };
   return symbols.filter((s) =>
     new RegExp(
-      "\\b(?:" + s + "|" + assets[s].name + ")\\b" + (aliases[s] ? "|" + aliases[s] : ""),
+      "\\b(?:" + s + "|" + info(s).name + ")\\b" + (aliases[s] ? "|" + aliases[s] : ""),
       "i",
     ).test(text),
   );
@@ -402,7 +410,7 @@ export function marketQuestion(question: string, selected: Market[]): Asset[] {
   const mentioned = mentionedAssets(question);
   if (!scope.length) return [];
   if (mentioned.length) return mentioned.filter((s) => scope.includes(s)).slice(0, 3);
-  const sorted = scope.sort((a, b) => assets[b].move - assets[a].move);
+  const sorted = scope.sort((a, b) => info(b).move - info(a).move);
   if (/跌幅|跌得|下跌|落后|最弱|跌最多|loser|fell|fall|down|worst|drop/i.test(question))
     return sorted.slice(-1);
   if (
@@ -419,7 +427,7 @@ export function marketQuestion(question: string, selected: Market[]): Asset[] {
 // One deterministic sample history per instrument. Each chart is a suffix of that history,
 // with its final session anchored to the displayed opening move and last quote.
 export function quoteHistory(symbol: Asset, period: Period) {
-  const { price, move } = assets[symbol];
+  const { price, move } = info(symbol);
   const seed = symbols.indexOf(symbol) + 1;
   const open = price / (1 + move / 100);
   const count = days[period];

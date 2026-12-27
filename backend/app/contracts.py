@@ -1,24 +1,17 @@
-from typing import Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-Symbol = Literal[
-    "GOOGL",
-    "AAPL",
-    "NVDA",
-    "AMZN",
-    "MSFT",
-    "TSLA",
-    "META",
-    "BTC",
-    "ETH",
-    "HYPE",
-    "AVAX",
-    "SOL",
+# Any ticker: a Yahoo symbol (NVDA, XBI, ^NDX, BTC-USD) or an exact Hyperliquid coin
+# (ETH, xyz:NVDA). Tradability and data availability are checked when used.
+Symbol = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9.^=:/_-]{1,24}$"),
 ]
 MAX_CLOSES = 100
+# Short crypto names that Yahoo lists with a -USD suffix.
 CRYPTO = frozenset({"BTC", "ETH", "HYPE", "AVAX", "SOL"})
 
 
@@ -35,7 +28,18 @@ class Check(Strict):
 
 class Plan(Strict):
     name: str = Field(min_length=1, max_length=80, description="Short title")
-    symbol: Symbol = Field(description="Google is GOOGL")
+    symbol: Symbol = Field(
+        description="Yahoo ticker such as GOOGL, XBI or ^NDX, or a Hyperliquid coin "
+        "such as ETH or xyz:NVDA when source is hyperliquid"
+    )
+    source: Literal["yahoo", "hyperliquid"] = Field(
+        default="yahoo", description="Daily bars from Yahoo Finance or Hyperliquid"
+    )
+    missing: Literal["fail", "skip"] = Field(
+        default="fail",
+        description="skip drops empty or inconsistent rows the data tools reported; "
+        "say so in the answer",
+    )
     mode: Literal["dsl", "python"] = Field(
         description="dsl only for one percentage change against one basis. Moving "
         "averages, streaks and multi-condition rules need python"
@@ -141,7 +145,11 @@ class Action(Strict):
             for k, n in ACTIONS.items()
         )
     )
-    symbol: Symbol | None = Field(default=None, description="Google is GOOGL")
+    symbol: Symbol | None = Field(
+        default=None,
+        description="Exact Hyperliquid coin from find_market for orders and live "
+        "alerts (ETH, xyz:NVDA); otherwise a Yahoo ticker",
+    )
     direction: Literal["above", "below"] | None = None
     basis: Literal["price", "utc_open"] = "price"
     threshold: float | None = Field(
@@ -178,12 +186,8 @@ class Action(Strict):
     def required_fields(self):
         if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
             raise ValueError("Ask for missing tool parameters")
-        if self.basis == "utc_open" and (
-            self.kind != "alert" or self.symbol not in CRYPTO or self.threshold >= 100
-        ):
-            raise ValueError("UTC open requires a Testnet percentage alert below 100%")
-        if self.kind == "order" and self.symbol not in CRYPTO:
-            raise ValueError("Only supported crypto perpetuals can trade")
+        if self.basis == "utc_open" and (self.kind != "alert" or self.threshold >= 100):
+            raise ValueError("UTC open requires a percentage alert below 100%")
         if self.kind == "task" and self.interval < 300 and not self.dailyAt:
             raise ValueError("News polling needs at least 300 seconds")
         try:

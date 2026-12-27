@@ -7,16 +7,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import market_data, testnet
-from .contracts import CRYPTO
+from . import market_data, markets, testnet
 from .database import ROOT
 
 
 def quote(symbol):
-    if symbol in CRYPTO:
-        return str(testnet.midpoint(symbol)), "Hyperliquid Testnet · mid"
-    bar = market_data.history(symbol)[-1]
-    return str(bar.close), f"Yahoo Finance · close {bar.day}"
+    """Hyperliquid Testnet mid for an exact coin, otherwise Yahoo's latest price."""
+    row = markets.venue(symbol)
+    if row:
+        return str(markets.mid(row)), "Hyperliquid Testnet · mid"
+    return market_data.latest(symbol)
 
 
 def x_token(owner):
