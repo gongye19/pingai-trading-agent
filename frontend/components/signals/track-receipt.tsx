@@ -1,13 +1,17 @@
 import { receiptState } from "../../lib/accounts/execution";
 import type { WorkItem } from "../../lib/api/operations";
-import { trackingExecution } from "../../lib/signals/conditional-order";
+import { noOrderYet, trackingExecution } from "../../lib/signals/conditional-order";
 import { useText } from "../shared/language";
 import { Field } from "./monitor-meta";
 
 export function TrackReceipt({ item, detail = false }: { item: WorkItem; detail?: boolean }) {
   const tr = useText();
   const order = trackingExecution(item);
-  const status = order ? receiptState(order.state, tr) : tr("No receipt", "暂无回执");
+  const status = order
+    ? receiptState(order.state, tr)
+    : noOrderYet(item)
+      ? tr("Not executed", "未执行")
+      : tr("No receipt", "暂无回执");
   if (!detail)
     return (
       <span className="track-receipt" data-state={order?.state}>

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   reviewableCondition,
+  noOrderYet,
   trackingExecution,
   orderTerms,
   triggerNotice,
@@ -122,4 +123,16 @@ test("receipt state and exact verified quantity survive partial fills and cancel
     assert.equal(incomplete.filledSize, undefined);
     assert.equal(incomplete.average, undefined);
   }
+});
+
+test("only explicit no-order snapshots before a trigger show Not executed", () => {
+  for (const state of ["active", "paused"]) {
+    const item = { state, execution: null, result: {} };
+    assert.equal(noOrderYet(item), true);
+    assert.equal(noOrderYet({ ...item, result: { hit: false } }), true);
+    assert.equal(noOrderYet({ ...item, result: { hit: true } }), false);
+    assert.equal(noOrderYet({ ...item, execution: undefined }), false);
+  }
+  for (const state of ["completed", "triggered", "expired", "cancelled", "failed"])
+    assert.equal(noOrderYet({ state, execution: null, result: {} }), false);
 });
