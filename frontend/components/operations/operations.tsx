@@ -31,6 +31,7 @@ import {
 import { ApiError, research } from "../../lib/api/research";
 import {
   command,
+  workspaceOperations,
   tradeLabel,
   itemName,
   type Op,
@@ -50,7 +51,7 @@ const empty: Ops = {
   unread: 0,
   signing: false,
 };
-export function useOperations(enabled: boolean, owner?: string) {
+export function useOperations(enabled: boolean, owner?: string, restricted = false) {
   const [data, set] = useState(empty),
     [loading, load] = useState(enabled),
     [offline, fail] = useState(false);
@@ -79,11 +80,7 @@ export function useOperations(enabled: boolean, owner?: string) {
         try {
           const next = await research<Ops>("operations");
           if (binding.current !== before) continue;
-          set({
-            ...next,
-            notifications: next.notifications ?? [],
-            unread: next.notifications ? next.unread : 0,
-          });
+          set((prev) => workspaceOperations(next, restricted || prev.researchOnly));
           fail(false);
         } catch (error) {
           if (lostBinding(error)) forgetAccount();
@@ -95,7 +92,7 @@ export function useOperations(enabled: boolean, owner?: string) {
       inFlight.current = null;
     })();
     return inFlight.current;
-  }, [enabled, forgetAccount]);
+  }, [enabled, forgetAccount, restricted]);
   const checking = data.items.some((item) => item.kind === "idea" && item.state === "active");
   useEffect(() => {
     if (enabled) void refresh();
@@ -123,10 +120,13 @@ export function useOperations(enabled: boolean, owner?: string) {
       document.removeEventListener("visibilitychange", schedule);
     };
   }, [enabled, refresh, checking]);
-  return { ...data, enabled, offline, loading, refresh, account, forgetAccount };
+  // Keep local deep links intact while the first capabilities request is pending.
+  const researchOnly = restricted || (enabled && data.researchOnly !== false);
+  return { ...data, researchOnly, enabled, offline, loading, refresh, account, forgetAccount };
 }
 export const OpsContext = createContext<ReturnType<typeof useOperations>>({
   ...empty,
+  researchOnly: true,
   account: undefined,
   forgetAccount: () => {},
   enabled: false,
