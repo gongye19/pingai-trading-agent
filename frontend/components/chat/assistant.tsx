@@ -12,6 +12,7 @@ import { ApprovalCard } from "./approval-dialog";
 import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
 import type { Data } from "../../lib/local/demo";
 import { approvalState, preview, type Session, type Turn } from "../../lib/chat/sessions";
+import { AlertEditor } from "./alert-form";
 import { Answer, Steps } from "./answer";
 import { Mark } from "../shared/art";
 import { workspacePage } from "../../lib/chat/commands";
@@ -207,6 +208,7 @@ export function Assistant({
                     retryable,
                     pending,
                     [preview]: live,
+                    alertForm,
                     memorySaved,
                     suggestion,
                     records,
@@ -276,6 +278,14 @@ export function Assistant({
                               {!!recall?.length && <MemoryEvidence refs={recall} />}
                             </>
                           )}
+                          {alertForm &&
+                            workspace &&
+                            !approval &&
+                            !pending &&
+                            !error &&
+                            !turns.slice(i + 1).some((t) => !t.ideaResult && !t.trialResult) && (
+                              <AlertEditor form={alertForm} disabled={busy || !model} send={ask} />
+                            )}
                           {memorySaved && identity.enabled && (
                             <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
                           )}

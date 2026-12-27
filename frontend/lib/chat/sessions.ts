@@ -232,6 +232,7 @@ export type Turn = {
   steps?: Progress[];
   durationMs?: number;
   [preview]?: ReturnType<typeof createPreview>;
+  alertForm?: import("./alert-form").AlertForm;
   memorySaved?: import("../api/research").SavedMemory;
   // Review cards created by this reply. `tool` is the single-card form saved before 2026-12-27.
   tools?: import("../api/operations").OpLink[];

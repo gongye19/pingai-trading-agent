@@ -133,6 +133,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       access: r.access,
       model: r.model,
       proposal,
+      alertForm: !r.approval && !tools.length ? r.alertForm ?? undefined : undefined,
       approval: r.approval ?? undefined,
       recall: r.recall,
       records: r.evidence,

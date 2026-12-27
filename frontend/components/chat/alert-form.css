@@ -1,0 +1,53 @@
+.chat-room .alert-editor {
+  display: grid;
+  gap: 14px;
+  max-width: 550px;
+  padding: 18px;
+  margin: 12px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.alert-editor .alert-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.alert-editor :is(.alert-heading span, small, label) {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.alert-inputs {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+}
+.alert-inputs label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.alert-editor :is(input, select, output) {
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: white;
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  height: 38px;
+}
+.alert-editor :is(input:disabled, output) {
+  background: var(--faint);
+}
+.alert-editor :is(input, select):focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.alert-editor button {
+  justify-self: end;
+}
