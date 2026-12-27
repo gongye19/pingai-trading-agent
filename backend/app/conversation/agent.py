@@ -48,6 +48,7 @@ from app.contracts import (
 )
 from app.conversation import approvals, chat_turns, reads, tools
 from app.conversation.explanations import explaining
+from app.conversation.idea_window import chosen_window
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
@@ -197,51 +198,6 @@ WATCH_REQUEST = re.compile(
     r"\b(?:set\s+up|create|add|start)\s+(?:an?\s+)?(?:alert|watch|reminder)\b",
     re.I,
 )
-
-
-DAY_COUNT = re.compile(r"(?<![\d.])(\d{1,4})\s*[- ]?(?:天|日|days?\b|d\b)", re.I)
-HOLDING_PERIOD = re.compile(
-    r"(?:持有|持仓|\bhold(?:ing)?(?:\s+for)?)\s*"
-    r"[\d一二两三四五六七八九十百半]+\s*个?(?:天|日|周|月|年|days?|weeks?|months?|years?)",
-    re.I,
-)
-
-
-def chosen_window(deps, days, quote):
-    """Check user wording, never the assistant's own offer."""
-    quote = quote.strip()
-    question = HOLDING_PERIOD.sub(" ", deps.question)
-    if quote and quote not in question:
-        # Never extract "3 days" from "hold for 3 days" or override a correction.
-        if quote in deps.question or DAY_COUNT.search(question):
-            return False
-        if not any(quote in HOLDING_PERIOD.sub(" ", q) for q in deps.prior_questions):
-            return False
-    choice = quote or question
-    counts = DAY_COUNT.findall(choice)
-    if counts:
-        return str(days) in counts
-    if re.search(r"默认|\bdefault\b", choice, re.I):
-        return days == 30
-    # Do not treat a ticker or a copy of a bare hypothesis as a window.
-    if re.search(
-        r"[\d一二两三四五六七八九十百半上本今去]\s*个?(?:天|日|周|星期|月|季|年)"
-        r"|\b(?:days?|weeks?|months?|quarters?|years?|ytd)\b",
-        choice,
-        re.I,
-    ):
-        return True
-    if re.search(
-        r"你(?:来)?(?:决定|定|选)|你看着办|\byou (?:choose|decide)\b", choice, re.I
-    ):
-        return days == 30
-    # A short reply can refer to a period discussed in the preceding turn.
-    return bool(
-        deps.prior_questions
-        and quote
-        and len(quote) <= 24
-        and quote == question.strip()
-    )
 
 
 def declined_watch(question):
