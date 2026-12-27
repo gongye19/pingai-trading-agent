@@ -192,10 +192,14 @@ function WorkspaceView({
     detail: string,
     area: string,
     actor: Item["actor"] = "user",
-    values: Partial<Studio> = {},
+    values: Partial<Studio> | ((prev: Studio) => Partial<Studio>) = {},
   ) {
     const entry = localEvent({ title, detail, area, kind: "update", actor });
-    write((prev) => ({ ...prev, ...values, events: [entry, ...prev.events] }));
+    write((prev) => ({
+      ...prev,
+      ...(typeof values === "function" ? values(prev) : values),
+      events: [entry, ...prev.events],
+    }));
   }
   function save(
     values: Partial<Studio> | ((prev: Studio) => Partial<Studio>),

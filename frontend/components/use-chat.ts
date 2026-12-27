@@ -2,7 +2,13 @@ import { id, type Item } from "../lib/demo";
 import { offlineReply } from "../lib/commands";
 import { approvedContext } from "../lib/notebook";
 import { respond, scopeName } from "../lib/chat";
-import { appendTurn, sessionFacts, type Scope, type Session } from "../lib/sessions";
+import {
+  editConversation,
+  appendTurn,
+  sessionFacts,
+  type Scope,
+  type Session,
+} from "../lib/sessions";
 import { useText } from "./language";
 import type { Studio } from "../lib/studio";
 import type { useResearch } from "./use-research";
@@ -12,7 +18,7 @@ type Log = (
   detail: string,
   area: string,
   actor?: Item["actor"],
-  values?: Partial<Studio>,
+  values?: Partial<Studio> | ((prev: Studio) => Partial<Studio>),
 ) => void;
 
 export function useChat({
@@ -96,12 +102,10 @@ export function useChat({
         : patch.pinned
           ? tr("Session pinned", "会话已置顶")
           : tr("Session unpinned", "已取消置顶");
-    log(label, scopeName(target.scope, tr), "AI Workspace", "user", {
-      sessions: patch
-        ? sessions.map((s) => (s.id === target.id ? { ...s, ...patch } : s))
-        : sessions.filter((s) => s.id !== target.id),
-      activeSession: !patch && target.id === session?.id ? undefined : session?.id,
-    });
+    const now = Date.now();
+    log(label, scopeName(target.scope, tr), "AI Workspace", "user", (prev) =>
+      editConversation(prev, target.id, patch, now),
+    );
   }
 
   return { session, sessions, linkedTrials, ask, editSession };
