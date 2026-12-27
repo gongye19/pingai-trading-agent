@@ -97,6 +97,11 @@ def fire(info):
     wait_for_job(worker.once)
 
 
+def execution(client):
+    (item,) = op(client)["items"]
+    return item["execution"]
+
+
 def poll():
     with database.connect() as db:
         db.execute("UPDATE trade_requests SET updated=now()-interval '1 hour'")
@@ -361,3 +366,78 @@ def test_crash_before_checkpoint_recovers_without_an_order(
     wait_for_job(worker.once)  # The retried task finds its trigger already used.
     assert types(sent) == ["updateLeverage"]
     assert op(a)["items"][0]["state"] == "completed"
+
+
+def test_execution_shows_the_real_fill_after_many_newer_trades(
+    clients, signed_exchange, venue
+):
+    a, b = clients
+    address, *_ = signed_exchange
+    info, *_ = venue
+    active = start(a, address)
+    assert execution(a) is None
+    info["replies"]["order"] = filled("0.4")
+    fire(info)
+    owner = owner_of(a)
+    with database.connect() as db:
+        # Newer unrelated work must not push the linked order out of view, and a
+        # forged link from another workspace must never be joined.
+        db.execute(
+            """INSERT INTO trade_requests(id,owner,address,draft,state,expires,created)
+            SELECT gen_random_uuid(),%s,%s,'{"action":"order"}','rejected',now(),
+                now()+interval '1 minute' FROM generate_series(1,60)""",
+            (owner, address),
+        )
+        db.execute(
+            """INSERT INTO trade_requests(id,owner,address,draft,state,expires,
+                trigger_id,receipt,created)
+            VALUES(gen_random_uuid(),%s,%s,'{"action":"order"}','filled',now(),%s,
+                '{"totalSz":"99","oid":1}',now()+interval '1 minute')""",
+            (owner_of(b), address, f"alert:{active['id']}"),
+        )
+        for _ in range(120):
+            work.event(db, owner, UUID(active["id"]), "alert", "noise")
+    done = execution(a)
+    assert not any(t["id"] == done["id"] for t in op(a)["trades"])
+    assert done["state"] == "partial"
+    assert done["result"] == dict(totalSz="0.4", avgPx="205", oid=9)
+    assert not op(b)["items"]
+
+
+def test_execution_ignores_a_leverage_result_without_an_order(
+    clients, signed_exchange, venue
+):
+    a, _ = clients
+    info, sent, *_ = venue
+    start(a, signed_exchange[0])
+    info["replies"]["updateLeverage"] = {"status": "err", "response": "refused"}
+    fire(info)
+    (trade,) = op(a)["trades"]
+    assert trade["state"] == "rejected" and trade["result"]["orderSent"] is False
+    assert execution(a) is None and types(sent) == ["updateLeverage"]
+    with database.connect() as db:  # Still at the leverage step.
+        db.execute("UPDATE trade_requests SET state='submitting',receipt='{}'")
+    assert execution(a) is None
+    with database.connect() as db:  # Past it, waiting for the order reply.
+        db.execute(
+            """UPDATE trade_requests SET receipt='{"leverageStatus":"acknowledged"}'"""
+        )
+    assert execution(a) == dict(id=trade["id"], state="submitting", result={})
+
+
+def test_execution_reports_an_unfilled_order_and_skips_plain_alerts(
+    clients, signed_exchange, venue
+):
+    a, _ = clients
+    info, *_ = venue
+    start(a, signed_exchange[0])
+    info["replies"]["order"] = {"status": "err", "response": "fixture refusal"}
+    fire(info)
+    done = execution(a)
+    assert done["state"] == "rejected" and set(done["result"]) == {"reason"}
+    plain = dict(kind="alert", symbol="ETH", direction="above", threshold=9000)
+    post(a, "prepare", **plain)
+    items = op(a)["items"]
+    assert ["execution" in i for i in items] == [
+        bool(i["spec"].get("side")) for i in items
+    ]
