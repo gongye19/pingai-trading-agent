@@ -478,36 +478,96 @@
 .report-charts .plot.compact {
   height: 235px;
 }
+.report-metrics {
+  display: block;
+  margin-top: 14px;
+  border-block: 1px solid var(--hair);
+  font-variant-numeric: tabular-nums;
+}
+.report-metrics tbody {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 11px;
+  padding-block: 12px;
+}
+.report-metrics tr {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+.report-metrics th {
+  font-weight: 500;
+  font-size: 12px;
+  text-align: left;
+  color: var(--muted);
+}
+.report-metrics td {
+  margin-top: auto;
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
 .report-charts .trade-chart {
   min-width: 0;
   margin: 0;
+  border: 0;
+  padding: 0;
 }
-@container workspace (min-width: 990px) {
-  .report-charts {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    gap: 30px;
-  }
-  .report-charts .trade-chart {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .report-charts .plot.compact {
-    height: 310px;
-  }
+.trade-chart svg[role="slider"] {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
 }
-@container workspace (max-width: 510px) {
-  .report-charts .tape text:not(.trade-letter) {
-    font-size: 17px;
+.trade-chart svg[role="slider"]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.trade-chart svg[role="slider"] text:not(.trade-letter) {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.report-charts .trade-heading {
+  font-size: 13px;
+  justify-content: flex-start;
+  margin-bottom: 6px;
+  gap: 6px 16px;
+}
+.report-charts .trade-heading button {
+  margin-left: auto;
+}
+.report-charts .ohlc {
+  margin: 14px 0 0;
+}
+.report-charts .trade-selection {
+  background: #f5f7fb;
+  margin-bottom: 0;
+}
+@container workspace (max-width: 860px) {
+  .report-metrics tbody {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .report-charts .tape .trade-letter {
-    font-size: 14px;
+  .report-metrics td { font-size: 14px; }
+}
+@container workspace (max-width: 460px) {
+  .report-metrics tbody { gap: 10px 5px; }
+  .report-metrics th { font-size: 11px; }
+  .report-metrics td { font-size: 13px; }
+  .report-charts .ohlc {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
   }
-  .report-charts .tape [data-side] circle:last-of-type {
-    r: 10px;
+  .report-charts .ohlc b { grid-column: 1 / -1; }
+  .report-charts .trade-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    font-size: 12px;
+    gap: 6px;
   }
-  .report-charts .compact .dates span:nth-child(4) {
-    display: none;
-  }
+  .report-charts .compact .dates span:nth-child(4) { display: none; }
 }
 main[data-view="experiments"] .view-tabs {
   display: grid;

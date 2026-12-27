@@ -6,6 +6,7 @@ import { now, onTestnet } from "./demo";
 import { newTrial, changeRun } from "./studio";
 
 export type Plan = {
+  side?: "long" | "short";
   name: string;
   symbol: string;
   source?: "yahoo" | "hyperliquid";
