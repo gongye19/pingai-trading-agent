@@ -23,6 +23,14 @@
 .headlines .quote-source {
   margin-top: 4px;
 }
+/* Source names stay whole; the meta line wraps between parts on narrow cards. */
+.headlines small {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.headlines small > * {
+  white-space: nowrap;
+}
 .contra-feed .brief-art h2 svg {
   color: var(--blue, #335fbb);
 }
@@ -42,6 +50,86 @@
 .watch-editor input {
   flex: 1;
   min-width: 0;
+}
+.watch-search {
+  position: relative;
+}
+.watch-search svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.watch-search input {
+  padding-left: 34px;
+}
+.watch-search-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: -6px;
+  color: var(--muted);
+}
+.watch-results {
+  max-height: min(320px, 45vh);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--hair);
+  border-radius: 9px;
+}
+.watch-results li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.watch-results li[aria-selected="true"] {
+  background: var(--faint);
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+}
+.watch-results li[aria-disabled] {
+  cursor: default;
+  color: var(--muted);
+}
+.watch-results li > span:not(.tag) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.35;
+}
+.watch-results b {
+  overflow-wrap: anywhere;
+}
+.watch-results small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+/* On narrow cards a long market name truncates; the title and source tag stay whole. */
+.quote-choice,
+.symbol-picker {
+  min-width: 0;
+}
+.quote-choice h2 {
+  white-space: nowrap;
+}
+.symbol-picker b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.venue-tag {
+  flex: none;
+  padding: 2px 7px;
+  font-size: 11px;
 }
 .watch-symbols {
   display: grid;

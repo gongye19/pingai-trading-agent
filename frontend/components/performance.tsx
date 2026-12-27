@@ -1,6 +1,7 @@
 import { plotDate } from "./plot-date";
 import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
+import { money as priced } from "../lib/market";
 import { useId, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import {
@@ -66,6 +67,7 @@ export function Plot({
   sampleDays,
   dates,
   chartLabel,
+  currency = "USD",
 }: {
   points: number[];
   period: Period;
@@ -74,13 +76,16 @@ export function Plot({
   sampleDays?: number;
   dates?: string[];
   chartLabel?: string;
+  // Dollars by default; Testnet prices read in their token, e.g. 1.25 USDC.
+  currency?: string;
 }) {
   const tr = useText();
   const uid = useId().replaceAll(":", "");
   const [cursor, setCursor] = useState<number | null>(null);
   const lo = Math.min(...points),
     hi = Math.max(...points);
-  const step = Math.max(0.01, (hi - lo) / 4);
+  // Dollar charts keep cent ticks; token prices such as 0.0123 USDC need finer ones.
+  const step = Math.max(currency === "USD" ? 0.01 : Math.abs(hi) * 1e-4 || 1e-8, (hi - lo) / 4);
   const power = 10 ** Math.floor(Math.log10(step));
   const tick =
     ([1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10].find((x) => x * power >= step) ?? 10) * power;
@@ -100,12 +105,16 @@ export function Plot({
         ? "D" + Math.round(fraction * sampleDays)
         : stamp(fraction, period, asOf, tr("en-US", "zh-CN"));
   const label = (i: number) => stampAt(i / (points.length - 1));
+  const unit = currency === "USD" ? "$" : "";
+  const price = (v: number) => (currency === "USD" ? money(v) : priced(v, currency));
+  // Enough decimals to tell ticks apart, also for prices below one.
+  const places = tick < 1 ? Math.max(2, Math.ceil(-Math.log10(tick)) + 1) : tick % 1 ? 1 : 0;
   const fmt = (v: number) =>
     Math.abs(v) >= 10000
-      ? (v < 0 ? "−" : "") + "$" + Number((Math.abs(v) / 1000).toFixed(1)) + "k"
+      ? (v < 0 ? "−" : "") + unit + Number((Math.abs(v) / 1000).toFixed(1)) + "k"
       : (v < 0 ? "−" : "") +
-        "$" +
-        Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: tick < 1 ? 2 : tick % 1 ? 1 : 0 });
+        unit +
+        Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: places });
   return (
     <div className={"plot " + (compact ? "compact" : "")}>
       <div
@@ -117,7 +126,7 @@ export function Plot({
         aria-valuemax={points.length - 1}
         aria-valuenow={selected ?? points.length - 1}
         aria-valuetext={
-          label(selected ?? points.length - 1) + " " + money(points[selected ?? points.length - 1])
+          label(selected ?? points.length - 1) + " " + price(points[selected ?? points.length - 1])
         }
         onKeyDown={(e) => {
           if (e.key === "Escape") setCursor(null);
@@ -175,7 +184,7 @@ export function Plot({
           <div className="cross" style={{ left: x(selected) + "%" }}>
             <div className={x(selected) > 55 ? "to-left" : ""}>
               {label(selected)}
-              <strong>{money(points[selected])}</strong>
+              <strong>{price(points[selected])}</strong>
             </div>
           </div>
         )}

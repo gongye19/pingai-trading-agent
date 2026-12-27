@@ -1,11 +1,26 @@
 import { Landscape } from "./art";
 import { Sparkles } from "lucide-react";
-import { movers, percent } from "../lib/market";
+import { entryLabel, movers, percent, type Chart } from "../lib/market";
 import { useText } from "./language";
 import { Composer } from "./overview";
 import { useCharts } from "./use-market";
 
-// The largest moves on the person's watchlist since the previous close, from Yahoo Finance.
+// What each move is measured against. Yahoo and Testnet rows can sit side by side.
+function basis(c: Chart, tr: ReturnType<typeof useText>) {
+  if (c.venue === "hyperliquid-testnet") return tr("over 24 hours", "24 小时内");
+  return c.previousClose
+    ? tr("since previous close", "较前收盘")
+    : tr("in the latest session", "最近交易时段");
+}
+
+const market = {
+  stocks: ["US Stocks", "美股"],
+  crypto: ["Digital Assets", "虚拟资产"],
+  perp: ["Perp", "永续"],
+  spot: ["Spot", "现货"],
+} as const;
+
+// The largest 1D moves on the person's watchlist, each with its own source and basis.
 export function MarketUpdates({
   symbols,
   initializing,
@@ -37,13 +52,15 @@ export function MarketUpdates({
           {top.map((c) => {
             const up = c.changePct >= 0;
             const move = Math.abs(c.changePct).toFixed(2) + "%";
+            const since = basis(c, tr);
+            const kind: readonly [string, string] = market[c.market] ?? market.crypto;
+            const source =
+              c.venue === "hyperliquid-testnet" ? "Hyperliquid Testnet" : "Yahoo Finance";
             return (
               <button key={c.symbol} onClick={() => select(c.symbol)}>
                 <small>
-                  {c.market === "stocks"
-                    ? tr("US Stocks", "美股")
-                    : tr("Digital Assets", "虚拟资产")}{" "}
-                  <span>·</span> {c.symbol} <span>·</span>{" "}
+                  <span>{tr(...kind)}</span> <span>·</span> <span>{source}</span> <span>·</span>{" "}
+                  <span>{entryLabel(c.symbol)}</span> <span>·</span>{" "}
                   <time dateTime={c.asOf} title={new Date(c.asOf).toLocaleString()}>
                     {new Date(c.asOf).toLocaleDateString(tr("en-US", "zh-CN"), {
                       month: "short",
@@ -54,10 +71,10 @@ export function MarketUpdates({
                 </small>
                 <b>
                   {c.changePct === 0
-                    ? tr(c.name + " unchanged", c.name + " 持平")
+                    ? tr(`${c.name} unchanged ${since}`, `${c.name} ${since}持平`)
                     : tr(
-                        `${c.name} ${up ? "rises" : "falls"} ${move}`,
-                        `${c.name} ${up ? "上涨" : "下跌"} ${move}`,
+                        `${c.name} ${up ? "rises" : "falls"} ${move} ${since}`,
+                        `${c.name} ${since}${up ? "上涨" : "下跌"} ${move}`,
                       )}
                 </b>
               </button>
@@ -79,14 +96,6 @@ export function MarketUpdates({
                 </button>
               )}
             </p>
-          )}
-          {top.length > 0 && (
-            <small className="quote-source">
-              {top[0].source} ·{" "}
-              {top.every((c) => c.previousClose)
-                ? tr("since previous close", "较前收盘")
-                : tr("latest session", "最近交易时段")}
-            </small>
           )}
         </div>
         <Composer ask={ask} placeholder={tr("Ask about these updates…", "就这些资讯提问…")} />
