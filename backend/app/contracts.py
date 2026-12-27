@@ -291,3 +291,18 @@ class Chat(Strict):
     # The server rebuilds history from this account's synced session.
     session_id: str | None = Field(default=None, max_length=100)
     question: str = Field(min_length=1, max_length=3000)
+    request_id: UUID | None = None
+    prior_questions: list[Annotated[str, Field(min_length=1, max_length=3000)]] = Field(
+        default_factory=list, max_length=12
+    )
+
+    @model_validator(mode="after")
+    def session_required(self):
+        if (self.request_id or self.prior_questions) and not self.session_id:
+            raise ValueError("Continuing or stopping a question requires a session")
+        return self
+
+
+class StopChat(Strict):
+    session_id: str = Field(min_length=1, max_length=100)
+    request_id: UUID

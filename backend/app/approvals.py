@@ -33,6 +33,17 @@ def save(owner, session, question, messages, pending, carry):
     return key
 
 
+def session_for(owner, key):
+    """Look up the session before taking its turn lock. Only claim consumes a run."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT session_id FROM agent_runs WHERE owner=%s AND id=%s", (owner, key)
+        ).fetchone()
+    if not row:
+        raise NotFound("Unknown approval")
+    return row["session_id"]
+
+
 def claim(owner, key):
     """Take a waiting run exactly once; a repeat or late decision is a conflict."""
     with connect() as db:

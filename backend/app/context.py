@@ -164,6 +164,21 @@ def digest(older, budget):
     return sorted(kept, key=lambda e: e["turn"]), len(lines) - len(kept)
 
 
+def guided(turn):
+    # Reconstruct a completed exchange without inventing answers to stopped turns.
+    prior = turn.get("priorQuestions")
+    if not isinstance(prior, list) or not prior:
+        return turn
+    start = [q[:3000] for q in prior[:12] if isinstance(q, str) and q.strip()]
+    if not start:
+        return turn
+    latest = turn["question"]
+    question = "\n".join([*start, latest])
+    if len(question) > 1400:
+        question = question[:495] + " … " + question[-900:]
+    return turn | {"question": question}
+
+
 def assemble(owner, query):
     """Return model context, memory references and history from server records."""
     memories = recall(owner, query.question, True)
@@ -172,6 +187,8 @@ def assemble(owner, query):
         for m in memories
     ]
     context = {"memories": [{"kind": m["kind"], "body": m["body"]} for m in memories]}
+    if getattr(query, "prior_questions", None):
+        context["interruptedQuestions"] = query.prior_questions
     if explanations.explaining(query.question):
         explanations.attach(context, owner, query.session_id)
     if not query.session_id:
@@ -186,7 +203,7 @@ def assemble(owner, query):
     results = findings(owner, query.session_id, keys)
     if results:
         context["results"] = [finding(r) for r in results]
-    turns = [t for t in turns if not receipt(t)]
+    turns = [guided(t) for t in turns if not receipt(t)]
     if not turns:
         return context, refs, []
     valid = active_versions(owner) if any(t.get("recall") for t in turns) else {}

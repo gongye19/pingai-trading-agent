@@ -12,11 +12,12 @@ async function forward(req: NextRequest) {
     return new Response(null, { status: 403 });
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|runs\/[a-f0-9-]{36}|market\/chart)$/.test(
+    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart)$/.test(
       path,
     )
   )
     return new Response(null, { status: 404 });
+  if (path === "chat/stop" && req.method !== "POST") return new Response(null, { status: 405 });
   // Only the market chart takes a query, and only a ticker and a known range.
   let query = "";
   if (path === "market/chart") {

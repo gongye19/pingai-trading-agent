@@ -6,10 +6,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import accounts, agent, approvals, database, explanations, streaming, work
+from . import (
+    accounts,
+    agent,
+    approvals,
+    chat_turns,
+    database,
+    explanations,
+    streaming,
+    work,
+)
 from .accounts import Owner
 from .context import assemble
-from .contracts import Chat, Decision
+from .contracts import Chat, Decision, StopChat
 from .errors import Problem
 
 router = APIRouter()
@@ -24,10 +33,10 @@ def model():
     return {"model": name if key and database.url() else None}
 
 
-async def guarded(uid, work):
-    """One reply per account at a time; provider failures become clear HTTP errors."""
+async def guarded(uid, work, session=None):
+    """One reply per conversation. Map provider failures to HTTP errors."""
     try:
-        async with agent.turn(uid):
+        async with agent.turn(uid, session):
             return await work()
     except agent.Busy as exc:
         raise HTTPException(429, str(exc)) from None
@@ -66,7 +75,7 @@ async def chat(query: Chat, request: Request):
     uid = await asyncio.to_thread(accounts.user, request)
 
     async def respond(events=None):
-        await asyncio.to_thread(approvals.supersede, uid, query.session_id)
+        await chat_turns.write(approvals.supersede, uid, query.session_id)
         context, refs, history = await asyncio.to_thread(assemble, uid, query)
         done = await agent.ask(
             query.question,
@@ -82,9 +91,18 @@ async def chat(query: Chat, request: Request):
             "earlier": len(context.get("earlier", [])),
         }
 
-    if streaming.wanted(request):
-        return streaming.ndjson(lambda events: guarded(uid, lambda: respond(events)))
-    return await guarded(uid, respond)
+    async def run(events=None):
+        return await chat_turns.answer(
+            uid, query, lambda: guarded(uid, lambda: respond(events), query.session_id)
+        )
+
+    return streaming.ndjson(run) if streaming.wanted(request) else await run()
+
+
+@router.post("/chat/stop")
+async def stop(body: StopChat, owner: accounts.Owner) -> dict[str, bool]:
+    """Stop only this ordinary answer. Never cancel approvals or undo saved work."""
+    return {"stopped": await chat_turns.stop(owner, body)}
 
 
 @router.post("/chat/approve", responses=streaming.DOC)
@@ -95,8 +113,11 @@ async def approve(body: Decision, request: Request):
     uid = await asyncio.to_thread(accounts.user, request)
 
     async def respond(events=None):
+        session = await asyncio.to_thread(approvals.session_for, uid, body.run)
         done = await guarded(
-            uid, lambda: agent.resume(uid, body.run, body.approve, events=events)
+            uid,
+            lambda: agent.resume(uid, body.run, body.approve, events=events),
+            session,
         )
         rows = await asyncio.to_thread(
             explanations.records, uid, done.session, done.reviewed_id
