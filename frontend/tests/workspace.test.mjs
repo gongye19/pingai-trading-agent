@@ -214,14 +214,24 @@ test("record references survive workspace sync for both follow-up and decision t
 
 test("only a pending direct trade can open its chat review after another message", () => {
   const approval = { id: "t", kind: "trade", run: "r" };
-  const trade = { id: "t", state: "review", expires: "2099-01-01T00:00:00Z" };
+  const trade = { id: "t", kind: "trade", state: "review", expires: "2099-01-01T00:00:00Z" };
   assert.equal(approvalState(approval, [trade]), "ready");
   assert.equal(approvalState(approval, [{ ...trade, id: "another" }]), "unavailable");
   for (const state of ["rejected", "expired", "submitting", "filled", "unknown"]) {
     assert.equal(approvalState(approval, [{ ...trade, state }]), "closed");
   }
   assert.equal(approvalState(approval, [{ ...trade, expires: "2000-01-01T00:00:00Z" }]), "closed");
-  assert.equal(approvalState({ ...approval, kind: "alert" }, []), "ready");
+});
+
+test("review links require the same draft and revision after a correction", () => {
+  for (const kind of ["strategy", "alert"]) {
+    const approval = { id: "a", kind, run: "r" };
+    const draft = { id: "a", kind, state: "draft", revision: 2 };
+    assert.equal(approvalState(approval, []), "unavailable");
+    assert.equal(approvalState(approval, [draft], 1), "closed");
+    assert.equal(approvalState(approval, [draft], 2), "ready");
+    assert.equal(approvalState(approval, [{ ...draft, state: "cancelled" }], 2), "closed");
+  }
 });
 
 test("a 409 closes only the matching run without attributing a decision, even on reload", () => {

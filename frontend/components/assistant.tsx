@@ -75,8 +75,7 @@ export function Assistant({
 }) {
   const tr = useText(),
     time = useTime(),
-    { trades, offline } = useOps();
-  const availableTrades = offline ? [] : trades;
+    { trades, items, offline } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [mode, setMode] = useState<"notes">(),
@@ -105,7 +104,12 @@ export function Assistant({
     shown = useRef(new Set<string>());
   const last = turns.length - 1,
     waiting = turns[last]?.approval;
-  const ready = waiting && approvalState(waiting, availableTrades) === "ready";
+  function statusOf(approval: Approval, index: number) {
+    const { tool, tools = tool ? [tool] : [] } = turns[index];
+    const revision = tools.find((link) => link.id === approval.id)?.revision;
+    return approvalState(approval, offline ? [] : [...trades, ...items], revision);
+  }
+  const ready = waiting && statusOf(waiting, last) === "ready";
   useEffect(() => {
     if (!waiting || !ready || shown.current.has(waiting.run)) return;
     shown.current.add(waiting.run);
@@ -215,7 +219,7 @@ export function Assistant({
             </div>
           </Sheet>
         )}
-        {session && reviewing && approvalState(reviewing, availableTrades) === "ready" && review !== undefined && (
+        {session && reviewing && review !== undefined && statusOf(reviewing, review) === "ready" && (
           <ApprovalDialog
             approval={reviewing}
             busy={busy}
@@ -317,7 +321,7 @@ export function Assistant({
                         ))}
                         {approval && (
                           <ReviewAction
-                            state={approvalState(approval, availableTrades)}
+                            state={statusOf(approval, i)}
                             busy={busy}
                             open={() => setReview(i)}
                           />

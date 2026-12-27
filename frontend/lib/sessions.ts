@@ -1,5 +1,5 @@
 import type { Asset, Market, Data } from "./demo";
-import type { Trade } from "./operations";
+import type { Op } from "./operations";
 
 export type Scope =
   | { entry: "workspace" }
@@ -39,12 +39,17 @@ export type Session = {
 };
 
 // A saved chat link is not proof that the exchange request is still pending.
-export function approvalState(approval: NonNullable<Turn["approval"]>, trades: Trade[]) {
+export function approvalState(
+  approval: NonNullable<Turn["approval"]>,
+  records: Op[],
+  revision?: number,
+) {
   if (approval.decided) return approval.decided;
   if (approval.closed) return "closed";
-  if (approval.kind !== "trade") return "ready";
-  const trade = trades.find((t) => t.id === approval.id);
+  const trade = records.find((t) => t.id === approval.id && t.kind === approval.kind);
   if (!trade) return "unavailable";
+  if (trade.kind !== "trade")
+    return trade.state === "draft" && trade.revision === revision ? "ready" : "closed";
   if (trade.state !== "review" || (trade.expires && !(Date.parse(trade.expires) > Date.now())))
     return "closed";
   return "ready";
