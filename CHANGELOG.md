@@ -4,6 +4,12 @@
 
 ## 2026-12-27
 
+### 补齐通知迁移与首次启动口径
+
+对照 `680af42` 更新[迁移 006 与回退](docs/development/railway.md#迁移与回退)、[首次启动时间与已读范围](docs/modules/signals/README.md#关注与未读)，修正订单验收文案。旧版回退期间产生的事件需单独核对分类，防止遗漏通知。
+
+仅改文档。`680af42` 离线隔离副本通过 `make check`（后端 277 项通过、266 项跳过，前端 136 项通过）和随机端口 `make smoke`。数据库专项沿用 02 的记录，未自行跑库、联调界面或部署。
+
 ### 更新 Signals 卡片与业务通知验收标准
 
 为减少操作通知干扰，明确移除 Activity 入口、保留审计，铃铛只收业务结果和重要失败，核对已读与跳转。Signals 整卡打开，操作放在详情。Notebook 入口标为开发中。区分 Watchlist 两种来源与 Hyperliquid 的 `xyz` DEX。以上为[待验收目标](docs/development/todo.md#工作区优化)。
