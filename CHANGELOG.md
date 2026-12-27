@@ -12,6 +12,10 @@
 
 临时数据库测试覆盖重复迁移、并发、撤权、同址重绑、失效、部分成交和超时，make check 与 make smoke 通过。未连接真实账户或签名下单。回滚先停 Worker 和新入口，核对在途子单与回执，保留交易记录及计划表。
 
+### 交易账户快捷入口轮询去重
+
+账户操作与余额面板使用独立 React 标识，避免刷新时出现多组失效按钮。375px 固定服务浏览器在旧版首次轮询后复现两组入口，组件回归同样复现标识冲突。修复后两轮刷新均保留一组七个入口，质押面板可反复打开。make check（前端 145、后端 277 及构建）、make smoke 通过。未连接实际钱包。
+
 ### Testnet 同址模拟提现与质押余额
 
 本人钱包可逐次签署 `withdraw3`、`cDeposit`、`cWithdraw`。模拟 USDC 提现目标固定为当前绑定钱包，金额需大于 1，并额外预留 1 USDC。复核和提交前均核验余额。按官方 [Testnet 标识](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) 校验 HYPE 现货余额，按[接口说明](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint) 提示退出质押需排队七天。受理后仍需核对到账，未知结果阻止重发。
