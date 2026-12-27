@@ -165,8 +165,6 @@ export function reviewLink(action?: Op): OpLink | undefined {
     return { id: action.id, kind: action.kind, operation: action.operation, revision: action.revision };
 }
 
-export type SignalTab = "tasks" | "alerts";
-export const tabKind = (tab: SignalTab) => (tab === "alerts" ? "alert" : "task");
 // Published server records of one kind. Drafts stay on their review card.
 export function serverItems(items: WorkItem[], kind: WorkItem["kind"], query = "") {
   const term = query.trim().toLowerCase();

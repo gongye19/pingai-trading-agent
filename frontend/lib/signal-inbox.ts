@@ -1,8 +1,11 @@
+import type { WorkEvent } from "./operations";
 import type { Item, Signal } from "./demo";
-import type { Job } from "./studio";
+import type { Job, Studio } from "./studio";
 
 export function triggered(signal: Signal, change: number) {
-  return signal.active && (signal.direction === "rises" ? change >= signal.pct : change <= -signal.pct);
+  return (
+    signal.active && (signal.direction === "rises" ? change >= signal.pct : change <= -signal.pct)
+  );
 }
 
 export function markSignalsRead(events: Item[], id?: string) {
@@ -33,4 +36,39 @@ export function appendDeliveries(events: Item[], arrivals: Item[]) {
     return true;
   });
   return fresh.length ? [...fresh, ...events] : events;
+}
+
+// Older browser stores also contain deliveries from the built-in schedules and price alerts (demo.ts and stocks.ts).
+const builtInSignals = new Set([
+  "n", "a", "m", "b", "e", "s",
+  "trends", "briefing", "crypto-trends", "crypto-briefing",
+]);
+export function userSignal(ref: string | undefined) {
+  return !!ref && !ref.startsWith("sample-") && !builtInSignals.has(ref);
+}
+
+// Opening one example from a link must not reveal the rest of the sample workspace.
+export function localPreviews(data: Pick<Studio, "jobs" | "signals">, focus: string) {
+  return {
+    signals: data.signals.filter((s) => userSignal(s.id) || s.id === focus),
+    jobs: data.jobs.filter((j) => userSignal(j.id) || j.id === focus || j.version > 1),
+  };
+}
+
+export function browserDeliveries(events: Item[]) {
+  return events.filter(
+    (e) =>
+      e.id.startsWith("feed:") &&
+      !e.sample &&
+      !e.id.includes("-sample-") &&
+      userSignal(e.signalRef),
+  );
+}
+
+// A read changes the badge, never membership. The two sources have independent IDs.
+export function notifications(events: WorkEvent[], local: Item[]) {
+  return [
+    ...events.map((remote) => ({ remote, time: remote.created })),
+    ...browserDeliveries(local).map((item) => ({ item, time: item.time })),
+  ].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 }

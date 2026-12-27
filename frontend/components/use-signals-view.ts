@@ -1,12 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { id, label, makeRule, marketOf, type Asset, type Rule } from "../lib/demo";
-import type { SignalTab } from "../lib/operations";
-import type { Job, Studio } from "../lib/studio";
+import type { Job } from "../lib/studio";
 import type { Save } from "./use-local-actions";
 
-// Signals page state: the active tab, the focused card and the task or alert being edited.
+// Signals page state: the focused card and the task or alert being edited.
 export function useSignalsView({
-  data,
   save,
   go,
   open,
@@ -14,7 +12,6 @@ export function useSignalsView({
   view,
   initial,
 }: {
-  data: Studio;
   save: Save;
   go: (to: string) => void;
   open: (modal: string) => void;
@@ -22,23 +19,20 @@ export function useSignalsView({
   view: string;
   initial: Asset;
 }) {
-  const [tab, switchTab] = useState<SignalTab>("tasks");
   // revision remounts the list so a repeated focus on the same card scrolls again.
   const [target, setTarget] = useState<{ id: string; run?: number; revision: number }>({
     id: "",
     revision: 0,
   });
+  useEffect(() => {
+    if (view !== "tracking" && view !== "signals")
+      setTarget((prev) => (prev.id ? { id: "", revision: prev.revision } : prev));
+  }, [view]);
   const [job, setJob] = useState<Job>();
   const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
   function focus(key: string, run?: number) {
-    switchTab(data.signals.some((s) => s.id === key) ? "alerts" : "tasks");
     search("");
     setTarget((prev) => ({ id: key, run, revision: prev.revision + 1 }));
-  }
-  function changeTab(next: SignalTab) {
-    switchTab(next);
-    search("");
-    setTarget((prev) => ({ id: "", revision: prev.revision + 1 }));
   }
   function startJob(j: Job) {
     setJob(j);
@@ -57,7 +51,6 @@ export function useSignalsView({
     else if (kind === "trade" || kind === "account") go("accounts");
     else if (kind === "idea" || kind === "experiment") go("experiments");
     else {
-      switchTab("tasks");
       go("signals");
     }
     setTimeout(
@@ -94,18 +87,15 @@ export function useSignalsView({
       undefined,
       marketOf(rule.symbol),
     );
-    switchTab("alerts");
     search("");
     setTarget((prev) => ({ id: alertId, revision: prev.revision + 1 }));
     go("tracking");
   }
   return {
-    tab,
     target,
     job,
     draft,
     focus,
-    changeTab,
     startJob,
     newAlert,
     showServer,

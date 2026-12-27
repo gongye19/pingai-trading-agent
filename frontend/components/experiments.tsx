@@ -77,7 +77,7 @@ function ExperimentCard({
         </span>
         <span className={"status " + (published ? "published" : run ? "running" : "")}>
           <i />
-          {published ? tr("Published") : tr(t.state)}
+          {t.archived ? tr("Archived", "已归档") : published ? tr("Published") : tr(t.state)}
         </span>
       </span>
       <b>{tr(trialTitle(t))}</b>
@@ -150,7 +150,6 @@ export function Experiments({
   const [filter, set] = useState("All");
   const list = data.trials.filter(
     (t) =>
-      !t.archived &&
       [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
         .join(" ")
         .toLowerCase()
@@ -377,7 +376,7 @@ export function ExperimentPage({
         <h1>{trialTitle(t)}</h1>
         <p>{t.idea}</p>
         <small>
-          {tr("Restore this experiment on the board to continue.", "请先在看板中恢复这个实验。")}
+          {tr("Archived experiment · Read only", "已归档实验 · 只读")}
         </small>
       </section>
     );
