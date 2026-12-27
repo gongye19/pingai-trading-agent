@@ -85,6 +85,13 @@ RULE_AFTER = re.compile(
     r"moving average|holding|interval|SMA|EMA)",
     re.I,
 )
+# A comparison bar is a rule input, not a lookback: "比前一天跌4%", "上一日",
+# "比3天前", "a day ago", "than 2 days earlier". "前30天" alone stays a window.
+PREVIOUS = re.compile(r"(?:前|上)\s*$")
+COMPARED = re.compile(
+    r"(?:比|较|相比|相较|对比|相对于?|\bthan|\bvs\.?|\bversus)\s*(?:the\s+)?$", re.I
+)
+AGO = re.compile(r"\s*(?:前|之前|以前|\b(?:ago|before|earlier)\b)", re.I)
 ALTERNATIVES = re.compile(
     r"[\d两一二三四五六七八九十]\s*(?:或|到|至|[-~/]\s*\d)|还是|或者|\bor\b", re.I
 )
@@ -106,15 +113,27 @@ def number(text):
     return 0
 
 
+def compared(before, after, count, unit):
+    """The previous day, or N days ago after a comparison word."""
+    if unit.lower().removesuffix("s") not in ("天", "日", "day", "d"):
+        return False
+    ago = AGO.match(after)
+    if count == 1 and (PREVIOUS.search(before) or ago):
+        return True
+    return bool(ago and COMPARED.search(before))
+
+
 def intervals(text):
     days = set()
     for match in LENGTH.finditer(text):
-        if RULE_BEFORE.search(text[: match.start()]) or RULE_AFTER.match(
-            text[match.end() :]
-        ):
+        before, after = text[: match.start()], text[match.end() :]
+        if RULE_BEFORE.search(before) or RULE_AFTER.match(after):
             continue
         count, unit = match.groups()
-        days.add(number(count.lower()) * FACTORS.get(unit.lower().removesuffix("s"), 1))
+        count = number(count.lower())
+        if compared(before, after, count, unit):
+            continue
+        days.add(count * FACTORS.get(unit.lower().removesuffix("s"), 1))
     return days
 
 

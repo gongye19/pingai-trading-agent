@@ -86,6 +86,24 @@ def test_missing_period_asks_then_accepts_a_specific_offer(monkeypatch):
         ("过去1.5个月", 150, "", False),
         ("last 45 days", 45, "", True),
         ("last 45 days", 30, "30 days", False),
+        # A comparison bar is a rule input; real second windows still refuse.
+        (
+            "做一份 BTC 策略回测。最近180天，日收盘比前一天跌4%就做多，持有3天，"
+            "初始150美元，每笔15美元。现在开始回测。",
+            180,
+            "最近180天",
+            True,
+        ),
+        ("最近90天，收盘比上一日涨2%就买入，现在开始回测", 90, "最近90天", True),
+        ("回测近60天，收盘价比3天前低5%就买", 60, "近60天", True),
+        ("回测近60天，若一天前大跌则买入", 60, "近60天", True),
+        ("last 90 days, buy when the close is 3% below a day ago", 90, "", True),
+        ("last 90 days, buy when it closes lower than 2 days earlier", 90, "", True),
+        ("最近180天，比前一天跌4%就做多，等我确认再回测", 180, "最近180天", False),
+        ("最近180天和最近90天，比前一天跌4%就做多", 180, "最近180天", False),
+        ("近90天收益比前30天高就做多", 90, "近90天", False),
+        ("最近180天或90天，比前一天跌4%就做多", 180, "最近180天", False),
+        ("从180天前开始回测", 180, "", True),
     ],
 )
 def test_window_choice(question, days, quote, allowed):
