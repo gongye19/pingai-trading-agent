@@ -50,6 +50,15 @@ least 3% vs the previous close, $100 per buy:
 "crossing":false,"days":365,"hold":5,"capital":10000,"amount":100}}
 """
 LIMITS = UsageLimits(request_limit=4, tool_calls_limit=4)
+# Tool calls come first, then the JSON reply the validator checks.
+OUTPUT = PromptedOutput(
+    Reply,
+    template=(
+        "When the answer needs market data, call the tools before answering. Your "
+        "final message must be one JSON object compatible with this schema:\n\n"
+        "{schema}\n\nNo text or Markdown fencing before or after it."
+    ),
+)
 QUEUE_SECONDS = 20
 REFERENCE = re.compile(
     r"前收|昨收|前一天|昨日|收盘|开盘|日内|单日|每天|天前|日前|高点|最高|默认|按你|建议的|"
@@ -190,7 +199,7 @@ def build(model, model_settings=None):
         model,
         deps_type=Deps,
         instructions=PROMPT,
-        output_type=PromptedOutput(Reply),
+        output_type=OUTPUT,
         retries=1,
         model_settings=model_settings,
     )
@@ -227,24 +236,30 @@ def build(model, model_settings=None):
     return agent
 
 
+def glm(name, key, url, http_client=None):
+    provider = OpenAIProvider(base_url=url, api_key=key, http_client=http_client)
+    # Pydantic AI adds response_format=json_object for PromptedOutput when a profile
+    # allows it. GLM then answers in JSON without calling the price tools.
+    profile = provider.model_profile(name) | {"supports_json_object_output": False}
+    return OpenAIChatModel(name, provider=provider, profile=profile)
+
+
+def settings(name):
+    reasoning = name.lower() == "glm-5.4"
+    return {
+        "temperature": 1.0 if reasoning else 0.15,
+        "max_tokens": 6400 if reasoning else 2200,
+        "timeout": 85 if reasoning else 50,
+        "extra_body": {"thinking": {"type": "enabled" if reasoning else "disabled"}},
+    }
+
+
 @lru_cache(maxsize=1)
 def assistant():
     name, key, url = config()
     if not key:
         raise RuntimeError("GLM not configured")
-    reasoning = name.lower() == "glm-5.4"
-    return build(
-        OpenAIChatModel(name, provider=OpenAIProvider(base_url=url, api_key=key)),
-        {
-            "temperature": 1.0 if reasoning else 0.15,
-            "max_tokens": 6400 if reasoning else 2200,
-            "timeout": 85 if reasoning else 50,
-            "extra_body": {
-                "thinking": {"type": "enabled" if reasoning else "disabled"},
-                "response_format": {"type": "json_object"},
-            },
-        },
-    )
+    return build(glm(name, key, url), settings(name))
 
 
 async def ask(question, history, context=None):

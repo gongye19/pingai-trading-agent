@@ -3,6 +3,7 @@ import json
 from datetime import date, timedelta
 from decimal import Decimal
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -210,6 +211,34 @@ def test_model_reads_public_prices_through_tools(monkeypatch):
         if isinstance(p, ToolReturnPart)
     ]
     assert returns[0]["price"] == "3500" and len(returns[1]["bars"]) == 30
+
+
+def test_glm_request_keeps_price_tools_callable(monkeypatch):
+    # With response_format=json_object GLM answered "..." instead of calling tools.
+    sent = []
+
+    def glm_api(request):
+        sent.append(json.loads(request.content))
+        message = {"role": "assistant", "content": json.dumps({"answer": "ok"})}
+        return httpx2.Response(
+            200,
+            json={
+                "id": "fixture",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "glm-test",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+            },
+        )
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(glm_api))
+    model = agent.glm("glm-test", "key", "https://glm.invalid/v4", client)
+    built = agent.build(model, agent.settings("glm-test"))
+    monkeypatch.setattr(agent, "assistant", lambda: built)
+    assert ask("ETH?")[0].answer == "ok"
+    (body,) = sent
+    assert "response_format" not in body and body["tool_choice"] == "auto"
+    assert {t["function"]["name"] for t in body["tools"]} == {"quote", "daily_closes"}
 
 
 def test_unavailable_price_is_reported_to_the_model(monkeypatch):
