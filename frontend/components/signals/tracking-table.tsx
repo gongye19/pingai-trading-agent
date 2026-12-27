@@ -44,7 +44,7 @@ export function TrackingTable({
                     aria-haspopup="dialog"
                   >
                     {itemName(item)}
-                    {spec.basis === "utc_open" && <small>{tr("vs UTC open", "较 UTC 开盘")}</small>}
+                    {spec.basis === "utc_open" && tr(" vs UTC open", " · 较 UTC 开盘")}
                   </button>
                   {item.error && <small role="alert">{item.error}</small>}
                 </th>
