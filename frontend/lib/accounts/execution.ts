@@ -202,7 +202,12 @@ export function tradeReceipt({ spec: s, result: r, state }: Trade, tr: Translate
 
 export function canCheckReceipt({ spec, state, result }: Trade) {
   if (spec.action === "twap_cancel") return false;
-  if (spec.action === "twap") return state === "twap_active" && !!result.twapId;
+  if (spec.action === "twap")
+    return (
+      (state === "twap_active" || state === "unknown") &&
+      typeof result.twapId === "string" &&
+      /^[1-9]\d*$/.test(result.twapId)
+    );
   return (
     ["unknown", "resting", "open", "partial", "triggered"].includes(state) ||
     (state === "filled" && !result.fills)
