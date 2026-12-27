@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import accounts, agent, approvals, database, explanations, work
+from . import accounts, agent, approvals, database, explanations, streaming, work
 from .accounts import Owner
 from .context import assemble
 from .contracts import Chat, Decision
@@ -57,17 +57,23 @@ def reply(done):
     }
 
 
-@router.post("/chat")
+@router.post("/chat", responses=streaming.DOC)
 async def chat(query: Chat, request: Request):
+    """The reply as JSON, or streamed as NDJSON when the client accepts it."""
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
 
-    async def respond():
+    async def respond(events=None):
         await asyncio.to_thread(approvals.supersede, uid, query.session_id)
         context, refs, history = await asyncio.to_thread(assemble, uid, query)
         done = await agent.ask(
-            query.question, history, context, owner=uid, session=query.session_id
+            query.question,
+            history,
+            context,
+            owner=uid,
+            session=query.session_id,
+            events=events,
         )
         return reply(done) | {
             "evidence": explanations.references(context.get("decisionRecords", [])),
@@ -75,24 +81,34 @@ async def chat(query: Chat, request: Request):
             "earlier": len(context.get("earlier", [])),
         }
 
+    if streaming.wanted(request):
+        return streaming.ndjson(lambda events: guarded(uid, lambda: respond(events)))
     return await guarded(uid, respond)
 
 
-@router.post("/chat/approve")
+@router.post("/chat/approve", responses=streaming.DOC)
 async def approve(body: Decision, request: Request):
     """The person's decision on a paused run; the run continues from where it was."""
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
-    done = await guarded(uid, lambda: agent.resume(uid, body.run, body.approve))
-    rows = await asyncio.to_thread(
-        explanations.records, uid, done.session, done.reviewed_id
-    )
-    return reply(done) | {
-        "evidence": explanations.references(rows),
-        "recall": [],
-        "earlier": 0,
-    }
+
+    async def respond(events=None):
+        done = await guarded(
+            uid, lambda: agent.resume(uid, body.run, body.approve, events=events)
+        )
+        rows = await asyncio.to_thread(
+            explanations.records, uid, done.session, done.reviewed_id
+        )
+        return reply(done) | {
+            "evidence": explanations.references(rows),
+            "recall": [],
+            "earlier": 0,
+        }
+
+    if streaming.wanted(request):
+        return streaming.ndjson(respond)
+    return await respond()
 
 
 @router.post("/runs/{key}")

@@ -373,26 +373,45 @@ def build(model, model_settings=None):
     return agent
 
 
+def answer_only(messages, model_settings, parameters):
+    """Once read tools are hidden only the answer is left to write: skip thinking."""
+    offered = {t.name for t in parameters.function_tools}
+    extra = (model_settings or {}).get("extra_body") or {}
+    if not extra.get("thinking") or offered & reads.TOOLS.tools.keys():
+        return messages, model_settings
+    extra = extra | {"thinking": {"type": "disabled"}}
+    messages = [
+        replace(m, parts=[p for p in m.parts if not isinstance(p, ThinkingPart)])
+        if isinstance(m, ModelResponse)
+        else m
+        for m in messages
+    ]
+    return messages, model_settings | {"extra_body": extra}
+
+
 class Writer(WrapperModel):
     """GLM thinks for 15-20 s on every request. Once read tools are hidden only the
     answer is left to write, so that request skips thinking and fits the run limit.
-    Earlier reasoning is dropped too: GLM keeps reasoning when the history has it."""
+    Earlier reasoning is dropped too: GLM keeps reasoning when the history has it.
+    Streamed chat replies take the same path."""
 
     async def request(self, messages, model_settings, model_request_parameters):
-        offered = {t.name for t in model_request_parameters.function_tools}
-        extra = (model_settings or {}).get("extra_body") or {}
-        if extra.get("thinking") and not offered & reads.TOOLS.tools.keys():
-            extra = extra | {"thinking": {"type": "disabled"}}
-            model_settings = model_settings | {"extra_body": extra}
-            messages = [
-                replace(
-                    m, parts=[p for p in m.parts if not isinstance(p, ThinkingPart)]
-                )
-                if isinstance(m, ModelResponse)
-                else m
-                for m in messages
-            ]
+        messages, model_settings = answer_only(
+            messages, model_settings, model_request_parameters
+        )
         return await super().request(messages, model_settings, model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(
+        self, messages, model_settings, model_request_parameters, run_context=None
+    ):
+        messages, model_settings = answer_only(
+            messages, model_settings, model_request_parameters
+        )
+        async with super().request_stream(
+            messages, model_settings, model_request_parameters, run_context
+        ) as stream:
+            yield stream
 
 
 def glm(name, key, url, http_client=None):
@@ -431,7 +450,8 @@ def preamble(messages):
     return ""
 
 
-async def run(deps, prompt=None, history=None, deferred=None) -> Deps:
+async def run(deps, prompt=None, history=None, deferred=None, events=None) -> Deps:
+    """Run the agent. With `events`, model requests stream and the handler sees them."""
     try:
         async with asyncio.timeout(RUN_SECONDS):
             result = await assistant().run(
@@ -440,6 +460,7 @@ async def run(deps, prompt=None, history=None, deferred=None) -> Deps:
                 deferred_tool_results=deferred,
                 deps=deps,
                 usage_limits=LIMITS,
+                event_stream_handler=events,
             )
     except (UsageLimitExceeded, TimeoutError):
         # Keep what was created; never discard a turn for running long.
@@ -472,7 +493,9 @@ def source_names(deps):
     return list(dict.fromkeys(r["source"] for r in deps.reads if "source" in r))
 
 
-async def ask(question, history, context=None, owner=None, session=None) -> Deps:
+async def ask(
+    question, history, context=None, owner=None, session=None, events=None
+) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created records."""
     deps = Deps(question, owner, session)
     deps.decisions = (context or {}).get("decisionRecords")
@@ -480,10 +503,10 @@ async def ask(question, history, context=None, owner=None, session=None) -> Deps
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
     )
-    return await run(deps, prompt)
+    return await run(deps, prompt, events=events)
 
 
-async def resume(owner, key, approve) -> Deps:
+async def resume(owner, key, approve, events=None) -> Deps:
     """Continue a paused run with the person's decision, exactly once."""
     row = await asyncio.to_thread(approvals.claim, owner, key)
     (pending,) = row["pending"]
@@ -513,7 +536,7 @@ async def resume(owner, key, approve) -> Deps:
     deferred = DeferredToolResults(
         approvals={pending["call"]: decision}, metadata={pending["call"]: meta}
     )
-    done = await run(deps, history=history, deferred=deferred)
+    done = await run(deps, history=history, deferred=deferred, events=events)
     # The paused turn already shows its cards; this reply returns only new ones.
     done.reviewed_id = meta["id"]
     done.actions = done.actions[len(carried) :]
