@@ -2,7 +2,8 @@
 
 Terms are read from the user's own words in this session only to compare them with
 the tool proposal. Never build an order from chat and never fill a gap with a
-default, the current quote or the leverage.
+default or the leverage. The Testnet mid may only set a direction the user left
+unstated; it never overrides a stated one.
 """
 
 import re
@@ -260,7 +261,7 @@ def gaps(found):
         missing.append("market")
     if not found["side"]:
         missing.append("side")
-    if not found["direction"] or found["source"] is False:
+    if not found["direction"] or found["source"] is False or found.get("met"):
         missing.append("trigger")
     if not found["threshold"]:
         missing.append("price")
@@ -277,6 +278,70 @@ def gaps(found):
     if not found["interval"]:
         missing.append("cadence")
     return missing
+
+
+def mid(coin):
+    try:
+        row = markets.venue(coin)
+        return markets.mid(row) if row else None
+    except Exception:
+        return None
+
+
+def resolve(found):
+    """Read the exact market's Testnet mid. Without a stated direction, a level
+    above the mid means at or above and one below means at or below. A stated
+    direction is never changed; if the mid already satisfies it, it is a gap."""
+    found = dict(found, price=None, auto=False, met=False)
+    if not exact(found["symbol"]) or not found["threshold"]:
+        return found
+    (coin,) = found["symbol"]
+    now = mid(coin)
+    if now is None:
+        return found
+    found["price"] = format(now, "f")
+    level = found["threshold"]
+    if found["direction"] in ("above", "below"):
+        above = found["direction"] == "above"
+        found["met"] = now >= level if above else now <= level
+    elif found["direction"] is None and now != level:
+        found["direction"] = "below" if now > level else "above"
+        found["auto"] = True
+    return found
+
+
+def figure(value):
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def form(found):
+    """Editable suggestions for the missing terms. Only the user's own completed
+    message counts; the defaults here are never accepted as confirmation. Without
+    one exact Testnet market there is no form and the plain questions stay."""
+    if not exact(found["symbol"]):
+        return None
+    (coin,) = found["symbol"]
+    direction = found["direction"] if found["direction"] in ("above", "below") else None
+    out = dict(
+        symbol=coin,
+        side=found["side"] or None,
+        threshold=figure(found["threshold"]) if found["threshold"] else None,
+        direction=direction,
+        basis="price",
+        price=found.get("price"),
+        interval=int(found["interval"]) if found["interval"] else 300,
+        lasts=found["lasts"] or "7d",
+        missing=gaps(found),
+    )
+    if found["quantity"]:
+        out["quantity"] = plain(found["quantity"])
+    if found["usd"]:
+        out["usd"] = figure(found["usd"])
+    if found["leverage"]:
+        out["leverage"] = int(found["leverage"])
+    if found["cross"] in ("cross", "isolated"):
+        out["cross"] = found["cross"] == "cross"
+    return out
 
 
 def plain(value):
@@ -302,10 +367,16 @@ def noted(found, zh):
             above = found["direction"] == "above"
             zh_way = "涨到或高于" if above else "跌到或低于"
             en_way = "above" if above else "below"
+            now = found.get("price")
+            if found.get("auto"):
+                zh_way = f"现为 {now}，按{zh_way}"
+                en_way = f"now {now}, so at or {en_way}"
+            else:
+                en_way = f"at or {en_way}"
             kept.append(
                 f"Testnet 中间价{zh_way} {price} 美元时触发"
                 if zh
-                else f"Testnet mid at or {en_way} {price} USD"
+                else f"Testnet mid {en_way} {price} USD"
             )
         else:
             kept.append(f"触发价 {price} 美元" if zh else f"trigger level {price} USD")
@@ -322,6 +393,40 @@ def question_for(gap, found, zh):
     level = f" {price} 美元" if price else "该价格"
     level_en = f" {price} USD" if price else " that level"
     per = bool(found["contracts"])
+    now = found.get("price")
+    coin = exact(found["symbol"]) and next(iter(found["symbol"]))
+    if gap == "size" and coin and not per:
+        base = coin.rsplit(":", 1)[-1]
+        verb = ("卖出", "sell") if found["side"] == "sell" else ("买入", "buy")
+        return (
+            f"{verb[0]}多少 {base}，或按多少美元名义金额{verb[0]}"
+            if zh
+            else f"How much {base} to {verb[1]}, or the USD notional to {verb[1]}"
+        )
+    if gap == "trigger" and found.get("met"):
+        above = found["direction"] == "above"
+        return (
+            f"当前 Testnet 中间价 {now} 已{'达到或高于' if above else '达到或低于'}"
+            f"{level}，{'涨到' if above else '跌到'}条件已满足，批准后会立即触发。"
+            "请调整价格或方向"
+            if zh
+            else f"The Testnet mid {now} already meets at or "
+            f"{'above' if above else 'below'}{level_en}, so it would fire at once. "
+            "Adjust the level or direction"
+        )
+    if gap == "trigger" and price and exact(found["symbol"]) and not found["direction"]:
+        reason = (
+            (f"当前中间价正好是 {now}" if now else "暂时取不到 Testnet 中间价")
+            if zh
+            else (
+                f"the mid is exactly {now}" if now else "the Testnet mid is unavailable"
+            )
+        )
+        return (
+            f"{reason}，请选择涨到或高于{level}，还是跌到或低于{level}时触发"
+            if zh
+            else f"As {reason}, choose at or above{level_en}, or at or below{level_en}"
+        )
     return {
         "market": ("Hyperliquid Testnet 永续合约的准确代码", "Exact Testnet perp"),
         "side": ("买入还是卖出", "Buy or sell"),
@@ -346,7 +451,11 @@ def question_for(gap, found, zh):
             "有效期：今天、24 小时、7 天或 30 天",
             "Expiry: today, 24h, 7d or 30d",
         ),
-        "cadence": ("检查频率，例如每 60 秒", "Polling interval, such as every 60s"),
+        # A known market gets the form, whose suggested interval is 300 seconds.
+        "cadence": (
+            f"检查频率，例如每 {300 if coin else 60} 秒",
+            f"Polling interval, such as every {300 if coin else 60}s",
+        ),
     }[gap][0 if zh else 1]
 
 
@@ -374,9 +483,9 @@ def decimal(value):
         return None
 
 
-def mismatch(segments, action):
-    """Why the proposal differs from what the user said, or None when it matches."""
-    found = merged(segments, action.symbol)
+def mismatch(found, action):
+    """Why the proposal differs from the user's terms (resolved by resolve() when
+    the market's mid decided the direction), or None when it matches."""
     missing = gaps(found)
     if missing:
         return "Ask the user for: " + ", ".join(missing) + ". Nothing was created."

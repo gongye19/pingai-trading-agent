@@ -74,6 +74,9 @@ class Deps:
     # The user's messages for a conditional order in this session, if any.
     tracking: tuple[str, ...] | None = None
     tracking_checked: bool = False
+    # The user's terms with the market-resolved direction, and the missing-term form.
+    tracking_terms: dict | None = None
+    form: dict | None = None
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     prior_questions: tuple[str, ...] = ()

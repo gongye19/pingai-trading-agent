@@ -487,7 +487,10 @@ def build(model, model_settings=None):
         if order and (
             deps.tracking or action.quantity is not None or action.leverage is not None
         ):
-            if reason := tracking.mismatch(deps.tracking or (deps.question,), action):
+            found = deps.tracking_terms or tracking.merged(
+                deps.tracking or (deps.question,), action.symbol
+            )
+            if reason := tracking.mismatch(found, action):
                 return {"error": "clarification_required", "detail": reason}
             deps.tracking_checked = True
         if reason := trade_intent.refusal(deps.question, action):
@@ -851,10 +854,14 @@ async def ask(
             )
             await public_access.unused()
             return deps
-        if deps.tracking and tracking.gaps(found := tracking.merged(deps.tracking)):
-            deps.answer = tracking.clarify(question, found)
-            await public_access.unused()
-            return deps
+        if deps.tracking:
+            found = tracking.merged(deps.tracking)
+            deps.tracking_terms = await asyncio.to_thread(tracking.resolve, found)
+            if tracking.gaps(deps.tracking_terms):
+                deps.answer = tracking.clarify(question, deps.tracking_terms)
+                deps.form = tracking.form(deps.tracking_terms)
+                await public_access.unused()
+                return deps
     if not deps.control and deps.workspace_experiments is None and not deps.tracking:
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.

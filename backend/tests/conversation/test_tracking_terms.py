@@ -92,7 +92,7 @@ def test_same_session_details_complete_the_order():
     segments = tracking.pending(DETAILS, history())
     assert segments == (QUESTION, DETAILS)
     assert not tracking.gaps(tracking.merged(segments))
-    assert tracking.mismatch(segments, Action(**CONTRACT)) is None
+    assert tracking.mismatch(tracking.merged(segments), Action(**CONTRACT)) is None
 
 
 @pytest.mark.parametrize(
@@ -110,12 +110,12 @@ def test_same_session_details_complete_the_order():
 )
 def test_any_changed_term_is_refused(override):
     action = Action(**(CONTRACT | override))
-    assert tracking.mismatch((QUESTION, DETAILS), action)
+    assert tracking.mismatch(tracking.merged((QUESTION, DETAILS)), action)
 
 
 def test_details_alone_carry_no_buy_instruction():
     assert tracking.pending(DETAILS, []) is None
-    assert "side" in tracking.mismatch((DETAILS,), Action(**CONTRACT))
+    assert "side" in tracking.mismatch(tracking.merged((DETAILS,)), Action(**CONTRACT))
 
 
 @pytest.mark.parametrize("question", ["算了", "BTC 现在多少钱？"])
@@ -127,3 +127,131 @@ def test_later_message_corrects_an_earlier_term():
     fixed = DETAILS.replace("每60秒", "每5分钟")
     found = tracking.merged((QUESTION, DETAILS, "改成每5分钟检查"))
     assert found["interval"] == 300 == tracking.merged((QUESTION, fixed))["interval"]
+
+
+SHORT = "帮我跟踪xyz:NVDA 合约价格到200就买"
+
+
+@pytest.mark.parametrize(
+    ("price", "direction"), [("212.9", "below"), ("191.5", "above")]
+)
+def test_mid_sets_an_unstated_direction(monkeypatch, price, direction):
+    from decimal import Decimal
+
+    monkeypatch.setattr(tracking, "mid", lambda coin: Decimal(price))
+    found = tracking.resolve(tracking.merged([SHORT]))
+    assert (found["direction"], found["auto"], found["price"]) == (
+        direction,
+        True,
+        price,
+    )
+    assert tracking.gaps(found) == ["size", "expiry", "cadence"]
+    form = tracking.form(found)
+    assert form | {"missing": None} == dict(
+        symbol="xyz:NVDA",
+        side="buy",
+        threshold=200,
+        direction=direction,
+        basis="price",
+        price=price,
+        interval=300,
+        lasts="7d",
+        missing=None,
+    )
+    reply = tracking.clarify(SHORT, found)
+    assert price in reply and "尚未创建任务" in reply
+
+
+@pytest.mark.parametrize("price", ["200.00", None])
+def test_no_direction_at_the_level_or_without_a_mid(monkeypatch, price):
+    from decimal import Decimal
+
+    monkeypatch.setattr(tracking, "mid", lambda coin: price and Decimal(price))
+    found = tracking.resolve(tracking.merged([SHORT]))
+    assert found["direction"] is None and not found["auto"]
+    assert "trigger" in tracking.gaps(found)
+    assert tracking.form(found)["direction"] is None
+    assert ("正好是" if price else "取不到") in tracking.clarify(SHORT, found)
+
+
+@pytest.mark.parametrize(
+    ("word", "direction", "price"),
+    [("跌到", "below", "191.5"), ("涨到", "above", "212.9")],
+)
+def test_met_stated_direction_is_kept_and_not_started(
+    monkeypatch, word, direction, price
+):
+    from decimal import Decimal
+
+    monkeypatch.setattr(tracking, "mid", lambda coin: Decimal(price))
+    question = (
+        f"帮我跟踪xyz:NVDA 合约价格{word}200就买入20美元，有效24小时，每60秒检查一次"
+    )
+    found = tracking.resolve(tracking.merged([question]))
+    assert (found["direction"], found["met"], found["auto"]) == (direction, True, False)
+    assert tracking.gaps(found) == ["trigger"]
+    assert tracking.form(found)["direction"] == direction
+    assert "立即触发" in tracking.clarify(question, found)
+
+
+ZH_FORM = (
+    "跟踪 Hyperliquid Testnet xyz:NVDA 永续合约，中间价跌到或低于 200 美元时买入，"
+    "{size}，{margin}有效 7 天，每 300 秒检查一次。"
+)
+EN_FORM = (
+    "Track Hyperliquid Testnet xyz:NVDA perpetual. If the mid price is at or below "
+    "200 USD, buy {size}, {margin}valid for 7 days, check every 300 seconds."
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "size", "margin", "terms"),
+    [
+        (
+            ZH_FORM,
+            "实际数量 0.25 NVDA",
+            "逐仓 5 倍，",
+            dict(quantity="0.25", leverage=5),
+        ),
+        (ZH_FORM, "名义金额 50 美元", "逐仓 5 倍，", dict(usd=50, leverage=5)),
+        (ZH_FORM, "实际数量 0.25 NVDA", "", dict(quantity="0.25")),
+        (
+            EN_FORM,
+            "quantity 0.25 NVDA",
+            "5x isolated, ",
+            dict(quantity="0.25", leverage=5),
+        ),
+        (EN_FORM, "50 USD notional", "5x isolated, ", dict(usd=50, leverage=5)),
+        (EN_FORM, "quantity 0.25 NVDA", "", dict(quantity="0.25")),
+    ],
+)
+def test_submitted_form_text_is_complete(monkeypatch, text, size, margin, terms):
+    from decimal import Decimal
+
+    monkeypatch.setattr(tracking, "mid", lambda coin: Decimal("212.9"))
+    question = text.format(size=size, margin=margin)
+    assert tracking.pending(question, []) == (question,)
+    found = tracking.resolve(tracking.merged([question]))
+    assert not tracking.gaps(found) and not found["auto"]
+    action = dict(CONTRACT, direction="below", lasts="7d", interval=300) | dict(
+        quantity=None, leverage=None, cross=None
+    )
+    action |= terms | ({"cross": False} if "leverage" in terms else {})
+    assert tracking.mismatch(found, Action(**action)) is None
+    assert tracking.mismatch(found, Action(**(action | {"direction": "above"})))
+
+
+def test_no_form_or_new_wording_without_an_exact_market():
+    found = tracking.resolve(tracking.merged([QUESTION]))
+    assert tracking.form(found) is None
+    reply = tracking.clarify(QUESTION, found)
+    assert "每 60 秒" in reply and "NVDA，或按" not in reply
+
+
+def test_known_market_names_the_unit_and_the_form_interval(monkeypatch):
+    from decimal import Decimal
+
+    monkeypatch.setattr(tracking, "mid", lambda coin: Decimal("212.9"))
+    reply = tracking.clarify(SHORT, tracking.resolve(tracking.merged([SHORT])))
+    assert "买入多少 NVDA，或按多少美元名义金额买入" in reply
+    assert "每 300 秒" in reply and "二选一" not in reply
