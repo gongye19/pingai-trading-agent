@@ -6,8 +6,8 @@ from decimal import Decimal
 
 import pytest
 from eth_account import Account
-from test_operations_db import P, command, op, post
-from test_publish_review_db import experiment
+from test_operations_db import P, command, model, op, post, prepare
+from test_publish_review_db import experiment, start
 from test_research import bars, feed
 
 from app import market_data, markets, strategies, work, worker
@@ -82,24 +82,59 @@ def test_simulation_rejects_strategy_order_even_after_listing(
     assert not op(a)["trades"] and not signed_exchange[-1]
 
 
+def replace_account(client, signed_exchange):
+    original, cfg, info, _ = signed_exchange
+    assert op(client)["address"] == original
+    post(client, "wallet", address=None)
+    # A second valid signer is not permission to move a published rule to it.
+    other = "0x" + "2" * 40
+    post(client, "wallet", address=other)
+    cfg["agentKey"] = Account.create().key
+    info["userRole"]["data"]["user"] = other
+    snapshot = op(client)
+    assert snapshot["address"] == other and snapshot["signing"]
+
+
+@pytest.mark.parametrize("via", ["board", "chat"])
+def test_switch_after_preview_invalidates_start(
+    clients, signed_exchange, monkeypatch, via
+):
+    a, _ = clients
+    action = experiment(a, monkeypatch)
+    if via == "chat":
+        model(monkeypatch, prepare(**action), "收到。")
+        reply = post(
+            a, "chat", question="发布，本金500美元，每笔25美元。", session_id="research"
+        )
+        (draft,) = reply["actions"]
+    else:
+        draft = post(a, "prepare", **action)
+    assert draft["state"] == "draft" and draft["spec"]["executionMode"] == "testnet"
+    replace_account(a, signed_exchange)
+    if via == "chat":
+        decision = dict(run=reply["approval"]["run"], approve=True)
+        # A rejected tool call can also be explained in a normal chat response.
+        assert a.post(P + "chat/approve", json=decision).status_code in (200, 409)
+    else:
+        assert a.post(P + "command", json=start(draft)).status_code == 409
+    assert not any(row["state"] == "active" for row in op(a)["items"])
+    assert not worker.once() and not op(a)["trades"] and not signed_exchange[-1]
+
+    fresh = post(a, "prepare", **action)
+    assert fresh["state"] == "draft" and start(fresh) != start(draft)
+    assert a.post(P + "command", json=start(draft)).status_code == 409
+    assert command(a, fresh)["state"] == "active"
+
+
 def test_replacing_the_signing_account_requires_a_new_strategy_review(
     clients, signed_exchange, monkeypatch
 ):
     a, _ = clients
-    original, cfg, info, submitted = signed_exchange
-    assert op(a)["address"] == original
     active = publish(a, monkeypatch)
     assert active["spec"]["executionMode"] == "testnet"
-    post(a, "wallet", address=None)
-    # A second valid signer is not permission to move a published rule to it.
-    other = "0x" + "2" * 40
-    post(a, "wallet", address=other)
-    cfg["agentKey"] = Account.create().key
-    info["userRole"]["data"]["user"] = other
-    snapshot = op(a)
-    assert snapshot["address"] == other and snapshot["signing"]
+    replace_account(a, signed_exchange)
     worker.once()  # Revocation may also have paused the strategy.
-    assert not submitted and not op(a)["trades"]
+    assert not signed_exchange[-1] and not op(a)["trades"]
 
 
 @pytest.mark.parametrize("refusal", ["role", "cap"])
