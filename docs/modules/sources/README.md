@@ -6,7 +6,7 @@
 
 [日线](../../../backend/app/market/market_data.py)可选 Yahoo Finance 或 Hyperliquid Testnet。[研究工具](../../../backend/app/conversation/reads.py)还覆盖市场快照、账户、新闻、恐惧贪婪指数、DefiLlama 和美国国债收益率。定时检索 X 使用按账号配置的令牌，独立于研究 Agent 的 treg 搜索。
 
-**Watchlist 接口（#31）。** `GET /api/v1/market/search?q=BTC` 搜索 Hyperliquid Testnet 标的。点选后用完整标识请求 `GET /api/v1/market/chart?symbol=hl:BTC` 或 `GET /api/v1/market/chart?symbol=hl:xyz:NVDA`。Testnet 涨跌以所选区间第一根 K 线的开盘价为基准。Yahoo 原标识保持不变，例如 `NVDA` 与 `hl:xyz:NVDA` 分别取价。精确命中多个同名合约时优先展示近一天成交额较高的市场。成交额读取最多等待 1.5 秒，缺数据时仍可按完整代码选取。
+**Watchlist 的两种行情来源。** 普通代码由 Yahoo Finance 核价，`hl:` 前缀指定 Hyperliquid Testnet。`hl:xyz:NVDA` 中的 `xyz` 是 Hyperliquid 的 [HIP-3 DEX 名称](../../reference/hyperliquid/api/info-endpoint.md)，属于合约标识。 `GET /api/v1/market/search?q=BTC` 搜索 Hyperliquid Testnet 标的。点选后用完整标识请求 `GET /api/v1/market/chart?symbol=hl:BTC` 或 `GET /api/v1/market/chart?symbol=hl:xyz:NVDA`。Testnet 涨跌以所选区间第一根 K 线的开盘价为基准。Yahoo 代码 `NVDA` 与 `hl:xyz:NVDA` 分别取价，可同时保存。行情可见不代表可交易。精确命中多个同名合约时优先展示近一天成交额较高的市场。成交额读取最多等待 1.5 秒，缺数据时仍可按完整代码选取。
 
 **可能产生费用。** [treg 适配器](../../../backend/app/automation/sources.py)可以读取服务端环境变量或本机 CLI 配置中的凭据。主 Agent 和后台研究 Agent 都可以自行选择网页、新闻、X、趋势及基本面查询。每次运行最多调用 5 次计费工具，每次请求设置 0.02 美元的费用上限，先试免费额度。每次调用没有单独的用户确认弹窗。真实计费链路仍待联调。
 
