@@ -37,7 +37,7 @@ AI Workspace 发起任务。Signals 的 Tasks 显示任务和历次报告，Aler
 | Observation | 可选的数值、枚举或布尔结果，含对象、状态、时点和出处。多主题可分别产生观测。自由文本留在报告中 |
 | StrategyBinding | 固定信号版本和用途。策略可以展示观测或用它决策。修改个人提醒不改变策略绑定 |
 
-任务目标可以开放。用于提醒和策略的判断必须有可验证的输出契约。现有 [DSL 1.0](dsl.md) 覆盖预设计算与分类。研究任务的计划、步骤和报告保存在任务层，无法表达的新观测要先扩展并验证契约。原有[利差信号](examples/treasury-spread.json)与[提醒](examples/treasury-watch.json)仍可直接使用。
+任务目标可以开放。用于提醒和策略的判断必须有可验证的输出契约。[DSL 1.0](dsl.md) 是预设计算与分类的契约提案。[利差信号](examples/treasury-spread.json)与[提醒](examples/treasury-watch.json)是设计示例。当前 [Action](../../../backend/app/contracts.py) 接受定时检索和价格条件，不能直接执行这些 JSON 示例。
 
 ## 运行与恢复
 

@@ -14,7 +14,7 @@
 - `validate_idea`：交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
 
-`prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/reads.py) 和 [ideas.py](../../../backend/app/ideas.py) 设定。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
+`prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/reads.py) 和 [ideas.py](../../../backend/app/ideas.py) 设定。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。下表为当前接口。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |
@@ -30,14 +30,14 @@
 
 ## 工具协议
 
-工具注册表为每个动作声明输入输出类型、允许对象、读写范围、成本、超时和审批要求。每轮只向 Pydantic AI 注入授权的只读工具和输出类型。模型可直接取证。其他动作由模型返回类型化请求，Python 宿主核验并分发。下表为建议命名。
+以下是扩展协议提案。工具注册表为每个动作声明输入输出类型、允许对象、读写范围、成本、超时和审批要求。每轮只向 Pydantic AI 注入授权的只读工具和输出类型。模型可直接取证。其他动作由模型返回类型化请求，Python 宿主核验并分发。下表为建议命名。
 
 | 意图 | 可用工具 | 边界 |
 | --- | --- | --- |
 | 找依据 | knowledge.search、signal.dependencies、strategy.get、execution.explain | 只读，返回版本和证据 ID |
 | 补充资料 | research.query、signal.preview | 先校验来源和预算，长任务返回 job_id |
 | 持续研究 | signal.schedule、signal.pause、signal.run_once | 区分试跑、启用和暂停，在已批准的任务范围内调度 |
-| 实验 | experiment.propose、experiment.run、experiment.compare | 提案、确认后沙箱运行、按运行 ID 比较。仅传产物引用，宿主不执行研究代码 |
+| 实验 | experiment.propose、experiment.run、experiment.compare | 澄清条件、沙箱运行、按运行 ID 比较。仅传产物引用，宿主不执行研究代码 |
 | 发布 | strategy.prepare_paper、strategy.prepare_promotion | 创建可核对的申请。批准与实例启动独立于模型 |
 | 账户与订单查询 | account.get、order.list、order.status、order.fills | 按已授权账户和网络读取，返回交易所状态与更新时间 |
 | 对话交易 | order.prepare、order.prepare_cancel | 模型生成提案。用户明确确认后，由宿主调用执行服务真实提交 Testnet 下单或撤单并跟踪回执 |

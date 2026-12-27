@@ -1,8 +1,14 @@
 # 产品想法与讨论
 
-[文档首页](../README.md) · [设计决策](decisions.md) · [开发待办](../development/todo.md) · [用户明确暂缓](deferred.md)
+[文档首页](../README.md) · [产品范围](../development/delivery-scope.md) · [设计决策](decisions.md) · [开发待办](../development/todo.md) · [用户明确暂缓](deferred.md)
 
 这里记录用户对 PingAI 产品的新想法。介绍想法时可以直接描述希望用户做成什么事。整理时保留原意，标明仍需讨论的部分。工作区里的「想法验证」用于检验投资观点，流程见[实验与回测](../modules/backtesting.md#本机实现)。
+
+## 新想法如何影响范围
+
+先对照[现有用户路径](../development/delivery-scope.md#功能取舍)。同样是「ETH 跌 3%」，只通知、今天买一次、每次都买分别涉及提醒、一次性授权和持续策略。整理时保留用户指定的频率、期限和动作，不把其中一种推成另一种。
+
+能核对到既有要求但实现不足的事项写入[开发待办](../development/todo.md)。新增需求先留在这里，明确取舍后再同步产品范围。调研报告、原型页面和开发中的分支本身不改变已确认范围。
 
 ## 待讨论
 

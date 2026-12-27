@@ -4,7 +4,7 @@
 
 ## 文档分支
 
-仅在 `feat/ideas-and-code-alignment` 分支，负责[整理用户想法](docs/design/ideas.md)和核对文档与实现。同步重构分支已提交的代码，保留对方工作树中的未提交修改。此分支自己的提交只维护文档。发现实现缺口时，记录证据、影响和验收条件，代码重构、优化和修复交给开发分支。
+仅在 `feat/ideas-and-code-alignment` 分支，先核对[产品范围与验收](docs/development/delivery-scope.md)、[用户暂缓清单](docs/design/deferred.md)和[实现状态](docs/development/todo.md)。负责[整理用户想法](docs/design/ideas.md)和核对文档与实现。同步重构分支已提交的代码，保留对方工作树中的未提交修改。此分支自己的提交只维护文档。发现实现缺口时，记录证据、影响和验收条件，代码重构、优化和修复交给开发分支。
 
 ## 模块职责
 
