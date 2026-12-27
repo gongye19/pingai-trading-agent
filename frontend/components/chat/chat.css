@@ -335,11 +335,19 @@ main[data-view="notebook"] .content {
   background: #e6e6e3;
   color: #999;
 }
+.new-chat .write-area {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.new-chat .chat-box {
+  flex: none;
+}
 .prompt-list {
   display: grid;
   gap: 2px;
   margin: 0 0 17px 2px;
-  max-height: max(48px, calc(100dvh - 275px));
   overflow-y: auto;
   justify-items: start;
 }
@@ -464,6 +472,14 @@ main[data-view="notebook"] .content {
   }
   .prompt-list button {
     padding-block: 4px;
+  }
+}
+@media (max-height: 440px) {
+  .new-chat .chat-welcome {
+    display: none;
+  }
+  .prompt-list button {
+    padding-block: 2px;
   }
 }
 /* A narrow workspace shows either the session list or the thread, never both squeezed. */

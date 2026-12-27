@@ -71,6 +71,7 @@ export function Assistant({
     lastTop = useRef(0),
     input = useRef<HTMLTextAreaElement>(null);
   const workspace = !session || session.scope.entry === "workspace";
+  const empty = workspace && turns.length === 0;
   const activeReply = turns.find((t) => t.pending);
   const canGuide = activeReply && !activeReply.decision && !activeReply.stopping;
   const busy = !!activeReply || (workspace && model === undefined);
@@ -101,14 +102,14 @@ export function Assistant({
   // Reset after the new turn mounts, never for a delta or a background result.
   useLayoutEffect(() => {
     const el = scroll.current;
-    if (!el || !session || !el.firstElementChild) return;
+    if (!el || !session || empty || !el.firstElementChild) return;
     follow.current = true;
     followEnd();
     const observer = new ResizeObserver(followEnd);
     observer.observe(el.firstElementChild);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [session?.id]);
+  }, [session?.id, empty]);
   useLayoutEffect(() => {
     if (sent.current) {
       sent.current = false;
@@ -129,7 +130,7 @@ export function Assistant({
           edit={edit}
         />
       )}
-      <section className={"chat-room " + (session ? "in-thread" : "new-chat")}>
+      <section className={"chat-room " + (empty ? "new-chat" : "in-thread")}>
         <div className="chat-tools">
           <button
             className="icon-btn"
@@ -164,7 +165,7 @@ export function Assistant({
             lastTop.current = el.scrollTop;
           }}
         >
-          {!session ? (
+          {!session || empty ? (
             <div className="chat-welcome">
               <Mark size={48} />
             </div>
@@ -348,7 +349,7 @@ export function Assistant({
           }
           notes={notes}
           sessionId={session?.id}
-          showExamples={workspace && turns.length === 0}
+          showExamples={empty}
           offline={workspace && model === null}
           busy={busy && !canGuide}
           stop={canGuide ? () => stop(activeReply) : undefined}
