@@ -103,9 +103,9 @@ const labels = {
   research: ["Research", "检索资料"],
   market: ["Market data", "查询行情"],
   account: ["Account", "查询账户"],
-  experiment: ["Experiment", "处理实验"],
-  monitor: ["Monitoring", "处理跟踪任务"],
-  memory: ["Memory", "处理记忆"],
+  experiment: ["Experiment check", "实验检查"],
+  monitor: ["Monitoring check", "跟踪检查"],
+  memory: ["Memory check", "记忆检查"],
   review: ["Review", "复核请求"],
 } as const;
 
@@ -114,17 +114,15 @@ export function Steps({ steps, pending = false }: { steps?: Progress[]; pending?
   if (!steps?.length) return null;
   return (
     <div className="answer-steps" role="status">
+      <span>{tr("Tool steps", "工具步骤")}</span>
       {steps.map(({ stage, status }, i) => {
         if (!Object.hasOwn(labels, stage)) return null;
         const [en, zh] = labels[stage];
         return (
           <span key={i}>
-            {tr(en, zh)} ·{" "}
-            {status === "done"
-              ? tr("Done", "已完成")
-              : pending
-                ? tr("In progress", "进行中")
-                : tr("Started", "已开始")}
+            {tr(en, zh)}
+            {status === "start" &&
+              (pending ? tr(" · In progress", " · 进行中") : tr(" · Started", " · 已开始"))}
           </span>
         );
       })}

@@ -1,6 +1,6 @@
 import { ChatOperation, useOps } from "./operations";
 import { IdentityContext, MemoryEvidence } from "./memory";
-import { useContext, useEffect, useState, useRef, useSyncExternalStore } from "react";
+import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
 import { ResearchPlan } from "./research-plan";
 import type { Approval } from "../lib/research";
 import { ApprovalCard } from "./approval-dialog";
@@ -79,6 +79,8 @@ export function Assistant({
   const turns = session?.turns ?? [],
     scroll = useRef<HTMLDivElement>(null),
     follow = useRef(true),
+    sent = useRef(false),
+    lastTop = useRef(0),
     input = useRef<HTMLTextAreaElement>(null);
   const workspace = !attached && (!session || session.scope.entry === "workspace");
   const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
@@ -100,20 +102,33 @@ export function Assistant({
     choose(id);
     input.current?.focus();
   }
-  // Stay at the latest line during streaming unless the reader has scrolled up.
-  useEffect(() => {
+  function ask(question: string, scope?: Scope) {
+    sent.current = true;
+    send(question, scope);
+  }
+  function followEnd() {
+    const el = scroll.current;
+    if (!el || !follow.current) return;
+    el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
+  }
+  // Reset after the new turn mounts, never for a delta or a background result.
+  useLayoutEffect(() => {
     const el = scroll.current;
     if (!el || !session || !el.firstElementChild) return;
     follow.current = true;
-    const observer = new ResizeObserver(() => {
-      if (follow.current) el.scrollTop = el.scrollHeight;
-    });
+    followEnd();
+    const observer = new ResizeObserver(followEnd);
     observer.observe(el.firstElementChild);
+    observer.observe(el);
     return () => observer.disconnect();
   }, [session?.id]);
-  useEffect(() => {
-    const el = scroll.current;
-    if (el && turns.length && follow.current) el.scrollTop = el.scrollHeight;
+  useLayoutEffect(() => {
+    if (sent.current) {
+      sent.current = false;
+      follow.current = true;
+    }
+    followEnd();
   }, [turns.length, busy, taskUpdate]);
   const prompts = [
     [
@@ -208,7 +223,10 @@ export function Assistant({
           ref={scroll}
           onScroll={(e) => {
             const el = e.currentTarget;
-            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            // A growing answer changes the gap without the reader scrolling up.
+            if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) follow.current = true;
+            else if (el.scrollTop < lastTop.current) follow.current = false;
+            lastTop.current = el.scrollTop;
           }}
         >
           {!session ? (
@@ -292,7 +310,7 @@ export function Assistant({
                               <button
                                 className="subtle"
                                 disabled={busy || !model}
-                                onClick={() => send(question)}
+                                onClick={() => ask(question)}
                               >
                                 {tr("Retry", "重试")}
                               </button>
@@ -371,8 +389,7 @@ export function Assistant({
               e.preventDefault();
               const text = draft.trim();
               if (!text || busy) return;
-              follow.current = true;
-              send(
+              ask(
                 text,
                 attached
                   ? { entry: "notebook", note: attached.id, excerpt: attached.text }
