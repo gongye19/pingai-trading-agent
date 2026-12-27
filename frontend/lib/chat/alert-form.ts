@@ -1,7 +1,7 @@
 export type AlertForm = {
   symbol: string;
-  side: "buy" | "sell";
-  threshold: number;
+  side: "buy" | "sell" | null;
+  threshold: number | null;
   direction: "above" | "below" | null;
   basis: "price";
   price: string | null;
@@ -130,7 +130,11 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
     ? tr("reduce only", "仅减仓")
     : leverage
       ? tr(leverage + "x " + mode, mode + " " + leverage + " 倍")
-      : tr("keep current leverage and margin mode", "沿用当前杠杆和保证金模式");
+      : "";
+  const terms = risk ? amount + tr(", ", "，") + risk : amount;
+  // Without a quantity or leverage, "contract" distinguishes this request
+  // from the older USD-only path even when the previous turn is unavailable.
+  const market = usd && !leverage ? "perpetual contract" : "perpetual";
   const way =
     f.direction === "above" ? tr("at or above", "涨到或高于") : tr("at or below", "跌到或低于");
   const action =
@@ -141,7 +145,7 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
         : tr("sell to open a short", "卖出开空");
   const expiry = durationLabel(lasts, tr);
   return tr(
-    `Track Hyperliquid Testnet ${f.symbol} perpetual. If the mid price is ${way} ${f.threshold} USD, ${action} ${amount}, ${risk}, valid for ${expiry}, check every ${interval} seconds.`,
-    `跟踪 Hyperliquid Testnet ${f.symbol} 永续合约，中间价${way} ${f.threshold} 美元时${action}，${amount}，${risk}，有效 ${expiry}，每 ${interval} 秒检查一次。`,
+    `Track Hyperliquid Testnet ${f.symbol} ${market}. If the mid price is ${way} ${f.threshold} USD, ${action} ${terms}, valid for ${expiry}, check every ${interval} seconds.`,
+    `跟踪 Hyperliquid Testnet ${f.symbol} 永续合约，中间价${way} ${f.threshold} 美元时${action}，${terms}，有效 ${expiry}，每 ${interval} 秒检查一次。`,
   );
 }
