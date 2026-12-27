@@ -2,28 +2,52 @@
 
 [首页](../README.md) · [决策记录](decisions.md)
 
-**目标流程**　用户从一个想法出发，可以委托长期研究，也可以直接发起实验。下文为目标设计，[当前原型](../../README.md)已接通 GLM、本地 PostgreSQL 账号与[长期记忆](../modules/agent/memory.md)、独立任务进程、历史实验、持续跟踪及 Testnet 工具。当前验收边界见[实现状态](../development/todo.md)。
+## 当前请求流程
 
-| 用户的问题 | 工作区 | 留下什么 |
-| --- | --- | --- |
-| 每天帮我找出 X 上值得关注的新话题 | [Signals](../modules/signals/README.md) | 计划、每次运行的报告、证据和可选的结构化观测。无需先有策略 |
-| Google 每次跌 3% 就买，历史上效果如何 | [Experiments](../modules/backtesting.md) | 澄清后的假设、每个版本与每次沙箱运行结果。无需先发布信号 |
-| 我想从今天开始持续观察效果 | [Strategies](../modules/strategies/README.md) | Testnet 模拟盘的前向表现。右栏只保存 Mainnet 草稿，左栏保留 |
-| 为什么这次没买 | Activity | 从具体运行追溯当时的规则、观测、限额、决定与回执 |
+Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
 
-用户用自然语言定义目标，Agent 选择步骤并澄清未知项。表单只辅助修订已理解的假设。沙箱允许试验专用逻辑，进入持续运行前须证明能以当时可用输入重现同样的判断。
+```mermaid
+flowchart TD
+    Chat["POST /chat"] --> Agent["主 Agent"]
+    Agent --> Read["查行情、账户或研究资料"] --> Answer["回答与来源"]
+    Agent --> Research["想法验证或回测"] --> Jobs[("work_items")]
+    Agent --> Card["定时检索或纯提醒"] -->|保存卡片| Jobs
+    Agent --> Review["立即交易、带订单的跟踪任务或发布策略"]
+    Review --> Wait[("agent_runs 等待审批")]
+    Wait -->|拒绝| End["取消请求"]
+    Wait -->|批准立即交易| Exec["订单复核与执行"]
+    Wait -->|批准跟踪或发布| Jobs
+    Jobs --> Worker["Worker 领取到期任务"]
+    Worker --> Compute["研究 Agent、回测、检索或条件求值"]
+    Compute --> Report["任务结果与事件"]
+    Compute -->|已批准且触发| Exec
+    Exec -->|签名和风控通过| Venue["Hyperliquid Testnet"]
+    Venue --> Receipt["订单回执与后续对账"]
+```
+
+[审批](../../backend/app/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布批准持续求值及符合条件的自动执行。用户也可以从看板直接复核发布。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+
+## 产品目标
+
+[产品范围](../development/delivery-scope.md)按用户想完成的事区分研究、历史检验、一次性跟踪、持续策略和即时交易。它们可以独立发起。查询与研究不需要先建策略，直接交易无需先做回测。只有持续策略的发布依赖已完成且有成交的历史实验。
+
+下图描述目标模块关系，包含尚未落地的知识整合和结构化观测。实际请求以本页上方流程为准。
 
 ## 模块边界
 
 ```mermaid
 flowchart LR
     Sources[数据源] -->|行情与资料| Signal[信号]
+    Sources --> Research[想法验证] --> Report[研究报告]
+    Report -->|用户选择新假设| Experiment
+    Direct[即时交易] -->|逐次批准| Execution
+    Watch -->|已批准的一次性订单触发| Execution
     Sources -->|证据| Knowledge[知识与研究]
     Knowledge -->|持续研究目标| Signal
     Knowledge -->|主观假设| Experiment[实验计划]
     Sources -->|历史快照| Replay[沙箱回测]
     Signal -->|有时点的观测| Replay
-    Experiment -->|确认后运行| Replay
+    Experiment -->|条件明确后运行| Replay
     Replay -->|可复现版本与发布申请| Strategy[策略]
     Signal -->|观测| Watch[独立跟踪与提醒]
     Signal -->|版本化观测| Strategy
@@ -50,12 +74,16 @@ flowchart LR
 
 ## 建议部署
 
-首版选用 [Pydantic AI](agent-selection.md) 生成结构化建议，业务命令与模型运行时解耦。Next.js 负责交互，FastAPI 提供模块化应用服务。独立 Python Worker 处理订阅、周期研究、实验调度、定时评估、重连和对账。隔离沙箱按次运行，只接收实验所需的数据和逻辑。研究不占用交易与暂停通道。PostgreSQL 保存业务状态、任务和事件。业务写入与待投递事件同事务提交，消费者按事件 ID 去重。首版共用代码库和数据库，按模块隔离写权限。
+当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。单个 Worker 串行处理研究与条件检查，存在[长任务阻塞和租约风险](../development/todo.md#交给重构分支核对)。线上部署还需处理[回环限制、服务鉴权和数据库迁移](../development/railway.md)。
+
+目标是让长研究不占用交易检查与对账时间，业务写入与待投递事件同事务提交，消费者按事件 ID 去重。
 
 ## 端到端验收
 
-- 每日 X 研究在网页关闭后仍按计划运行。重复触发不重复通知，缺来源给出缺口，不误报「没有热点」。
-- Google 跌幅未定义时先澄清。用户确认后按选定区间运行，近 30 天另作检查。失败、取消和修订均可追溯。
+本轮按[交付验收场景](../development/delivery-scope.md#交付前怎样判断通过)核对。以下补充架构验证项，包含后续设计。
+
+- 以已接通的检索源验证关闭页面后仍按期运行。X 缺少授权时报告缺口，不能误报「没有热点」。
+- Google 跌幅未定义时先澄清。条件明确后按选定区间运行，近 30 天另作检查。失败、取消和修订均可追溯。
 - 拖动后取消不改变模拟盘。确认后只创建独立 Mainnet 草稿，原 Testnet 模拟盘保留。未映射美股仅限本地回放。
 - 无策略时可持续跟踪信号。保存新草稿后运行版本不变，批准后切换且额度不重置。
 - 从用户消息追溯到测试网成交，也能解释特定时点没有交易的原因。每条策略可查看实时净盈亏曲线，回测、本地回放和 Testnet 模拟盘分开展示。

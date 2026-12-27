@@ -2,6 +2,10 @@
 
 适用于本仓库所有贡献者和 AI 编程助手。先读 [README](README.md)、[架构边界](docs/design/architecture.md)和本次涉及的模块。按一个可验证的用户行为拆分改动，不为未使用的功能增加框架、进程或空模块。
 
+## 文档分支
+
+仅在 `feat/ideas-and-code-alignment` 分支，先核对[产品范围与验收](docs/development/delivery-scope.md)、[用户暂缓清单](docs/design/deferred.md)和[实现状态](docs/development/todo.md)。负责[整理用户想法](docs/design/ideas.md)和核对文档与实现。同步重构分支已提交的代码，保留对方工作树中的未提交修改。此分支自己的提交只维护文档。发现实现缺口时，记录证据、影响和验收条件，代码重构、优化和修复交给开发分支。
+
 ## 模块职责
 
 - 前后端独立安装、构建、启动和部署。前端只通过 HTTP 契约和后续事件接口访问后端。请求集中在 `frontend/lib/`，按功能组织页面与组件。页面代码不直连数据库、交易所或模型，不保存密钥。

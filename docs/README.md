@@ -1,10 +1,14 @@
 # PingAI 投资策略工作空间
 
-**[实现状态与待办](development/todo.md)**　从 AI Workspace 澄清想法，确认后运行历史实验，回到原会话查看结果。持续研究、策略发布和 Testnet 成交仍是交付目标。
+**[产品范围与交付验收](development/delivery-scope.md)** 说明 PingAI 让用户完成哪些事情、哪些行为需要授权，以及本轮不做什么。先看这里，再查对应实现。
 
-[产品流程与架构](design/architecture.md) · [暂缓范围](design/deferred.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
+| 要回答的问题 | 查阅位置 |
+| --- | --- |
+| 任务书要求什么，哪些还没验完 | [任务摘要](reference/brief.md) · [当前实现与验收缺口](development/todo.md) |
+| 新想法是否已确定，为什么暂缓 | [新想法与讨论](design/ideas.md) · [决策记录](design/decisions.md) · [用户明确暂缓](design/deferred.md) |
+| 一条消息如何变成研究、任务或订单 | [请求流程](design/architecture.md#当前请求流程) · [当前授权方式](modules/permissions.md#当前授权方式) |
 
-[本地启动](../README.md) · [周二交付范围](development/delivery-scope.md) · [开发待办](development/todo.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [Railway](development/railway.md)
+[本地启动](../README.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [部署准备](development/railway.md) · [Hyperliquid 速查](reference/README.md)
 
 [本机回测](modules/backtesting.md#本机实现)使用 DSL 和 Monty。文档中的工具、调度、审批与交易流程包含目标设计，已实现部分以状态表为准。
 
@@ -15,7 +19,7 @@
 | AI 如何管理记忆、调用工具和维护规则 | [选型对比](design/agent-selection.md) · [Agent 编排](modules/agent/README.md) · [Skills](modules/agent/skills/README.md) · [记忆](modules/agent/memory.md) · [工具](modules/agent/tools.md) |
 | 怎样从零散笔记整理投资观点 | [知识、偏好与研究](modules/knowledge.md) |
 | 使用哪些免费来源，怎样授权付费请求 | [数据源网关](modules/sources/README.md) |
-| 怎样定时执行研究任务、产出信号 | [Signal 工作区](modules/signals/README.md) · [Signal DSL](modules/signals/dsl.md) |
+| 在哪里查看定时研究、纯提醒和一次性条件交易 | [Signals 与 Tracking](modules/signals/README.md) · [Signal DSL](modules/signals/dsl.md) |
 | 如何在四列看板发布模拟盘、复核实盘草稿和跟踪盈亏 | [Strategy 工作区](modules/strategies/README.md) · [Strategy DSL](modules/strategies/dsl.md) |
 | 如何澄清主观假设、留存沙箱结果和重跑 | [Experiments 与回测](modules/backtesting.md) |
 | 如何从条件命中走到测试网成交 | [风控与执行](modules/execution.md) |
