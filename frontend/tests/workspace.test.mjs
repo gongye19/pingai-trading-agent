@@ -181,3 +181,33 @@ test("a finished idea check reports into its own chat once, and running ones wai
   assert.match(failed[0].turns.at(-1).answer, /could not finish: Idea check unavailable/);
   assert.equal(reportIdeas(sessions, [idea("3", "completed", { session_id: "gone" })], tr), undefined);
 });
+
+test("ideas keep the primary finding, a distinct recent comparison or its failure", () => {
+  const sessions = [{ id: "a", turns: [] }];
+  const recent = {
+    verdict: "mixed", period: "Nov 28 – Dec 27", summary: "Recent change",
+    figures: [{ label: "ETH", value: "2%" }], caveats: ["Thin sample"], sources: ["Daily bars"],
+  };
+  function answer(days, extra) {
+    const item = {
+      id: "i", kind: "idea", session_id: "a", state: "completed", spec: { days },
+      result: { summary: "Primary finding", period: "Main period", sources: ["Series"], ...extra },
+    };
+    return reportIdeas(sessions, [item], (en) => en)[0].turns[0];
+  }
+  const turn = answer(90, { recent });
+  for (const value of ["Primary finding", "Main period", "Last 30 days", "Mixed", recent.period,
+    recent.summary, "ETH: 2%", "Thin sample", "Daily bars"]) assert.ok(turn.answer.includes(value));
+  assert.match(turn.evidence, /Series/);
+  assert.doesNotMatch(answer(30, { recent }).answer, /Recent change/);
+  assert.match(answer(90, { recent: null, recentError: "No data" }).answer, /Primary finding[\s\S]*No data/);
+  assert.doesNotMatch(answer(90, {}).answer, /undefined|null/);
+});
+
+test("record references survive workspace sync for both follow-up and decision turns", () => {
+  const records = [{ id: "1", kind: "alert", title: "UTC", at: "2026-12-27T01:00:00Z", state: "active" }];
+  const turns = [{ records }, { decision: "approved", records }];
+  const state = { sessions: [{ id: "a", scope: { entry: "workspace" }, turns }], trials: [] };
+  const snapshot = JSON.parse(JSON.stringify(serverPart(state)));
+  assert.deepEqual(withServer(localPart(state), snapshot).sessions[0].turns, turns);
+});

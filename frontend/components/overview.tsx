@@ -68,7 +68,11 @@ export function Strategies({
             <span>
               <b>{itemName(x)}</b>
               <small>
-                {tr("Forward tracking", "前向跟踪")} · {instrument(x.spec.symbol as Asset)}
+                {x.spec.executionMode === "simulation"
+                  ? tr("Simulation", "模拟跟踪")
+                  : x.spec.executionMode === "testnet"
+                    ? "Testnet"
+                    : tr("Mode unverified", "模式未核实")} · {instrument(x.spec.symbol as Asset)}
               </small>
             </span>
           </span>
@@ -76,7 +80,7 @@ export function Strategies({
             <Status active={x.state === "active"} />
           </span>
           <span>
-            <small>{tr("Server ledger", "服务端账本")}</small>
+            <small>{tr("Simulated", "模拟账本")}</small>
           </span>
           <strong
             className={x.result.net == null ? "" : Number(x.result.net) >= 0 ? "pos" : "neg"}

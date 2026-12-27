@@ -123,6 +123,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       proposal,
       approval: r.approval ?? undefined,
       recall: r.recall,
+      records: r.evidence,
       tools: tools.length ? tools : undefined,
       toolRead: r.actions.length > 0,
       suggestion: r.suggestion ? { ...r.suggestion, id: crypto.randomUUID() } : undefined,

@@ -71,7 +71,9 @@ export async function research<T>(path: string, method = "GET", body?: unknown):
 export type ChatAction = import("./operations").Op | { kind: string; text: string };
 // The run is paused until the person approves or declines this record in a dialog.
 export type Approval = { run: string; id: string; kind: string };
+export type RecordEvidence = { id: string; kind: string; state: string; title: string; at: string };
 export type ChatReply = {
+  evidence?: RecordEvidence[];
   answer: string;
   model: string;
   id: string | null;

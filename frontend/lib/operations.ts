@@ -19,7 +19,10 @@ type Detail = {
   fills?: unknown[];
   count?: number;
   expiresAt?: string;
-  // Idea checks: the background agent's finding.
+  recent?: Finding | null;
+  recentError?: string | null;
+} & Finding;
+export type Finding = {
   verdict?: "supported" | "refuted" | "mixed" | "inconclusive";
   summary?: string;
   figures?: { label: string; value: string }[];
@@ -40,6 +43,7 @@ export type WorkItem = Base & {
   spec: {
     query?: string;
     source?: string;
+    executionMode?: "simulation" | "testnet";
     symbol?: string;
     direction?: string;
     threshold?: number;
@@ -129,6 +133,26 @@ export type Balance = {
   }[];
 };
 type Order = { coin: string; side: string; limitPx: string; sz: string; oid: number; origSz: string };
+export type AlertReplay = {
+  source: string;
+  start: string;
+  end: string;
+  validDays: number;
+  missingDays: number;
+  hits: number;
+  net: string | null;
+  entries: { date: string; price: string; close: string; net: string | null }[];
+  assumption: string;
+};
+
+export async function replayAlert(id: string) {
+  const data = await research<AlertReplay>("alert-replay", "POST", { id });
+  if (!data || !Array.isArray(data.entries) || typeof data.assumption !== "string" ||
+      data.validDays + data.missingDays !== 30 || data.hits !== data.entries.length)
+    throw new Error("Incomplete replay response");
+  return data;
+}
+
 // Orders and cancels return a Trade; every other kind returns a WorkItem.
 export function prepare<T extends Op = Op>(body: object) {
   return research<T>("prepare", "POST", body);

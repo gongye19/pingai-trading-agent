@@ -29,7 +29,8 @@ import { workspacePage } from "../lib/commands";
 import { nav } from "./navigation";
 import { SessionList } from "./session-list";
 import { Sheet } from "./panels";
-import { useText } from "./language";
+import { useText, useTime } from "./language";
+import { receiptState } from "../lib/execution";
 
 export function Assistant({
   resolveMemory,
@@ -72,7 +73,7 @@ export function Assistant({
   notes: Data["notes"];
   openNote: (id: string) => void;
 }) {
-  const tr = useText();
+  const tr = useText(), time = useTime();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [mode, setMode] = useState<"notes">(),
@@ -257,6 +258,7 @@ export function Assistant({
                     pending,
                     model: originModel,
                     suggestion,
+                    records,
                     recall,
                     approval,
                     decision,
@@ -274,9 +276,20 @@ export function Assistant({
                           <summary>
                             <Check size={14} />
                             {tr("View context", "查看依据")}
+                            {!!records?.length && " · " + records.length + tr(records.length === 1 ? " record" : " records", " 条记录")}
                             <ChevronDown size={14} />
                           </summary>
                           <small>{evidence}</small>
+                          {!!records?.length && (
+                            <ul className="record-evidence">
+                              {records.map((record, index) => (
+                                <li key={record.id + "-" + index}>
+                                  <time dateTime={record.at}>{time(record.at)}</time>
+                                  {record.title} · {receiptState(record.state, tr)}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
                           {!!recall?.length && <MemoryEvidence refs={recall} />}
                         </details>
                         {suggestion && identity.enabled && (
