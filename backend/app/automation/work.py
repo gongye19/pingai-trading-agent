@@ -502,26 +502,25 @@ def experiments(owner, keys):
     return {str(r["id"]): r for r in rows}
 
 
-def findings(owner, session, keys):
-    """Finished idea checks and backtests this conversation reported, by the ids its
-    receipts carry, without bars or fills. Ids come from synced chat, so only this
-    owner's records started in this conversation match."""
-    ids = uuids(keys)
-    if not ids:
-        return []
+def findings(owner, session):
+    """This conversation's idea checks and backtests from the server, running or
+    finished, without bars or fills. A finished check needs no receipt from the
+    browser. Only this owner's records started in this conversation match; running
+    ones come first so older results never crowd out a new start, and a running
+    one has no result."""
     with connect() as db:
         return db.execute(
-            """SELECT id,kind,state,spec,error,CASE kind WHEN 'idea'
-              THEN result-'reads' ELSE jsonb_build_object('exits', run->'exits',
+            """SELECT id,kind,state,spec,error,created,CASE WHEN state='active'
+              THEN NULL WHEN kind='idea' THEN result-'reads'
+              ELSE jsonb_build_object('exits', run->'exits',
                 'net', run->'net', 'drawdown', run->'drawdown', 'fills',
                 CASE jsonb_typeof(run->'fills')
                 WHEN 'array' THEN jsonb_array_length(run->'fills') END) END AS result
             FROM work_items, LATERAL (SELECT result->'result' AS run) r
-            WHERE owner=%s AND session_id=%s AND id=ANY(%s)
-            AND kind IN ('idea','experiment')
-            AND state IN ('completed','failed','missing')
-            ORDER BY updated DESC LIMIT 4""",
-            (owner, session, ids),
+            WHERE owner=%s AND session_id=%s AND kind IN ('idea','experiment')
+            AND state IN ('active','completed','failed','missing')
+            ORDER BY state='active' DESC, updated DESC LIMIT 6""",
+            (owner, session),
         ).fetchall()
 
 

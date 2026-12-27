@@ -94,6 +94,25 @@ def finding(row):
     return out
 
 
+def started(row):
+    """A check or backtest still running: what it covers and when it began, never
+    figures, account details or code."""
+    spec = row["spec"]
+    out = {"id": str(row["id"]), "state": "running"}
+    if row["kind"] == "experiment":
+        keep = ("name", "symbol", "days")
+        out |= {"kind": "backtest", "plan": {k: spec[k] for k in keep if k in spec}}
+    else:
+        symbols = spec.get("symbols")
+        out |= {
+            "kind": "idea",
+            "title": spec.get("title"),
+            "symbols": symbols[:5] if isinstance(symbols, list) else [],
+            "days": spec.get("days"),
+        }
+    return out | {"startedAt": row["created"].isoformat(timespec="seconds")}
+
+
 def clip(text, size, ends=False):
     """At most `size` characters: the start, or with `ends` the start and the end,
     where a long message often says what it changes."""
@@ -201,11 +220,12 @@ def assemble(owner, query):
         context["jobs"] = jobs
     turns = conversation(owner, query.session_id)
     # Result receipts are not questions the person asked; their text is the
-    # browser's. Follow-ups read the stored results instead.
-    keys = [t.get("ideaResult") or t.get("trialResult") for t in turns if receipt(t)]
-    results = findings(owner, query.session_id, keys)
-    if results:
-        context["results"] = [finding(r) for r in results]
+    # browser's. Follow-ups read the stored results instead, receipt or not.
+    runs = findings(owner, query.session_id)
+    if done := [finding(r) for r in runs if r["state"] != "active"]:
+        context["results"] = done
+    if running := [started(r) for r in runs if r["state"] == "active"]:
+        context["running"] = running
     turns = [guided(t) for t in turns if not receipt(t)]
     if not turns:
         return context, refs, []

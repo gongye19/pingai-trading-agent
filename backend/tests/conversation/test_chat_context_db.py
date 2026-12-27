@@ -98,8 +98,9 @@ def test_receipts_are_not_questions_and_results_come_from_the_server(
     assert "browser text" not in text and "receipt" not in text
     assert "forged" not in text and "foreign" not in text
     results = {r["id"]: r for r in sent["context"]["results"]}
-    assert set(results) == {idea, trial}
-    assert elsewhere not in text and orphan not in text and unreported not in text
+    # A finished run of this conversation needs no browser receipt.
+    assert set(results) == {idea, trial, unreported}
+    assert elsewhere not in text and orphan not in text
     assert results[idea] | {"figures": None} == dict(
         kind="idea",
         id=idea,
