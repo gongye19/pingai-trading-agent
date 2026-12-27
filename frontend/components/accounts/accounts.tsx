@@ -3,6 +3,7 @@ import { AgentAccess, ReadOnlyConnection } from "./agent-access";
 import { Cable, Wallet } from "lucide-react";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
+import { AccountControls } from "./account-controls";
 import { AccountSkeleton, TestnetPanel } from "./testnet";
 
 function ConnectionStatus() {
@@ -62,6 +63,9 @@ export function TradingAccounts({ settings }: { settings: () => void }) {
       </div>
       {(!enabled || offline) && <ConnectionStatus />}
       {loading && <AccountSkeleton />}
+      {account && enabled && !offline && !loading && (
+        <AccountControls reader={account} key={account.key} />
+      )}
       {account ? (
         <TestnetPanel key={account.key} reader={account} />
       ) : (

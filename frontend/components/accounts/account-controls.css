@@ -1,0 +1,76 @@
+.owner-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+  gap: 6px;
+  padding: 8px;
+  background: white;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+}
+.owner-shortcuts button,
+.owner-tools .owner-link {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 560;
+  padding: 12px 5px;
+  border-radius: 9px;
+}
+.owner-shortcuts button svg,
+.owner-tools .owner-link {
+  color: var(--blue);
+}
+.owner-shortcuts button:hover,
+.owner-tools .owner-link {
+  background: #edf3ff;
+}
+.owner-tools,
+.owner-tools label,
+.owner-tools .owner-review,
+.owner-binding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.owner-tools label,
+.owner-binding {
+  gap: 7px;
+}
+.owner-binding strong {
+  color: #087352;
+}
+.owner-tools p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.owner-tools [role="alert"] {
+  color: #a3382c;
+}
+.owner-tools .owner-review {
+  background: #f3f6fb;
+  padding: 14px;
+  border-radius: 10px;
+  gap: 6px;
+}
+.owner-tools input,
+.owner-tools select {
+  min-width: 0;
+  width: 100%;
+  color: inherit;
+  background: white;
+  border: 1px solid var(--hair);
+  border-radius: 9px;
+  min-height: 42px;
+  padding: 8px;
+  font: inherit;
+}
+.owner-tools > button {
+  min-height: 40px;
+  justify-content: center;
+}
