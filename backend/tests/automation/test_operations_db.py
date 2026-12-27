@@ -12,7 +12,16 @@ from app.conversation import agent
 from app.execution import orders, testnet
 from app.market import market_data, markets
 from tests.support.models import bars, call, feed, python_plan
-from tests.support.workspace import P, command, force_due, model, op, post, prepare
+from tests.support.workspace import (
+    P,
+    command,
+    force_due,
+    model,
+    op,
+    post,
+    prepare,
+    wait_for_job,
+)
 
 
 def backtest():
@@ -121,7 +130,7 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     assert a.post(P + "prepare", json=publish).status_code == 409
     assert post(a, path)["status"] == "Running"
     assert b.get(P + path).status_code == 404
-    assert worker.once()
+    wait_for_job(worker.once)
     res = a.get(P + path).json()
     assert res["status"] == "Completed" and "bars" not in res and res["result"]["fills"]
     # The next turn's history is rebuilt on the server with the stored ledger figures.
@@ -162,7 +171,7 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     assert a.post(P + "command", json=stale).status_code == 409
     command(a, fresh)
     assert a.post(P + "prepare", json=publish).status_code == 409
-    assert worker.once()
+    wait_for_job(worker.once)
     item = op(a)["items"][0]
     assert not item["result"]["changes"]
     item["result"]["activeSince"] = "2025-04-29T12:00:00+00:00"
@@ -176,7 +185,7 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     )
     key = post(a, "chat", question="another")["id"]
     post(a, "runs/" + key)
-    job = work.claim()
+    job = wait_for_job(work.claim)
     assert a.delete(P + "runs/" + key).json()["status"] == "Cancelled"
     assert not work.finish(job, {}, terminal="completed")
 

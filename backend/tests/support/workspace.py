@@ -1,3 +1,5 @@
+from time import monotonic, sleep
+
 from app import database
 from app.conversation import agent
 from tests.support.models import call, scripted
@@ -38,3 +40,16 @@ def model(monkeypatch, *steps):
 
 def prepare(**action):
     return call("prepare_action", action=action)
+
+
+def wait_for_job(claim):
+    """Mirror worker polling if the dev DB clock briefly moves backwards.
+
+    Only retry an empty queue. Never repeat a claimed job or its side effects.
+    """
+    end = monotonic() + 2
+    while not (result := claim()):
+        if monotonic() >= end:
+            raise AssertionError("No job became due in the isolated test queue")
+        sleep(0.05)
+    return result

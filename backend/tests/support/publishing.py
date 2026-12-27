@@ -1,7 +1,7 @@
 from app import worker
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan
-from tests.support.workspace import P, model, post
+from tests.support.workspace import P, model, post, wait_for_job
 
 
 def experiment(client, monkeypatch, symbol="ETH", pct=3):
@@ -16,7 +16,7 @@ def experiment(client, monkeypatch, symbol="ETH", pct=3):
     )
     key = reply["id"]
     assert key and not reply["approval"]
-    assert worker.once()
+    wait_for_job(worker.once)
     run = client.get(P + "runs/" + key).json()
     assert run["status"] == "Completed"
     # At 5% only the last close triggers. No next open exists to fill it.
