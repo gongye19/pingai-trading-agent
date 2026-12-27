@@ -1,3 +1,4 @@
+import { plotDate } from "./plot-date";
 import { TradeChart } from "./trade-chart";
 import { useText } from "./language";
 import { useId, useState } from "react";
@@ -94,7 +95,7 @@ export function Plot({
   const color = change < 0 ? "var(--red)" : change > 0 ? "var(--green)" : "var(--blue)";
   const stampAt = (fraction: number) =>
     dates?.length
-      ? dates[Math.max(0, Math.round(fraction * dates.length) - 1)]
+      ? plotDate(dates, points.length, fraction)
       : sampleDays
         ? "D" + Math.round(fraction * sampleDays)
         : stamp(fraction, period, asOf, tr("en-US", "zh-CN"));
