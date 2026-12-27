@@ -462,7 +462,10 @@ def process(owner, key, confirm, *, alert=None, recover=False):
             "state=%s,receipt=%s,updated=now() WHERE id=%s RETURNING *",
             (status, Jsonb(receipt), key),
         ).fetchone()
-        work.event(db, owner, key, "trade", "Testnet · " + status, receipt)
+        # Adding individual fills to an already confirmed execution is not a
+        # second execution. Keep the receipt but do not duplicate the activity.
+        if status != "filled" or current["state"] != "filled":
+            work.event(db, owner, key, "trade", "Testnet · " + status, receipt)
         return public(fresh)
 
 

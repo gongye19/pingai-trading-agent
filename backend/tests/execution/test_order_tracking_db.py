@@ -173,3 +173,47 @@ def test_history_and_status_use_read_only_transport(clients, signed_exchange):
     assert tools.order_status(owner, 123)["data"] == info["orderStatus"]
     assert tools.testnet_history(owner, "orders")["data"] == []
     assert not submitted
+
+
+def test_preflight_timeout_is_not_an_ambiguous_submission(
+    clients, signed_exchange, monkeypatch
+):
+    from app.market import hyperliquid
+
+    a, _ = clients
+    _, _, _, submitted = signed_exchange
+    trade = post(a, "prepare", kind="order", symbol="ETH", side="buy", usd=20)
+
+    def unavailable(*args, **kw):
+        raise TimeoutError("private upstream message")
+
+    monkeypatch.setattr(hyperliquid, "info", unavailable)
+    result = post(a, "trade", operation="confirm", id=trade["id"])
+    assert result["state"] == "rejected"
+    assert "not sent" in result["result"]["reason"]
+    assert "private" not in result["result"]["reason"]
+    assert not submitted
+
+
+def test_detail_enrichment_does_not_report_two_fills(clients, signed_exchange):
+    a, _ = clients
+    _, _, info, submitted = signed_exchange
+    info["replies"] = {
+        "order": dict(
+            status="ok",
+            response=dict(
+                data=dict(
+                    statuses=[dict(filled=dict(oid=12, avgPx="2000", totalSz="0.01"))]
+                )
+            ),
+        )
+    }
+    trade = execute(a, kind="order", symbol="ETH", side="buy", usd=20, limit=2000)
+    assert trade["state"] == "filled"
+    info["orderStatus"] = dict(
+        status="order", order=dict(status="filled", order=dict(oid=12, sz="0"))
+    )
+    info["userFills"] = [dict(tid=3, oid=12, sz="0.01", px="2000")]
+    assert poll(a, "6 seconds")["result"]["fills"] == info["userFills"]
+    assert [e["title"] for e in op(a)["events"]].count("Testnet · filled") == 1
+    assert len(submitted) == 1

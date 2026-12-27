@@ -381,7 +381,7 @@ def validate(row):
     return signer
 
 
-def submit(row):
+def _checked_client(row):
     signer = validate(row)
     d = row["draft"]
     client = Exchange(
@@ -395,6 +395,19 @@ def submit(row):
     if expiry <= int(time.time() * 1000):
         raise Refused("Approval expired")
     client.set_expires_after(expiry)
+    return client
+
+
+def submit(row):
+    # Before any signed operation, failure is definitive. Once a write starts,
+    # transport failures must bubble up for reconciliation, never a blind retry.
+    try:
+        client = _checked_client(row)
+    except Refused:
+        raise
+    except Exception:
+        raise Refused("Testnet preflight unavailable. Request not sent.") from None
+    d = row["draft"]
     action = d["action"]
     if action == "leverage":
         response = client.update_leverage(d["leverage"], d["symbol"], d["cross"])
