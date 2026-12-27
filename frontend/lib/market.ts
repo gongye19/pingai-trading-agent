@@ -88,9 +88,11 @@ export function stamps(chart: Chart, locale: string) {
   return chart.points.map((p) => format.format(new Date(p.t)));
 }
 
-// Until the person edits the list, show the tickers of their own records. Never stored.
+// Start with public quotes when no instruments are available. Explicit removals win.
 export function shownWatchlist(saved: unknown, own: (string | undefined)[]) {
-  return saved === undefined ? watchlist(own) : watchlist(saved);
+  if (saved !== undefined) return watchlist(saved);
+  const symbols = watchlist(own);
+  return symbols.length ? symbols : ["BTC", "ETH", "NVDA", "GOOGL", "SPY"];
 }
 
 // A strategy's forward net P&L over the last `days`, oldest first.

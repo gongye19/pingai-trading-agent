@@ -284,18 +284,21 @@
   font-size: 11px;
   letter-spacing: 0;
 }
-.signal-stream {
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #e3e3df transparent;
-  flex: 1 1 0;
-  height: 0;
-  min-height: 0;
-  overflow-anchor: none;
+.home-bottom .card {
+  min-height: 442px;
 }
-.signal-stream:focus-visible {
-  outline-offset: -3px;
+.signal-stream .signal-message {
+  min-height: 74px;
+  padding-block: 12px;
+  align-items: center;
+}
+.signal-stream .message-copy b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.signal-history {
+  --inner: 0px;
 }
 .signal-message {
   display: flex;
@@ -364,12 +367,6 @@
   }
   .signal-message {
     padding-inline: 16px;
-  }
-}
-@media (max-width: 855px) {
-  .signal-stream {
-    flex: none;
-    height: 305px;
   }
 }
 @media (max-width: 620px) {

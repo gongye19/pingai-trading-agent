@@ -67,7 +67,7 @@ export function HomeOverview({
       </div>
       <div className="dashboard home-bottom">
         <HomeStrategies open={(x) => openServer(x.kind, x.id)} viewAll={() => go("strategies")} />
-        <HomeSignals open={openEvent} manage={() => go("signals")} />
+        <HomeSignals open={openEvent} />
       </div>
     </>
   );

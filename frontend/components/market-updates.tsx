@@ -37,15 +37,25 @@ export function MarketUpdates({
             return (
               <button key={c.symbol} onClick={() => select(c.symbol)}>
                 <small>
-                  {c.market === "stocks" ? tr("US Stocks", "美股") : tr("Digital Assets", "虚拟资产")}{" "}
-                  <span>·</span> {c.symbol}{" "}
+                  {c.market === "stocks"
+                    ? tr("US Stocks", "美股")
+                    : tr("Digital Assets", "虚拟资产")}{" "}
+                  <span>·</span> {c.symbol} <span>·</span>{" "}
+                  <time dateTime={c.asOf} title={new Date(c.asOf).toLocaleString()}>
+                    {new Date(c.asOf).toLocaleDateString(tr("en-US", "zh-CN"), {
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </time>{" "}
                   <span className={up ? "pos" : "neg"}>{percent(c.changePct)}</span>
                 </small>
                 <b>
-                  {tr(
-                    `${c.name} ${up ? "rises" : "falls"} ${move}`,
-                    `${c.name} ${up ? "上涨" : "下跌"} ${move}`,
-                  )}
+                  {c.changePct === 0
+                    ? tr(c.name + " unchanged", c.name + " 持平")
+                    : tr(
+                        `${c.name} ${up ? "rises" : "falls"} ${move}`,
+                        `${c.name} ${up ? "上涨" : "下跌"} ${move}`,
+                      )}
                 </b>
               </button>
             );
@@ -53,7 +63,10 @@ export function MarketUpdates({
           {!top.length && (
             <p className="empty" role={loading ? "status" : undefined}>
               {!symbols.length
-                ? tr("Add assets to your watchlist to see their moves.", "添加自选后，这里会显示涨跌。")
+                ? tr(
+                    "Add assets to your watchlist to see their moves.",
+                    "添加自选后，这里会显示涨跌。",
+                  )
                 : loading
                   ? tr("Loading prices…", "正在加载行情…")
                   : tr("Market data unavailable", "行情暂不可用")}{" "}

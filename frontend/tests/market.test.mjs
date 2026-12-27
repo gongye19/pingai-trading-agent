@@ -55,6 +55,18 @@ test("own records fill the list only until the person saves one, even an empty o
   assert.deepEqual(m.shownWatchlist(["NVDA"], own), ["NVDA"]);
 });
 
+test("an untouched empty workspace has quotes, while clearing or editing stays authoritative", () => {
+  assert.deepEqual(m.shownWatchlist(undefined, [undefined, "xyz:NVDA"]), [
+    "BTC",
+    "ETH",
+    "NVDA",
+    "GOOGL",
+    "SPY",
+  ]);
+  assert.deepEqual(m.shownWatchlist([], []), []);
+  assert.deepEqual(m.shownWatchlist(["MSFT"], []), ["MSFT"]);
+});
+
 test("moves rank by size in either direction and format without inventing values", () => {
   const ranked = m.movers([chart("A", 0.5), chart("B", -2.1), chart("C", 1.2), chart("D", 0.1)]);
   assert.deepEqual(

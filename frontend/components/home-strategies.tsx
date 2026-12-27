@@ -22,7 +22,7 @@ export function HomeStrategies({
   const rows = ops.items
     .filter((i) => publishedStrategy(i) && i.state !== "cancelled")
     .sort((a, b) => Number(b.state === "active") - Number(a.state === "active"))
-    .slice(0, 4);
+    .slice(0, 5);
   return (
     <section className="card">
       <Heading title={tr("Strategies")} action={viewAll} />
