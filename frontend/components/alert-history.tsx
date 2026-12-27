@@ -52,10 +52,13 @@ function ReplayResult({ data }: { data: AlertReplay }) {
       "仅模拟，每个 UTC 日最多计一次触及，排除数据不完整的日期。",
     )
     .replace(
-      "Fixed USD size at threshold, exit at UTC close. No fees, funding or slippage.",
-      "按阈值以固定美元金额入场，UTC 收盘退出。不计手续费、资金费或滑点。",
+      "Fixed USD size at the threshold, or at a 4h open that gapped past it. Exit at the UTC close. No fees, funding or slippage.",
+      "按固定美元金额在阈值处入场。若 4 小时 K 线跳空越过阈值，则按该根 K 线开盘价入场。于 UTC 当日收盘退出，不计手续费、资金费或滑点。",
     )
-    .replace("Touches only. No position or P&L assumed.", "仅统计触及，不假设持仓或盈亏。");
+    .replace(
+      "Touches only. A reduce-only order needs a real position, so no P&L.",
+      "仅统计触及次数。仅减仓订单需要实际持仓，因此不计算盈亏。",
+    );
   return (
     <div className="replay-result">
       <small>
@@ -91,7 +94,7 @@ function ReplayResult({ data }: { data: AlertReplay }) {
               <li key={entry.date}>
                 <time dateTime={entry.date}>{entry.date}</time>
                 <div>
-                  {tr("Threshold", "阈值")} {entry.price} · {tr("Close", "收盘")} {entry.close}
+                  {tr("Touch price", "触及价")} {entry.price} · {tr("Close", "收盘")} {entry.close}
                   {entry.net != null &&
                     " · " + tr("Simulated P&L", "模拟盈亏") + " " + entry.net + " USD"}
                 </div>

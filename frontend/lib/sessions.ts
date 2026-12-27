@@ -1,4 +1,5 @@
 import type { Asset, Market, Data } from "./demo";
+import type { Trade } from "./operations";
 
 export type Scope =
   | { entry: "workspace" }
@@ -19,9 +20,9 @@ export type Turn = {
   error?: boolean;
   proposal?: import("./research").Proposal;
   // A paused agent run waiting for the person's decision in a dialog.
-  approval?: import("./research").Approval & { decided?: "approved" | "declined" };
+  approval?: import("./research").Approval & { decided?: "approved" | "declined"; closed?: boolean };
   // Set on the turn that reports how a paused run continued after the dialog.
-  decision?: "approved" | "declined";
+  decision?: "approved" | "declined" | "conflict" | "unconfirmed";
   // The idea check whose finding this turn reports.
   ideaResult?: string;
   question: string;
@@ -36,6 +37,31 @@ export type Session = {
   scope: Scope;
   turns: Turn[];
 };
+
+// A saved chat link is not proof that the exchange request is still pending.
+export function approvalState(approval: NonNullable<Turn["approval"]>, trades: Trade[]) {
+  if (approval.decided) return approval.decided;
+  if (approval.closed) return "closed";
+  if (approval.kind !== "trade") return "ready";
+  const trade = trades.find((t) => t.id === approval.id);
+  if (!trade) return "unavailable";
+  if (trade.state !== "review" || (trade.expires && !(Date.parse(trade.expires) > Date.now())))
+    return "closed";
+  return "ready";
+}
+
+// Commit the decision and its reply together, only after the server responds.
+export function finishTurn(turns: Turn[], pending: string, result: Turn, run?: string): Turn[] {
+  return turns.map((turn) => {
+    if (turn.pending === pending) return result;
+    if (!run || turn.approval?.run !== run) return turn;
+    const decided = result.decision;
+    if (decided === "conflict") return { ...turn, approval: { ...turn.approval, closed: true } };
+    if (decided === "approved" || decided === "declined")
+      return { ...turn, approval: { ...turn.approval, decided } };
+    return turn;
+  });
+}
 
 export function appendTurn(session: Session, turn: Turn): Session {
   return {

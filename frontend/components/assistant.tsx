@@ -1,4 +1,4 @@
-import { ChatOperation } from "./operations";
+import { ChatOperation, useOps } from "./operations";
 import { IdentityContext, MemorySuggestion, MemoryEvidence } from "./memory";
 import { useContext } from "react";
 import { ResearchPlan } from "./research-plan";
@@ -22,7 +22,7 @@ import {
   Radio,
 } from "lucide-react";
 import type { Data, Note } from "../lib/demo";
-import type { Session, Scope } from "../lib/sessions";
+import { approvalState, type Session, type Scope } from "../lib/sessions";
 import { scopeName } from "../lib/chat";
 import { Mark } from "./art";
 import { workspacePage } from "../lib/commands";
@@ -73,7 +73,10 @@ export function Assistant({
   notes: Data["notes"];
   openNote: (id: string) => void;
 }) {
-  const tr = useText(), time = useTime();
+  const tr = useText(),
+    time = useTime(),
+    { trades, offline } = useOps();
+  const availableTrades = offline ? [] : trades;
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [mode, setMode] = useState<"notes">(),
@@ -102,11 +105,12 @@ export function Assistant({
     shown = useRef(new Set<string>());
   const last = turns.length - 1,
     waiting = turns[last]?.approval;
+  const ready = waiting && approvalState(waiting, availableTrades) === "ready";
   useEffect(() => {
-    if (!waiting || waiting.decided || shown.current.has(waiting.run)) return;
+    if (!waiting || !ready || shown.current.has(waiting.run)) return;
     shown.current.add(waiting.run);
     setReview(last);
-  }, [waiting, last]);
+  }, [waiting, last, ready]);
   const reviewing = review === undefined ? undefined : turns[review]?.approval;
   function close() {
     setMode(undefined);
@@ -211,7 +215,7 @@ export function Assistant({
             </div>
           </Sheet>
         )}
-        {session && reviewing && !reviewing.decided && review !== undefined && (
+        {session && reviewing && approvalState(reviewing, availableTrades) === "ready" && review !== undefined && (
           <ApprovalDialog
             approval={reviewing}
             busy={busy}
@@ -308,21 +312,16 @@ export function Assistant({
                           <ChatOperation
                             key={link.id}
                             link={link}
-                            inDialog={!!approval && !approval.decided && link.id === approval.id}
+                            inDialog={link.id === approval?.id}
                           />
                         ))}
-                        {approval &&
-                          (approval.decided ? (
-                            <small className="approval-state">
-                              {approval.decided === "approved"
-                                ? tr("Approved in review", "已在弹窗中批准")
-                                : tr("Declined in review", "已在弹窗中拒绝")}
-                            </small>
-                          ) : (
-                            <button className="primary" disabled={busy} onClick={() => setReview(i)}>
-                              {tr("Review request", "核对请求")}
-                            </button>
-                          ))}
+                        {approval && (
+                          <ReviewAction
+                            state={approvalState(approval, availableTrades)}
+                            busy={busy}
+                            open={() => setReview(i)}
+                          />
+                        )}
                         {proposal && (
                           <ResearchPlan
                             proposal={proposal}
@@ -531,4 +530,29 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
       <ArrowUpRight size={15} />
     </button>
   );
+}
+
+function ReviewAction({
+  state,
+  busy,
+  open,
+}: {
+  state: ReturnType<typeof approvalState>;
+  busy: boolean;
+  open: () => void;
+}) {
+  const tr = useText();
+  if (state === "ready")
+    return (
+      <button className="primary" disabled={busy} onClick={open}>
+        {tr("Review request", "核对请求")}
+      </button>
+    );
+  const labels = {
+    approved: tr("Approved in review", "已在弹窗中批准"),
+    declined: tr("Declined in review", "已在弹窗中拒绝"),
+    closed: tr("This request is no longer pending.", "该审批已失效或已处理。"),
+    unavailable: tr("Cannot verify this request yet.", "暂时无法核实此请求。"),
+  };
+  return <small className="approval-state">{labels[state]}</small>;
 }

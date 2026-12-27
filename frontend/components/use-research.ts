@@ -16,11 +16,13 @@ import {
   type RunReport,
 } from "../lib/research";
 import { changeRun, type Studio, type Trial } from "../lib/studio";
-import { type Session, type Turn } from "../lib/sessions";
+import { approvalState, finishTurn, type Session, type Turn } from "../lib/sessions";
 import { useText } from "./language";
+import { useOps } from "./operations";
 
 export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Studio>>) {
-  const tr = useText();
+  const tr = useText(),
+    { trades, refresh } = useOps();
   const [model, setModel] = useState<string | null>();
   useEffect(() => {
     // A brief API hiccup must not silently switch the workspace to the local demo.
@@ -151,7 +153,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
             : tr("No verified GLM response. Please try again.", "未获得通过校验的 GLM 回复，请重试。");
     return { ...turn, pending: undefined, error: true, answer };
   }
-  function place(sessionId: string, pending: string | undefined, result: Turn) {
+  function place(sessionId: string, pending: string, result: Turn, run?: string) {
     write((prev) => {
       // A clarified strategy starts its backtest on the server; track it here too.
       const t = result.proposal
@@ -162,7 +164,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
         ...next,
         sessions: next.sessions?.map((s) =>
           s.id === sessionId
-            ? { ...s, turns: s.turns.map((x) => (x.pending === pending ? result : x)) }
+            ? { ...s, turns: finishTurn(s.turns, pending, result, run) }
             : s,
         ),
       };
@@ -177,59 +179,48 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     } catch (e) {
       result = failed(e, turn);
     }
-    place(base.id, turn.pending, result);
+    // A follow-up can invalidate an earlier trade before the next polling interval.
+    if (
+      result.approval?.kind === "trade" ||
+      base.turns.some(({ approval }) =>
+        approval?.kind === "trade" && approvalState(approval, trades) === "ready"
+      )
+    ) await refresh();
+    if (turn.pending) place(base.id, turn.pending, result);
   }
-  // The person's decision on a paused run: mark it, then show how the run continued.
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
     const pending = crypto.randomUUID();
     const shell: Turn = {
-      question: approve
-        ? tr("Approved in review", "已在弹窗中批准")
-        : tr("Declined in review", "已在弹窗中拒绝"),
+      question: tr("Request review", "请求复核"),
       answer: tr("Continuing…", "正在继续…"),
       evidence: "",
       pending,
+      decision: "unconfirmed",
     };
-    const decided = approve ? ("approved" as const) : ("declined" as const);
-    shell.decision = decided;
     write((prev) => ({
       ...prev,
       sessions: prev.sessions?.map((s) =>
         s.id === sessionId
-          ? {
-              ...s,
-              turns: [
-                ...s.turns.map((t, i) =>
-                  i === index && t.approval ? { ...t, approval: { ...t.approval, decided } } : t,
-                ),
-                { ...shell, model: s.turns[index]?.model },
-              ],
-            }
+          ? { ...s, turns: [...s.turns, { ...shell, model: s.turns[index]?.model }] }
           : s,
       ),
     }));
     let result: Turn;
     try {
-      result = toTurn(await decideApproval(approval.run, approve), shell);
+      const reply = await decideApproval(approval.run, approve);
+      result = toTurn(reply, {
+        ...shell,
+        decision: approve ? "approved" : "declined",
+        question: approve
+          ? tr("Approved in review", "已在弹窗中批准")
+          : tr("Declined in review", "已在弹窗中拒绝"),
+      });
     } catch (e) {
       result = failed(e, shell);
-      // The server claims a run once, so offering the dialog again cannot double-send.
-      if (!(e instanceof ApiError && e.status === 409))
-        write((prev) => ({
-          ...prev,
-          sessions: prev.sessions?.map((s) =>
-            s.id === sessionId
-              ? {
-                  ...s,
-                  turns: s.turns.map((t, i) =>
-                    i === index && t.approval ? { ...t, approval: { ...t.approval, decided: undefined } } : t,
-                  ),
-                }
-              : s,
-          ),
-        }));
+      if (e instanceof ApiError && e.status === 409) result.decision = "conflict";
     }
-    place(sessionId, pending, result);
+    place(sessionId, pending, result, approval.run);
+    void refresh();
   }
   return { model, reply, confirm, decide };
 }
