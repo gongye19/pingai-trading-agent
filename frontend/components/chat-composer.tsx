@@ -113,6 +113,7 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
 
 export function ChatComposer({
   sessionId,
+  background,
   notes,
   busy,
   offline,
@@ -120,6 +121,7 @@ export function ChatComposer({
   ref,
 }: {
   sessionId?: string;
+  background?: React.ReactNode;
   notes: Note[];
   busy: boolean;
   offline: boolean;
@@ -150,6 +152,7 @@ export function ChatComposer({
   ] as const;
   return (
     <div className="write-area">
+      {background}
       {!sessionId && (
         <div className="prompt-list">
           {prompts.map(([Icon, label, value]) => (

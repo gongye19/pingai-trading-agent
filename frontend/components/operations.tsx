@@ -32,28 +32,55 @@ export function useOperations(enabled: boolean) {
   const [data, set] = useState(empty),
     [loading, load] = useState(enabled),
     [offline, fail] = useState(false);
-  const seq = useRef(0);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
   const refresh = useCallback(async () => {
     if (!enabled) return;
-    const n = ++seq.current;
-    try {
-      const next = await research<Ops>("operations");
-      if (n === seq.current) {
-        set(next);
-        fail(false);
-      }
-    } catch {
-      if (n === seq.current) fail(true);
-    } finally {
-      if (n === seq.current) load(false);
+    // Commands finishing during a poll need one fresh read after it, never a parallel one.
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
     }
+    inFlight.current = (async () => {
+      do {
+        again.current = false;
+        try {
+          set(await research<Ops>("operations"));
+          fail(false);
+        } catch {
+          fail(true);
+        } finally {
+          load(false);
+        }
+      } while (again.current);
+      inFlight.current = null;
+    })();
+    return inFlight.current;
   }, [enabled]);
+  const checking = data.items.some((item) => item.kind === "idea" && item.state === "active");
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
   useEffect(() => {
     if (!enabled) return;
-    void refresh();
-    const timer = setInterval(refresh, 6000);
-    return () => clearInterval(timer);
-  }, [enabled, refresh]);
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    function schedule() {
+      if (stopped) return;
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        await (inFlight.current ?? refresh());
+        schedule();
+      }, checking && !document.hidden ? 1500 : 6000);
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [enabled, refresh, checking]);
   return { ...data, enabled, offline, loading, refresh };
 }
 export const OpsContext = createContext<ReturnType<typeof useOperations>>({

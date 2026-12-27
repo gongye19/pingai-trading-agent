@@ -187,8 +187,11 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       const revision = tools.find((link) => link.id === approval.id)?.revision;
       return approvalState(approval, [...trades, ...items], revision) === "ready";
     });
-    if (reviewing || result.approval || result.tools?.length) await refresh();
-    place(base.id, turn.pending, { ...result, steps: live.steps(), durationMs: live.elapsed() });
+    // Only a prior approval needs reconciliation before unlocking the thread.
+    const finished = { ...result, steps: live.steps(), durationMs: live.elapsed() };
+    if (reviewing) await refresh();
+    place(base.id, turn.pending, finished);
+    if (!reviewing && (result.approval || result.tools?.length)) void refresh();
   }
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
     // Lock synchronously before the pending state renders. A lost response may still

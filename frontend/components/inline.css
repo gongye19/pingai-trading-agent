@@ -242,3 +242,49 @@
   width: 14px;
   height: 14px;
 }
+.chat-room .background-tasks {
+  margin: 0 6px 7px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.background-tasks > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.background-tasks span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.background-tasks button,
+.background-tasks svg {
+  flex: none;
+}
+.background-tasks svg {
+  color: var(--blue);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .background-tasks svg {
+    animation: session-running 1.6s linear infinite;
+  }
+}
+.background-tasks small {
+  margin-left: 21px;
+}
+.chat-room .task-receipt {
+  margin-block: 15px;
+}
+.task-receipt p {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.task-receipt button.subtle {
+  color: var(--blue);
+  font-size: 12px;
+  padding: 0;
+  min-height: 28px;
+}

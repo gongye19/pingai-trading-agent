@@ -146,16 +146,17 @@ test("a finished idea check reports into its own chat once, and running ones wai
   const next = reportIdeas(sessions, [done], tr);
   const turn = next[0].turns.at(-1);
   assert.equal(turn.ideaResult, "1");
-  assert.match(turn.answer, /\*\*Not supported\*\*\nXBI lagged\.\n- XBI: -4\.1%/);
+  assert.equal(turn.question, "");
+  assert.equal(turn.answer, "XBI lagged (XBI -4.1%).");
   assert.equal(next[1], sessions[1]);
   assert.equal(reportIdeas(next, [done], tr), undefined);
   const failed = reportIdeas(sessions, [idea("2", "failed", { error: "Idea check unavailable: Timeout" })], tr);
-  assert.match(failed[0].turns.at(-1).answer, /could not finish: Idea check unavailable/);
+  assert.match(failed[0].turns.at(-1).answer, /couldn’t finish checking.*Timeout/);
   assert.equal(reportIdeas(sessions, [idea("3", "completed", { session_id: "gone" })], tr), undefined);
 });
 
-test("ideas keep the primary finding, a distinct recent comparison or its failure", () => {
-  const sessions = [{ id: "a", turns: [] }];
+test("chat reports only the primary conclusion and leaves comparison details in Experiments", () => {
+  const sessions = [{ id: "a", scope: { entry: "workspace" }, turns: [] }];
   const recent = {
     verdict: "mixed", period: "Nov 28 – Dec 27", summary: "Recent change",
     figures: [{ label: "ETH", value: "2%" }], caveats: ["Thin sample"], sources: ["Daily bars"],
@@ -168,11 +169,10 @@ test("ideas keep the primary finding, a distinct recent comparison or its failur
     return reportIdeas(sessions, [item], (en) => en)[0].turns[0];
   }
   const turn = answer(90, { recent });
-  for (const value of ["Primary finding", "Main period", "Last 30 days", "Mixed", recent.period,
-    recent.summary, "ETH: 2%", "Thin sample", "Daily bars"]) assert.ok(turn.answer.includes(value));
+  assert.equal(turn.answer, "Primary finding");
   assert.match(turn.evidence, /Series/);
-  assert.doesNotMatch(answer(30, { recent }).answer, /Recent change/);
-  assert.match(answer(90, { recent: null, recentError: "No data" }).answer, /Primary finding[\s\S]*No data/);
+  assert.equal(answer(30, { recent }).answer, "Primary finding");
+  assert.equal(answer(90, { recent: null, recentError: "No data" }).answer, "Primary finding");
   assert.doesNotMatch(answer(90, {}).answer, /undefined|null/);
 });
 

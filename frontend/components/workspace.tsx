@@ -22,9 +22,8 @@ import { TradingAccounts } from "./accounts";
 import { WatchList } from "./watch-list";
 import { Activity } from "./activity";
 import { localEvent } from "../lib/events";
-import { RunCard } from "./run-tools";
 import { useResearch } from "./use-research";
-import { reportIdeas } from "../lib/sessions";
+import { reportIdeas, reportTrials } from "../lib/sessions";
 import { Assistant } from "./assistant";
 import { StrategyBoard } from "./board";
 import { Experiments } from "./experiments";
@@ -117,13 +116,16 @@ function WorkspaceView({
   const ai = useResearch(data.trials, write);
   const remote = useOps();
   useEffect(() => {
+    if (!loaded) return;
     write((prev) => {
-      const sessions = prev.sessions && reportIdeas(prev.sessions, remote.items, tr);
+      if (!prev.sessions) return prev;
+      const ideas = reportIdeas(prev.sessions, remote.items, tr);
+      const sessions = reportTrials(ideas ?? prev.sessions, prev.trials, tr) ?? ideas;
       return sessions ? { ...prev, sessions } : prev;
     });
-    // tr changes identity each render; the language only affects the copy.
+    // Retry deferred deliveries when the pending chat turn resolves or history is restored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remote.items, write]);
+  }, [loaded, remote.items, data.sessions, data.trials, write]);
   const [event, setEvent] = useState<Item>();
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
@@ -426,7 +428,8 @@ function WorkspaceView({
                 if (session) void ai.decide(session.id, i, approval, approve);
               }}
               go={go}
-              taskUpdate={linkedTrials.map((t) => t.id + t.state).join(",") + data.jobs.length}
+              trials={linkedTrials}
+              stopRun={stopRun}
               linked={
                 session && (
                   <>
@@ -441,14 +444,18 @@ function WorkspaceView({
                           {tr("Signals")} · {j.title} <ArrowRight size={14} />
                         </button>
                       ))}
-                    {linkedTrials.map((t) => (
-                      <RunCard key={t.id} trial={t} stop={() => stopRun(t)} go={go} />
-                    ))}
                   </>
                 )
               }
               openNote={(id) => go("notebook/" + id)}
-              running={new Set(running.flatMap((t) => (t.sessionId ? [t.sessionId] : [])))}
+              running={
+                new Set([
+                  ...running.flatMap((t) => (t.sessionId ? [t.sessionId] : [])),
+                  ...remote.items.flatMap((i) =>
+                    i.kind === "idea" && i.state === "active" && i.session_id ? [i.session_id] : [],
+                  ),
+                ])
+              }
               session={session}
               sessions={sessions}
               choose={choose}

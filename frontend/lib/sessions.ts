@@ -1,3 +1,4 @@
+import type { Trial } from "./studio";
 import type { Asset, Market, Data } from "./demo";
 import type { Op, OpLink, WorkItem } from "./operations";
 
@@ -90,6 +91,8 @@ export type Turn = {
   decision?: "approved" | "declined" | "conflict" | "unconfirmed";
   // The idea check whose finding this turn reports.
   ideaResult?: string;
+  trialResult?: string;
+  resultTitle?: string;
   question: string;
   answer: string;
   symbol?: Asset;
@@ -179,73 +182,212 @@ const verdictText: Record<string, [string, string]> = {
   inconclusive: ["Inconclusive", "无法判断"],
 };
 
-// A finished idea check reports back into the chat that started it, exactly once.
-// Returns undefined when nothing new finished, so callers can skip the write.
-export function reportIdeas(
+// A result may arrive during another request. Wait for that reply before appending it.
+function deliver(
   sessions: Session[],
-  items: import("./operations").WorkItem[],
-  tr: Translate,
-): Session[] | undefined {
-  const done = items.filter(
-    (i) => i.kind === "idea" && i.session_id && (i.state === "completed" || i.state === "failed"),
-  );
-  if (!done.length) return undefined;
+  marker: "ideaResult" | "trialResult",
+  results: { sessionId: string; id: string; turn: () => Turn }[],
+) {
+  if (!results.length) return;
   let changed = false;
   const next = sessions.map((s) => {
-    const reported = new Set(s.turns.map((t) => t.ideaResult));
-    const fresh = done.filter((i) => i.session_id === s.id && !reported.has(i.id));
+    if (s.scope?.entry !== "workspace" || s.turns.some((t) => t.pending)) return s;
+    const reported = new Set(s.turns.map((t) => t[marker]));
+    const fresh: Turn[] = [];
+    for (const result of results) {
+      if (result.sessionId !== s.id || reported.has(result.id)) continue;
+      reported.add(result.id);
+      fresh.push(result.turn());
+    }
     if (!fresh.length) return s;
     changed = true;
-    return { ...s, turns: [...s.turns, ...fresh.map((i) => ideaTurn(i, tr))] };
+    return { ...s, turns: [...s.turns, ...fresh] };
   });
   return changed ? next : undefined;
 }
 
-function ideaTurn(item: import("./operations").WorkItem, tr: Translate): Turn {
-  const r = item.result,
-    title = item.spec.title ?? tr("Idea", "想法");
-  const finding = (report: import("./operations").Finding) =>
-    [
-      report.verdict && "**" + tr(...verdictText[report.verdict]) + "**",
-      report.summary,
-      ...(report.figures ?? []).map((f) => "- " + f.label + ": " + f.value),
-      report.period,
-      report.caveats?.length ? tr("Limitations", "局限") : undefined,
-      ...(report.caveats ?? []).map((c) => "· " + c),
-    ]
-      .filter(Boolean)
-      .join("\n");
-  const answer =
-    item.state === "failed"
-      ? tr("The idea check could not finish: ", "想法验证未能完成：") +
-        (item.error ?? r.reason ?? tr("unknown error", "未知错误"))
-      : [
-          item.spec.days &&
-            tr("Historical research · ", "历史研究 · ") + item.spec.days + tr(" days", " 天"),
-          finding(r),
-          item.spec.days !== 30 &&
-            r.recent &&
-            [
-              tr("**Last 30 days**", "**近 30 天**"),
-              finding(r.recent),
-              r.recent.sources?.join(" · "),
-            ]
-              .filter(Boolean)
-              .join("\n"),
-          item.spec.days !== 30 &&
-            !r.recent &&
-            r.recentError &&
-            tr("30-day comparison unavailable · ", "近 30 天对照不可用 · ") + r.recentError,
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-  return {
-    question: tr("Idea check · ", "想法验证 · ") + title,
-    answer,
-    model: "PingAI idea check",
-    ideaResult: item.id,
-    evidence: [r.period, ...(r.sources ?? [])].filter(Boolean).join(" · "),
-  };
+function brief(text: string, limit = 150) {
+  // Keep decimals and abbreviations such as U.S. intact.
+  const line = text
+    .trim()
+    .split(/\n|(?<=[。！？!?])|(?<=\.)(?<!\b[a-z]\.)\s+/i, 1)[0]
+    .trim();
+  if (line.length <= limit) return line;
+  return (
+    line
+      .slice(0, limit - 1)
+      .replace(/[+−-]?\d[\d.,]*$/, "")
+      .trimEnd() + "…"
+  );
+}
+
+function findingLine(
+  title: string,
+  verdict: string,
+  summary: string,
+  figures: string[],
+  tr: Translate,
+) {
+  const subject = brief(title, 44) || tr("This idea", "这个想法");
+  const uncertain = /inconclusive|无法判断/i.test(verdict);
+  const conclusion = brief(summary, 118);
+  let line =
+    conclusion ||
+    (verdict
+      ? tr(subject + " — " + verdict, subject + "，" + verdict)
+      : tr("Checked " + subject, "已验证" + subject));
+  if (uncertain && !/inconclusive|unclear|insufficient|cannot|无法判断|不足|不明确/i.test(line))
+    line = tr("Inconclusive — ", "无法判断，") + line;
+  // A lookback such as “90 days” isn't the measured result.
+  const measured = (text: string) =>
+    /\d/.test(text.replace(/\d+[\s-]*(?:days?\b|weeks?\b|months?\b|天|日|周|个月)/gi, ""));
+  const number = figures.find((v) => v.length <= 56 && measured(v));
+  if (number && !measured(line) && line.length + number.length <= 145)
+    line = line.replace(/[。.！!]+$/, "") + tr(" (" + number + ").", "（" + number + "）。");
+  return line;
+}
+
+function ideaAnswer(item: WorkItem, tr: Translate) {
+  const r = item.result;
+  const title = item.spec.title || item.spec.symbols?.join(", ") || "";
+  if (item.state === "failed") {
+    const name = brief(title, 44) || tr("this idea", "这个想法");
+    const reason = brief(item.error || r.reason || "", 70);
+    return (
+      tr("I couldn’t finish checking " + name, "未能完成「" + name + "」的验证") +
+      (reason ? tr(" (" + reason + ").", "（" + reason + "）。") : tr(".", "。"))
+    );
+  }
+  return findingLine(
+    title,
+    r.verdict ? tr(...verdictText[r.verdict]) : "",
+    r.summary || "",
+    (r.figures ?? [])
+      .filter((f) => /\d/.test(f.value))
+      .map((f) => (f.label + " " + f.value).replace(/\s+/g, " ").trim()),
+    tr,
+  );
+}
+
+// Old receipts used the question as a heading and embedded an entire report in the answer.
+// Present a short version without mutating the saved turn or inventing a new user message.
+export function ideaReceipt(turn: Turn, item: WorkItem | undefined, tr: Translate) {
+  if (!turn.question && turn.answer.length <= 150 && !turn.answer.includes("\n"))
+    return turn.answer;
+  if (item && (item.state === "completed" || item.state === "failed")) return ideaAnswer(item, tr);
+  const title = turn.question.replace(/^(Idea check|想法验证)\s*·\s*/i, "");
+  const lines = turn.answer
+    .split(/\*\*(?:Last 30 days|近 30 天)\*\*/i, 1)[0]
+    .split("\n")
+    .map((s) => s.trim())
+    .filter((s) => s && !/^(Historical research|历史研究)\s*·/.test(s));
+  const verdict = lines[0]?.startsWith("**") ? lines.shift()!.replaceAll("**", "") : "";
+  return findingLine(
+    title,
+    verdict,
+    lines[0] || "",
+    lines.filter((s) => s.startsWith("- ")).map((s) => s.slice(2)),
+    tr,
+  );
+}
+
+export function reportIdeas(sessions: Session[], items: WorkItem[], tr: Translate) {
+  return deliver(
+    sessions,
+    "ideaResult",
+    items.flatMap((item) =>
+      item.kind === "idea" && item.session_id && ["completed", "failed"].includes(item.state)
+        ? [
+            {
+              sessionId: item.session_id,
+              id: item.id,
+              turn: () => ({
+                question: "",
+                ideaResult: item.id,
+                resultTitle: brief(item.spec.title || "", 52),
+                answer: ideaAnswer(item, tr),
+                evidence: [item.result.period, ...(item.result.sources ?? [])]
+                  .filter(Boolean)
+                  .join(" · "),
+              }),
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
+function trialAnswer(t: Trial, tr: Translate) {
+  const name = brief(t.remote!.plan.name, 56);
+  if (t.state !== "Completed") {
+    const status =
+      t.state === "Cancelled"
+        ? tr("Backtest cancelled", "回测已取消")
+        : t.state === "Needs data"
+          ? tr("Backtest needs data", "回测数据不足")
+          : tr("Backtest failed", "回测失败");
+    return [name, status, t.outcome && brief(tr(t.outcome))].filter(Boolean).join(" · ");
+  }
+  const r = t.result!;
+  if (!Number.isFinite(r.net) || !Number.isFinite(r.drawdown))
+    return name + tr(" — backtest finished, metrics unavailable.", " 回测已完成，指标暂不可用。");
+  return [
+    name,
+    t.window + tr("-day backtest", " 天回测"),
+    tr("Net P&L ", "净盈亏 ") + (r.net > 0 ? "+" : "") + r.net.toFixed(2) + " USD",
+    tr("Max drawdown ", "最大回撤 ") + r.drawdown.toFixed(2) + "%",
+  ].join(" · ");
+}
+
+export function reportTrials(sessions: Session[], trials: Trial[], tr: Translate) {
+  return deliver(
+    sessions,
+    "trialResult",
+    trials.flatMap((t) =>
+      t.sessionId &&
+      t.remote?.plan &&
+      t.remote.id === t.id &&
+      !t.id.startsWith("sample-") &&
+      (t.state === "Completed"
+        ? !!t.result
+        : ["Failed", "Cancelled", "Needs data"].includes(t.state))
+        ? [
+            {
+              sessionId: t.sessionId,
+              id: t.id,
+              turn: () => ({
+                question: "",
+                trialResult: t.id,
+                answer: trialAnswer(t, tr),
+                evidence: "",
+              }),
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
+export function backgroundTasks(sessionId: string | undefined, items: WorkItem[], trials: Trial[]) {
+  if (!sessionId) return [];
+  const ideas = items
+    .filter((i) => i.kind === "idea" && i.session_id === sessionId && i.state === "active")
+    .map((i) => ({
+      kind: "idea" as const,
+      id: i.id,
+      title: i.spec.title || i.spec.symbols?.join(", "),
+    }));
+  const runs = trials
+    .filter(
+      (t) =>
+        t.remote?.plan &&
+        t.remote.id === t.id &&
+        !t.id.startsWith("sample-") &&
+        t.sessionId === sessionId &&
+        t.state === "Running",
+    )
+    .map((t) => ({ kind: "trial" as const, id: t.id, title: t.remote!.plan.name, trial: t }));
+  return [...ideas, ...runs];
 }
 
 // Chat entry points get only the strategy facts they are allowed to use.
@@ -268,23 +410,29 @@ export function editConversation(
   now: number,
 ) {
   const sessions = data.sessions ?? [];
-  if (!patch) return {
-    sessions: sessions.filter((s) => s.id !== id),
-    activeSession: data.activeSession === id ? undefined : data.activeSession,
-  };
+  if (!patch)
+    return {
+      sessions: sessions.filter((s) => s.id !== id),
+      activeSession: data.activeSession === id ? undefined : data.activeSession,
+    };
   const change = "pinned" in patch ? { ...patch, pinnedAt: patch.pinned ? now : undefined } : patch;
-  return { sessions: sessions.map((s) => s.id === id ? { ...s, ...change } : s) };
+  return { sessions: sessions.map((s) => (s.id === id ? { ...s, ...change } : s)) };
 }
 
 // Pin order is independent of conversation activity. Legacy pins retain their relative order.
 export type ChatSummary = Pick<Session, "id" | "title" | "pinned" | "pinnedAt"> & {
-  turns: Pick<Turn, "question" | "answer">[];
+  turns: Pick<Turn, "question" | "answer" | "ideaResult" | "trialResult">[];
 };
 export function sessionGroups<T extends ChatSummary>(sessions: T[], query: string) {
   const term = query.trim().toLowerCase();
   const match = (value: string) => value.toLowerCase().includes(term);
   const visible = sessions.filter(
-    (s) => !term || match(s.title) || s.turns.some((t) => match(t.question) || match(t.answer)),
+    (s) =>
+      !term ||
+      match(s.title) ||
+      s.turns.some(
+        (t) => (!t.ideaResult && !t.trialResult && match(t.question)) || match(t.answer),
+      ),
   );
   return {
     pinned: visible.filter((s) => s.pinned).sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)),
