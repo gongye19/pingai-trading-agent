@@ -1,3 +1,4 @@
+import { NotebookBadge } from "../knowledge/notebook-badge";
 import { AccessLink } from "../accounts/wallet-access";
 import { TaskReceipt, TaskStatus } from "./background-tasks";
 import type { Trial } from "../../lib/local/studio";
@@ -175,6 +176,7 @@ export function Assistant({
                 <button className="source-link" onClick={() => openNote(source.id)}>
                   <BookOpen size={15} />
                   {source.title || source.text.slice(0, 50)}
+                  <NotebookBadge />
                   <ArrowUpRight size={14} />
                 </button>
               )}
@@ -329,6 +331,7 @@ export function Assistant({
                                 {notes.some((n) => n.text === question)
                                   ? tr("Saved to notebook")
                                   : tr("Save note")}
+                                <NotebookBadge />
                               </button>
                             </div>
                           )}
@@ -367,6 +370,7 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
   return (
     <button className="secondary" onClick={() => go(path)}>
       {tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
+      {path === "notebook" && <NotebookBadge />}
       <ArrowUpRight size={15} />
     </button>
   );

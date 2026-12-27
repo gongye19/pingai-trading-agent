@@ -1,3 +1,4 @@
+import { NotebookBadge } from "../knowledge/notebook-badge";
 import { useText } from "../shared/language";
 import {
   Activity,
@@ -185,8 +186,12 @@ export function SideNav({
                 <button
                   key={key}
                   data-page={key}
-                  aria-label={tr(name)}
-                  title={tr(name)}
+                  aria-label={
+                    key === "notebook" ? tr("Notebook · In development", "笔记 · 开发中") : tr(name)
+                  }
+                  title={
+                    key === "notebook" ? tr("Notebook · In development", "笔记 · 开发中") : tr(name)
+                  }
                   onClick={() => go(key)}
                   aria-current={
                     (route.startsWith("experiment/")
@@ -199,7 +204,10 @@ export function SideNav({
                   }
                 >
                   <Icon />
-                  <span className="nav-label">{tr(name)}</span>
+                  <span className="nav-label">
+                    {tr(name)}
+                    {key === "notebook" && <NotebookBadge />}
+                  </span>
                   {(key === "signals" || key === "tracking") && unread[key] > 0 && (
                     <span className="inbox-count">{unread[key]}</span>
                   )}

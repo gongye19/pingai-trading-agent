@@ -1,3 +1,4 @@
+import { NotebookBadge } from "../knowledge/notebook-badge";
 import { ArrowLeft, Menu } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -37,7 +38,10 @@ export function Topbar({
             <ArrowLeft /> {back === "experiments" ? tr("Experiments") : tr("Strategies")}
           </button>
         ) : (
-          <h1>{title}</h1>
+          <h1>
+            {title}
+            {view === "notebook" && <NotebookBadge />}
+          </h1>
         )}
       </div>
       <div className="top-actions">

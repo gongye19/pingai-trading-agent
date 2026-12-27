@@ -7,16 +7,18 @@ export function MonitorState({ state }: { state: string }) {
     <small className="track-state" data-state={state}>
       {state === "active"
         ? tr("Running", "运行中")
-        : workStates[state]
-          ? tr(...workStates[state])
-          : state}
+        : state === "inactive"
+          ? tr("Inactive", "未运行")
+          : workStates[state]
+            ? tr(...workStates[state])
+            : state}
     </small>
   );
 }
 
 export function CheckTime({ time }: { time?: string }) {
   const when = useTime();
-  return time ? (
+  return time && Number.isFinite(Date.parse(time)) ? (
     <time dateTime={time} title={new Date(time).toLocaleString()}>
       {when(time)}
     </time>

@@ -63,3 +63,24 @@ export function signalUpdates(items: WorkItem[], events: WorkEvent[]) {
     )
     .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
 }
+
+// Only shorten a qualified Testnet market in a display label, never an order or a lookup key.
+export function signalLabel(item: WorkItem, title: string) {
+  const symbol = item.spec.symbol;
+  const match = item.kind === "alert" && symbol?.match(/^([a-zA-Z0-9_-]+):([^:]+)$/);
+  if (!symbol || !match || !title.startsWith(symbol)) return { title };
+  return { title: match[2] + title.slice(symbol.length), market: match[1] + " · Testnet", symbol };
+}
+
+export function signalStart(item: WorkItem, history: WorkEvent[]) {
+  const start =
+    item.startedAt ??
+    item.result.activeSince ??
+    history.find(
+      (e) =>
+        e.ref === item.id &&
+        e.kind === item.kind &&
+        ["Started from chat", "start"].includes(e.title),
+    )?.created;
+  return start && Number.isFinite(Date.parse(start)) ? start : undefined;
+}

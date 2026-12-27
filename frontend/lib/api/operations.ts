@@ -35,6 +35,8 @@ type Base = { id: string; state: string; revision: number; result: Detail };
 // Durable work items: research tasks, tracked conditions, Testnet strategies and ideas.
 export type WorkItem = Base & {
   kind: "task" | "alert" | "strategy" | "idea";
+  created?: string;
+  startedAt?: string | null;
   session_id?: string | null;
   testnet?: { quantity: string; due: string; net: string | null; busy: boolean } | null;
   error?: string;
