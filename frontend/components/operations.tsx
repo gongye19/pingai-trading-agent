@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
+import { AlertHistory } from "./alert-history";
+import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
 import { ApiError, research } from "../lib/research";
 import {
   command,
@@ -13,6 +15,7 @@ import {
   type SignalTab,
   type Trade,
   type WorkItem,
+  type Finding,
   type LinkItem,
 } from "../lib/operations";
 import type { Trial } from "../lib/studio";
@@ -88,21 +91,6 @@ export function useAction() {
   return { act, busy, error };
 }
 
-const tradeStates: Record<string, [string, string]> = {
-  review: ["Review", "待确认"],
-  submitting: ["Submitting", "提交中"],
-  unknown: ["Awaiting receipt", "待核对回执"],
-  resting: ["Resting", "挂单中"],
-  open: ["Resting", "挂单中"],
-  partial: ["Partially filled", "部分成交"],
-  filled: ["Filled", "已成交"],
-  cancelled: ["Cancelled", "已撤单"],
-  canceled: ["Cancelled", "已撤单"],
-  rejected: ["Rejected", "已拒绝"],
-  expired: ["Expired", "已过期"],
-  applied: ["Applied", "已生效"],
-  triggered: ["Triggered", "已触发"],
-};
 const workStates: Record<string, [string, string]> = {
   paused: ["Paused", "已暂停"],
   completed: ["Done", "已完成"],
@@ -135,26 +123,54 @@ export function IdeaCard({ item }: { item: WorkItem }) {
         </small>
       </div>
       <small>
-        {s.symbols?.join(", ")} · {tr("last", "最近")} {s.days} {tr("days", "天")}
+        {tr("Research period", "主研究区间")}
+        {!!s.symbols?.length && " · " + s.symbols.join(", ")}
+        {s.days && " · " + tr("Last ", "近 ") + s.days + tr(" days", " 天")}
       </small>
-      <p>{r.summary ?? s.hypothesis}</p>
-      {!!r.figures?.length && (
+      <FindingSummary report={r} fallback={s.hypothesis} />
+      {item.state === "completed" && s.days !== 30 && (
+        <div className="idea-comparison">
+          <div className="line">
+            <strong>{tr("Last 30 days", "近 30 天对照")}</strong>
+            {r.recent?.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
+          </div>
+          {r.recent ? (
+            <FindingSummary report={r.recent} />
+          ) : (
+            <small>
+              {r.recentError
+                ? tr("Comparison unavailable · ", "对照不可用 · ") + r.recentError
+                : tr("No comparison saved. Request a 30-day check in chat.", "此报告未保存对照。可在对话中发起 30 天验证。")}
+            </small>
+          )}
+        </div>
+      )}
+      {item.error && <small role="alert">{item.error}</small>}
+    </section>
+  );
+}
+function FindingSummary({ report, fallback }: { report: Finding; fallback?: string }) {
+  const tr = useText();
+  return (
+    <>
+      <p>{report.summary ?? fallback}</p>
+      {!!report.figures?.length && (
         <div className="idea-figures">
-          {r.figures.map((f) => (
-            <span key={f.label}>
+          {report.figures.map((f, i) => (
+            <span key={i}>
               <small>{f.label}</small>
               <b>{f.value}</b>
             </span>
           ))}
         </div>
       )}
-      {r.period && <small>{r.period}</small>}
-      {!!r.caveats?.length && <small>{r.caveats.join(" · ")}</small>}
-      {!!r.sources?.length && <small>{r.sources.join(" · ")}</small>}
-      {item.error && <small role="alert">{item.error}</small>}
-    </section>
+      {report.period && <small>{report.period}</small>}
+      {!!report.caveats?.length && <small>{tr("Limitations", "局限")} · {report.caveats.join(" · ")}</small>}
+      {!!report.sources?.length && <small>{tr("Sources", "来源")} · {report.sources.join(" · ")}</small>}
+    </>
   );
 }
+
 export function IdeaList() {
   const { items, enabled } = useOps(),
     tr = useText();
@@ -248,9 +264,7 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
         <small>
           {pending && expired
             ? tr("Expired", "已过期")
-            : tradeStates[item.state]
-              ? tr(...tradeStates[item.state])
-              : item.state}
+            : receiptState(item.state, tr)}
         </small>
       </div>
       <small>{item.address}</small>
@@ -288,9 +302,8 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
       ) : (
         <>
           <span>
-            {r.oid && "#" + r.oid} {r.reason} {r.count && r.count + tr(" cancelled", " 笔已撤")}{" "}
-            {!cancel && Number(r.totalSz) > 0 && tr("Filled", "已成交") + " " + r.totalSz}{" "}
-            {!cancel && r.avgPx && " @ " + r.avgPx}
+            {r.oid && "#" + r.oid} {r.reason} {r.count != null && r.count + tr(" cancelled", " 笔已撤")}{" "}
+            {order && fillNotice(r, tr)}
           </span>
           {(settling.includes(item.state) || (item.state === "filled" && !r.fills)) && (
             <button
@@ -332,7 +345,7 @@ export function WorkCard({
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { events, refresh, address } = useOps();
+    { events, trades } = useOps();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
     draft = item.state === "draft",
@@ -342,6 +355,7 @@ export function WorkCard({
     lo = Math.min(0, ...points),
     hi = Math.max(0, ...points);
   const history = events.filter((e) => e.ref === item.id && e.detail.items);
+  const receipts = strategy ? trades.filter((trade) => trade.strategy === item.id) : [];
   if (item.kind === "idea") return <IdeaCard item={item} />;
   const op = operation ?? (draft ? "start" : active ? "pause" : "resume");
   const label =
@@ -369,13 +383,7 @@ export function WorkCard({
       {strategy ? (
         <>
           <small>
-            {(r.source ? r.source.includes("Testnet") : s.source === "hyperliquid")
-              ? tr(
-                  "Testnet · each signal places its order automatically",
-                  "Testnet · 每个信号自动下单",
-                )
-              : tr("Simulated · not tradable on Testnet", "模拟 · Testnet 无此标的")}{" "}
-            · {s.symbol}
+            {executionNotice(s.executionMode, tr)} · {s.symbol}
           </small>
           <div>
             {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
@@ -383,15 +391,15 @@ export function WorkCard({
           {draft && s.symbol && (
             <small>
               {tr(
-                "Confirm the rules, capital and per-buy amount before publishing.",
-                "发布前请核对规则、本金和每次买入金额。",
+                "Confirm the rules, capital and per-order amount before publishing.",
+                "发布前请核对规则、本金和每笔金额。",
               )}
             </small>
           )}
           {r.net != null && (
             <>
               <b>
-                {tr("Tracking P&L", "跟踪盈亏")} {Number(r.net).toFixed(2)} USD
+                {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
               </b>
               {points.length > 1 && (
                 <svg viewBox="0 0 240 46" role="img" aria-label={tr("P&L curve", "盈亏曲线")}>
@@ -410,14 +418,15 @@ export function WorkCard({
                 </svg>
               )}
               <small>
-                {tr("Cash", "现金")} ${Number(r.cash).toFixed(2)} · {tr("Position", "持仓")}{" "}
-                {Number(r.quantity).toFixed(5)} · {r.source} ${r.price}
+                {r.cash != null && tr("Simulated cash", "模拟现金") + " $" + Number(r.cash).toFixed(2)}
+                {r.quantity != null && " · " + tr("Simulated position", "模拟持仓") + " " + Number(r.quantity).toFixed(5)}
+                {r.price != null && " · " + (r.source ?? "") + " $" + r.price}
               </small>
             </>
           )}
           {!!r.changes?.length && (
             <details>
-              <summary>{tr("Forward fills", "前向模拟成交")}</summary>
+              <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
               {r.changes.map((x, i) => (
                 <div key={i}>
                   {x.day} · {x.side} · ${x.price}
@@ -430,14 +439,27 @@ export function WorkCard({
               {tr("Source experiment", "来源实验")}
             </button>
           )}
-          {item.testnet && item.testnet.net != null && (
+          {s.executionMode === "testnet" && !receipts.length && (
+            <small>{tr("No recent Testnet receipts", "暂无近期 Testnet 回执")}</small>
+          )}
+          {s.executionMode === "testnet" && !!receipts.length && (
+            <details>
+              <summary>{tr("Recent Testnet receipts", "近期 Testnet 回执")} · {receipts.length}</summary>
+              {receipts.map((trade) => (
+                <div key={trade.id}>
+                  {trade.result.oid && "#" + trade.result.oid + " · "}
+                  {receiptState(trade.state, tr)} · {fillNotice(trade.result, tr)}
+                </div>
+              ))}
+            </details>
+          )}
+          {s.executionMode === "testnet" && item.testnet?.net != null && (
             <small>
-              {tr("Testnet fills · gross P&L", "测试网成交 · 毛盈亏")} $
+              {tr("Testnet ledger · gross P&L", "测试网账本 · 毛盈亏")} $
               {Number(item.testnet.net).toFixed(2)} · {Number(item.testnet.quantity)} {s.symbol}
               {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
             </small>
           )}
-
         </>
       ) : (
         <>
@@ -447,7 +469,7 @@ export function WorkCard({
                 " " +
                 (s.direction === "above" ? "≥" : "≤") +
                 (s.basis === "utc_open"
-                  ? (s.direction === "above" ? " +" : " −") + s.threshold + "% · UTC open"
+                  ? (s.direction === "above" ? " +" : " −") + s.threshold + tr("% · UTC open", "% · 相对 UTC 开盘")
                   : " $" + s.threshold)}{" "}
             · {s.dailyAt ? s.dailyAt + " " + s.zone : tr("Every", "每") + " " + s.interval + "s"}
           </div>
@@ -477,11 +499,12 @@ export function WorkCard({
           )}
         </>
       )}
-      {s.side && s.usd && (
+      {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
+      {item.kind === "alert" && s.side && s.usd && (
         <small>
           {tr("When it fires", "触发后")} ·{" "}
           {s.side === "buy" ? tr("buy", "买入") : tr("sell", "卖出")} ${s.usd} ·{" "}
-          {tr("placed on Testnet automatically, once", "自动在 Testnet 下单一次")}
+          {tr("one Testnet attempt with signing", "需启用签名，仅尝试一次 Testnet 下单")}
         </small>
       )}
       {r.expiresAt && !ended && (
@@ -489,10 +512,10 @@ export function WorkCard({
           {tr("Expires", "到期")} · {stamp(r.expiresAt)}
         </small>
       )}
-      {draft && (
+      {draft && !strategy && (
         <small>
           {s.side
-            ? tr("Approve to arm it. The order is placed when it fires.", "批准后生效，触发时自动下单。")
+            ? tr("Approval activates the condition. Check receipts for fills.", "批准后生效，成交以回执为准。")
             : tr("First run on confirmation. No automatic orders.", "确认后首次执行。不会自动下单。")}
         </small>
       )}
@@ -503,7 +526,7 @@ export function WorkCard({
       )}
       {item.error && <small role="alert">{item.error}</small>}
       <div className="actions start">
-        {!ended && !(draft && s.side) && (
+        {!ended && !(draft && (s.side || strategy)) && (
           <button
             className={draft ? "primary" : "secondary"}
             disabled={busy}
@@ -562,8 +585,14 @@ export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boo
 export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
   const tr = useText(),
     { items, enabled } = useOps(),
-    { busy, error, act } = useAction();
-  const active = items.find((x) => x.source_id === trial.id && x.state !== "draft");
+    { busy, error, act } = useAction(),
+    [preview, setPreview] = useState<WorkItem>(),
+    [published, setPublished] = useState<WorkItem>(),
+    review = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (preview) review.current?.focus();
+  }, [preview]);
+  const active = items.find((x) => x.source_id === trial.id && x.state !== "draft") ?? published;
   if (!enabled || !trial.remote || !trial.result?.fills.length) return null;
   if (active) return <WorkCard item={active} />;
   const p = trial.remote.plan;
@@ -572,6 +601,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       className="op-card card"
       onSubmit={(e) => {
         e.preventDefault();
+        if (preview || busy) return;
         const form = new FormData(e.currentTarget);
         void act(async () => {
           const item = await prepare<WorkItem>({
@@ -580,33 +610,62 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
             capital: Number(form.get("capital")),
             usd: Number(form.get("amount")),
           });
-          await command(item, "start");
-          done?.();
+          if (item.kind !== "strategy" || item.state !== "draft" || item.source_id !== trial.id)
+            throw new ApiError(409, "");
+          setPreview(item);
         });
       }}
     >
-      <strong>
-        {tr("Start forward tracking", "启动前向跟踪")} · {p.name}
-      </strong>
-      <small>
-        {tr(
-          "Approving runs it on Testnet: each signal places its order automatically within these amounts. Symbols not on Testnet are simulated.",
-          "批准后在 Testnet 运行：每个信号按以下金额自动下单。Testnet 没有的标的会模拟运行。",
-        )}
-      </small>
+      <strong>{tr("Forward tracking", "前向跟踪")} · {p.name}</strong>
       <div className="op-fields">
         <label>
           {tr("Capital · USD", "初始本金 · USD")}
-          <input required min="1" step="0.01" name="capital" type="number" defaultValue={p.capital} />
+          <input required disabled={busy || !!preview} min="1" step="0.01" name="capital" type="number" defaultValue={p.capital} />
         </label>
         <label>
-          {tr("Per buy · USD", "每次买入 · USD")}
-          <input required min="1" step="0.01" name="amount" type="number" defaultValue={p.amount} />
+          {tr("Per order · USD", "每笔金额 · USD")}
+          <input required disabled={busy || !!preview} min="1" step="0.01" name="amount" type="number" defaultValue={p.amount} />
         </label>
       </div>
-      <button className="primary" disabled={busy}>
-        {tr("Approve & run on Testnet", "批准并在 Testnet 运行")}
-      </button>
+      {preview ? (
+        <>
+          <div role="status" tabIndex={-1} ref={review}>
+            <b>{executionNotice(preview.spec.executionMode, tr)}</b>
+            <p>
+              {preview.spec.symbol} · {preview.spec.condition} · {preview.spec.hold} {tr("sessions", "交易日")}
+            </p>
+            <small>
+              {tr("Capital", "本金")} ${preview.spec.capital} · {tr("Per order", "每笔")} ${preview.spec.amount}
+            </small>
+          </div>
+          <div className="actions start">
+            <button type="button" className="secondary" disabled={busy} onClick={() => setPreview(undefined)}>
+              {tr("Edit amounts", "修改金额")}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !hasExecutionMode(preview.spec)}
+              onClick={() => void act(async () => {
+                try {
+                  setPublished(await command(preview, "start"));
+                  done?.();
+                } finally {
+                  setPreview(undefined);
+                }
+              })}
+            >
+              {preview.spec.executionMode === "simulation"
+                ? tr("Confirm simulation", "确认模拟跟踪")
+                : tr("Confirm publication", "确认发布")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="submit" className="primary" disabled={busy}>
+          {tr("Preview execution mode", "预览执行模式")}
+        </button>
+      )}
       {error && <small role="alert">{error}</small>}
     </form>
   );

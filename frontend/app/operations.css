@@ -172,3 +172,45 @@
   font-size: 13px;
   cursor: pointer;
 }
+
+.idea-comparison,
+.alert-history,
+.replay-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.idea-comparison,
+.alert-history {
+  padding-top: 12px;
+  border-top: 1px solid var(--hair);
+}
+.alert-history button {
+  justify-self: start;
+}
+.alert-history button[aria-disabled="true"] {
+  opacity: .65;
+  cursor: progress;
+}
+.alert-history summary {
+  cursor: pointer;
+}
+.alert-history ul,
+.record-evidence {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.alert-history li,
+.record-evidence li {
+  border-top: 1px solid var(--hair);
+  padding-block: 6px;
+}
+.record-evidence time {
+  display: block;
+}

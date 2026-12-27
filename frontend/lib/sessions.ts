@@ -11,6 +11,7 @@ export type Turn = {
   tools?: import("./operations").OpLink[];
   tool?: import("./operations").OpLink;
   toolRead?: boolean;
+  records?: import("./research").RecordEvidence[];
   recall?: { id: string; version: number; kind: string }[];
   suggestion?: { body: string; kind: "preference" | "lesson" | "thesis"; id?: string };
   model?: string;
@@ -77,20 +78,41 @@ export function reportIdeas(
 function ideaTurn(item: import("./operations").WorkItem, tr: Translate): Turn {
   const r = item.result,
     title = item.spec.title ?? tr("Idea", "想法");
-  const verdict = r.verdict ? tr(...verdictText[r.verdict]) : undefined;
+  const finding = (report: import("./operations").Finding) =>
+    [
+      report.verdict && "**" + tr(...verdictText[report.verdict]) + "**",
+      report.summary,
+      ...(report.figures ?? []).map((f) => "- " + f.label + ": " + f.value),
+      report.period,
+      report.caveats?.length ? tr("Limitations", "局限") : undefined,
+      ...(report.caveats ?? []).map((c) => "· " + c),
+    ]
+      .filter(Boolean)
+      .join("\n");
   const answer =
     item.state === "failed"
       ? tr("The idea check could not finish: ", "想法验证未能完成：") +
         (item.error ?? r.reason ?? tr("unknown error", "未知错误"))
       : [
-          verdict && "**" + verdict + "**",
-          r.summary,
-          ...(r.figures ?? []).map((f) => "- " + f.label + ": " + f.value),
-          r.caveats?.length ? tr("Caveats:", "注意：") : undefined,
-          ...(r.caveats ?? []).map((c) => "· " + c),
+          item.spec.days &&
+            tr("Historical research · ", "历史研究 · ") + item.spec.days + tr(" days", " 天"),
+          finding(r),
+          item.spec.days !== 30 &&
+            r.recent &&
+            [
+              tr("**Last 30 days**", "**近 30 天**"),
+              finding(r.recent),
+              r.recent.sources?.join(" · "),
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          item.spec.days !== 30 &&
+            !r.recent &&
+            r.recentError &&
+            tr("30-day comparison unavailable · ", "近 30 天对照不可用 · ") + r.recentError,
         ]
           .filter(Boolean)
-          .join("\n");
+          .join("\n\n");
   return {
     question: tr("Idea check · ", "想法验证 · ") + title,
     answer,

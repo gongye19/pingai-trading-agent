@@ -328,15 +328,10 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
           <ShieldCheck size={15} />
           {!ops.enabled
             ? tr("Hyperliquid disconnected · Local records only", "Hyperliquid 未连接 · 仅本地记录")
-            : ops.address
-              ? tr(
-                  "Server forward tracking · Testnet orders reviewed one by one",
-                  "服务端前向跟踪 · 测试网订单逐笔复核",
-                )
-              : tr(
-                  "Server forward tracking · Connect a Testnet address to review orders",
-                  "服务端前向跟踪 · 连接测试网地址后可复核订单",
-                )}
+            : tr(
+                "Simulation sends no orders. Testnet automation requires signing.",
+                "模拟跟踪不下单。Testnet 自动下单需要签名。",
+              )}
         </small>
       </div>
       {message && (
@@ -378,7 +373,7 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
                 <h2>{names[lane]}</h2>
                 <span className="count">{list.length + (lane === "paper" ? tracking.length : 0)}</span>
                 {(lane === "paper" || lane === "live") && (
-                  <small>{lane === "paper" ? "Testnet" : "Mainnet"}</small>
+                  <small>{lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : "Mainnet"}</small>
                 )}
               </div>
               {lane === "paper" && tracking.map((x) => <WorkCard item={x} go={go} key={x.id} />)}

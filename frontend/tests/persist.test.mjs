@@ -40,3 +40,19 @@ test("a remount that reuses the startup snapshot cannot overwrite newer chats", 
   assert.deepEqual(server.sessions.map((s) => s.id), ["a", "b"]);
   assert.deepEqual(errors, [false, true]);
 });
+
+test("alert replay posts only the record ID and preserves missing data and failures", async (t) => {
+  const { replayAlert } = await import("../lib/operations.ts");
+  const sample = { assumption: "Touches only", missingDays: 2, validDays: 28, hits: 0, net: null, entries: [] };
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/v1/alert-replay");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), { id: "a" });
+    return Response.json(sample);
+  });
+  assert.deepEqual(await replayAlert("a"), sample);
+  fetch.mock.mockImplementation(() => Response.json(null));
+  await assert.rejects(replayAlert("a"), /Incomplete replay/);
+  fetch.mock.mockImplementation(() => Response.json({}, { status: 503 }));
+  await assert.rejects(replayAlert("a"), { status: 503 });
+});
