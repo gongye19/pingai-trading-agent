@@ -6,11 +6,11 @@
 | --- | --- |
 | AI 研究、定时任务、价格提醒、想法验证、历史回测、本地模拟策略 | 无需钱包。AI 对话需要[配置模型](#在本机启用-glm)，后台任务需要 Worker。模拟只记本地账本 |
 | 查看余额、持仓、委托和成交 | 在设置 → Connections 填写 Testnet **主账户公开地址**，选择只读连接。可在 Trading Account 查看，不能签名 |
-| 下单、撤单、按条件下单或让策略自动交易 | 还需主账户已授权的 Testnet API Wallet 和[本机签名配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。条件订单和自动策略在启动前审批，触发后可在批准范围内自动送单 |
+| 下单、撤单、按条件下单或让策略自动交易 | 还需主账户已授权的 Testnet API Wallet 和[本机签名配置](docs/modules/execution.md#本机签名配置)。即时操作逐次审批。带单任务和自动交易策略需事先审批，启动和恢复时都要有有效授权，触发后可在批准范围内自动送单 |
 
 **不要在聊天或网页中发送任何密钥、私钥或助记词。** PingAI 不代办钱包授权。测试网代理密钥仅由本机操作者写入后端私有文件 `backend/.local/testnet.json`。签名默认关闭，授权和审批缺一不可。
 
-**[本轮待验收](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的、发布时主动选择仅模拟。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
+**[本轮待验收](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板未启用签名时默认选本地模拟，签名可用时可切换模式。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
 
 [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署准备](docs/development/railway.md)
 

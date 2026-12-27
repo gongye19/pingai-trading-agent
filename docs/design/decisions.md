@@ -91,7 +91,7 @@
 
 30. AI Workspace 保留主导航状态，Notebook 另存独立会话。Signals、实验库和策略看板以查找、筛选和手动新建为主，移除重复的 AI 提问入口，保留既有来源链接。悬浮按钮可拖动。账户快捷菜单进入分组设置页，返回时保留原页面草稿。
 
-31. 模拟盘统一指 Hyperliquid Testnet，实盘指 Mainnet。旧测试网预览归档，禁止自动转换成主网配置。本地回放独立记账。当前交付仅允许测试网执行，实盘列只保存未授权草稿。
+31. 早期方案把模拟盘统一称为 Hyperliquid Testnet，并保留 Mainnet 草稿列。此方案已由[三列看板与发布模式](../modules/strategies/README.md#目标设计)取代。本地模拟独立记账，Testnet 交易另需授权，不提供实盘列。
 32. 更新第 30 项。列表只保留搜索和等宽筛选，创建任务与实验回到 AI Workspace。Signals 分任务与提醒，全局铃铛负责信号通知，Activity 只记日志。账户菜单仅保留身份、设置齿轮、市场和语言。
 
 33. AI Workspace 合并普通问答与深度研究。用户可直接在对话下单、撤单，无需先建实验或策略。首版以 Hyperliquid Testnet 交易所回执验收，账户页保持只读，Mainnet 仍禁用。
