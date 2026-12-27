@@ -28,7 +28,7 @@ export function Activity({ data, select, open }: Props) {
     .map((e) => ({
       id: e.id,
       actor: e.actor ?? "system",
-      title: tr(e.title),
+      title: e.title === "Backtest started" ? tr("Backtest started", "已开始回测") : tr(e.title),
       detail: e.area ? tr(e.area) : tr(e.kind),
       date: e.time,
       icon: e.actor === "ai" ? Bot : e.actor === "user" ? CircleUserRound : Layers,
@@ -37,7 +37,7 @@ export function Activity({ data, select, open }: Props) {
   const records = ops.events.map((e) => ({
     id: "event-" + e.id,
     actor: "system",
-    title: tr(e.title),
+    title: e.title === "Backtest started" ? tr("Backtest started", "已开始回测") : tr(e.title),
     detail: titles[e.kind] ?? e.kind,
     date: e.created,
     icon: ["trade", "account"].includes(e.kind) ? Wallet : Radio,

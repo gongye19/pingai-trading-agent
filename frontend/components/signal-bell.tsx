@@ -6,17 +6,14 @@ import { useEffect, useRef, useState } from "react";
 import type { Item } from "../lib/demo";
 import type { Studio } from "../lib/studio";
 import { useText, useTime } from "./language";
-import { browserDeliveries, notifications, signalTarget, userSignal } from "../lib/signal-inbox";
-import { useSignalMessages } from "./signal-feed";
+import { browserDeliveries, notifications, signalTarget } from "../lib/signal-inbox";
 
 type Props = {
   openRemote: (e: WorkEvent) => void;
   data: Studio;
-  asOf: number;
-  arrive: (entries: Item[]) => void;
   read: (item?: Item) => void;
 };
-export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
+export function SignalBell({ data, read, openRemote }: Props) {
   const ops = useOps();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,27 +42,8 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
   const [open, toggle] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { messages, now } = useSignalMessages(data.jobs, data.signals, asOf);
   const events = browserDeliveries(data.events);
   const unread = ops.unread + events.filter((e) => !e.seen).length;
-  const ids = new Set(events.map((e) => e.id));
-  const missing = messages
-    .filter((m) => userSignal(m.ref) && !m.key.includes("-sample-") && !ids.has("feed:" + m.key))
-    .map((m): Item => ({
-      id: "feed:" + m.key,
-      signalRef: m.ref,
-      title: m.title,
-      detail: m.detail,
-      area: "Signals",
-      kind: "signal",
-      actor: "system",
-      seen: m.time < asOf,
-      time: new Date(m.time).toISOString(),
-    }));
-  useEffect(() => {
-    const fresh = missing.filter((e) => !e.seen);
-    if (fresh.length) arrive(fresh);
-  }, [now, asOf, data.jobs, data.signals]);
   useEffect(() => {
     if (!open) return;
     function outside(e: Event) {
@@ -86,7 +64,7 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
       document.removeEventListener("keydown", key);
     };
   }, [open]);
-  const list = open ? notifications(ops.events, [...events, ...missing]) : [];
+  const list = open ? notifications(ops.events, events) : [];
   return (
     <div className="signal-bell" ref={area}>
       <button

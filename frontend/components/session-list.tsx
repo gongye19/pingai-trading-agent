@@ -91,7 +91,7 @@ export function SessionList<T extends ChatSummary>({
                   <LoaderCircle
                     size={15}
                     role="img"
-                    aria-label={tr("Experiment running", "实验运行中")}
+                    aria-label={tr("Calculating experiment", "实验计算中")}
                   />
                 )}
               </button>

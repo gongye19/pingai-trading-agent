@@ -1,10 +1,8 @@
-import { info, id, interpret, marketOf, money, now, type Item, type Market, type Note } from "../lib/demo";
-import { demoFill } from "../lib/accounts";
-import { localEvent, migrateEvents } from "../lib/events";
-import { serverPart, withServer } from "../lib/ownership";
+import { id, interpret, marketOf, now, type Item, type Market, type Note } from "../lib/demo";
+import { localEvent } from "../lib/events";
 import { attachment, forgetSource, removeNote } from "../lib/notebook";
 import { research } from "../lib/research";
-import { changeRun, trialTitle, type Paper, type Studio, type Trial } from "../lib/studio";
+import { type Studio, type Trial } from "../lib/studio";
 import { useText } from "./language";
 
 export type Save = (
@@ -30,115 +28,8 @@ export function textMarket(text: string) {
   return symbol ? marketOf(symbol) : undefined;
 }
 
-// Local demo experiments and paper strategies. Server runs are cancelled through the API.
-export function useTrialActions({
-  data,
-  write,
-  save,
-  go,
-  view,
-  notify,
-  route,
-  setRoute,
-  published,
-}: Context & {
-  route: string;
-  setRoute: (route: string) => void;
-  published: () => void;
-}) {
-  const tr = useText();
-  const orders = data.paperOrders ?? [];
-  function startRun(t: Trial) {
-    if (!t.rule) return;
-    const next: Trial = {
-      ...t,
-      id: t.id && t.state === "Draft" ? t.id : id(),
-      state: "Running",
-      started: Date.now(),
-      date: now(),
-      result: undefined,
-      recent: undefined,
-    };
-    write((prev) => changeRun(prev, next));
-    if (view !== "ai") go("experiment/" + next.id);
-  }
-  function stopRun(t: Trial) {
-    if (t.remote) {
-      void research("runs/" + t.id, "DELETE").catch(() =>
-        notify(tr("Could not cancel. Try again.", "取消失败，请重试。")),
-      );
-      return;
-    }
-    const stamp = now();
-    write((prev) => changeRun(prev, { ...t, state: "Cancelled", date: stamp }));
-  }
-  // The experiment wizard saved a draft or finished a run.
-  function recordTrial(t: Trial) {
-    write((prev) => ({
-      ...prev,
-      trials: [t, ...prev.trials.filter((x) => x.id !== t.id)],
-      events: [
-        localEvent({
-          actor: "user",
-          title: "Experiment · " + t.state,
-          market: t.rule ? marketOf(t.rule.symbol) : textMarket(t.idea),
-          kind: "update",
-          detail: trialTitle(t) + " · " + t.idea,
-        }),
-        ...prev.events,
-      ],
-    }));
-    if (t.state === "Completed" && "experiment/" + t.id !== route) {
-      const next = "experiment/" + t.id;
-      history.replaceState(null, "", "#" + next);
-      setRoute(next);
-    }
-    if (t.state !== "Completed") notify("Experiment · " + t.state);
-  }
-  function publishPaper(s: Paper) {
-    if (data.strategies.some((p) => p.trialId === s.trialId)) return;
-    save(
-      { strategies: [s, ...data.strategies] },
-      "update",
-      "Paper strategy published",
-      s.name + " · " + money(s.capital!) + " · " + money(s.amount),
-      s.id,
-    );
-    published();
-    if (view !== "ai") go("strategies");
-  }
-  function previewFill(s: Paper) {
-    if (
-      !s.active ||
-      s.archived ||
-      !s.trialId ||
-      s.amount > (s.capital ?? 0) ||
-      orders.some((o) => o.strategy === s.id)
-    )
-      return;
-    const time = new Intl.DateTimeFormat("en-US", {
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      timeZone: "Asia/Hong_Kong",
-    })
-      .format(new Date())
-      .replace(",", "");
-    const order = demoFill(s, info(s.symbol).price, time);
-    save(
-      {
-        paperOrders: [order, ...orders],
-        strategies: data.strategies.map((p) => (p.id === s.id ? { ...p, pnl: 0 } : p)),
-      },
-      "trade",
-      tr("Sample fill recorded", "已记录示例成交"),
-      order.id + " · " + money(s.amount),
-      s.id,
-    );
-  }
-  return { startRun, stopRun, recordTrial, publishPaper, previewFill };
+export async function cancelTrial(t: Trial) {
+  if (t.remote) await research("runs/" + t.id, "DELETE");
 }
 
 // Browser notebook: notes, edits and deletes (with their stored attachments).
@@ -193,44 +84,4 @@ export function useNoteActions({ write, save, go, view, notify }: Omit<Context, 
     go("notebook");
   }
   return { saveNote, updateNote, deleteNote };
-}
-
-// Reset demo records. Signed-in chats and server experiments are not demo data and stay.
-export function useReset({
-  data,
-  write,
-  go,
-  notify,
-  example,
-  keepServer,
-  done,
-}: Pick<Context, "data" | "write" | "go" | "notify"> & {
-  example: Studio;
-  keepServer: boolean;
-  done: () => void;
-}) {
-  const tr = useText();
-  return async function reset() {
-    try {
-      await Promise.all(data.notes.filter((n) => n.file).map((n) => attachment(n.id, null)));
-    } catch {
-      notify(tr("Could not clear attachments.", "无法清除附件。"));
-      return;
-    }
-    write((prev) => ({
-      ...(keepServer ? withServer(example, serverPart(prev)) : example),
-      events: [
-        localEvent({
-          title: tr("Demo restored"),
-          kind: "update",
-          detail: tr("Demo restored"),
-          actor: "user",
-        }),
-        ...migrateEvents(example.events),
-      ],
-    }));
-    done();
-    go("overview");
-    notify("Demo restored");
-  };
 }

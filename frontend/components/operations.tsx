@@ -115,7 +115,7 @@ export function IdeaCard({ item }: { item: WorkItem }) {
         <strong>{s.title}</strong>
         <small>
           {item.state === "active"
-            ? tr("Checking in the background…", "后台验证中…")
+            ? tr("Calculating…", "计算中…")
             : r.verdict
               ? tr(...verdicts[r.verdict])
               : workStates[item.state]
@@ -189,6 +189,7 @@ export function IdeaList({ query = "" }: { query?: string }) {
   const ideas = items.filter(
     (i) =>
       i.kind === "idea" &&
+      i.state !== "draft" &&
       JSON.stringify(i.spec).toLowerCase().includes(query.trim().toLowerCase()),
   );
   if (!enabled) return <p className="hint">{tr("Workspace offline", "工作区离线")}</p>;

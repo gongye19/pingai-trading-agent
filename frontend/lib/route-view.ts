@@ -5,7 +5,7 @@ import type { Studio, Trial } from "./studio";
 export function routeView(
   route: string,
   data: Pick<Studio, "strategies" | "deployments" | "trials">,
-  draft: Trial,
+  draft: Trial | undefined,
   page?: string,
 ) {
   const [section, ref, action] = route.split("/");
