@@ -50,3 +50,51 @@ export function accountChanged(spec: WorkItem["spec"], address?: string | null) 
     (spec.account ?? "").toLowerCase() !== (address ?? "").toLowerCase()
   );
 }
+
+type Translate = (en: string, zh: string) => string;
+
+// Mirror backend/app/testnet.py only after the server identifies the execution mode.
+const minUsd = 10,
+  maxUsd = 1000;
+function amountMessage(tr: Translate, low = minUsd, high = maxUsd) {
+  return tr(
+    "Testnet requires " + low + "–" + high + " USD per order. Change the amount and review again.",
+    "Testnet 每笔金额须为 " + low + "–" + high + " USD，请修改金额后重新复核。",
+  );
+}
+function changedMessage(tr: Translate) {
+  return tr(
+    "Account changed. Request a new review before publishing.",
+    "绑定账户已变更，请重新复核后发布。",
+  );
+}
+
+export function reviewBlock(
+  spec: WorkItem["spec"],
+  address: string | null | undefined,
+  tr: Translate,
+) {
+  if (spec.executionMode !== "testnet") return;
+  if (accountChanged(spec, address)) return changedMessage(tr);
+  if (
+    spec.amount == null ||
+    !Number.isFinite(spec.amount) ||
+    spec.amount < minUsd ||
+    spec.amount > maxUsd
+  )
+    return amountMessage(tr);
+  if (spec.account === undefined || spec.account === "")
+    return tr(
+      "The reviewed account is unknown. Request a new review.",
+      "无法核实原复核账户，请重新申请复核。",
+    );
+}
+
+// Only translate explicit refusals. Transport errors have an unknown outcome.
+export function publicationRefusal(status: number, detail: string, tr: Translate) {
+  if (status === 409 && detail === "The Testnet account changed after this review. Review again.")
+    return changedMessage(tr);
+  if (status !== 422) return;
+  const range = /^Hyperliquid Testnet orders must be between (\d+) and (\d+) USD/.exec(detail);
+  if (range) return amountMessage(tr, Number(range[1]), Number(range[2]));
+}

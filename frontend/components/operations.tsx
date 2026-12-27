@@ -1,4 +1,9 @@
-import { accountChanged, eligibleExperiment, publishedStrategy } from "../lib/strategy-board";
+import {
+  reviewBlock,
+  publicationRefusal,
+  eligibleExperiment,
+  publishedStrategy,
+} from "../lib/strategy-board";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
@@ -86,7 +91,14 @@ export function useAction() {
                   "无法核实结果，重试前请刷新。",
                 );
       // The server reason (for example the order size limit) tells the user what to change.
-      setError(e instanceof ApiError && e.detail ? summary + " · " + e.detail : summary);
+      const refusal = e instanceof ApiError ? publicationRefusal(status, e.detail, tr) : undefined;
+      setError(
+        refusal
+          ? tr("Request refused. ", "请求已拒绝。") + refusal
+          : e instanceof ApiError && e.detail
+            ? summary + " · " + e.detail
+            : summary,
+      );
     } finally {
       await refresh();
       locked.current = false;
@@ -320,7 +332,7 @@ export function WorkCard({
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { events, trades, offline } = useOps();
+    { events, trades, offline, address } = useOps();
   const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
@@ -333,6 +345,7 @@ export function WorkCard({
   const history = events.filter((e) => e.ref === item.id && e.detail.items);
   const receipts = strategy ? trades.filter((trade) => trade.strategy === item.id) : [];
   if (item.kind === "idea") return <IdeaCard item={item} />;
+  const blocked = strategy && !ended ? reviewBlock(s, address, tr) : undefined;
   const op = operation ?? (draft ? "start" : active ? "pause" : "resume");
   const label =
     op === "start"
@@ -350,7 +363,9 @@ export function WorkCard({
           {draft
             ? tr("Review", "待确认")
             : active
-              ? tr("Running", "运行中")
+              ? blocked
+                ? tr("Tracking · Orders blocked", "跟踪中 · 已阻止送单")
+                : tr("Running", "运行中")
               : workStates[item.state]
                 ? tr(...workStates[item.state])
                 : tr("Paused", "已暂停")}
@@ -358,9 +373,15 @@ export function WorkCard({
       </div>
       {strategy ? (
         <>
-          <small>
-            {executionNotice(s.executionMode, tr, s.account)} · {s.symbol}
-          </small>
+          {blocked ? (
+            <p role="alert">
+              Testnet · {s.symbol} · {blocked}
+            </p>
+          ) : (
+            <small>
+              {executionNotice(s.executionMode, tr, s.account)} · {s.symbol}
+            </small>
+          )}
           <div>
             {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
           </div>
@@ -521,7 +542,7 @@ export function WorkCard({
         {!ended && !(draft && (s.side || strategy)) && (
           <button
             className={draft ? "primary" : "secondary"}
-            disabled={busy || offline}
+            disabled={busy || offline || (!!blocked && op !== "pause")}
             onClick={() => void act(() => command(item, op))}
           >
             {active ? <Pause size={14} /> : <Play size={14} />}
@@ -616,6 +637,7 @@ export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boo
 export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
   const tr = useText(),
     { address, signing, loading, offline } = useOps();
+  const blocked = spec && reviewBlock(spec, address, tr);
   const mask = (value?: string | null) =>
     value
       ? value.length > 10
@@ -640,14 +662,7 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
             {tr("Current Testnet account", "当前 Testnet 账户")} · {mask(address)} ·{" "}
             {signing ? tr("Signing enabled", "已启用签名") : tr("Signing disabled", "未启用签名")}
           </small>
-          {spec && accountChanged(spec, address) && (
-            <p role="alert">
-              {tr(
-                "Account changed. Request a new review before publishing.",
-                "绑定账户已变更，请重新复核后发布。",
-              )}
-            </p>
-          )}
+          {blocked && <p role="alert">{blocked}</p>}
         </>
       )}
     </>
@@ -668,6 +683,13 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
   if (!enabled || !trial.remote || !eligibleExperiment(trial)) return null;
   if (active) return <WorkCard item={active} />;
   const p = trial.remote.plan;
+  const blocked = preview && reviewBlock(preview.spec, address, tr);
+  const stale =
+    preview &&
+    items.some(
+      (item) =>
+        item.id === preview.id && (item.state !== "draft" || item.revision !== preview.revision),
+    );
   return (
     <form
       className="op-card card"
@@ -695,8 +717,8 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       {!preview && (
         <small>
           {tr(
-            "Testnet strategies can send orders automatically when signing is enabled. Simulation never sends orders.",
-            "Testnet 策略启用签名后可能自动下单。仅模拟模式不会送单。",
+            "Testnet requires 10–1000 USD per order and can submit orders automatically with signing enabled. Simulation never sends orders.",
+            "Testnet 每笔 10–1000 USD，启用签名后可能自动下单。仅模拟模式不会送单。",
           )}
         </small>
       )}
@@ -729,7 +751,14 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       {preview ? (
         <>
           <div role="status" tabIndex={-1} ref={review}>
-            <b>{executionNotice(preview.spec.executionMode, tr, preview.spec.account)}</b>
+            {stale && (
+              <p role="alert">
+                {tr("This draft changed. Review again.", "草稿已变更，请重新复核。")}
+              </p>
+            )}
+            {!blocked && !stale && (
+              <b>{executionNotice(preview.spec.executionMode, tr, preview.spec.account)}</b>
+            )}
             <p>
               {preview.spec.symbol} · {preview.spec.condition} · {preview.spec.hold}{" "}
               {tr("sessions", "交易日")}
@@ -746,9 +775,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
               disabled={busy}
               onClick={() => setPreview(undefined)}
             >
-              {accountChanged(preview.spec, address)
-                ? tr("Review again", "重新复核")
-                : tr("Edit amounts", "修改金额")}
+              {blocked || stale ? tr("Review again", "重新复核") : tr("Edit amounts", "修改金额")}
             </button>
             <button
               type="button"
@@ -757,7 +784,8 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                 busy ||
                 loading ||
                 offline ||
-                accountChanged(preview.spec, address) ||
+                !!blocked ||
+                !!stale ||
                 !hasExecutionMode(preview.spec)
               }
               onClick={() =>
@@ -769,7 +797,11 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                       started.id !== preview.id ||
                       started.state !== "active" ||
                       started.source_id !== trial.id ||
-                      started.spec.executionMode !== preview.spec.executionMode
+                      started.spec.executionMode !== preview.spec.executionMode ||
+                      (preview.spec.executionMode === "testnet" &&
+                        (started.spec.account !== preview.spec.account ||
+                          started.spec.amount !== preview.spec.amount ||
+                          started.spec.capital !== preview.spec.capital))
                     )
                       throw new ApiError(409, "");
                     setPublished(started);

@@ -1,4 +1,4 @@
-import { accountChanged } from "../lib/strategy-board";
+import { reviewBlock } from "../lib/strategy-board";
 import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../lib/operations";
 import type { Approval } from "../lib/research";
@@ -67,7 +67,7 @@ export function ApprovalCard({
             (item.kind === "strategy" &&
               (offline ||
                 loading ||
-                accountChanged(item.spec, address) ||
+                !!reviewBlock(item.spec, address, tr) ||
                 !hasExecutionMode(item.spec)))
           }
           onClick={() => decide(true)}
@@ -137,6 +137,7 @@ function TradeLines({ trade }: { trade: Trade }) {
 
 function WorkLines({ item }: { item: WorkItem }) {
   const tr = useText(),
+    { address } = useOps(),
     s = item.spec;
   if (item.kind === "strategy")
     return (
@@ -154,7 +155,11 @@ function WorkLines({ item }: { item: WorkItem }) {
           ${s.amount} {tr("per order", "每笔")} · ${s.capital} {tr("in total", "总额")}
         </dd>
         <dt>{tr("Execution mode", "执行模式")}</dt>
-        <dd>{executionNotice(s.executionMode, tr, s.account)}</dd>
+        <dd>
+          {reviewBlock(s, address, tr)
+            ? tr("Testnet · Approval blocked", "Testnet · 无法批准")
+            : executionNotice(s.executionMode, tr, s.account)}
+        </dd>
       </dl>
     );
   return (
