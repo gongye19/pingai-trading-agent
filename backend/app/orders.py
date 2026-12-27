@@ -101,7 +101,14 @@ def positions(db, owner, address, jobs):
         data = balances.setdefault(
             key, dict(quantity=D(0), cash=D(0), due=D(0), busy=False)
         )
-        if row["state"] in ("submitting", "unknown", "resting", "partial", "open"):
+        if row["state"] in (
+            "submitting",
+            "unknown",
+            "resting",
+            "partial",
+            "open",
+            "triggered",
+        ):
             data["busy"] = True
         rec = row["receipt"]
         if not rec.get("avgPx"):
@@ -368,7 +375,7 @@ def public(row):
     )
 
 
-def process(owner, key, confirm, *, alert=None):
+def process(owner, key, confirm, *, alert=None, recover=False):
     with connect() as db:
         row = work.require(
             db.execute(
@@ -409,7 +416,16 @@ def process(owner, key, confirm, *, alert=None):
                 (key,),
             )
             work.event(db, owner, key, "trade", "Testnet · confirmed")
-        elif row["state"] in ("review", "rejected", "expired"):
+        elif row["state"] == "submitting" and not recover:
+            # Only the worker may recover a stalled submission after its grace period.
+            return public(row)
+        elif row["state"] in (
+            "review",
+            "rejected",
+            "expired",
+            "applied",
+            "cancel_incomplete",
+        ):
             return public(row)
     try:
         status, receipt = testnet.submit(row) if confirm else testnet.reconcile(row)
@@ -429,10 +445,14 @@ def process(owner, key, confirm, *, alert=None):
         ):
             return public(current)
         # Rows saved before reconcile normalised the spelling may still say canceled.
-        if status == "unknown" and current["state"] in (
-            "filled",
-            "cancelled",
-            "canceled",
+        if (
+            current["state"]
+            in (
+                "filled",
+                "cancelled",
+                "canceled",
+            )
+            and status != current["state"]
         ):
             return public(current)
         fresh = db.execute(
@@ -448,15 +468,20 @@ def due_reconciliation():
     with connect() as db:
         row = db.execute("""UPDATE trade_requests SET updated=now() WHERE id=(
             SELECT id FROM trade_requests
-            WHERE (state IN ('submitting','unknown','resting','partial','open')
+            WHERE (state IN ('submitting','unknown','resting',
+                              'partial','open','triggered')
                  OR (state='filled' AND NOT receipt ? 'fills'))
             AND EXISTS (SELECT 1 FROM testnet_accounts a WHERE
                  a.owner=trade_requests.owner AND a.address=trade_requests.address)
-            AND updated<now()-interval '30 seconds' AND created>now()-interval '1 day'
+            AND updated < now() - CASE
+                WHEN created < now()-interval '1 day' THEN interval '5 minutes'
+                WHEN state <> 'submitting' AND created > now()-interval '1 minute'
+                    THEN interval '5 seconds'
+                ELSE interval '30 seconds' END
             ORDER BY updated LIMIT 1 FOR UPDATE SKIP LOCKED)
             RETURNING id,owner""").fetchone()
     if row:
-        process(row["owner"], row["id"], False)
+        process(row["owner"], row["id"], False, recover=True)
 
 
 def receipts(owner, session, key=None):

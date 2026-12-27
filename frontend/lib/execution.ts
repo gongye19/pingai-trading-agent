@@ -38,6 +38,7 @@ const recordStates: Record<string, [string, string]> = {
   open: ["Resting", "挂单中"],
   partial: ["Partially filled", "部分成交"],
   filled: ["Filled", "已成交"],
+  cancel_incomplete: ["Cancellation incomplete", "未全部撤销"],
   cancelled: ["Cancelled", "已取消"],
   canceled: ["Cancelled", "已取消"],
   rejected: ["Rejected", "已拒绝"],

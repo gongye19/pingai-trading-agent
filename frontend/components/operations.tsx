@@ -178,7 +178,7 @@ export const verdicts: Record<string, [string, string]> = {
   inconclusive: ["Inconclusive", "无法判断"],
 };
 // Only these states can still change on the exchange. Submitting is left to the worker.
-const settling = ["unknown", "resting", "open", "partial"];
+const settling = ["unknown", "resting", "open", "partial", "triggered"];
 export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
   const tr = useText(),
     { busy, error, act } = useAction(),

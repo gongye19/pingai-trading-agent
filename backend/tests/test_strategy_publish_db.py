@@ -60,7 +60,7 @@ def test_publish_start_pause_resume_cancel_is_durable_and_isolated(
 ):
     a, b = clients
     address, cfg, info, submitted = exchange
-    receipt = dict(oid=7, avgPx="2000", totalSz="0.0125")
+    receipt = dict(oid=7, avgPx="2000", totalSz="0.0124")
     info["replies"] = {
         "order": {
             "status": "ok",
@@ -94,6 +94,7 @@ def test_publish_start_pause_resume_cancel_is_durable_and_isolated(
     assert data["address"] == address and data["signing"] is True
     (trade,) = data["trades"]
     assert trade["strategy"] == card["id"] and len(submitted) == 1
+    assert submitted[0]["orders"][0]["s"] == receipt["totalSz"]
     rows = strategies_of(a)
     assert rows[card["id"]]["testnet"]["quantity"] == receipt["totalSz"]
     assert rows[sim["id"]]["testnet"] is None  # Simulation never trades.

@@ -23,6 +23,7 @@ test("a price, a submission or a zero quantity cannot establish a fill", () => {
   assert.equal(receiptState("unknown", zh), "待核对回执");
   assert.equal(receiptState("partial", zh), "部分成交");
   assert.equal(receiptState("filled", zh), "已成交");
+  assert.equal(receiptState("cancel_incomplete", zh), "未全部撤销");
   assert.equal(receiptState("other", zh), "other");
   for (const totalSz of [undefined, null, "0.000", "invalid"]) {
     assert.equal(fillNotice({ totalSz, avgPx: "3000.12" }, en), "No confirmed fills");

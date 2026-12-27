@@ -268,6 +268,8 @@ def build_modify(address, oid, symbol=None, limit=None, usd=None):
         symbol=order["coin"],
         dex=dex,
         oid=str(oid),
+        originalSize=order["sz"],
+        originalPrice=order["limitPx"],
         side="buy" if buy else "sell",
         quantity=str(quantity),
         price=str(price),
@@ -343,8 +345,16 @@ def validate(row):
         if not any(o["oid"] in live for o in draft["orders"]):
             raise Refused("Those orders are no longer open")
     elif action == "modify":
-        open_order(address, draft["oid"], draft["symbol"])
-    elif action == "order":
+        _, live = open_order(address, draft["oid"], draft["symbol"])
+        if (
+            live["coin"] != draft["symbol"]
+            or live["side"] != ("B" if draft["side"] == "buy" else "A")
+            or bool(live.get("reduceOnly")) != draft["reduceOnly"]
+            or live["sz"] != draft.get("originalSize")
+            or live["limitPx"] != draft.get("originalPrice")
+        ):
+            raise Refused("Order changed. Review again")
+    if action in ("order", "modify"):
         state = info("clearinghouseState", user=address, **scope(dex))
         pos = next(
             (
@@ -397,6 +407,8 @@ def submit(row):
         response = client.update_leverage(d["leverage"], d["symbol"], d["cross"])
         if response["status"] == "err":
             return "rejected", {"reason": str(response["response"])[:220]}
+        if response["status"] != "ok":
+            return "unknown", {}
         return "applied", {"leverage": d["leverage"], "cross": d["cross"]}
     if action == "cancel_all":
         response = client.bulk_cancel(
@@ -404,12 +416,21 @@ def submit(row):
         )
         if response["status"] == "err":
             return "rejected", {"reason": str(response["response"])[:220]}
+        if response["status"] != "ok":
+            return "unknown", {}
         statuses = response["response"]["data"]["statuses"]
+        if len(statuses) != len(d["orders"]):
+            return "unknown", {}
         done = sum(1 for x in statuses if x == "success")
         errors = [x["error"][:120] for x in statuses if isinstance(x, dict)]
         if not done:
             return "rejected", {"reason": "; ".join(errors)[:220] or "Not cancelled"}
-        return "cancelled", {"count": done, "errors": errors[:5]}
+        if done != len(d["orders"]):
+            return "cancel_incomplete", {
+                "count": done,
+                "reason": "; ".join(errors)[:220] or "Check remaining orders",
+            }
+        return "cancelled", {"count": done, "errors": []}
     if action == "cancel":
         response = client.cancel(d["symbol"], int(d["oid"]))
     elif action == "modify":
@@ -421,6 +442,7 @@ def submit(row):
             float(d["price"]),
             {"limit": {"tif": "Gtc"}},
             reduce_only=d["reduceOnly"],
+            cloid=Cloid("0x" + row["id"].hex),
         )
     else:
         kind = (
@@ -445,17 +467,28 @@ def submit(row):
         )
     if response["status"] == "err":
         return "rejected", {"reason": str(response["response"])[:220]}
+    if response["status"] != "ok":
+        return "unknown", {}
     data = response["response"].get("data")
     if not data:  # A modify can answer with a bare acknowledgement.
-        return "resting", {"oid": d.get("oid")}
+        return "unknown", {}
     result = data["statuses"][0]
-    if result == "success":
+    if result == "success" and action == "cancel":
         return "cancelled", {"oid": d["oid"]}
     if "error" in result:
         return "rejected", {"reason": result["error"][:220]}
     for flag in ("resting", "filled"):
         if flag in result:
-            return flag, result[flag]
+            receipt = result[flag]
+            if action not in ("order", "modify") or not receipt.get("oid"):
+                return "unknown", {}
+            if flag == "filled":
+                quantity = D(receipt["totalSz"])
+                if not 0 < quantity <= D(d["quantity"]) or not D(receipt["avgPx"]) > 0:
+                    return "unknown", {}
+                if quantity < D(d["quantity"]):
+                    return "partial", receipt
+            return flag, receipt
     return "unknown", {}
 
 
@@ -472,43 +505,92 @@ def reconcile(row):
             return "applied", {"leverage": d["leverage"], "cross": d["cross"]}
         return "unknown", row["receipt"]
     if action == "cancel_all":
-        live = {
-            str(x["oid"])
-            for x in info("openOrders", user=row["address"], **scope(d.get("dex", "")))
-        }
-        if not any(o["oid"] in live for o in d["orders"]):
-            return "cancelled", {"count": len(d["orders"])}
+        # A disappeared order may have filled. A single history lookup bounds
+        # the cost of a batch even when 50 cancellations time out at once.
+        history = info("historicalOrders", user=row["address"])
+        statuses = {str(x["order"]["oid"]): x["status"] for x in history}
+        states = [statuses.get(o["oid"]) for o in d["orders"]]
+        count = states.count("canceled")
+        if count == len(states):
+            return "cancelled", {"count": count}
+        if all(states):
+            return "cancel_incomplete", {
+                "count": count,
+                "reason": "Check individual orders and fills",
+            }
         return "unknown", row["receipt"]
     if action == "cancel":
         oid = int(d["oid"])
-    elif action == "modify":
-        oid = int(row["receipt"].get("oid") or d["oid"])
+    elif (
+        action == "modify"
+        and row["receipt"].get("oid")
+        and str(row["receipt"]["oid"]) != d["oid"]
+    ):
+        oid = int(row["receipt"]["oid"])
     else:
+        # Replacements use their own client id. Never attribute the original
+        # order's fills to a modification whose outcome is still unknown.
         oid = "0x" + UUID(str(row["id"])).hex
     result = info("orderStatus", user=row["address"], oid=oid)
     if result.get("status") != "order":
         return "unknown", row["receipt"]
     record = result["order"]
     order = record["order"]
+    known = row["receipt"].get("oid")
+    if (
+        (isinstance(oid, int) and oid != order["oid"])
+        or (isinstance(oid, str) and order.get("cloid") and oid != order["cloid"])
+        or (known and str(known) != str(order["oid"]))
+        or (order.get("coin") and order["coin"] != d["symbol"])
+    ):
+        return "unknown", row["receipt"]
+    if action == "cancel":
+        if record["status"] == "canceled":
+            return "cancelled", {"oid": d["oid"]}
+        if record["status"] == "filled":
+            return "cancel_incomplete", {
+                "oid": d["oid"],
+                "reason": "Order already filled",
+            }
+        return "unknown", row["receipt"]
     fills = info("userFills", user=row["address"])
     previous = row["receipt"].get("fills", [])
     matched = {x["tid"]: x for x in previous + fills if x["oid"] == order["oid"]}
+    for fill in matched.values():
+        if fill.get("coin", d["symbol"]) != d["symbol"] or not all(
+            D(fill[k]).is_finite() and D(fill[k]) > 0 for k in ("sz", "px")
+        ):
+            return "unknown", row["receipt"]
     quantity = sum((D(x["sz"]) for x in matched.values()), D(0))
     total = sum((D(x["sz"]) * D(x["px"]) for x in matched.values()), D(0))
     if quantity < D(row["receipt"].get("totalSz", "0")):
         # A bounded userFills window must never erase previously verified fills.
         return row["state"], row["receipt"]
-    # One spelling for both the submit receipt and the exchange status.
-    state = "cancelled" if record["status"] == "canceled" else record["status"]
-    if state == "filled" and not quantity:
-        # Exchange status can change before the fills feed catches up.
+    requested = D(d["quantity"])
+    if quantity > requested or D(order.get("origSz", d["quantity"])) != requested:
         return "unknown", row["receipt"]
-    if state == "open" and quantity:
-        state = "partial"
+    # A terminal status can precede some (or all) of its individual fills.
+    state = "cancelled" if record["status"] == "canceled" else record["status"]
+    reason = {}
+    if state.endswith("Rejected") or state == "rejected":
+        if quantity:
+            return "unknown", row["receipt"]
+        return "rejected", {"oid": order["oid"], "reason": state}
+    if state.endswith("Canceled") or state == "scheduledCancel":
+        reason = {"reason": state}
+        state = "cancelled"
+    if state not in ("filled", "cancelled", "open", "triggered"):
+        return "unknown", row["receipt"]
+    if state == "triggered":
+        state = "filled" if quantity == requested else "triggered"
+    expected = requested if state == "filled" else requested - D(order["sz"])
+    if (state == "open" and quantity) or quantity < expected:
+        state = "partial" if quantity else "unknown"
     return state, dict(
         oid=order["oid"],
         totalSz=str(quantity),
         avgPx=str(total / quantity) if quantity else None,
         remaining=order["sz"],
         fills=list(matched.values()),
+        **reason,
     )
