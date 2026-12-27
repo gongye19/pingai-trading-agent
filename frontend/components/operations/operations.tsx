@@ -53,7 +53,6 @@ const empty: Ops = {
 };
 export function useOperations(enabled: boolean, owner?: string, restricted = false) {
   const [data, set] = useState(empty),
-    [loading, load] = useState(enabled),
     [offline, fail] = useState(false);
   const account = useMemo(
     () => accountSnapshot(enabled ? owner : undefined, data.address),
@@ -85,8 +84,6 @@ export function useOperations(enabled: boolean, owner?: string, restricted = fal
         } catch (error) {
           if (lostBinding(error)) forgetAccount();
           fail(true);
-        } finally {
-          load(false);
         }
       } while (again.current);
       inFlight.current = null;
@@ -121,6 +118,7 @@ export function useOperations(enabled: boolean, owner?: string, restricted = fal
     };
   }, [enabled, refresh, checking]);
   // Keep local deep links intact while the first capabilities request is pending.
+  const loading = enabled && data.researchOnly === undefined && !offline;
   const researchOnly = restricted || (enabled && data.researchOnly !== false);
   return { ...data, researchOnly, enabled, offline, loading, refresh, account, forgetAccount };
 }

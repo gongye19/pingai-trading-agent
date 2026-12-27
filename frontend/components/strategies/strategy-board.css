@@ -207,3 +207,12 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+.strategy-lane.research-candidates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  align-content: start;
+}
+.research-candidates > :is(h2, .lane-empty) {
+  grid-column: 1 / -1;
+}

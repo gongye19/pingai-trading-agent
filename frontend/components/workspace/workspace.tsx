@@ -135,10 +135,12 @@ function WorkspaceView({
   const [mobile, menu] = useState(false);
   const openSearch = useCallback(() => open("search"), []);
   const closeMenu = useCallback(() => menu(false), []);
-  const { route, settings, setSettings } = useRoute(openSearch, closeMenu);
+  const { route, settings: requestedTab, setSettings } = useRoute(openSearch, closeMenu);
   const { data, write, loaded, storageError, syncError } = useStudio(identity);
   const ai = useResearch(data.trials, write);
   const remote = useOps();
+  // Derive a safe settings view without rewriting local deep links during bootstrap.
+  const settings = remote.researchOnly && requestedTab === "connections" ? "profile" : requestedTab;
   useEffect(() => {
     if (!loaded) return;
     write((prev) => {
@@ -310,6 +312,7 @@ function WorkspaceView({
     } else go(path);
   }
   const tracking = view === "tracking";
+  const localOnly = remote.researchOnly && (view === "accounts" || tracking);
   function openNotification(e: WorkEvent) {
     if (e.kind === "experiment" && data.trials.some((t) => t.id === e.ref)) {
       go("experiment/" + e.ref);
@@ -369,7 +372,7 @@ function WorkspaceView({
       )}
       <main hidden={!!settings} inert={mobile || !!settings} data-view={view}>
         <Topbar
-          view={view}
+          view={localOnly ? "local-only" : view}
           title={tr(currentPage?.[1] ?? "Overview")}
           back={view === "experiment" ? returnTo : undefined}
           query={query}
@@ -461,7 +464,8 @@ function WorkspaceView({
               openServer={showServer}
               model={ai.model}
               decide={(i, approval, approve) => {
-                if (session) void ai.decide(session.id, i, approval, approve);
+                if (!remote.researchOnly && session)
+                  void ai.decide(session.id, i, approval, approve);
               }}
               go={go}
               trials={linkedTrials}
@@ -511,7 +515,17 @@ function WorkspaceView({
               note={saveNote}
             />
           )}
-          {(view === "signals" || tracking) && (
+          {localOnly && (
+            <p className="empty" role="status">
+              {remote.loading
+                ? tr("Loading…", "加载中…")
+                : tr(
+                    "Account and trading features are available locally only.",
+                    "账户与交易功能仅在本机开放。",
+                  )}
+            </p>
+          )}
+          {(view === "signals" || (tracking && !localOnly)) && (
             <WatchList
               key={view + signals.target.revision}
               tracking={tracking}
@@ -523,7 +537,9 @@ function WorkspaceView({
               eventId={signals.target.eventId}
             />
           )}
-          {view === "accounts" && <TradingAccounts settings={() => account("connections")} />}
+          {view === "accounts" && !localOnly && (
+            <TradingAccounts settings={() => account("connections")} />
+          )}
           {view === "notebook" && (
             <Notebook
               data={data}
@@ -566,9 +582,11 @@ function WorkspaceView({
           }}
         />
       )}
-      {modal === "notification" && event && (
-        <NotificationDetail event={event} close={close} open={showServer} />
-      )}
+      {modal === "notification" &&
+        event &&
+        (!remote.researchOnly || remote.notifications.some((e) => e.id === event.id)) && (
+          <NotificationDetail event={event} close={close} open={showServer} />
+        )}
       {modal === "delete" && note && (
         <ConfirmSheet
           title={tr("Delete this note?")}

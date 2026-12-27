@@ -151,6 +151,25 @@ export function StrategyBoard({
   const cards = (items: WorkItem[]) =>
     items.map((item) => <StrategyTicket key={item.id} item={item} open={() => select(item.id)} />);
   const noMatch = tr("No matches", "没有匹配的记录");
+  const emptyCandidates = query
+    ? noMatch
+    : tr("Completed backtests with fills appear here.", "完成并有成交的策略回测会显示在这里。");
+  if (ops.loading) return <p role="status">{tr("Loading…", "加载中…")}</p>;
+  if (ops.researchOnly)
+    return (
+      <section className="strategy-lane research-candidates">
+        <Lane
+          icon={<FlaskConical size={16} />}
+          title={tr("Strategy backtests", "策略回测")}
+          count={experiments.length}
+          empty={emptyCandidates}
+        >
+          {experiments.map((t) => (
+            <StrategyTicket key={t.id} trial={t} open={() => go("experiment/" + t.id + "/board")} />
+          ))}
+        </Lane>
+      </section>
+    );
   return (
     <div className="strategy-view">
       <div className="strategy-tools line">
@@ -177,92 +196,81 @@ export function StrategyBoard({
               )}
             </div>
           )}
-          {ops.loading ? (
-            <p role="status">{tr("Loading…", "加载中…")}</p>
-          ) : (
-            <div className="strategy-columns">
-              <section className="strategy-lane">
-                <Lane
-                  icon={<FlaskConical size={16} />}
-                  title={tr("Experiments", "实验")}
-                  count={experiments.length}
-                  empty={
-                    query
-                      ? noMatch
-                      : tr(
-                          "Completed backtests with fills appear here.",
-                          "完成并有成交的策略回测会显示在这里。",
-                        )
-                  }
-                >
-                  {experiments.map((t) => (
-                    <div className="candidate-entry" key={t.id}>
-                      <StrategyTicket
-                        trial={t}
-                        open={() => go("experiment/" + t.id + "/board")}
-                        onDrag={
-                          unavailable
-                            ? undefined
-                            : (id) => {
-                                drag(id);
-                                if (!id) hover(false);
-                              }
-                        }
-                      />
-                      <button
-                        className="move-strategy"
-                        disabled={unavailable}
-                        aria-haspopup="dialog"
-                        onClick={() => move(t.id)}
-                      >
-                        {tr("Move to Testnet", "移至 Testnet")} <ArrowRight size={15} />
-                      </button>
-                    </div>
-                  ))}
-                </Lane>
-              </section>
-              <section
-                className="strategy-lane testnet-lane"
-                data-over={over}
-                onDragOver={(e) => {
-                  if (!dragging || unavailable) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  hover(true);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hover(false);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  hover(false);
-                  drag(undefined);
-                  const id = e.dataTransfer.getData("application/x-pingai-experiment");
-                  if (!unavailable && id === dragging && experiments.some((t) => t.id === id))
-                    move(id);
-                }}
+          <div className="strategy-columns">
+            <section className="strategy-lane">
+              <Lane
+                icon={<FlaskConical size={16} />}
+                title={tr("Experiments", "实验")}
+                count={experiments.length}
+                empty={emptyCandidates}
               >
-                <Lane
-                  icon={<Layers size={16} />}
-                  title="Testnet"
-                  count={current.length}
-                  empty={query ? noMatch : tr("No strategies yet", "暂无策略")}
-                >
-                  {cards(current)}
-                </Lane>
-              </section>
-              <section className="strategy-lane">
-                <Lane
-                  icon={<Archive size={16} />}
-                  title={tr("Archived", "已归档")}
-                  count={archived.length}
-                  empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}
-                >
-                  {cards(archived)}
-                </Lane>
-              </section>
-            </div>
-          )}
+                {experiments.map((t) => (
+                  <div className="candidate-entry" key={t.id}>
+                    <StrategyTicket
+                      trial={t}
+                      open={() => go("experiment/" + t.id + "/board")}
+                      onDrag={
+                        unavailable
+                          ? undefined
+                          : (id) => {
+                              drag(id);
+                              if (!id) hover(false);
+                            }
+                      }
+                    />
+                    <button
+                      className="move-strategy"
+                      disabled={unavailable}
+                      aria-haspopup="dialog"
+                      onClick={() => move(t.id)}
+                    >
+                      {tr("Move to Testnet", "移至 Testnet")} <ArrowRight size={15} />
+                    </button>
+                  </div>
+                ))}
+              </Lane>
+            </section>
+            <section
+              className="strategy-lane testnet-lane"
+              data-over={over}
+              onDragOver={(e) => {
+                if (!dragging || unavailable) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                hover(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hover(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                hover(false);
+                drag(undefined);
+                const id = e.dataTransfer.getData("application/x-pingai-experiment");
+                if (!unavailable && id === dragging && experiments.some((t) => t.id === id))
+                  move(id);
+              }}
+            >
+              <Lane
+                icon={<Layers size={16} />}
+                title="Testnet"
+                count={current.length}
+                empty={query ? noMatch : tr("No strategies yet", "暂无策略")}
+              >
+                {cards(current)}
+              </Lane>
+            </section>
+            <section className="strategy-lane">
+              <Lane
+                icon={<Archive size={16} />}
+                title={tr("Archived", "已归档")}
+                count={archived.length}
+                empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}
+              >
+                {cards(archived)}
+              </Lane>
+            </section>
+          </div>
           {strategy && (
             <Sheet title={tr("Strategy details", "策略详情")} close={() => select(undefined)}>
               <div className="sheet-body stack strategy-detail">

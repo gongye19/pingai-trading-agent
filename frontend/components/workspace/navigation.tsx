@@ -1,5 +1,6 @@
 import { isExperimentRoute } from "../../lib/workspace/route-view";
 import { NotebookBadge } from "../knowledge/notebook-badge";
+import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 import {
   FlaskConical,
@@ -36,7 +37,7 @@ export const nav = [
   ["notebook", "Notebook", BookOpen],
 ] as const;
 
-export function Avatar({ prefs }: { prefs: Preferences }) {
+export function Avatar({ prefs }: { prefs: Pick<Preferences, "avatar" | "displayName"> }) {
   return (
     <span
       className="avatar"
@@ -82,10 +83,16 @@ export function SideNav({
 }) {
   const tr = useText();
   const { username, publicSite } = useContext(IdentityContext);
-  const accountName =
-    prefs.displayName ||
-    username ||
-    (publicSite ? tr("Guest workspace", "访客工作区") : tr("My account", "我的账户"));
+  const { researchOnly } = useOps();
+  const preferencesLabel = researchOnly
+    ? tr("Preferences", "使用偏好")
+    : tr("Preferences and connections", "偏好与连接");
+  const pages = nav.filter(([key]) => !researchOnly || (key !== "accounts" && key !== "tracking"));
+  const accountName = researchOnly
+    ? tr("Guest workspace", "访客工作区")
+    : prefs.displayName ||
+      username ||
+      (publicSite ? tr("Guest workspace", "访客工作区") : tr("My account", "我的账户"));
   const [pop, show] = useState<"main" | "interest" | "language">();
   const area = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null);
@@ -145,16 +152,18 @@ export function SideNav({
                   ["profile", tr("Preferences", "偏好设置")],
                   ["connections", tr("Connections", "连接管理")],
                 ] as const
-              ).map(([key, title]) => (
-                <button
-                  className="settings-sub"
-                  key={key}
-                  aria-current={settings === key ? "page" : undefined}
-                  onClick={() => account(key)}
-                >
-                  {title}
-                </button>
-              ))}
+              )
+                .filter(([key]) => !researchOnly || key !== "connections")
+                .map(([key, title]) => (
+                  <button
+                    className="settings-sub"
+                    key={key}
+                    aria-current={settings === key ? "page" : undefined}
+                    onClick={() => account(key)}
+                  >
+                    {title}
+                  </button>
+                ))}
             </nav>
           </>
         ) : (
@@ -181,7 +190,7 @@ export function SideNav({
               </button>
             </div>
             <nav>
-              {nav.map(([key, name, Icon]) => (
+              {pages.map(([key, name, Icon]) => (
                 <button
                   key={key}
                   data-page={key}
@@ -238,7 +247,7 @@ export function SideNav({
                 {/* One entry point: settings open on the profile tab. */}
                 <button data-user="profile" onClick={() => openTab("profile")}>
                   <b>{accountName}</b>
-                  <small>{tr("Preferences and connections", "偏好与连接")}</small>
+                  <small>{preferencesLabel}</small>
                 </button>
               </div>
               {(["interest", "language"] as const).map((key) => (
@@ -280,7 +289,7 @@ export function SideNav({
             <button
               className="account-trigger"
               ref={trigger}
-              aria-label={tr("Preferences and connections", "偏好与连接")}
+              aria-label={preferencesLabel}
               aria-expanded={!!pop}
               aria-controls={pop ? "user-menu" : undefined}
               onKeyDown={(e) => {
@@ -294,7 +303,7 @@ export function SideNav({
               }}
               onClick={() => show(pop ? undefined : "main")}
             >
-              <Avatar prefs={prefs} />
+              <Avatar prefs={researchOnly ? {} : prefs} />
               <b>{accountName}</b>
               <span className="dock-icon">
                 <Ellipsis size={14} />

@@ -66,7 +66,7 @@ export function Assistant({
 }) {
   const tr = useText(),
     time = useTime(),
-    { trades, items, offline } = useOps();
+    { trades, items, offline, researchOnly } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [expanded, expand] = useState(() => !narrow());
@@ -302,6 +302,11 @@ export function Assistant({
                               </button>
                             ))}
                           {tools.map((link) => {
+                            if (
+                              researchOnly &&
+                              (link.kind === "trade" || link.kind === "strategy" || link.tracking)
+                            )
+                              return null;
                             if (link.kind === "idea" || repeatedReview(turns, i, link)) return null;
                             if (approval?.id === link.id && statusOf(approval, i) === "ready")
                               return null;
@@ -312,7 +317,7 @@ export function Assistant({
                               <ChatOperation key={link.id} link={link} openServer={openServer} />
                             );
                           })}
-                          {approval && (
+                          {approval && !researchOnly && (
                             <ReviewAction
                               state={statusOf(approval, i)}
                               approval={approval}
@@ -372,6 +377,7 @@ export function Assistant({
           notes={notes}
           sessionId={session?.id}
           showExamples={empty}
+          researchOnly={researchOnly}
           offline={workspace && model === null}
           busy={busy && !canGuide}
           stop={canGuide ? () => stop(activeReply) : undefined}
@@ -385,7 +391,8 @@ export function Assistant({
 function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
   const tr = useText(),
     path = workspacePage(text);
-  if (!path) return null;
+  const { researchOnly } = useOps();
+  if (!path || (researchOnly && (path === "accounts" || path === "tracking"))) return null;
   return (
     <button className="secondary" onClick={() => go(path)}>
       {path === "notifications"
