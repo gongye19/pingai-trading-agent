@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { WorkItem } from "../../lib/api/operations";
 import { useText, useTime } from "../shared/language";
 import { workStates } from "../operations/operations";
 
@@ -34,4 +36,36 @@ export function Frequency({ seconds }: { seconds: number }) {
   if (seconds % 60 === 0)
     return <>{tr("Every " + seconds / 60 + "m", "每 " + seconds / 60 + " 分钟")}</>;
   return <>{tr("Every " + seconds + "s", "每 " + seconds + " 秒")}</>;
+}
+
+export function Schedule({ spec }: { spec: WorkItem["spec"] }) {
+  const tr = useText();
+  return spec.dailyAt ? (
+    <>
+      {tr("Daily", "每天")} {spec.dailyAt} {spec.zone}
+    </>
+  ) : spec.interval && spec.interval > 0 ? (
+    <Frequency seconds={spec.interval} />
+  ) : (
+    <>—</>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="monitor-field">
+      <span>{label}</span>
+      <span>{children}</span>
+    </span>
+  );
+}
+
+export function OrderTerms({ spec }: { spec: WorkItem["spec"] }) {
+  const tr = useText();
+  return (
+    <>
+      {spec.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${spec.usd}
+      {spec.reduce && <small>{tr("Reduce only", "仅减仓")}</small>}
+    </>
+  );
 }

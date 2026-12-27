@@ -351,3 +351,14 @@ test("account counts, monitors, TWAP and background task progress use structured
   });
   assert.deepEqual(saved.steps, [{ ...step, detail }]);
 });
+
+test("deletion requires the exact reviewed task, category and revision, even for ended monitors", async () => {
+ const {chatCommand}=await import("../../lib/chat/sessions.ts");
+ const action={kind:"alert",id:"order",revision:2,operation:"delete",tracking:true};
+ const item={kind:"alert",id:"order",revision:2,state:"paused",spec:{side:"buy"}};
+ for(const state of ["paused","active","expired","cancelled","completed"])assert.equal(chatCommand(action,{...item,state}),"delete");
+ for(const patch of [{kind:"task"},{id:"signal"},{state:"draft"},{state:"deleted"},{revision:3},{spec:{}}]) assert.equal(chatCommand(action,{...item,...patch}),undefined);
+ assert.equal(chatCommand({...action,tracking:undefined},item),undefined);
+ assert.equal(chatCommand({...action,tracking:false},{...item,spec:{}}),"delete");
+ assert.equal(chatCommand({...action,kind:"task",tracking:false},{...item,kind:"task",spec:{}}),"delete");
+});

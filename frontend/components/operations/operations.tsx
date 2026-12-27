@@ -18,6 +18,8 @@ import {
   useState,
 } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
+import { MonitorActions } from "../signals/monitor-actions";
+import { chatCommand } from "../../lib/chat/sessions";
 import { RecordCard } from "../chat/record-card";
 import {
   executionNotice,
@@ -621,6 +623,18 @@ export function ChatOperation({
           : tr("Checking server record…", "正在核实服务端记录…")}
       </small>
     );
+  if (
+    link.operation === "delete" &&
+    (item.kind === "trade" || chatCommand(link, item) !== "delete")
+  )
+    return (
+      <small>
+        {tr(
+          "Deletion request expired. Review the latest task.",
+          "删除请求已失效，请重新核对任务。",
+        )}
+      </small>
+    );
   const open = () => openServer(item.kind, item.id);
   const status = receiptState(item.state, tr);
   if (item.kind === "trade") {
@@ -656,30 +670,39 @@ export function ChatOperation({
     (kind === "alert" && s.basis === "utc_open" ? tr(" vs UTC open", " · 较 UTC 开盘") : "");
   const label = signalLabel(item, title);
   return (
-    <RecordCard kind={category} title={label.title} status={status} state={item.state} open={open}>
-      {label.market && (
-        <span title={label.symbol}>
-          {label.market}
-          {category === "tracking" || item.error ? " · " : ""}
-        </span>
-      )}
-      {category === "tracking" ? (
-        <>
-          {!label.market && "Testnet · "}
-          {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
-          {s.reduce && tr("· Reduce only", "· 仅减仓")}
-        </>
-      ) : kind === "strategy" ? (
-        (reviewBlock(s, address, tr, agentId) ??
-        (s.executionMode === "simulation"
-          ? tr("Local simulation", "本地模拟")
-          : s.executionMode === "testnet" && s.account
-            ? tr("Testnet · Automatic orders", "Testnet · 自动下单")
-            : tr("Observation only", "仅观察")))
-      ) : (
-        item.error
-      )}
-    </RecordCard>
+    <>
+      <RecordCard
+        kind={category}
+        title={label.title}
+        status={status}
+        state={item.state}
+        open={open}
+      >
+        {label.market && (
+          <span title={label.symbol}>
+            {label.market}
+            {category === "tracking" || item.error ? " · " : ""}
+          </span>
+        )}
+        {category === "tracking" ? (
+          <>
+            {!label.market && "Testnet · "}
+            {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
+            {s.reduce && tr("· Reduce only", "· 仅减仓")}
+          </>
+        ) : kind === "strategy" ? (
+          (reviewBlock(s, address, tr, agentId) ??
+          (s.executionMode === "simulation"
+            ? tr("Local simulation", "本地模拟")
+            : s.executionMode === "testnet" && s.account
+              ? tr("Testnet · Automatic orders", "Testnet · 自动下单")
+              : tr("Observation only", "仅观察")))
+        ) : (
+          item.error
+        )}
+      </RecordCard>
+      {link.operation === "delete" && <MonitorActions item={item} chat />}
+    </>
   );
 }
 

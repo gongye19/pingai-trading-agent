@@ -18,6 +18,10 @@ export function chatCommand(link: OpLink, item: WorkItem) {
   )
     return;
   const op = link.operation;
+  if (op === "delete" && Number.isInteger(link.revision) &&
+      (item.kind === "task" || item.kind === "alert") &&
+      item.state !== "draft" && item.state !== "deleted" &&
+      link.tracking === (item.kind === "alert" && !!item.spec.side)) return op;
   if (item.state === "paused" && op === "resume") return op;
   if (item.state === "active" && (op === "pause" || op === "run")) return op;
 }
