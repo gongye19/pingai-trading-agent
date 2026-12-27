@@ -458,18 +458,6 @@ main[data-view="notebook"] .content {
     padding-block: 4px;
   }
 }
-.research-plan pre {
-  background:var(--faint);
-  padding:12px;
-  border-radius:8px;
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  font-size:12px;
-}
-.research-plan small {overflow-wrap:anywhere;color:var(--muted)}
-.research-plan summary {cursor:pointer}
-.reply .research-plan {margin:12px 0 0}
-
 /* A narrow workspace shows either the session list or the thread, never both squeezed. */
 @container workspace (max-width: 775px) {
   .chat-layout {

@@ -4,7 +4,7 @@ import type { Trial } from "../lib/studio";
 import { ChatOperation, useOps } from "./operations";
 import { IdentityContext, MemoryEvidence } from "./memory";
 import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
-import { ResearchPlan } from "./research-plan";
+import { RecordCard } from "./record-card";
 import type { Approval } from "../lib/research";
 import { ApprovalCard } from "./approval-dialog";
 import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
@@ -230,6 +230,8 @@ export function Assistant({
                           {!pending &&
                             !error &&
                             !approval &&
+                            !tools.length &&
+                            !proposal &&
                             session.scope.entry === "workspace" && (
                               <PageLink text={question} go={go} />
                             )}
@@ -287,12 +289,7 @@ export function Assistant({
                             if (items.some((item) => item.id === link.id && item.state === "draft"))
                               return null;
                             return (
-                              <ChatOperation
-                                key={link.id}
-                                link={link}
-                                openServer={openServer}
-                                inDialog
-                              />
+                              <ChatOperation key={link.id} link={link} openServer={openServer} />
                             );
                           })}
                           {approval && (
@@ -303,7 +300,24 @@ export function Assistant({
                               decide={(approve) => decide(i, approval, approve)}
                             />
                           )}
-                          {proposal && <ResearchPlan proposal={proposal} />}
+                          {proposal &&
+                            !turns.some((t) => t.trialResult === proposal.id) &&
+                            trials.some(
+                              (t) =>
+                                t.id === proposal.id &&
+                                t.sessionId === session.id &&
+                                t.state === "Running",
+                            ) && (
+                              <RecordCard
+                                kind="backtest"
+                                state="active"
+                                status={tr("Running", "运行中")}
+                                title={proposal.plan.name}
+                                open={() => go("experiment/" + proposal.id)}
+                              >
+                                {proposal.plan.days} {tr("days", "天")}
+                              </RecordCard>
+                            )}
                           {i === turns.length - 1 && !pending && !error && !suggestion && (
                             <div className="chat-actions">
                               <button

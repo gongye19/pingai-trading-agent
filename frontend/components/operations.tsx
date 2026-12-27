@@ -1,6 +1,6 @@
 import { AccessLink, cannotActivate } from "./wallet-access";
 import { accountSnapshot, lostBinding } from "../lib/account-snapshot";
-import { chatCommand } from "../lib/sessions";
+import { monitorPage } from "../lib/monitors";
 import {
   reviewBlock,
   publicationRefusal,
@@ -17,7 +17,7 @@ import {
   useState,
 } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
-import { AlertHistory } from "./alert-history";
+import { RecordCard } from "./record-card";
 import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
 import { ApiError, research } from "../lib/research";
 import {
@@ -454,7 +454,6 @@ export function WorkCard({
           )}
         </>
       )}
-      {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
       {item.kind === "alert" && s.side && s.usd && (
         <small>
           {tr("When it fires", "触发后")} ·{" "}
@@ -559,14 +558,12 @@ export function WorkCard({
 
 export function ChatOperation({
   link,
-  inDialog,
   openServer,
 }: {
   link: OpLink;
-  inDialog?: boolean;
   openServer: (kind: string, id: string) => void;
 }) {
-  const { items, trades, refresh } = useOps(),
+  const { items, trades, refresh, address } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
   const item: Op | undefined = [...items, ...trades].find((x) => x.id === link.id);
@@ -586,92 +583,50 @@ export function ChatOperation({
           : tr("Checking server record…", "正在核实服务端记录…")}
       </small>
     );
-  if (item.kind === "trade") return <TradeReview item={item} inDialog={inDialog} />;
+  const open = () => openServer(item.kind, item.id);
+  const status = receiptState(item.state, tr);
+  if (item.kind === "trade") {
+    const s = item.spec;
+    return (
+      <RecordCard
+        kind="trade"
+        open={open}
+        state={item.state}
+        status={status}
+        title={[s.symbol, tradeLabel(s, tr), s.notional && "$" + s.notional]
+          .filter(Boolean)
+          .join(" · ")}
+      />
+    );
+  }
+  const { kind, spec: s } = item;
+  const category =
+    kind === "strategy" || kind === "idea"
+      ? kind
+      : monitorPage(item) === "tracking"
+        ? "tracking"
+        : "signal";
+  const title =
+    itemName(item) +
+    (kind === "alert" && s.basis === "utc_open" ? tr(" vs UTC open", " · 较 UTC 开盘") : "");
   return (
-    <ChatRecord
-      op={chatCommand(link, item)}
-      item={item}
-      open={() => openServer(item.kind, item.id)}
-    />
-  );
-}
-
-function ChatRecord({
-  item,
-  open,
-  op,
-}: {
-  op?: ReturnType<typeof chatCommand>;
-  item: WorkItem;
-  open: () => void;
-}) {
-  const tr = useText(),
-    { busy, act, error } = useAction(),
-    { offline, address, signing } = useOps();
-  const { kind, spec: s, state, result } = item;
-  const active = state === "active",
-    relative = s.basis === "utc_open",
-    above = s.direction === "above";
-  const name =
-    kind === "alert" && relative
-      ? s.symbol +
-        " " +
-        (above ? "≥ +" : "≤ −") +
-        s.threshold +
-        tr("% vs UTC open", "% · 相对 UTC 开盘")
-      : itemName(item);
-  const status =
-    kind === "idea" && active
-      ? tr("Calculating", "计算中")
-      : kind === "idea" && result.verdict
-        ? tr(...verdicts[result.verdict])
-        : receiptState(state, tr);
-  return (
-    <section className="chat-record">
-      <strong>{name}</strong>
-      <small>{status}</small>
-      <div>
-        {op && (
-          <button
-            type="button"
-            disabled={
-              offline ||
-              busy ||
-              (op !== "pause" &&
-                (cannotActivate(item, address, signing) ||
-                  (kind === "strategy" && !!reviewBlock(s, address, tr))))
-            }
-            onClick={() => void act(() => command(item, op))}
-          >
-            {op === "run"
-              ? tr("Run now", "立即运行")
-              : op === "pause"
-                ? tr("Pause", "暂停")
-                : tr("Resume", "恢复")}
-          </button>
-        )}
-        <button type="button" onClick={open}>
-          {tr("Details", "详情")} <ExternalLink size={12} />
-        </button>
-      </div>
-      {kind === "alert" && s.side && (
-        <small className="record-detail">
+    <RecordCard kind={category} title={title} status={status} state={item.state} open={open}>
+      {category === "tracking" ? (
+        <>
           Testnet · {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
-          {s.reduce && tr("· Reduce only", "· 仅减仓")} ·{" "}
-          {tr("One attempt with signing", "需签名，仅尝试一次")}
-        </small>
+          {s.reduce && tr("· Reduce only", "· 仅减仓")}
+        </>
+      ) : kind === "strategy" ? (
+        (reviewBlock(s, address, tr) ??
+        (s.executionMode === "simulation"
+          ? tr("Local simulation", "本地模拟")
+          : s.executionMode === "testnet" && s.account
+            ? tr("Testnet · Automatic orders", "Testnet · 自动下单")
+            : tr("Observation only", "仅观察")))
+      ) : (
+        item.error
       )}
-      {kind === "strategy" && (
-        <small className="record-detail">
-          {reviewBlock(s, address, tr) ?? executionNotice(s.executionMode, tr, s.account)}
-        </small>
-      )}
-      {(error || item.error) && (
-        <small className="record-detail" role="alert">
-          {error || item.error}
-        </small>
-      )}
-    </section>
+    </RecordCard>
   );
 }
 

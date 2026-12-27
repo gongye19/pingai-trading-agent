@@ -84,40 +84,6 @@
   color: #a53740;
   background: #fff0f1;
 }
-.chat-room .reply .trial-receipt {
-  width: min(100%, 505px);
-  border-radius: 12px;
-  border: 1px solid var(--hair);
-  text-align: left;
-  overflow-wrap: anywhere;
-  background: white;
-  line-height: 1.45;
-  font-size: 14px;
-  padding: 13px 16px;
-}
-.trial-receipt .line svg {
-  flex: none;
-  color: var(--muted);
-}
-.chat-room .reply .trial-receipt:hover {
-  border-color: #b9c8df;
-  background: #fbfcff;
-}
-.trial-figures {
-  display: grid;
-  grid-template-columns: .85fr 1fr 1.1fr;
-  gap: 12px;
-  margin-top: 11px;
-  border-top: 1px solid var(--hair);
-  padding-top: 10px;
-  font-variant-numeric: tabular-nums;
-}
-.trial-figures small {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  margin-bottom: 3px;
-}
 @container workspace (max-width: 550px) {
   .experiment-library > header {
     padding: 12px;
@@ -132,19 +98,5 @@
     min-height: 82px;
     flex-direction: column;
     gap: 6px;
-  }
-  .chat-room .reply .trial-receipt {
-    padding: 10px;
-  }
-  .trial-figures {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .trial-figures > span {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
   }
 }

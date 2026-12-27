@@ -4,7 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../lib/operations";
 import type { Approval } from "../lib/research";
 import { executionNotice, hasExecutionMode } from "../lib/execution";
-
+import { AlertHistory } from "./alert-history";
 import { PublicationAccount, useOps } from "./operations";
 import { useText } from "./language";
 
@@ -25,7 +25,7 @@ export function ApprovalCard({
   const trade = item.kind === "trade" ? item : undefined;
   const mismatch = trade
     ? trade.address !== address
-    : item.kind === "alert" && item.spec.account !== undefined && item.spec.account !== address;
+    : item.kind === "alert" && (!item.spec.account || item.spec.account !== address);
   const title =
     item.kind === "strategy"
       ? tr("Publish this strategy?", "确认发布策略？")
@@ -35,6 +35,7 @@ export function ApprovalCard({
       <strong>{title}</strong>
       {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
       {item.kind === "strategy" && <PublicationAccount spec={item.spec} />}
+      {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
       {(trade || item.kind === "alert") && <AccessLink need="signing" />}
       {trade && (
         <small>
