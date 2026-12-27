@@ -16,6 +16,8 @@ const move = { kind: "toPerp", amount: "1.000001" };
 
 test("account signing builds only Testnet user actions in the SDK field order", () => {
   for (const [intent, name, fields] of [
+    [{ kind: "stake", amount: "1.01" }, "CDeposit", { wei: 101000000 }],
+    [{ kind: "unstake", amount: "0.00000001" }, "CWithdraw", { wei: 1 }],
     [move, "UsdClassTransfer", { amount: move.amount, toPerp: true }],
     [{ ...move, kind: "toSpot" }, "UsdClassTransfer", { amount: move.amount, toPerp: false }],
     [
@@ -70,4 +72,34 @@ test("account review rejects cross-account, stale and altered fields and opaque 
     { kind: "delegate", validator: "0x" + "0".repeat(40), amount: "1" },
   ])
     assert.equal(validIntent(bad), false);
+});
+
+test("withdrawals target the reviewed owner on Testnet and use time, never a supplied destination", () => {
+  const intent = { kind: "withdraw", amount: "1.05" };
+  const data = reviewed(draft(intent), owner, intent, now);
+  assert.equal(data.primaryType, "HyperliquidTransaction:Withdraw");
+  assert.equal(data.domain.chainId, 421614);
+  assert.deepEqual(data.message, {
+    hyperliquidChain: "Testnet",
+    destination: owner,
+    amount: "1.05",
+    time: now,
+  });
+  assert.deepEqual(
+    data.types[data.primaryType].map((f) => [f.name, f.type]),
+    [
+      ["hyperliquidChain", "string"],
+      ["destination", "string"],
+      ["amount", "string"],
+      ["time", "uint64"],
+    ],
+  );
+  for (const change of [
+    { destination: validator },
+    { signatureChainId: "0x1" },
+    { time: now },
+    { amount: "1" },
+  ]) {
+    assert.throws(() => reviewed(draft({ ...intent, ...change }), owner, intent, now));
+  }
 });

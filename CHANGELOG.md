@@ -4,9 +4,15 @@
 
 ## 2026-12-27
 
+### Testnet 同址模拟提现与质押余额
+
+本人钱包可逐次签署 `withdraw3`、`cDeposit`、`cWithdraw`。模拟 USDC 提现目标固定为当前绑定钱包，金额需大于 1，并额外预留 1 USDC。复核和提交前均核验余额。按官方 [Testnet 标识](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/asset-ids) 校验 HYPE 现货余额，按[接口说明](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint) 提示退出质押需排队七天。受理后仍需核对到账，未知结果阻止重发。
+
+make check（后端 277、前端 144 及构建）、make smoke 和临时库 15 项通过。固定服务和钱包替身复验 1440、375、320px，核对金额、地址、签名域与步骤。没有真实签名、提交或验证到账。
+
 ### Trading Account 操作面板
 
-增加七个双语入口。站内划转、质押委托与解委托、账户模式由本人逐笔复核，浏览器从表单重建 Testnet 签名消息。API Wallet 复用连接管理。充值打开官方水龙头，提现只提供官方 Testnet 资产入口，金库支持核对权益和锁定期，再跳转到官方 Testnet 金库页操作。未实现站内跨链、外部转账或金库盲签。
+增加七个双语入口。站内划转、质押委托与解委托、账户模式由本人逐笔复核，浏览器从表单重建 Testnet 签名消息。API Wallet 复用连接管理。充值打开官方水龙头，提现首版提供官方 Testnet 资产入口（同日已补站内同址模拟提现），金库支持核对权益和锁定期，再跳转到官方 Testnet 金库页操作。不支持主网、任意外转或金库盲签。
 
 make check（后端 277、前端 143 及构建）、make smoke 通过。隔离 Chrome 1440、375、320px 使用固定 HTTP、钱包和签名替身检查七个入口、显示金额、Testnet 域和点击复核再提交。未使用真实钱包或实测交易所受理。未知回执要在官方页面核实，不自动重试。
 

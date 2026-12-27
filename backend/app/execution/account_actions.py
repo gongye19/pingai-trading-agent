@@ -1,4 +1,4 @@
-"""Testnet wallet actions. No destinations, external transfers or L1 hashes."""
+"""Testnet wallet actions. No arbitrary destinations, mainnet or L1 hashes."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -17,11 +17,23 @@ from app.market import hyperliquid
 
 Address = Annotated[str, Field(pattern=r"^0x[0-9a-fA-F]{40}$")]
 CHAIN = "0x66eee"
+WITHDRAW_RESERVE = Decimal("1")
+# Owner-signed cDeposit / cWithdraw, never the agent-signed cDeposit2.
+STAKE_FIELDS = [
+    {"name": "hyperliquidChain", "type": "string"},
+    {"name": "wei", "type": "uint64"},
+    {"name": "nonce", "type": "uint64"},
+]
 
 
 class Transfer(Strict):
-    kind: Literal["toSpot", "toPerp"]
+    kind: Literal["toSpot", "toPerp", "withdraw"]
     amount: str = Field(pattern=r"^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$")
+
+
+class Stake(Strict):
+    kind: Literal["stake", "unstake"]
+    amount: str = Field(pattern=r"^(0|[1-9][0-9]{0,6})(\.[0-9]{1,8})?$")
 
 
 class Delegate(Strict):
@@ -35,7 +47,7 @@ class Margin(Strict):
     mode: Literal["portfolioMargin", "unifiedAccount", "disabled"]
 
 
-Intent = Annotated[Transfer | Delegate | Margin, Field(discriminator="kind")]
+Intent = Annotated[Transfer | Delegate | Stake | Margin, Field(discriminator="kind")]
 parse = TypeAdapter(Intent)
 
 
@@ -45,6 +57,13 @@ class Request(Strict):
 
     @model_validator(mode="after")
     def valid(self):
+        if not int(self.address, 16):
+            raise ValueError("Invalid owner")
+        if (
+            self.intent.kind == "withdraw"
+            and Decimal(self.intent.amount) <= WITHDRAW_RESERVE
+        ):
+            raise ValueError("Withdrawal amount must exceed the fee reserve")
         if not isinstance(self.intent, Margin) and Decimal(self.intent.amount) <= 0:
             raise ValueError("Positive amount required")
         if isinstance(self.intent, Delegate) and not int(self.intent.validator, 16):
@@ -53,12 +72,27 @@ class Request(Strict):
 
 
 def action(address, intent, nonce):
+    if intent.kind == "withdraw":
+        return dict(
+            type="withdraw3",
+            signatureChainId=CHAIN,
+            hyperliquidChain="Testnet",
+            destination=address,
+            amount=intent.amount,
+            time=nonce,
+        )
     common = dict(signatureChainId=CHAIN, hyperliquidChain="Testnet", nonce=nonce)
     if isinstance(intent, Transfer):
         return dict(
             type="usdClassTransfer",
             amount=intent.amount,
             toPerp=intent.kind == "toPerp",
+            **common,
+        )
+    if isinstance(intent, Stake):
+        return dict(
+            type="cDeposit" if intent.kind == "stake" else "cWithdraw",
+            wei=int(Decimal(intent.amount) * 100_000_000),
             **common,
         )
     if isinstance(intent, Delegate):
@@ -78,6 +112,9 @@ def action(address, intent, nonce):
 
 def typed(body):
     name, fields = {
+        "withdraw3": ("Withdraw", signing.WITHDRAW_SIGN_TYPES),
+        "cDeposit": ("CDeposit", STAKE_FIELDS),
+        "cWithdraw": ("CWithdraw", STAKE_FIELDS),
         "usdClassTransfer": ("UsdClassTransfer", signing.USD_CLASS_TRANSFER_SIGN_TYPES),
         "tokenDelegate": ("TokenDelegate", signing.TOKEN_DELEGATE_TYPES),
         "userSetAbstraction": (
@@ -114,7 +151,11 @@ def submit(body, signature):
     try:
         response = httpx.post(
             TESTNET_API_URL + "/exchange",
-            json=dict(action=body, signature=signature, nonce=body["nonce"]),
+            json=dict(
+                action=body,
+                signature=signature,
+                nonce=body["time"] if body["type"] == "withdraw3" else body["nonce"],
+            ),
             timeout=8,
             follow_redirects=False,
         )
@@ -145,17 +186,26 @@ def overview(address, section, vault=None):
     def read(name, **kwargs):
         return hyperliquid.info(name, user=address, **kwargs)
 
+    def spot_available(coin):
+        balances = read("spotClearinghouseState")["balances"]
+        holding = next((b for b in balances if b["coin"] == coin), None)
+        if holding is None:
+            return "0"
+        if coin == "HYPE" and holding["token"] != 1105:
+            raise ValueError("Unknown Testnet native token")
+        return str(max(Decimal(0), funds(holding["total"]) - funds(holding["hold"])))
+
     try:
-        if section == "transfer":
-            spot = read("spotClearinghouseState")["balances"]
-            usdc = next((b for b in spot if b["coin"] == "USDC"), None)
-            free = (
-                max(Decimal(0), funds(usdc["total"]) - funds(usdc["hold"]))
-                if usdc
-                else Decimal(0)
-            )
+        if section == "withdraw":
+            return dict(perp=str(funds(read("clearinghouseState")["withdrawable"])))
+        if section == "funding":
             return dict(
-                spot=str(free),
+                spot=spot_available("HYPE"),
+                available=str(funds(read("delegatorSummary")["undelegated"])),
+            )
+        if section == "transfer":
+            return dict(
+                spot=spot_available("USDC"),
                 perp=str(funds(read("clearinghouseState")["withdrawable"])),
             )
         if section == "mode":
@@ -237,7 +287,12 @@ def eligible(address, intent):
             raise Conflict("Account already uses this mode")
         return
     amount = Decimal(intent.amount)
-    if isinstance(intent, Transfer):
+    if intent.kind == "withdraw":
+        available = Decimal(overview(address, "withdraw")["perp"]) - WITHDRAW_RESERVE
+    elif isinstance(intent, Stake):
+        key = "spot" if intent.kind == "stake" else "available"
+        available = Decimal(overview(address, "funding")[key])
+    elif isinstance(intent, Transfer):
         key = "spot" if intent.kind == "toPerp" else "perp"
         available = Decimal(overview(address, "transfer")[key])
     else:

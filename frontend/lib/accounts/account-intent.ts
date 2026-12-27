@@ -2,7 +2,8 @@
 // form. Never relay typed data, a destination, or an L1 connection hash from an API.
 export type Mode = "disabled" | "portfolioMargin" | "unifiedAccount";
 export type Intent =
-  | { kind: "toPerp" | "toSpot"; amount: string }
+  | { kind: "toPerp" | "toSpot" | "withdraw"; amount: string }
+  | { kind: "stake" | "unstake"; amount: string }
   | { kind: "delegate" | "undelegate"; amount: string; validator: string }
   | { kind: "mode"; mode: Mode };
 export type Review = {
@@ -30,12 +31,21 @@ export function validIntent(value: Intent) {
         exact(value, ["kind", "mode"]) &&
         ["disabled", "portfolioMargin", "unifiedAccount"].includes(value.mode)
       );
+    case "withdraw":
     case "toPerp":
     case "toSpot":
       return (
         exact(value, ["kind", "amount"]) &&
         typeof value.amount === "string" &&
         /^(0|[1-9]\d{0,6})(\.\d{1,6})?$/.test(value.amount) &&
+        Number(value.amount) > (value.kind === "withdraw" ? 1 : 0)
+      );
+    case "stake":
+    case "unstake":
+      return (
+        exact(value, ["kind", "amount"]) &&
+        typeof value.amount === "string" &&
+        /^(0|[1-9]\d{0,6})(\.\d{1,8})?$/.test(value.amount) &&
         Number(value.amount) > 0
       );
     case "delegate":
@@ -72,6 +82,7 @@ export function reviewed(draft: Review, owner: string, intent: Intent, now = Dat
   )
     throw new Error("Invalid Testnet review");
   const payload = (action: string, fields: ReturnType<typeof field>[], details: object) => {
+    const timestamp = action === "Withdraw" ? "time" : "nonce";
     const primaryType = "HyperliquidTransaction:" + action;
     return {
       domain: {
@@ -87,10 +98,10 @@ export function reviewed(draft: Review, owner: string, intent: Intent, now = Dat
           field("chainId", "uint256"),
           field("verifyingContract", "address"),
         ],
-        [primaryType]: [field("hyperliquidChain", "string"), ...fields, field("nonce", "uint64")],
+        [primaryType]: [field("hyperliquidChain", "string"), ...fields, field(timestamp, "uint64")],
       },
       primaryType,
-      message: { hyperliquidChain: "Testnet", ...details, nonce: draft.nonce },
+      message: { hyperliquidChain: "Testnet", ...details, [timestamp]: draft.nonce },
     };
   };
   if (intent.kind === "mode")
@@ -102,9 +113,18 @@ export function reviewed(draft: Review, owner: string, intent: Intent, now = Dat
         abstraction: intent.mode,
       },
     );
-  if ("validator" in intent) {
+  if (intent.kind === "withdraw")
+    return payload("Withdraw", [field("destination", "string"), field("amount", "string")], {
+      destination: owner.toLowerCase(),
+      amount: intent.amount,
+    });
+  if ("validator" in intent || intent.kind === "stake" || intent.kind === "unstake") {
     const [whole, fraction = ""] = intent.amount.split(".");
     const wei = Number(whole + fraction.padEnd(8, "0"));
+    if (!("validator" in intent))
+      return payload(intent.kind === "stake" ? "CDeposit" : "CWithdraw", [field("wei", "uint64")], {
+        wei,
+      });
     return payload(
       "TokenDelegate",
       [field("validator", "address"), field("wei", "uint64"), field("isUndelegate", "bool")],
