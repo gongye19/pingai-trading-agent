@@ -169,15 +169,6 @@ export function reviewLink(action?: Op): OpLink | undefined {
     return { id: action.id, kind: action.kind, operation: action.operation, revision: action.revision };
 }
 
-// Published server records of one kind. Drafts stay on their review card.
-export function serverItems(items: WorkItem[], kind: WorkItem["kind"], query = "") {
-  const term = query.trim().toLowerCase();
-  return items.filter(
-    (i) =>
-      i.kind === kind && i.state !== "draft" && JSON.stringify(i.spec).toLowerCase().includes(term),
-  );
-}
-
 // Short display name for a server record, shared by Home, search and cards.
 export function itemName(i: WorkItem) {
   const s = i.spec;
@@ -187,18 +178,10 @@ export function itemName(i: WorkItem) {
     return (
       (s.symbol ?? "") +
       (s.direction === "above" ? " ≥ " : " ≤ ") +
-      (s.basis === "utc_open" ? s.threshold + "%" : "$" + s.threshold)
+      (s.basis === "utc_open" ? (s.direction === "above" ? "+" : "−") + s.threshold + "%" : "$" + s.threshold)
     );
   return s.name || s.symbol || i.id;
 }
-// Worker deliveries the user can open: reports, price checks and strategy notices.
-export const triggerKinds = ["task", "alert", "strategy", "idea"];
-export function triggers(events: WorkEvent[]) {
-  return events.filter(
-    (e) => triggerKinds.includes(e.kind) && (e.unread || e.detail.items || e.detail.price),
-  );
-}
-
 // One plain line for what a Testnet request will do, shared by the card and the dialog.
 export function tradeLabel(s: Trade["spec"], tr: (en: string, zh?: string) => string) {
   if (s.action === "cancel") return tr("Cancel order", "撤单") + " #" + s.oid;

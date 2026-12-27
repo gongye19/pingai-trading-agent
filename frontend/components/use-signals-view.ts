@@ -1,12 +1,16 @@
+import { monitorTarget } from "../lib/monitors";
+import type { WorkItem } from "../lib/operations";
 import { useEffect, useState } from "react";
 export function useSignalsView({
   go,
   search,
   view,
+  items,
 }: {
   go: (path: string) => void;
   search: (q: string) => void;
   view: string;
+  items: WorkItem[];
 }) {
   // revision remounts the list so a repeated focus on the same card scrolls again.
   const [target, setTarget] = useState<{ id: string; run?: number; revision: number }>({
@@ -19,14 +23,19 @@ export function useSignalsView({
   }, [view]);
   function focus(key: string, run?: number) {
     search("");
-    setTarget((prev) => ({ id: key, run, revision: prev.revision + 1 }));
+    setTarget((prev) => ({ id: key ? "legacy-" + key : "", run, revision: prev.revision + 1 }));
   }
-  // Server cards live on the board (strategies) or the signal tabs (tasks and alerts).
+  // Old chat and notification links contain a kind and ID, not the order terms.
   function showServer(kind: string, ref: string) {
     search("");
+    if (kind === "task" || kind === "alert") {
+      const page = monitorTarget(items, kind, ref);
+      setTarget((prev) => ({ id: page ? "work-" + ref : "", revision: prev.revision + 1 }));
+      go(page ?? "activity");
+      return;
+    }
     setTarget((prev) => ({ id: "", revision: prev.revision + 1 }));
     if (kind === "strategy") go("strategies");
-    else if (kind === "alert") go("tracking");
     else if (kind === "trade" || kind === "account") go("accounts");
     else if (kind === "idea" || kind === "experiment") go("experiments");
     else {

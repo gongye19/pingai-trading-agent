@@ -1,3 +1,4 @@
+import { monitorTarget } from "../lib/monitors";
 import { useOps } from "./operations";
 import { research } from "../lib/research";
 import type { WorkEvent } from "../lib/operations";
@@ -101,6 +102,7 @@ export function SignalBell({ data, read, openRemote }: Props) {
             {list.map((entry) => {
               if ("remote" in entry) {
                 const e = entry.remote;
+                const page = monitorTarget(ops.items, e.kind, e.ref);
                 return (
                   <button
                     key={e.id}
@@ -113,7 +115,13 @@ export function SignalBell({ data, read, openRemote }: Props) {
                       <Bell size={16} />
                     </span>
                     <span>
-                      <small>{tr(e.kind)}</small>
+                      <small>
+                        {page === "tracking"
+                          ? tr("Tracking")
+                          : page === "signals"
+                            ? tr("Signals")
+                            : tr(e.kind)}
+                      </small>
                       <b>{tr(e.title)}</b>
                     </span>
                     <time title={time(e.created)}>{time(e.created, true)}</time>
