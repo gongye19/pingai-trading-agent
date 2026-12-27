@@ -335,10 +335,20 @@ main[data-view="notebook"] .content {
   background: #e6e6e3;
   color: #999;
 }
+.new-chat .write-area {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.new-chat .chat-box {
+  flex: none;
+}
 .prompt-list {
   display: grid;
   gap: 2px;
   margin: 0 0 17px 2px;
+  overflow-y: auto;
   justify-items: start;
 }
 .prompt-list button {
@@ -351,6 +361,12 @@ main[data-view="notebook"] .content {
   font-size: 14px;
   color: #606168;
 }
+.prompt-list button:focus-visible {
+  outline-offset: -3px;
+}
+.prompt-list button:disabled {
+  opacity: 1;
+}
 .prompt-list button svg:first-child {
   color: var(--rust);
   flex: none;
@@ -359,7 +375,7 @@ main[data-view="notebook"] .content {
   opacity: 0;
   color: #95959a;
 }
-.prompt-list button:is(:hover, :focus-visible) svg:last-child {
+.prompt-list button:enabled:is(:hover, :focus-visible) svg:last-child {
   opacity: 1;
 }
 .chat-row {
@@ -456,6 +472,14 @@ main[data-view="notebook"] .content {
   }
   .prompt-list button {
     padding-block: 4px;
+  }
+}
+@media (max-height: 440px) {
+  .new-chat .chat-welcome {
+    display: none;
+  }
+  .prompt-list button {
+    padding-block: 2px;
   }
 }
 /* A narrow workspace shows either the session list or the thread, never both squeezed. */
