@@ -21,6 +21,8 @@
 
 在各服务的运行环境中注入变量，不依赖本机 `.env`。存在任一 `RAILWAY_*` 变量、`PINGAI_PUBLIC_ORIGIN` 或 `PINGAI_SERVICE_TOKEN` 即按公网模式校验。必要配置不全时 API、Worker 拒绝启动，Web 拒绝业务请求，禁止降级。
 
+存在任一 `RAILWAY_*` 变量时，后端强制为[匿名只读研究](../../backend/app/public_access.py)，关闭账户、钱包、交易、带单、策略发布和对应审批，没有恢复开关。`GET /api/v1/operations` 的 `researchOnly` 为 `true`。此时不需要也不读取 `PINGAI_AGENT_KEY`，下文钱包授权与交易验收仅适用于非 Railway 环境。
+
 同一环境内只允许 Railway 边缘直连 Web，不串接其他公网代理。API、Worker 和数据库都不设公网域名或 TCP 代理。先确定 Web 的唯一 HTTPS 域名，再按下表配置。所有密钥仅供对应服务端进程使用，禁止放入 `NEXT_PUBLIC_*`、浏览器、模型输入、构建输出、错误信息和日志。限制[密封变量](https://docs.railway.com/variables)的构建与部署权限。
 
 | 服务 | 必需或可选配置 |

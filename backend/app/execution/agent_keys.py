@@ -9,6 +9,7 @@ from Crypto.Cipher import AES
 from dotenv import dotenv_values
 from eth_account import Account
 
+from app import public_access
 from app.database import ROOT, connect
 
 
@@ -80,6 +81,8 @@ def unseal(master, row):
 
 def credentials(owner, address):
     """Never infer a signer from the public address, or reuse another owner's key."""
+    if public_access.research_only():
+        return None
     local = manual(owner, address)
     master = key()
     if not master:

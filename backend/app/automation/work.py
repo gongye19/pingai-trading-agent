@@ -118,7 +118,34 @@ def item(db, owner, key, lock=False):
     )
 
 
+# Work that can place an order. Research-only hosts never create, start, run or
+# show it. Rows saved before that mode stay in the database untouched.
+ORDERS = "({0}kind='strategy' OR ({0}kind='alert' AND {0}spec->>'side' IS NOT NULL))"
+
+
+def without_orders(table=""):
+    if not public_access.research_only():
+        return ""
+    return " AND NOT " + ORDERS.format(table)
+
+
+def events_without_orders():
+    if not public_access.research_only():
+        return ""
+    return (
+        " AND kind NOT IN ('trade','account','strategy') AND NOT EXISTS (SELECT 1 "
+        "FROM work_items i WHERE i.owner=work_events.owner AND i.id=work_events.ref "
+        f"AND {ORDERS.format('i.')})"
+    )
+
+
+def check_orders(kind, spec):
+    if kind == "strategy" or (kind == "alert" and spec.get("side")):
+        public_access.require_accounts()
+
+
 def add(owner, kind, spec, session=None, source=None):
+    check_orders(kind, spec)
     with connect() as db:
         key = uuid4()
         row = db.execute(
@@ -244,6 +271,8 @@ def change(owner, key, action, revision=None):
     with connect() as db:
         row = item(db, owner, key, True)
         kind, state = row["kind"], row["state"]
+        if action in ("start", "resume", "run"):
+            check_orders(kind, row["spec"])
         if revision is not None and row["revision"] != revision:
             raise Conflict("Refresh before confirming")
         if action == "delete":
@@ -345,12 +374,12 @@ def experiment(owner, key, action=None):
 def claim(ideas_only=None):
     with connect() as db:
         return db.execute(
-            """UPDATE work_items SET lease=%s,lease_until=now()+
+            f"""UPDATE work_items SET lease=%s,lease_until=now()+
         CASE WHEN kind='idea' THEN interval '300 seconds'
              ELSE interval '120 seconds' END
         WHERE id=(SELECT id FROM work_items WHERE state='active' AND due<=now()
         AND (%s::boolean IS NULL OR (kind='idea')=%s)
-        AND (lease_until IS NULL OR lease_until<now()) ORDER BY due
+        AND (lease_until IS NULL OR lease_until<now()){without_orders()} ORDER BY due
         LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *""",
             (uuid4(), ideas_only, ideas_only),
         ).fetchone()
@@ -574,7 +603,7 @@ def observations(job, result, now, error):
 def decisions(owner, session, key=None):
     with connect() as db:
         rows = db.execute(
-            """SELECT id,kind,state,updated,revision,error,source_id,
+            f"""SELECT id,kind,state,updated,revision,error,source_id,
             spec-'code'-'checks'-'account' AS rule,result->'observations' AS samples,
             result->'expiresAt' AS expires,result->'verdict' AS verdict,
             result->'sources' AS sources,
@@ -583,6 +612,7 @@ def decisions(owner, session, key=None):
             FROM work_items w WHERE owner=%s AND session_id IS NOT DISTINCT FROM %s
             AND (%s::uuid IS NULL OR id=%s)
             AND state<>'deleted' AND kind IN ('alert','strategy','experiment','idea')
+            {without_orders()}
             ORDER BY updated DESC LIMIT 6""",
             (owner, session, key, key),
         ).fetchall()
@@ -617,27 +647,29 @@ def decisions(owner, session, key=None):
 
 def overview(db, owner):
     items = db.execute(
-        """SELECT w.*, CASE WHEN w.kind IN ('task','alert') THEN
+        f"""SELECT w.*, CASE WHEN w.kind IN ('task','alert') THEN
                (SELECT e.created FROM work_events e
                 WHERE e.owner=w.owner AND e.ref=w.id AND e.kind=w.kind
                   AND e.title IN ('start','Started from chat')
                 ORDER BY e.id LIMIT 1) END AS "startedAt"
            FROM work_items w WHERE owner=%s AND kind<>'experiment' AND state<>'deleted'
+           {without_orders("w.")}
            ORDER BY created DESC LIMIT 200""",
         (owner,),
     ).fetchall()
+    visible = events_without_orders()
     events = db.execute(
         "SELECT id,owner,ref,kind,title,detail,unread,created FROM work_events "
-        "WHERE owner=%s ORDER BY id DESC LIMIT 100",
+        f"WHERE owner=%s{visible} ORDER BY id DESC LIMIT 100",
         (owner,),
     ).fetchall()
     # The badge and page must see the same snapshot, including unread rows
     # outside the visible page. No need to load the entire event history.
     notifications = db.execute(
-        """SELECT id,ref,kind,title,detail || notification AS detail,unread,created,
+        f"""SELECT id,ref,kind,title,detail || notification AS detail,unread,created,
             (SELECT count(*) FROM work_events WHERE owner=%s
-               AND notification IS NOT NULL AND unread) AS total
-           FROM work_events WHERE owner=%s AND notification IS NOT NULL
+               AND notification IS NOT NULL AND unread{visible}) AS total
+           FROM work_events WHERE owner=%s AND notification IS NOT NULL{visible}
            ORDER BY created DESC,id DESC LIMIT 100""",
         (owner, owner),
     ).fetchall()

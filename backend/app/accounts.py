@@ -28,8 +28,9 @@ def lookup(request, db):
         """
         SELECT a.id, a.username FROM accounts a JOIN browser_sessions s ON a.id=s.owner
         WHERE token_hash=%s AND expires_at>now()
+        AND (a.username IS NULL OR NOT %s)  -- Research visitors are never signed in.
     """,
-        (digest(request.cookies.get(COOKIE, "")),),
+        (digest(request.cookies.get(COOKIE, "")), public_access.research_only()),
     ).fetchone()
 
 

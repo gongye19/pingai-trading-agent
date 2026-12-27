@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
+from app import public_access
 from app.automation import work
 from app.contracts import Action
 from app.database import connect
@@ -21,6 +22,7 @@ from app.market import markets
 
 
 def bound(db, owner):
+    public_access.require_accounts()
     row = db.execute(
         "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
     ).fetchone()
@@ -31,6 +33,7 @@ def bound(db, owner):
 
 def address(owner):
     """The bound public Testnet address, or None."""
+    public_access.require_accounts()
     with connect() as db:
         row = db.execute(
             "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
@@ -62,6 +65,7 @@ def require_signing(owner, account, review=None):
 
 def tracking_review(owner, spec):
     """Only public identifiers are frozen with the review. Never signs or writes."""
+    public_access.require_accounts()
     row = tracking.market(spec)
     address = spec.get("account")
     cfg = testnet.credentials(owner, address) if address else None
@@ -101,6 +105,7 @@ def check_activation(owner, row):
 
 def bind(owner, address):
     """Store or clear the public Testnet address. It never grants signing authority."""
+    public_access.require_accounts()
     with connect() as db:
         # A real change cascades to the managed agent. Reconnecting the same
         # address must not silently erase its authorization.
@@ -670,6 +675,8 @@ def process(owner, key, confirm, *, alert=None, recover=False):
 
 
 def due_reconciliation():
+    if public_access.research_only():
+        return
     with connect() as db:
         row = db.execute("""UPDATE trade_requests SET updated=now() WHERE id=(
             SELECT id FROM trade_requests
@@ -693,6 +700,8 @@ def due_reconciliation():
 
 def receipts(owner, session, key=None):
     """Use the last order event, since polling also changes updated."""
+    if public_access.research_only():
+        return []
     with connect() as db:
         rows = db.execute(
             """SELECT id,draft,state,receipt,strategy_id,trigger_id,created,
@@ -770,6 +779,10 @@ def receipts(owner, session, key=None):
 
 
 def overview(db, owner, items):
+    if public_access.research_only():
+        return {}, dict(
+            trades=[], address=None, signing=False, agentId=None, researchOnly=True
+        )
     trades = db.execute(
         "SELECT * FROM trade_requests WHERE owner=%s ORDER BY created DESC LIMIT 50",
         (owner,),
@@ -784,4 +797,5 @@ def overview(db, owner, items):
         address=wallet and wallet["address"],
         signing=bool(cfg),
         agentId=testnet.agent_id(cfg),
+        researchOnly=False,
     )
