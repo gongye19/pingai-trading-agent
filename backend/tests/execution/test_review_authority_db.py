@@ -12,8 +12,10 @@ from app import worker
 from app.automation import signals
 from app.execution import testnet
 from app.market import hyperliquid
+from tests.support.http import stream
 from tests.support.models import returns
 from tests.support.proposals import proposal
+from tests.support.streaming import streamed
 from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
 AGENT = "wallet/agent"
@@ -186,3 +188,41 @@ def test_chat_cannot_confirm_an_earlier_grant(
         assert not state["trades"]
     assert not any(item["state"] == "active" for item in state["items"])
     assert all(t["state"] == "review" for t in state["trades"])
+
+
+@pytest.mark.parametrize("ndjson", [False, True], ids=["json", "stream"])
+def test_current_grant_starts_alert_without_model_continuation(
+    clients, exchange, authorize, monkeypatch, ndjson
+):
+    a, _ = clients
+    grant = authorize()
+    alert = prepare(
+        kind="alert",
+        symbol="ETH",
+        direction="below",
+        threshold=1900,
+        side="buy",
+        usd=20,
+        lasts="24h",
+    )
+    seen = model(monkeypatch, alert, "Unexpected continuation")
+    reply = post(
+        a, "chat", session_id="one", question="24小时内ETH跌到1900买入20美元ETH"
+    )
+    (card,) = reply["actions"]
+    assert card["state"] == "draft" and card["spec"]["agentId"] == grant
+    assert len(seen) == 1
+    decision = dict(run=reply["approval"]["run"], approve=True)
+    if ndjson:
+        resumed = streamed(monkeypatch, ["Unexpected continuation"])
+        *_, done = stream(a, "chat/approve", **decision)
+        assert not resumed and done["type"] == "done"
+        result = done["reply"]
+    else:
+        result = post(a, "chat/approve", **decision)
+    assert len(seen) == 1
+    assert not result["approval"] and not result["actions"]
+    state = op(a)
+    (active,) = state["items"]
+    assert active["id"] == card["id"] and active["state"] == "active"
+    assert not state["trades"] and not exchange[-1]
