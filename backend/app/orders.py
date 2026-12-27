@@ -262,6 +262,17 @@ def follow(job):
     return placed
 
 
+def supersede_review(db, owner, key):
+    """Invalidate the card too, including confirmation via the order endpoint."""
+    row = db.execute(
+        """UPDATE trade_requests SET state='rejected',updated=now(),receipt=%s
+        WHERE owner=%s AND id=%s AND state='review' RETURNING id""",
+        (Jsonb({"reason": "Superseded by a new chat message"}), owner, key),
+    ).fetchone()
+    if row:
+        work.event(db, owner, key, "trade", "Testnet · superseded")
+
+
 def decline(owner, key):
     """The person said no in the dialog: nothing was sent, and nothing will be."""
     with connect() as db:

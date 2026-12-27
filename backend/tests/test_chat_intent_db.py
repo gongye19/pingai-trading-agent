@@ -87,6 +87,20 @@ def test_replace_pending_buy_with_alert(
     model(monkeypatch, "请检查回执")
     # A delayed click from the old page must not send the superseded order.
     old = a.post(P + "chat/approve", json=dict(run=approval["run"], approve=True))
-    if not decline_in_dialog and old.status_code == 200 and len(submitted) == 1:
-        pytest.xfail("#3: a chat correction leaves the earlier buy review actionable")
+
     assert (old.status_code, len(submitted)) == (409, 0)
+
+    trade = post(a, "trade", id=approval["id"], operation="confirm")
+    assert trade["state"] == "rejected" and not submitted
+
+
+def test_other_chats_preserve_review(clients, signed_exchange, monkeypatch):
+    a, b = clients
+    order = prepare(kind="order", symbol="ETH", side="buy", usd=20)
+    model(monkeypatch, order, "ok", "ok", "declined")
+    approval = post(a, "chat", session_id="one", question="买入20美元ETH")["approval"]
+    post(a, "chat", session_id="two", question="取消")
+    post(b, "chat", session_id="one", question="取消")
+    assert op(a)["trades"][0]["state"] == "review"
+    post(a, "chat/approve", run=approval["run"], approve=False)
+    assert not signed_exchange[-1]
