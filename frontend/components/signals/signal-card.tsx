@@ -94,11 +94,7 @@ export function ServerSignal({ item, open }: { item: WorkItem; open: () => void 
           ? label.title + (relative ? tr(" vs UTC open", " · 较 UTC 开盘") : "")
           : spec.query || spec.name || itemName(item)
       }
-      source={
-        price
-          ? (label.market ?? tr("Price alert", "价格提醒"))
-          : spec.source || tr("Research report", "研究报告")
-      }
+      source={price ? label.market || item.result.source || spec.source : spec.source}
       frequency={<Schedule spec={spec} />}
       start={signalStart(item, events)}
       created={item.created}
@@ -160,7 +156,7 @@ export function SignalDetails({
           state={state}
           source={
             price
-              ? result.source || signalLabel(item, itemName(item)).market || "Testnet"
+              ? result.source || signalLabel(item, itemName(item)).market || spec.source
               : spec.source
           }
           frequency={<Schedule spec={spec} />}

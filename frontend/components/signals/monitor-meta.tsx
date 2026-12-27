@@ -65,7 +65,7 @@ export function OrderTerms({ spec }: { spec: WorkItem["spec"] }) {
   return (
     <>
       {spec.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${spec.usd}
-      {spec.reduce && <small>{tr("Reduce only", "仅减仓")}</small>}
+      {spec.reduce && tr(" · Reduce only", " · 仅减仓")}
     </>
   );
 }
