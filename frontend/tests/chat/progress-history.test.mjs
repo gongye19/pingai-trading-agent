@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { test } from "node:test";
+import { createPreview, restoreChatTurn } from "../../lib/chat/sessions.ts";
+
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      'export function resolve(s, c, next) { return next(s.startsWith(".") && !s.endsWith(".ts") ? s + ".ts" : s, c); }',
+    ),
+  import.meta.url,
+);
+const { askModel } = await import("../../lib/api/research.ts");
+
+const secret = "fixture-only-private-942";
+const price = (step, status, detail) => ({ step, action: "check_price", status, detail });
+const candles = { step: 2, action: "read_candles", symbol: "xyz:NVDA" };
+const history = {
+  question: "Compare prices",
+  answer: "Finished",
+  durationMs: 2100,
+  steps: [
+    { ...price(1, "done", { price: "201.50" }), symbol: "ETH" },
+    { ...candles, status: "done", detail: { interval: "1h", bars: 24, count: 23, price: "200" } },
+    { step: 3, action: "check_price", status: "failed", symbol: "ETH" },
+  ],
+};
+
+test("out-of-order progress keeps repeated calls separate and merges details by step", async (t) => {
+  const live = createPreview();
+  const lines = [
+    { ...price(1, "start"), symbol: "ETH" },
+    { ...candles, status: "start", detail: { interval: "1h", bars: 24, query: secret } },
+    { ...price(3, "start"), symbol: "ETH" },
+    { ...price(3, "failed"), error: secret },
+    { step: 2, action: "read_candles", status: "done", detail: { count: 23, price: "200", raw: secret } },
+    price(1, "done", { price: "201.50", address: secret }),
+  ].map((e) => JSON.stringify({ type: "progress", ...e }));
+  lines.push(JSON.stringify({ type: "done", reply: { answer: history.answer, sources: [], actions: [] } }));
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response(lines.join("\n"), { headers: { "Content-Type": "application/x-ndjson" } }),
+  );
+  const states = [];
+  const reply = await askModel({ id: "one" }, history.question, live.append, (event) => {
+    live.progress(event);
+    states.push(structuredClone(live.steps()));
+  });
+  assert.equal(reply.answer, history.answer);
+  assert.deepEqual(states[3].map((s) => s.status), ["start", "start", "failed"]);
+  assert.equal(live.latest().step, 1);
+  assert.ok(!JSON.stringify(states).includes(secret));
+  assert.deepEqual(JSON.parse(JSON.stringify(live.steps())), history.steps);
+});
+
+test("reloaded step history retains public facts and drops arbitrary provider fields", () => {
+  const saved = structuredClone(history);
+  saved.steps[0].detail.address = secret;
+  saved.steps[1].raw = secret;
+  saved.steps[1].detail.query = secret;
+  saved.steps[2].detail = { error: secret };
+  const turn = restoreChatTurn(saved);
+  assert.ok(!JSON.stringify(turn.steps).includes(secret));
+  assert.deepEqual(JSON.parse(JSON.stringify(turn.steps)), history.steps);
+  assert.equal(turn.durationMs, history.durationMs);
+});
+
+test("older stage-only and interrupted turns remain distinguishable after reload", () => {
+  const steps = [{ stage: "market", status: "done" }];
+  const saved = { ...history, steps };
+  assert.deepEqual(restoreChatTurn(saved).steps, steps);
+  const lost = restoreChatTurn({ ...saved, pending: "old" });
+  assert.ok(lost.error && !lost.pending && !lost.retryable);
+  assert.deepEqual(lost.steps, steps);
+});
