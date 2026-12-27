@@ -86,3 +86,22 @@ export function eventOrderSize(event: WorkEvent, tr: Translate, trades: Trade[] 
     .filter(Boolean)
     .join(" · ");
 }
+
+// Only the order matched to this trigger can establish execution. The alert's
+// lifecycle, the leverage change and the recent event feed are independent.
+export function trackingExecution(item: WorkItem) {
+  const order = item.execution;
+  if (!order?.id || order.state === "applied") return;
+  const { totalSz, avgPx, oid, reason } = order.result;
+  const filledSize =
+    totalSz && Number.isFinite(Number(totalSz)) && Number(totalSz) > 0 ? totalSz : undefined;
+  const missingSize = !filledSize && (order.state === "filled" || order.state === "partial");
+  return {
+    id: order.id,
+    state: missingSize ? "unknown" : order.state,
+    filledSize,
+    average: filledSize && avgPx && Number(avgPx) > 0 ? avgPx : undefined,
+    oid,
+    reason,
+  };
+}

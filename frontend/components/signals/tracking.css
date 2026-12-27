@@ -189,3 +189,18 @@
 .chat-delete {
   max-width: 480px;
 }
+
+.tracking-table thead th {
+  white-space: nowrap;
+}
+.tracking-table :is(th, td) {
+  padding-inline: clamp(8px, 0.8vw, 14px);
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.tracking-table .track-condition {
+  overflow-wrap: anywhere;
+}
+.track-receipt[data-state="filled"] {color: #147b53;}
+.track-receipt:is([data-state="unknown"],[data-state="partial"]) {color:#895606;}
+.track-receipt:is([data-state="failed"],[data-state="rejected"]) {color:#ad3333;}

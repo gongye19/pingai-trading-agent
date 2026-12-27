@@ -1,3 +1,4 @@
+import { TrackReceipt } from "./track-receipt";
 import { eventOrderSize, triggerNotice } from "../../lib/signals/conditional-order";
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { monitorName, monitorContent, signalLabel, signalStart } from "../../lib/signals/monitors";
@@ -181,12 +182,18 @@ export function SignalDetails({
           expires={result.expiresAt}
           ongoing={!price}
         />
+        {price && !result.expiresAt && spec.lasts && (
+          <Field label={tr("Duration", "有效期")}>
+            {spec.lasts === "today" ? tr("End of day (UTC)", "当天结束（UTC）") : spec.lasts}
+          </Field>
+        )}
         {tracking && (
           <>
+            <TrackReceipt item={item} detail />
             <Field label={tr("On trigger · Testnet", "触发后 · Testnet")}>
               <OrderTerms spec={spec} />
             </Field>
-            <Field label={tr("Execution", "执行方式")}>{triggerNotice(spec, tr)}</Field>
+            <Field label={tr("Order rules", "下单规则")}>{triggerNotice(spec, tr)}</Field>
           </>
         )}
         {active && (
@@ -209,19 +216,20 @@ export function SignalDetails({
             <Field label={tr("Last check", "最近检查")}>
               <CheckTime time={result.checkedAt} />
             </Field>
-            {history.length > 0 && <strong>{tr("History", "历史记录")}</strong>}
-            {history.map((e) => (
-              <section
-                key={e.id}
-                ref={e.id === highlight ? selected : undefined}
-                data-selected={e.id === highlight}
-              >
-                <span className="monitor-field">
-                  <CheckTime time={e.created} />
-                  <span>{[tr(e.title), eventOrderSize(e, tr)].filter(Boolean).join(" · ")}</span>
-                </span>
-              </section>
-            ))}
+            {!tracking && history.length > 0 && <strong>{tr("History", "历史记录")}</strong>}
+            {!tracking &&
+              history.map((e) => (
+                <section
+                  key={e.id}
+                  ref={e.id === highlight ? selected : undefined}
+                  data-selected={e.id === highlight}
+                >
+                  <span className="monitor-field">
+                    <CheckTime time={e.created} />
+                    <span>{[tr(e.title), eventOrderSize(e, tr)].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </section>
+              ))}
           </>
         ) : latest ? (
           <>

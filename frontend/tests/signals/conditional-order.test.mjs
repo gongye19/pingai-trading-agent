@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   reviewableCondition,
+  trackingExecution,
   orderTerms,
   triggerNotice,
   validOrderTerms,
@@ -80,4 +81,45 @@ test("conditional reviews need explicit trigger, frequency and duration for new 
     }),
     true,
   );
+});
+
+test("a hit, completed task or leverage update cannot establish order execution", () => {
+  const item = { spec: sample, result: { hit: true, totalSz: "1", avgPx: "200" } };
+  for (const state of ["completed", "triggered", "active", "expired", "paused"]) {
+    assert.equal(trackingExecution({ ...item, state, execution: null }), undefined);
+    assert.equal(trackingExecution({ ...item, state }), undefined);
+  }
+  assert.equal(
+    trackingExecution({ ...item, execution: { id: "lev", state: "applied", result: {} } }),
+    undefined,
+  );
+});
+test("receipt state and exact verified quantity survive partial fills and cancellation", () => {
+  const receipt = (state, result) =>
+    trackingExecution({
+      spec: sample,
+      state: "completed",
+      execution: { id: "trade", state, result },
+    });
+  for (const state of ["partial", "filled", "cancelled", "unknown"]) {
+    const result = { totalSz: "0.123400", avgPx: "201.9100", oid: "123456789012345678" };
+    assert.deepEqual(receipt(state, result), {
+      id: "trade",
+      state,
+      filledSize: "0.123400",
+      average: "201.9100",
+      oid: result.oid,
+      reason: undefined,
+    });
+  }
+  assert.equal(
+    receipt("rejected", { reason: "Rejected by exchange" }).reason,
+    "Rejected by exchange",
+  );
+  for (const totalSz of [undefined, "0", "-1", "NaN"]) {
+    const incomplete = receipt("filled", { totalSz, avgPx: "200" });
+    assert.equal(incomplete.state, "unknown");
+    assert.equal(incomplete.filledSize, undefined);
+    assert.equal(incomplete.average, undefined);
+  }
 });

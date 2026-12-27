@@ -183,3 +183,16 @@ test("signal names are compact and full query, ticker and trigger are available 
     /xyz:NVDA is at or above \$5/,
   );
 });
+
+test("tracking retains the exact market, unit and direction in both languages", () => {
+  const track = {
+    ...order,
+    spec: { ...order.spec, symbol: "xyz:NVDA", usd: undefined, quantity: "0.00340" },
+  };
+  assert.match(monitorName(track, zh), /买入 xyz:NVDA ↓ 5%/);
+  assert.match(
+    monitorContent(track, en),
+    /falls at least 5% from the UTC open, try to buy 0.00340 xyz:NVDA on Testnet/,
+  );
+  assert.match(monitorContent(sold, zh), /尝试卖出 \$50/);
+});
