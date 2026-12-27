@@ -1,5 +1,6 @@
 """Exercise the published rule, forward ledger and SDK using only fixed inputs."""
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -63,6 +64,25 @@ def test_board_strategy_places_one_order_per_new_close(
     assert trade["result"] == fill
     (order,) = submitted
     assert order["orders"][0]["b"] and not op(b)["trades"]
+
+
+@pytest.mark.parametrize("usd", [1, 9.99])
+def test_testnet_publish_reports_minimum_before_activation(
+    clients, signed_exchange, monkeypatch, usd
+):
+    a, _ = clients
+    action = experiment(a, monkeypatch)
+    response = a.post(P + "prepare", json=action | dict(usd=usd))
+    if response.is_success:
+        draft = response.json()
+        assert draft["state"] == "draft" and draft["spec"]["executionMode"] == "testnet"
+        response = a.post(P + "command", json=start(draft))
+    assert response.status_code in (400, 409, 422), response.text
+    # The refusal must tell the user the USD floor, not just report invalid input.
+    assert re.search(r"(?<!\d)10(?!\d)", response.json()["detail"])
+    snapshot = op(a)
+    assert not any(item["state"] == "active" for item in snapshot["items"])
+    assert not worker.once() and not snapshot["trades"] and not signed_exchange[-1]
 
 
 def test_simulation_rejects_strategy_order_even_after_listing(
