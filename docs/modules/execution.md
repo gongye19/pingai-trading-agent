@@ -16,7 +16,7 @@
 | 已平仓 | 平仓均价、已实现盈亏、开平时间和对应订单 |
 | 全部订单、成交明细 | 保留撤单、拒单和成交。一个订单可有多笔成交，按数量计算加权均价。有明确归属时可回到来源策略 |
 
-**待讨论**　建议展示授权账户的全部交易，单独标识外部订单与无法归属的成交。不要根据同一标的猜测策略。确认首版是否覆盖现货，以及同步延迟时如何提示。
+**待讨论**　建议展示授权账户的全部交易，单独标识外部订单与无法归属的成交。不要根据同一标的猜测策略。现货覆盖见[能力对照](#testnet-能力与验收对照)。同步延迟时如何提示仍待确认。
 
 ## 对话直接交易
 
@@ -90,6 +90,30 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 - GLM-5.4 生成 ETH 永续买单提案。验证脚本核对参数并调用应用的复核与执行服务，官方 SDK 签名。先确认 GTC 限价单出现在挂单列表，再撤销并按订单号核实零成交。
 - IOC 买入后，按成交与账户仓位核对数量，用相同数量的只减仓 IOC 平仓。核对交易所成交、应用回执与浏览器账户页，余额变化等于已实现盈亏减去两笔费用。
 - 撤单后曾遇到一次 TLS 连接中断，重新读取账户后对账一致，未重复发送订单。测试覆盖后端交易与浏览器回显。该次脚本未操作聊天审批按钮。没有启用自动下单或 Mainnet。
+
+## Testnet 能力与验收对照
+
+**基线 `07ee7d6`。** 对照仓库中的 [Hyperliquid 参考](../reference/README.md)、[动作契约](../../backend/app/contracts.py)和[执行适配器](../../backend/app/execution/testnet.py)。参考只说明接口形式，不能证明测试网开放、当前账户有权限或 PingAI 已接入。表中最后一列均为本轮待验项目，使用隔离工作区、合成账户与固定替身。
+
+| 能力与本地参考 | 基线支持与限制 | 验收输入与预期 |
+| --- | --- | --- |
+| [现货](../reference/hyperliquid/api/info-endpoint/spot.md) | 可搜索和查行情。[送单预检](../../backend/tests/market/test_markets.py)拒绝现货和仅逐仓市场 | 同名现货与永续分别查价。现货买卖若接入，核对交易对、余额、精度及成交资产。缺映射时不改下永续 |
+| [资金操作](../reference/hyperliquid/api/exchange-endpoint.md#send-asset) | 已有交易账户查询。未接入划转、转账、提现 | 对照同账户现货与永续划转、外部转账及提现，逐项显示方向、资产、数量和权限。缺少目标或签名权限时零提交 |
+| [Vault](../reference/hyperliquid/api/info-endpoint.md#retrieve-details-for-a-vault) | 未接入金库查询、存取或代金库操作 | 区分查询份额、存取和代表金库交易。用无权限及不可取回样本验证拒绝，不借用个人订单授权 |
+| [跟单](../reference/hyperliquid/api/info-endpoint.md#retrieve-a-users-fills) | 持续运行本人策略不提供复制他人交易的能力 | 指定来源账户、跟单比例、上限与停止条件。重复成交、迟到成交与停止后事件不得重复或越权送单 |
+| [质押](../reference/hyperliquid/api/exchange-endpoint.md#deposit-into-staking) | 未接入质押、解押、委托或解除委托 | 分别验证读取、变更及等待期，核对验证人、数量和可用余额，申请中不得回显为已到账 |
+| [API Wallet 管理](#浏览器钱包授权) | 支持本人专用代理的准备、确认、查询、取消与停用。无任意代理管理，停用后仍需官网核实撤权 | 跨用户、过期、重放、换代理按[授权用例](../development/delivery-scope.md#公网访客与钱包)验收，不能恢复旧许可 |
+| [TWAP](../reference/hyperliquid/api/exchange-endpoint.md#place-a-twap-order) | 未接入分时下单与撤销 | 核对总量、时长、方向、`twapId` 和分片成交。中途撤销只停剩余量，超时先查状态 |
+| 冰山单 | 本地参考未见专用指令，基线亦无分批补单 | 输入总量与展示量，检查部分成交、剩余量和中止。不能把全部数量挂成普通限价单 |
+| [Post-only](../reference/hyperliquid/api/exchange-endpoint.md#place-an-order) | 已有 GTC、IOC，未接入 ALO | 选择只挂单，分别返回挂单和立即可成交的拒绝结果。不得降级为 GTC 或 IOC |
+| [跟踪止损](../reference/hyperliquid/api/exchange-endpoint.md#place-a-trailing-stop-order) | 已有固定止盈止损，未接入 `trailingStop` | 给定激活价和回撤比例或价差，回放有利移动、反转与重复触价。核对方向与只减仓，不改成固定止损 |
+| [组合保证金](../reference/hyperliquid/api/exchange-endpoint.md#set-user-abstraction) | 可调整合约杠杆，未接入组合保证金模式管理 | 区分读取和切换模式，按[余额口径](../reference/hyperliquid/api/info-endpoint/spot.md#retrieve-a-users-token-balances)核对。未知模式不推算可用额度，不改变账户模式 |
+| [多腿订单](../reference/hyperliquid/api/exchange-endpoint.md#place-an-order) | 没有多腿统一复核或原子成交保证 | 两腿分别列明方向、数量、价格与联动条件。一腿成交、一腿拒绝时逐腿显示实际敞口，不擅自补单 |
+| 复杂触发 | 已有单一价格、UTC 开盘条件和固定止盈止损，未提供任意多条件组合 | 用「两条件同时满足且限今日」核对基准、时区、触发次数、失效和缺行情。不得丢弃一项条件执行 |
+
+**判定规则。** 未接入的请求应说明限制，不创建可执行的替代订单。已接入的写操作核对本人授权、批准范围、重复请求、撤权和结果未知时的对账。禁止 Mainnet、真实资金或重要账户变更。资金、权限和模式变更只用替身验收，不授权实际签名或广播。
+
+**证据。** [历史 Testnet 实测](#测试网验收记录)覆盖聊天 ETH 永续 IOC 开平仓和脚本 GTC 挂撤。[现货行情](../../backend/tests/market/test_testnet_watch.py)、[固定止盈止损、改单及杠杆](../../backend/tests/automation/test_operations_db.py)、[代理更换](../../backend/tests/execution/test_agent_wallet_db.py)有隔离测试用例。新能力逐项记录提交、输入、回执和测试方式，旧成交或通用检查不能证明新增能力可用。
 
 ## 执行边界
 
