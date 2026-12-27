@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
+from app import public_access
 from app.automation import signals, work
 from app.contracts import MAX_CLOSES, Plan
 from app.database import connect
@@ -21,6 +22,7 @@ SPACING = timedelta(minutes=15)
 def prepare(owner, key, capital, amount, session=None, account=None, mode=None):
     """Preview a strategy from a completed experiment with fills. A Testnet strategy
     records the account it is reviewed for; only that account may run it."""
+    public_access.require_accounts()
     with connect() as db:
         row = work.item(db, owner, key)
     if (

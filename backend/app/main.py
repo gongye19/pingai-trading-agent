@@ -1,4 +1,5 @@
 import asyncio
+import re
 import threading
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -96,6 +97,15 @@ def group(path, method):
     return "workspace"
 
 
+# Anonymous research on Railway. A new route stays closed until it is listed here.
+# chat/approve only ever decides trades, conditional orders and publication.
+RESEARCH = re.compile(
+    r"/api/v1/(?:identity|logout|sessions|memories(?:/[^/]+)?|operations|read|"
+    r"market/(?:chart|search)|model|chat(?:/stop)?|runs/[^/]+|"
+    r"prepare|command|alert-replay)"
+)
+
+
 async def authorize(request):
     def one(name):
         values = request.headers.getlist(name)
@@ -121,6 +131,8 @@ async def authorize(request):
     await asyncio.to_thread(public_access.rate, request.state.access_group, network)
     if path in {"register", "login"}:
         await asyncio.to_thread(public_access.rate, "password", network)
+    if not RESEARCH.fullmatch(request.url.path):
+        public_access.require_accounts()
     return network
 
 

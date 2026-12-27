@@ -48,6 +48,17 @@ def enabled():
     )
 
 
+def research_only():
+    """Railway hosts anonymous research. No setting can turn accounts, wallets or
+    orders back on there; other public and local hosts are unchanged."""
+    return any(name.startswith("RAILWAY_") for name in os.environ)
+
+
+def require_accounts():
+    if research_only():
+        raise Forbidden("Research only. Accounts, wallets and trading are unavailable.")
+
+
 def daily():
     caps = {}
     for key, default in DAILY.items():

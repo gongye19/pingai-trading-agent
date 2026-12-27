@@ -7,6 +7,7 @@ from uuid import uuid4
 from eth_account import Account
 from psycopg.types.json import Jsonb
 
+from app import public_access
 from app.automation import work
 from app.database import connect
 from app.errors import Conflict, NotFound, Problem, SigningRequired, Unavailable
@@ -295,6 +296,8 @@ def submit(row, spec, trade):
 
 
 def once():
+    if public_access.research_only():
+        return False
     row = claim()
     if not row:
         return False
