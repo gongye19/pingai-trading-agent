@@ -4,7 +4,7 @@
 
 ## Contra 浅色工作台
 
-**工作区界面（`07ee7d6` 已本机验收，`c1f352e` 之后的桌面改版待验）。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/overview/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/shared/art.tsx)。
+**桌面工作区（`4db82dd` 已本机验收）。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/overview/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/shared/art.tsx)。
 
 | 依据 | 已知范围 | PingAI 对应实现 |
 | --- | --- | --- |
@@ -31,7 +31,7 @@
 
 ## 交互验收
 
-**桌面改版待验收。** 使用固定数据和临时端口，在相同缩放、语言和导航状态下对比 `c1f352e` 与候选的桌面 Web。沿用 1400px 桌面视口，分别用键盘和鼠标检查。截图注明版本与状态，遮去账户、个人信息和私有输入。本轮不验移动端。
+**桌面回归方法。** 使用固定数据和临时端口，在相同缩放、语言和导航状态下对比 `4db82dd` 与候选的桌面 Web。沿用 1400px 桌面视口，分别用键盘和鼠标检查。截图注明版本与状态，遮去账户、个人信息和私有输入。本轮不验移动端。
 
 **已有对话回归用例。** 用确定的流式事件验证[过程展示](../../frontend/components/chat/answer.tsx)，另用键盘、鼠标和减少动态效果偏好复测。
 
