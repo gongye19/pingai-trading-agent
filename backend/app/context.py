@@ -1,6 +1,7 @@
 """Build model input from this account's confirmed memories and synced chat only."""
 
 import json
+import re
 
 from . import explanations
 from .accounts import conversation, receipt
@@ -8,6 +9,19 @@ from .memory import active_versions, recall, terms
 from .work import experiments, findings, session_jobs
 
 RECENT = 6
+# Characters of early history: keyword matches first, then short lines for the rest.
+EARLY = 2400
+# Words that may start a correction or limit ("改为只看 MSFT，预算 620 美元，不要交易").
+# Such a turn's line is kept first, with the sentences that matched.
+CORRECTION = re.compile(
+    r"改为|改成|换成|改用|更正|纠正|说错|只看|只要|只做|只用|不要|不用|不准|禁止|"
+    r"别再|别买|别卖|别交易|别下单|勿|预算|上限|下限|不超过|最多|至多|止损|"
+    r"以后|今后|从现在|记住|"
+    r"\b(?:instead|actually|correction|only|never|budget|limit|cap|stop[- ]loss|"
+    r"at\s+most|no\s+more\s+than|from\s+now\s+on|change\s+(?:it\s+)?to|"
+    r"switch\s+to|do\s+not|don['’]?t)\b",
+    re.I,
+)
 
 
 def facts(row):
@@ -82,6 +96,61 @@ def finding(row):
     return out
 
 
+def clip(text, size, ends=False):
+    """At most `size` characters: the start, or with `ends` the start and the end,
+    where a long message often says what it changes."""
+    text = " ".join(str(text).split())
+    if len(text) <= size:
+        return text
+    if not ends:
+        return text[: size - 1] + "…"
+    head = size // 3
+    return text[:head] + "…" + text[head + 1 - size :]
+
+
+def line(n, t):
+    """One early turn in a few words, with what it created or decided."""
+    question = t["question"]
+    # A full stop ends a sentence; the point in 620.75 does not.
+    sentences = re.split(r"(?<=[。！？；!?;\n])|(?<=\.)(?=\s|$)", question)
+    said = "".join(x for x in sentences if CORRECTION.search(x))
+    # A possible correction keeps a short message whole, or the sentences that
+    # matched; anything else keeps both ends.
+    if said and len(" ".join(question.split())) > 200:
+        question = clip(said, 200, True)
+    entry = {"turn": n, "question": clip(question, 200 if said else 100, True)}
+    if said:
+        entry["possibleCorrection"] = True
+    entry["answer"] = clip(t["answer"], 100)
+    plan = (t.get("proposal") or {}).get("plan")
+    if isinstance(plan, dict):
+        entry["backtest"] = clip(f"{plan.get('name', '')} {plan.get('symbol', '')}", 80)
+    if t.get("decision"):
+        entry["decision"] = str(t["decision"])[:20]
+    return entry
+
+
+def digest(older, budget):
+    """Early turns as short lines within `budget` characters: possible corrections
+    first, then turns that created or decided something, then the newest, each
+    group newest first. The stored turns stay unchanged. Returns the lines in
+    conversation order and how many turns did not fit."""
+    lines = [line(n, t) for n, t in older]
+
+    def rank(e):
+        acted = bool(e.keys() & {"backtest", "decision"})
+        return "possibleCorrection" in e, acted, e["turn"]
+
+    ranked = sorted(lines, key=rank, reverse=True)
+    kept, used = [], 0
+    for entry in ranked:
+        used += len(json.dumps(entry, ensure_ascii=False))
+        if used > budget:
+            break
+        kept.append(entry)
+    return sorted(kept, key=lambda e: e["turn"]), len(lines) - len(kept)
+
+
 def assemble(owner, query):
     """Return model context, memory references and history from server records."""
     memories = recall(owner, query.question, True)
@@ -100,14 +169,14 @@ def assemble(owner, query):
     turns = conversation(owner, query.session_id)
     # Result receipts are not questions the person asked; their text is the
     # browser's. Follow-ups read the stored results instead.
-    trials = [t["trialResult"] for t in turns if t.get("trialResult")]
-    results = findings(owner, query.session_id, trials)
+    keys = [t.get("ideaResult") or t.get("trialResult") for t in turns if receipt(t)]
+    results = findings(owner, query.session_id, keys)
     if results:
         context["results"] = [finding(r) for r in results]
     turns = [t for t in turns if not receipt(t)]
     if not turns:
         return context, refs, []
-    valid = active_versions(owner)
+    valid = active_versions(owner) if any(t.get("recall") for t in turns) else {}
 
     # Ignore model turns that used a since-revoked or edited memory.
     def usable(t):
@@ -129,7 +198,8 @@ def assemble(owner, query):
             }
             for (q, a), t in zip(history[-3:], recent[-3:], strict=True)
         ]
-    older = [t for t in turns[:-RECENT] if usable(t)]
+    numbered = [(n, t) for n, t in enumerate(turns[:-RECENT], 1) if usable(t)]
+    older = [t for _, t in numbered]
     if older:
         tokens = set(terms(query.question))
 
@@ -140,9 +210,18 @@ def assemble(owner, query):
             (t for t in reversed(older) if score(t)), key=score, reverse=True
         )[:3]
         context["earlier"] = [
-            {"question": t["question"][:250], "answer": t["answer"][:300]}
+            {"question": clip(t["question"], 250, True), "answer": t["answer"][:300]}
             for t in reversed(picked)
         ]
+        # Everything else early in the conversation, in what is left of the budget.
+        left = EARLY - len(json.dumps(context["earlier"], ensure_ascii=False))
+        chosen = {id(t) for t in picked}
+        rest = [(n, t) for n, t in numbered if id(t) not in chosen]
+        lines, omitted = digest(rest, left)
+        if lines:
+            context["digest"] = lines
+        if omitted:
+            context["digestOmitted"] = omitted
     # Keep the last proposal available beyond the rolling recent turns.
     last = next((t["proposal"] for t in reversed(older) if t.get("proposal")), None)
     if last and not any(t.get("proposal") for t in turns[-RECENT:]):

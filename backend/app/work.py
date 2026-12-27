@@ -380,10 +380,13 @@ def experiments(owner, keys):
     return {str(r["id"]): r for r in rows}
 
 
-def findings(owner, session, trials, limit=4):
-    """Finished idea checks of this conversation and the backtests it reported, newest
-    first, without bars or fills. Backtest ids come from synced chat, so only this
-    conversation's own backtests match."""
+def findings(owner, session, keys):
+    """Finished idea checks and backtests this conversation reported, by the ids its
+    receipts carry, without bars or fills. Ids come from synced chat, so only this
+    owner's records started in this conversation match."""
+    ids = uuids(keys)
+    if not ids:
+        return []
     with connect() as db:
         return db.execute(
             """SELECT id,kind,state,spec,error,CASE kind WHEN 'idea'
@@ -392,11 +395,11 @@ def findings(owner, session, trials, limit=4):
                 CASE jsonb_typeof(run->'fills')
                 WHEN 'array' THEN jsonb_array_length(run->'fills') END) END AS result
             FROM work_items, LATERAL (SELECT result->'result' AS run) r
-            WHERE owner=%s AND session_id=%s
+            WHERE owner=%s AND session_id=%s AND id=ANY(%s)
+            AND kind IN ('idea','experiment')
             AND state IN ('completed','failed','missing')
-            AND (kind='idea' OR (kind='experiment' AND id=ANY(%s)))
-            ORDER BY updated DESC LIMIT %s""",
-            (owner, session, uuids(trials), limit),
+            ORDER BY updated DESC LIMIT 4""",
+            (owner, session, ids),
         ).fetchall()
 
 
