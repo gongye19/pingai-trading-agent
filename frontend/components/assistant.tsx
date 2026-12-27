@@ -27,6 +27,7 @@ export function Assistant({
   choose,
   edit,
   send,
+  stop,
   note,
   notes,
   openNote,
@@ -50,7 +51,8 @@ export function Assistant({
   running: Set<string>;
   choose: (id?: string) => void;
   edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
-  send: (q: string) => void;
+  send: (q: string, priorQuestions?: string[]) => boolean;
+  stop: (turn: Turn) => void;
   note: (q: string) => void;
   notes: Data["notes"];
   openNote: (id: string) => void;
@@ -68,7 +70,9 @@ export function Assistant({
     lastTop = useRef(0),
     input = useRef<HTMLTextAreaElement>(null);
   const workspace = !session || session.scope.entry === "workspace";
-  const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
+  const activeReply = turns.find((t) => t.pending);
+  const canGuide = activeReply && !activeReply.decision && !activeReply.stopping;
+  const busy = !!activeReply || (workspace && model === undefined);
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
   const identity = useContext(IdentityContext);
@@ -82,9 +86,10 @@ export function Assistant({
     choose(id);
     input.current?.focus();
   }
-  function ask(question: string) {
+  function ask(question: string, priorQuestions?: string[]) {
+    if (!send(question, priorQuestions)) return false;
     sent.current = true;
-    send(question);
+    return true;
   }
   function followEnd() {
     const el = scroll.current;
@@ -117,6 +122,8 @@ export function Assistant({
           sessions={sessions}
           active={session?.id}
           running={running}
+          replying={(s) => s.turns.some((t) => !!t.pending)}
+          deleteLocked={(s) => s.turns.some((t) => !!t.pending && !!t.decision)}
           choose={start}
           edit={edit}
         />
@@ -192,7 +199,11 @@ export function Assistant({
                   },
                   i,
                 ) =>
-                  turns[i].ideaResult || turns[i].trialResult ? (
+                  turns[i].interrupted && !answer ? (
+                    <article key={i}>
+                      <div className="question">{question}</div>
+                    </article>
+                  ) : turns[i].ideaResult || turns[i].trialResult ? (
                     <TaskReceipt
                       key={i}
                       turn={turns[i]}
@@ -250,7 +261,7 @@ export function Assistant({
                                 <button
                                   className="subtle"
                                   disabled={busy || !model}
-                                  onClick={() => ask(question)}
+                                  onClick={() => ask(question, turns[i].priorQuestions)}
                                 >
                                   {tr("Retry", "重试")}
                                 </button>
@@ -322,7 +333,8 @@ export function Assistant({
           notes={notes}
           sessionId={session?.id}
           offline={workspace && model === null}
-          busy={busy}
+          busy={busy && !canGuide}
+          stop={canGuide ? () => stop(activeReply) : undefined}
           send={ask}
         />
       </section>

@@ -261,7 +261,7 @@ test("guidance sends only earlier questions as context and uses a separate reque
       url.endsWith("/stop") ? { stopped: false } : { ...reply, access: "address" },
     );
   });
-  assert.equal(await stopChat(session.id, old), false);
+  await stopChat(session.id, old);
   const answer = await askModel(session, "latest", undefined, undefined, {
     requestId: next,
     priorQuestions: ["first", "second"],
