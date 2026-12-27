@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import accounts, agent, approvals, database, work
+from . import accounts, agent, approvals, database, explanations, work
 from .accounts import Owner
 from .context import assemble
 from .contracts import Chat, Decision
@@ -70,6 +70,7 @@ async def chat(query: Chat, request: Request):
             query.question, history, context, owner=uid, session=query.session_id
         )
         return reply(done) | {
+            "evidence": explanations.references(context.get("decisionRecords", [])),
             "recall": refs,
             "earlier": len(context.get("earlier", [])),
         }
@@ -84,7 +85,14 @@ async def approve(body: Decision, request: Request):
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
     done = await guarded(uid, lambda: agent.resume(uid, body.run, body.approve))
-    return reply(done) | {"recall": [], "earlier": 0}
+    rows = await asyncio.to_thread(
+        explanations.records, uid, done.session, done.reviewed_id
+    )
+    return reply(done) | {
+        "evidence": explanations.references(rows),
+        "recall": [],
+        "earlier": 0,
+    }
 
 
 @router.post("/runs/{key}")

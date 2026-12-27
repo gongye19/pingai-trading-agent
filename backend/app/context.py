@@ -2,6 +2,7 @@
 
 import json
 
+from . import explanations
 from .accounts import conversation
 from .memory import active_versions, recall, terms
 from .work import experiments, session_jobs
@@ -46,6 +47,8 @@ def assemble(owner, query):
         for m in memories
     ]
     context = {"memories": [{"kind": m["kind"], "body": m["body"]} for m in memories]}
+    if explanations.explaining(query.question):
+        explanations.attach(context, owner, query.session_id)
     if not query.session_id:
         return context, refs, []
     jobs = session_jobs(owner, query.session_id)
@@ -66,6 +69,16 @@ def assemble(owner, query):
         [(t.get("proposal") or {}).get("id") for t in recent if t.get("proposal")],
     )
     history = [(t["question"][:1400], summarize(t, runs)) for t in recent]
+    if "decisionRecords" in context and recent:
+        # Display text comes from browser sync. It cannot establish a fill.
+        context["priorAdvice"] = [
+            {
+                "question": q,
+                "answer": a,
+                "sourceLabel": str(t.get("evidence", ""))[:300],
+            }
+            for (q, a), t in zip(history[-3:], recent[-3:], strict=True)
+        ]
     older = [t for t in turns[:-RECENT] if usable(t)]
     if older:
         tokens = set(terms(query.question))

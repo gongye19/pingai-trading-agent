@@ -384,3 +384,64 @@ def due_reconciliation():
             RETURNING id,owner""").fetchone()
     if row:
         process(row["owner"], row["id"], False)
+
+
+def receipts(owner, session, key=None):
+    """Use the last order event, since polling also changes updated."""
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id,draft,state,receipt,strategy_id,trigger_id,created,
+            COALESCE((SELECT max(created) FROM work_events e
+              WHERE e.owner=t.owner AND e.ref=t.id AND e.kind='trade'),
+              created) AS stamp,
+            expires<=now() AS expired FROM trade_requests t
+            WHERE owner=%s AND session_id IS NOT DISTINCT FROM %s
+            AND (%s::uuid IS NULL OR id=%s)
+            ORDER BY created DESC LIMIT 6""",
+            (owner, session, key, key),
+        ).fetchall()
+    result = []
+    for row in rows:
+        d, r = row["draft"], row["receipt"]
+        state = row["state"]
+        if state == "review" and row["expired"]:
+            state = "expired"
+        title = ["Testnet", d.get("symbol"), d.get("side") or d.get("kind")]
+        if r.get("totalSz"):
+            title += [
+                str(r["totalSz"]),
+                "@ " + str(r["avgPx"]) if r.get("avgPx") else "",
+            ]
+        result.append(
+            dict(
+                id=str(row["id"]),
+                kind="trade",
+                state=state,
+                title=" ".join(filter(None, title)),
+                at=row["stamp"].isoformat(),
+                requestedAt=row["created"].isoformat(),
+                order={
+                    k: d[k]
+                    for k in (
+                        "kind",
+                        "symbol",
+                        "side",
+                        "notional",
+                        "quantity",
+                        "limit",
+                        "reduceOnly",
+                        "trigger",
+                        "oid",
+                    )
+                    if k in d
+                },
+                receipt={
+                    k: r[k]
+                    for k in ("oid", "totalSz", "avgPx", "reason", "count")
+                    if k in r
+                },
+                strategy=str(row["strategy_id"]) if row["strategy_id"] else None,
+                trigger=row["trigger_id"],
+            )
+        )
+    return result

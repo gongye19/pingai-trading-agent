@@ -35,7 +35,10 @@ PUBLIC = (
 
 
 def public(row):
-    return {k: row[k] for k in PUBLIC}
+    data = {k: row[k] for k in PUBLIC}
+    if "observations" in row["result"]:
+        data["result"] = {k: v for k, v in row["result"].items() if k != "observations"}
+    return data
 
 
 def mark_read(owner, key=None):
@@ -229,6 +232,8 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
         ):
             delay = 15
     now = datetime.now(UTC)
+    if job["kind"] in ("strategy", "alert") and terminal != "expired":
+        result = result | {"observations": observations(job, result, now, error)}
     due = now + timedelta(seconds=delay)
     if not error and job["spec"].get("dailyAt"):
         local = now.astimezone(ZoneInfo(job["spec"]["zone"]))
@@ -294,3 +299,85 @@ def session_jobs(owner, session):
         ORDER BY created DESC LIMIT 12""",
             (owner, session),
         ).fetchall()
+
+
+def observations(job, result, now, error):
+    """Keep the latest sample per UTC day with successful, failed and hit counts."""
+    days = list(job["result"].get("observations", []))
+    day = now.date().isoformat()
+    prev = days.pop() if days and days[-1]["day"] == day else {}
+    sample = (
+        {
+            k: result[k]
+            for k in (
+                "price",
+                "source",
+                "opening",
+                "change",
+                "hit",
+                "pending",
+                "canEnter",
+                "exitDue",
+                "last",
+            )
+            if k in result
+        }
+        if not error
+        else {"error": error}
+    )
+    return days[-6:] + [
+        dict(
+            day=day,
+            at=now.isoformat(),
+            revision=job["revision"],
+            successful=prev.get("successful", 0) + int(not error),
+            errors=prev.get("errors", 0) + int(bool(error)),
+            hits=prev.get("hits", 0)
+            + int(bool(sample.get("hit", sample.get("pending")))),
+            latest=sample,
+        )
+    ]
+
+
+def decisions(owner, session, key=None):
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id,kind,state,updated,revision,error,source_id,
+            spec-'code'-'checks' AS rule,result->'observations' AS samples,
+            result->'expiresAt' AS expires,result->'verdict' AS verdict,
+            result->'sources' AS sources,
+            (SELECT title FROM work_events e WHERE e.owner=w.owner AND e.ref=w.id
+                ORDER BY e.id DESC LIMIT 1) AS event
+            FROM work_items w WHERE owner=%s AND session_id IS NOT DISTINCT FROM %s
+            AND (%s::uuid IS NULL OR id=%s)
+            AND kind IN ('alert','strategy','experiment','idea')
+            ORDER BY updated DESC LIMIT 6""",
+            (owner, session, key, key),
+        ).fetchall()
+    result = []
+    for row in rows:
+        rule = row["rule"]
+        label = rule.get("symbol") or rule.get("title") or row["kind"]
+        mode = rule.get("executionMode") or row["kind"]
+        if row["kind"] == "alert":
+            unit = "% UTC" if rule.get("basis") == "utc_open" else " USD"
+            mode = f"{rule['direction']} {rule['threshold']}{unit}"
+        result.append(
+            dict(
+                id=str(row["id"]),
+                kind=row["kind"],
+                state=row["state"],
+                title=f"{label} · {mode}",
+                at=row["updated"].isoformat(),
+                rule=rule,
+                revision=row["revision"],
+                expires=row["expires"],
+                samples=row["samples"] or [],
+                event=row["event"],
+                error=row["error"],
+                verdict=row["verdict"],
+                sources=row["sources"],
+                experiment=str(row["source_id"]) if row["source_id"] else None,
+            )
+        )
+    return result

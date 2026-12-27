@@ -62,6 +62,9 @@ def test_chat_trade_filled_matches_account_and_survives_login(
     tool = returns(seen)[-1]
     assert tool["status"] == "filled" and tool["result"] == receipt
     assert not done["actions"] and not done["approval"]
+    (ref,) = done["evidence"]
+    assert ref["id"] == card["id"] and ref["state"] == "filled"
+    assert "0.0099 @ 1999" in ref["title"]
     turn["approval"]["decided"] = "approved"
     chat["turns"].append(
         dict(
@@ -96,7 +99,8 @@ def test_chat_trade_filled_matches_account_and_survives_login(
     assert_account_receipt(a, address, trade["result"])
 
     seen = model(monkeypatch, call("workspace_records"), "See the receipt.")
-    post(a, "chat", session_id=chat["id"], question="刚才那笔成交了吗？")
+    followup = post(a, "chat", session_id=chat["id"], question="刚才那笔成交了吗？")
+    assert followup["evidence"] == [ref]
     (record,) = returns(seen)[-1]["trades"]
     assert str(record["id"]) == trade["id"] and record["result"] == receipt
     assert record["state"] == "filled" and len(submitted) == 1

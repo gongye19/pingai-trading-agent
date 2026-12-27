@@ -50,6 +50,8 @@ class Deps:
     suggestion: Suggestion | None = None
     answer: str = ""
     approval: dict | None = None
+    reviewed_id: str | None = None
+    decisions: list[dict] | None = None
     calls: int = 0
     paid: int = 0
     budget: int | None = None  # None: the module defaults, read at call time.
@@ -196,6 +198,16 @@ async def order_status(ctx: RunContext[Deps], oid: str) -> dict:
 async def workspace_records(ctx: RunContext[Deps]) -> dict:
     """This account's tracked tasks, research tasks, strategies and idea checks
     with ids, states and results, recent Testnet requests and notifications."""
+    if ctx.deps.decisions is not None:
+        # Restrict implicit follow-ups to the same snapshot as the visible references.
+        rows = ctx.deps.decisions
+        return {
+            "source": "PingAI conversation",
+            "items": [r for r in rows if r["kind"] != "trade"],
+            "trades": [
+                r | {"result": r["receipt"]} for r in rows if r["kind"] == "trade"
+            ],
+        }
     return await read(ctx, tools.records, ctx.deps.owner)
 
 

@@ -168,7 +168,7 @@ def records(owner):
             for t in data["trades"][:10]
         ],
         events=[
-            {k: e.get(k) for k in ("id", "kind", "title", "created", "unread")}
+            {k: e.get(k) for k in ("id", "ref", "kind", "title", "created", "unread")}
             for e in data["events"][:20]
         ],
     )
