@@ -4,6 +4,10 @@
 
 ## 2026-12-27
 
+### 明确拒绝监控时不创建提醒 (#14)
+
+00 用固定模型测出：模型误选 prepare_action 创建非交易 alert 时，“不要帮我创建ETH跌到1900的提醒，只解释含义。”、“Do not create an alert when ETH falls below $1900.”、“不要跟踪 ETH 到 1900 的条件。”三句都会直接启动监控。现在 prepare_action 处理 alert 和 task 前先调用 `agent.declined_watch` 判断，以下情况返回 policy_blocked，不派发也不落库：同一分句内否定提醒、跟踪或监控（中英文），只要求解释，或只问含义且没有另提监控请求。否定词后紧跟买、卖、下单、开仓时，只算拒绝交易，“提醒我 ETH 跌到 1900，不要买”、“Don't buy, just alert me”仍正常启动。“别忘了提醒我”以及“解释 RSI，然后提醒我”这类混合需求也照常处理。带下单的 alert 同样拒绝，交易审批和权限不变。新增离线回归 26 项、数据库回归 5 项；00 的临时脚本在旧代码上 3 项全失败，修复后通过。make check、make smoke 和 make db-test 通过，后端离线 140 项、数据库 68 项、前端 76 项。限制：按整句判断，同一句里拒绝一个监控又要求另一个监控时，两个都不会创建；规则之外的说法仍取决于模型。
+
 ### 拒绝设为长期偏好时不写入记忆 (#13)
 
 QA 实测原句“这次报告先讲风险，不要设为长期偏好。”。798852b 已经不会写入，但只是因为句中有“这次”。去掉“这次”或换成英文“don't make it a long-term preference”后，否定本身不会被识别，仍会保存。现在同一分句内的“不要/别/不需要… 长期/偏好/默认/习惯”，以及英文否定词后四个词以内出现的 preference、default、long-term、permanent，都视为拒绝。同时新增“这份/这篇”和“in/for this report/answer/analysis”作为仅限本次的说法。否定只在同一分句内生效，“我不要杠杆，这是我的长期偏好。”仍会保存。新增离线回归 6 项，数据库回归增加原句及去掉“这次”的版本，覆盖模型误选 suggest_memory(kind=preference, body=先讲风险) 的情况。make check、make smoke 和 make db-test 通过，后端离线 114 项、数据库 63 项、前端 76 项。限制同 #7：仍是规则匹配，宁可漏存。

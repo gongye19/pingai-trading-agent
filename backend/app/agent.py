@@ -126,6 +126,39 @@ CLAIM = re.compile(
     r"(ready|created|prepared|就绪|已创建|已生成|准备好)[^.。\n]{0,40}(cards?|卡片)",
     re.I,
 )
+# The person declined a watch, or only asked what one means. A negation that governs
+# a trade ("不要买", "don't buy") is not a decline of the reminder itself.
+WATCH_DECLINED = re.compile(
+    r"(?:不要|别|不用|无需|不必|不想|不需要|勿|千万别)(?!忘|错过)"
+    r"[^，。,.;；!！?？\n买卖单仓]{0,16}(?:提醒|跟踪|追踪|监控|盯|监测|预警|警报|通知)|"
+    r"只解释|只是解释|仅解释|只说明|只需解释|解释就行|解释即可|只是问问|只是想问|"
+    r"(?:\b(?:do\s+not|never|no\s+need\s+to|stop)|n[’'`]t)\b(?!\s+(?:forget|miss))"
+    r"(?:\s+(?!(?:buy|sell|trade|order)\b)\w+){0,4}?\s+(?:create|set|add|start|make|"
+    r"track|watch|monitor|alerts?|remind|notify|ping|reminders?)\b|"
+    r"\bno\s+(?:alert|watch|tracking|reminder)s?\b|"
+    r"\b(?:just|only)\s+(?:explain|asking|curious|wondering)\b|\bexplain\s+only\b",
+    re.I,
+)
+MEANING = re.compile(
+    r"什么意思|含义|意思是|怎么理解|是指什么|"
+    r"\bwhat\s+(?:does|do|did|would|is)\b[^.?!]{0,80}\bmean\b|\bmeaning\s+of\b",
+    re.I,
+)
+WATCH_REQUEST = re.compile(
+    r"提醒我|通知我|帮我(?:设|建|创建|加|盯|跟踪|监控)|给我(?:设|建|加)|设(?:一个|个)?提醒|"
+    r"盯着|盯一下|\b(?:remind|alert|notify|ping)\s+me\b|"
+    r"\b(?:set\s+up|create|add|start)\s+(?:an?\s+)?(?:alert|watch|reminder)\b",
+    re.I,
+)
+
+
+def declined_watch(question):
+    """No watch for this message: it declines one, or only asks what one means."""
+    if WATCH_DECLINED.search(question):
+        return True
+    return bool(MEANING.search(question)) and not WATCH_REQUEST.search(question)
+
+
 INCOMPLETE = (
     "I ran out of time or tool budget before finishing. Any cards shown were "
     "created; ask a narrower question for the analysis. · 本次查询超出时间或工具"
@@ -284,6 +317,12 @@ def build(model, model_settings=None):
             return await asyncio.to_thread(execute, deps.owner, meta)
         if explaining(ctx.deps.question):
             return read_only
+        if action.kind in ("alert", "task") and declined_watch(deps.question):
+            return {
+                "error": "policy_blocked",
+                "detail": "The user declined this watch or only asked what it means. "
+                "Explain without creating it.",
+            }
         if len(deps.actions) >= MAX_CARDS:
             return {"error": "policy_blocked", "detail": "Card limit for one reply"}
         armed = dangerous(action)
