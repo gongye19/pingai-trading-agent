@@ -446,6 +446,8 @@ def test_strategy_order_attribution_exit_and_pause(clients, exchange, monkeypatc
 def test_worker_failures_recover_and_stop(clients, monkeypatch):
     a, _ = clients
     model(monkeypatch, backtest(), "Backtest card ready")
+    # Pass the chat preflight offline. Only the subsequent worker reads fail.
+    monkeypatch.setattr(market_data, "series", feed(bars))
     key = post(a, "chat", question="experiment")["id"]
     path = "runs/" + key
     post(a, path)
