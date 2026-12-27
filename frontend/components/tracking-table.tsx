@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { command, type WorkItem } from "../lib/operations";
-import { AlertHistory } from "./alert-history";
+import { command, itemName, type WorkItem } from "../lib/operations";
 import { useText } from "./language";
 import { ChevronRight, Pause, Play, X } from "lucide-react";
 import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
@@ -40,8 +39,8 @@ function TrackingRow({ item }: { item: WorkItem }) {
   const [open, setOpen] = useState(false);
   const { spec: s, result: r, state, id } = item,
     active = state === "active",
-    above = s.direction === "above";
-  const history = events.filter((e) => e.ref === id);
+    relative = s.basis === "utc_open";
+  const history = open ? events.filter((e) => e.ref === id && e.kind === item.kind) : [];
   return (
     <tbody id={"work-" + id}>
       <tr className="track-summary" data-open={open} onClick={() => setOpen(!open)}>
@@ -58,8 +57,8 @@ function TrackingRow({ item }: { item: WorkItem }) {
           >
             <ChevronRight size={15} aria-hidden="true" />
             <span>
-              {s.symbol} {above ? "≥" : "≤"}{" "}
-              {s.basis === "utc_open" ? (above ? "+" : "−") + s.threshold + "%" : "$" + s.threshold}
+              {itemName(item)}
+              {relative && <span className="track-basis"> {tr("vs UTC open", "较 UTC 开盘")}</span>}
             </span>
           </button>
           {s.side && (
@@ -78,7 +77,8 @@ function TrackingRow({ item }: { item: WorkItem }) {
         </td>
         <td>
           <small className="track-label">{tr("Last price", "最近价格")}</small>
-          <b>{r.price != null ? "$" + r.price : "—"}</b>
+          <b title={r.source}>{r.price != null ? "$" + r.price : "—"}</b>
+          {relative && r.change != null && <small>{Number(r.change).toFixed(2)}%</small>}
           {item.error && <small role="alert">{item.error}</small>}
         </td>
         <td>
@@ -116,44 +116,24 @@ function TrackingRow({ item }: { item: WorkItem }) {
                     <Frequency seconds={s.interval} />
                   </span>
                 )}
-                {s.basis === "utc_open" && (
-                  <span>
-                    {tr("From UTC open", "较 UTC 开盘")}
-                    {r.change != null && " · " + Number(r.change).toFixed(2) + "%"}
-                  </span>
-                )}
                 <span>
                   {tr("Last check", "最近检查")} · <CheckTime time={r.checkedAt} />
                 </span>
-                {s.side && (
-                  <span className="track-risk">
-                    {tr(
-                      "One Testnet order attempt if signing is enabled",
-                      "启用签名后仅尝试一次 Testnet 下单",
-                    )}
-                  </span>
-                )}
-                {active && (
+                {active && item.due && (
                   <span>
-                    {tr("Next check", "下次检查")} · <CheckTime time={item.due} />
+                    {tr("Next", "下次")} · <CheckTime time={item.due} />
                   </span>
                 )}
-                {r.source && (
-                  <span>
-                    {tr("Source", "来源")} · {r.source}
-                  </span>
-                )}
+                <span className="track-risk">
+                  {tr("Signing required · One order attempt", "需签名 · 仅尝试下单一次")}
+                </span>
               </div>
-              {history.length ? (
-                history.map((e) => (
-                  <div key={e.id}>
-                    <CheckTime time={e.created} /> · {e.title}
-                  </div>
-                ))
-              ) : (
-                <small>{tr("No recent events", "暂无近期事件")}</small>
-              )}
-              <AlertHistory item={item} />
+              {history.map((e) => (
+                <div key={e.id} className="track-event">
+                  <CheckTime time={e.created} />
+                  <span>{tr(e.title)}</span>
+                </div>
+              ))}
             </div>
           </td>
         </tr>
