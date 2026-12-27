@@ -105,11 +105,13 @@ def test_only_watches_without_an_order_start_from_chat(monkeypatch):
     )
     monkeypatch.setattr(tools.work, "public", lambda row: row)
     monkeypatch.setattr(tools.testnet, "perp", lambda symbol: None)
+    monkeypatch.setattr(tools.orders, "address", lambda owner: "0x" + "a" * 40)
     watch = Action(kind="alert", symbol="ETH", threshold=1900, direction="below")
     armed = watch.model_copy(update=dict(side="buy", usd=100))
     assert tools.dispatch("u", watch, "s", True) == {"state": "active"}
     assert tools.dispatch("u", armed, "s", True) == {"state": "draft"}
     assert "side" not in started[0] and drafts[0]["side"] == "buy"
+    assert "account" not in started[0] and drafts[0]["account"] == "0x" + "a" * 40
     # The armed alert waits for approval; the plain watch does not.
     assert dangerous(armed) and not dangerous(watch)
 
