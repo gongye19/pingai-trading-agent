@@ -143,6 +143,7 @@ export type Turn = {
   suggestion?: { body: string; kind: "preference" | "lesson" | "thesis"; id?: string };
   model?: string;
   pending?: string;
+  stopping?: boolean;
   error?: boolean;
   // Only an explicit rejection of a regular chat request enables a manual retry.
   retryable?: boolean;

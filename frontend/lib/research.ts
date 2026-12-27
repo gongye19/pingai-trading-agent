@@ -216,12 +216,11 @@ export function askModel(
 }
 
 export async function stopChat(sessionId: string, requestId: string) {
-  const result = await research<{ stopped: boolean }>("chat/stop", "POST", {
+  // A successful stop is a barrier even if the earlier request already finished.
+  await request("chat/stop", "POST", {
     session_id: sessionId,
     request_id: requestId,
   });
-  if (typeof result?.stopped !== "boolean") throw new ApiError(502, "Invalid stop response");
-  return result.stopped;
 }
 
 export function decideApproval(

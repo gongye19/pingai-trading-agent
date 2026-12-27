@@ -461,7 +461,10 @@ function WorkspaceView({
               sessions={sessions}
               choose={choose}
               edit={chat.editSession}
-              send={chat.ask}
+              send={(q, prior) => chat.ask(q, undefined, prior)}
+              stop={(turn) => {
+                if (session) void ai.stop(session.id, turn);
+              }}
               notes={data.notes}
               note={saveNote}
             />

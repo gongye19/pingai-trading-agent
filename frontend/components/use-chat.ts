@@ -1,3 +1,4 @@
+import { guidance, interrupt } from "../lib/chat-requests";
 import { id, type Item } from "../lib/demo";
 import { offlineReply } from "../lib/commands";
 import { approvedContext } from "../lib/notebook";
@@ -42,10 +43,10 @@ export function useChat({
   const session = sessions.find((s) => s.id === data.activeSession);
   const linkedTrials = session ? data.trials.filter((t) => t.sessionId === session.id) : [];
 
-  function ask(question: string, scope?: Scope) {
+  function ask(question: string, scope?: Scope, priorQuestions?: string[]) {
     if (!question) {
       choose();
-      return;
+      return false;
     }
     const base: Session = (!scope && session) || {
       id: id(),
@@ -54,30 +55,46 @@ export function useChat({
       scope: scope ?? { entry: "workspace" },
     };
     const workspace = base.scope.entry === "workspace";
-    function append(turn: Turn) {
+    function append(turn: Turn, previous?: string) {
       return (prev: Studio) => {
         const all = prev.sessions ?? [];
         const current = all.find((s) => s.id === base.id);
         if (base === session && !current) return {};
+        const thread = current ?? base;
         return {
-          sessions: [appendTurn(current ?? base, turn), ...all.filter((s) => s.id !== base.id)],
+          sessions: [
+            appendTurn(previous ? interrupt(thread, previous) : thread, turn),
+            ...all.filter((s) => s.id !== base.id),
+          ],
           activeSession: base.id,
         };
       };
     }
     if (workspace && ai.model) {
-      if (base.turns.some((t) => t.pending)) return;
+      const pending = base.turns.find((t) => t.pending);
+      const request = ai.begin(base.id, pending);
+      if (!request) return false;
       const turn = {
         question,
         model: ai.model,
-        pending: id(),
+        pending: request.id,
+        priorQuestions: pending ? guidance(pending) : priorQuestions,
         answer: tr("Thinking…", "正在分析…"),
         evidence: ai.model,
       };
-      log(tr("Question sent", "已发送问题"), turn.model, "AI Workspace", "user", append(turn));
-      void ai.reply(base, turn);
+      const display = request.previous
+        ? { ...turn, stopping: true, answer: tr("Stopping previous reply…", "正在停止上一条回复…") }
+        : turn;
+      log(
+        request.previous ? tr("Guidance added", "已补充说明") : tr("Question sent", "已发送问题"),
+        turn.model,
+        "AI Workspace",
+        "user",
+        append(display, request.previous),
+      );
+      void ai.reply(base, turn, request);
       if (view !== "ai") go("ai");
-      return;
+      return true;
     }
     const next = append(
       base.scope.entry !== "notebook"
@@ -98,9 +115,11 @@ export function useChat({
       next,
     );
     if (view !== "ai") go("ai");
+    return true;
   }
 
   function editSession(target: Session, patch?: { title: string } | { pinned: boolean }) {
+    if (!patch && !ai.discard(target)) return;
     const label = !patch
       ? tr("Session deleted", "会话已删除")
       : "title" in patch

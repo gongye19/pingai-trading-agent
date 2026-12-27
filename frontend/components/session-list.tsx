@@ -19,6 +19,8 @@ type Props<T extends ChatSummary> = {
   sessions: T[];
   active?: string;
   running?: Set<string>;
+  replying?: (s: T) => boolean;
+  deleteLocked?: (s: T) => boolean;
   choose: (id?: string) => void;
   edit: (target: T, patch?: { title: string } | { pinned: boolean }) => void;
 };
@@ -26,6 +28,8 @@ export function SessionList<T extends ChatSummary>({
   sessions,
   active,
   running,
+  replying,
+  deleteLocked,
   choose,
   edit,
   notebook,
@@ -103,11 +107,15 @@ export function SessionList<T extends ChatSummary>({
                 }}
               >
                 <span>{s.title}</span>
-                {running?.has(s.id) && (
+                {(replying?.(s) || running?.has(s.id)) && (
                   <LoaderCircle
                     size={15}
                     role="img"
-                    aria-label={tr("Calculating experiment", "实验计算中")}
+                    aria-label={
+                      replying?.(s)
+                        ? tr("Reply in progress", "正在回复")
+                        : tr("Calculating experiment", "实验计算中")
+                    }
                   />
                 )}
               </button>
@@ -157,6 +165,7 @@ export function SessionList<T extends ChatSummary>({
                     {tr("Rename", "重命名")}
                   </button>
                   <button
+                    disabled={deleteLocked?.(s)}
                     onClick={() => {
                       showMenu(undefined);
                       if (notebook) setEditing({ target: s, action: "delete" });

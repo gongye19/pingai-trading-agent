@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 import { useState, type RefObject } from "react";
 import {
   ArrowUp,
+  Square,
   ArrowUpRight,
   ChartNoAxesCombined,
   Radio,
@@ -116,6 +117,7 @@ export function ChatComposer({
   background,
   notes,
   busy,
+  stop,
   offline,
   send,
   ref,
@@ -125,7 +127,8 @@ export function ChatComposer({
   notes: Note[];
   busy: boolean;
   offline: boolean;
-  send: (text: string) => void;
+  stop?: () => void;
+  send: (text: string) => boolean;
   ref: RefObject<HTMLTextAreaElement | null>;
 }) {
   const tr = useText();
@@ -176,8 +179,7 @@ export function ChatComposer({
           e.preventDefault();
           const text = draft.trim();
           if (!text || busy) return;
-          send(text);
-          type("");
+          if (send(text)) type("");
         }}
       >
         <textarea
@@ -186,9 +188,11 @@ export function ChatComposer({
           maxLength={1500}
           aria-label={tr("Ask PingAI")}
           placeholder={
-            sessionId
-              ? tr("Ask a follow-up…", "继续追问…")
-              : tr("Ask about the markets or describe an idea…", "询问行情，或写下一个投资想法…")
+            stop
+              ? tr("Add guidance to this reply…", "补充说明，引导当前回复…")
+              : sessionId
+                ? tr("Ask a follow-up…", "继续追问…")
+                : tr("Ask about the markets or describe an idea…", "询问行情，或写下一个投资想法…")
           }
           rows={2}
           onChange={(e) => type(e.target.value)}
@@ -202,10 +206,22 @@ export function ChatComposer({
         <div className="chat-foot">
           <NotebookPicker key={draftKey} notes={notes} />
           {offline && <small>{tr("Agent offline", "Agent 离线")}</small>}
+          {stop && (
+            <button
+              type="button"
+              className="chat-stop"
+              onClick={stop}
+              aria-label={tr("Stop reply", "停止回复")}
+              title={tr("Stop reply", "停止回复")}
+            >
+              <Square size={13} fill="currentColor" />
+            </button>
+          )}
           <button
             className="chat-send"
             disabled={!draft.trim() || busy}
-            aria-label={tr("Send idea")}
+            aria-label={stop ? tr("Send guidance", "发送补充") : tr("Send idea")}
+            title={stop ? tr("Send guidance", "发送补充") : undefined}
           >
             <ArrowUp size={19} />
           </button>
