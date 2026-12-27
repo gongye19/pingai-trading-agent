@@ -78,6 +78,23 @@ def test_missing_or_mismatched_period_stops_before_market_access(
     no_start(a, *attempt(a, monkeypatch, kind, question, days, quote))
 
 
+@pytest.mark.parametrize(
+    "kind,question",
+    [
+        ("backtest", RULE + "只是举例，过去30天，暂时不启动。"),
+        ("backtest", RULE + "上次用了30天，这次区间还没确定。"),
+        ("idea", VIEW + "过去30天，暂时不启动。"),
+        ("idea", VIEW + "上次用了30天，这次还没选时间。"),
+    ],
+    ids=["example", "previous-backtest", "deferred", "previous-idea"],
+)
+def test_quoting_a_duration_does_not_override_a_request_to_wait(
+    clients, monkeypatch, kind, question
+):
+    a, _ = clients
+    no_start(a, *attempt(a, monkeypatch, kind, question, 30, "30天"))
+
+
 @pytest.mark.parametrize("kind", ["idea", "backtest"])
 @pytest.mark.parametrize("where", ["same", "different", "intervening", "options"])
 def test_confirmation_belongs_to_one_immediately_preceding_offer(
