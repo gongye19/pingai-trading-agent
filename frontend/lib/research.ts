@@ -47,7 +47,16 @@ let owner: string | undefined;
 export function setWorkspace(id?: string) {
   owner = id;
 }
-async function request(path: string, method: string, body?: unknown, stream = false) {
+async function request(
+  path: string,
+  method: string,
+  body?: unknown,
+  stream = false,
+  signal?: AbortSignal,
+) {
+  const timeout = AbortSignal.timeout(
+    path.startsWith("chat") ? 145000 : path === "trade" ? 65000 : 20000,
+  );
   const res = await fetch("/api/v1/" + path, {
     method,
     headers: {
@@ -57,9 +66,7 @@ async function request(path: string, method: string, body?: unknown, stream = fa
       ...(owner ? { "X-Workspace-Id": owner } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(
-      path.startsWith("chat") ? 145000 : path === "trade" ? 65000 : 20000,
-    ),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     cache: "no-store",
   });
   if (!res.ok) {
@@ -83,6 +90,7 @@ export type ChatReply = {
   memorySaved?: SavedMemory | null;
   evidence?: RecordEvidence[];
   answer: string;
+  access?: "address" | "signing" | null;
   model: string;
   id: string | null;
   plan: Plan | null;
@@ -137,21 +145,31 @@ async function chat(
   body: object,
   onDelta?: Delta,
   onProgress?: OnProgress,
+  signal?: AbortSignal,
 ): Promise<ChatReply> {
-  const res = await request(path, "POST", body, true);
-  if (!res.headers.get("content-type")?.startsWith("application/x-ndjson"))
-    return checkedReply(await res.json());
+  signal?.throwIfAborted();
+  const res = await request(path, "POST", body, true, signal);
+  signal?.throwIfAborted();
+  if (!res.headers.get("content-type")?.startsWith("application/x-ndjson")) {
+    const json = await res.json();
+    signal?.throwIfAborted();
+    return checkedReply(json);
+  }
   if (!res.body) throw new ApiError(502, "Missing chat stream");
   const reader = res.body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   try {
     while (true) {
       const { value, done } = await reader.read();
+      signal?.throwIfAborted();
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
       buffer = done ? "" : lines.pop()!;
       for (const line of lines) {
+        signal?.throwIfAborted();
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event?.type === "progress") {
@@ -169,19 +187,41 @@ async function chat(
       if (done) throw new ApiError(502, "Chat stream ended before completion");
     }
   } finally {
-    void reader.cancel().catch(() => {});
+    signal?.removeEventListener("abort", cancel);
+    cancel();
     reader.releaseLock();
   }
 }
 
-// The server rebuilds history from the synced session, so only the question is sent.
+// Interrupted turns are excluded from server history. Send their text only as context.
 export function askModel(
   session: Session,
   question: string,
   onDelta?: Delta,
   onProgress?: OnProgress,
+  options: { signal?: AbortSignal; requestId?: string; priorQuestions?: string[] } = {},
 ) {
-  return chat("chat", { question, session_id: session.id }, onDelta, onProgress);
+  return chat(
+    "chat",
+    {
+      question,
+      session_id: session.id,
+      request_id: options.requestId ?? crypto.randomUUID(),
+      ...(options.priorQuestions?.length ? { prior_questions: options.priorQuestions } : {}),
+    },
+    onDelta,
+    onProgress,
+    options.signal,
+  );
+}
+
+export async function stopChat(sessionId: string, requestId: string) {
+  const result = await research<{ stopped: boolean }>("chat/stop", "POST", {
+    session_id: sessionId,
+    request_id: requestId,
+  });
+  if (typeof result?.stopped !== "boolean") throw new ApiError(502, "Invalid stop response");
+  return result.stopped;
 }
 
 export function decideApproval(

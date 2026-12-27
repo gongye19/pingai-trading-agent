@@ -126,6 +126,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       ...turn,
       pending: undefined,
       answer: r.answer,
+      access: r.access,
       model: r.model,
       proposal,
       approval: r.approval ?? undefined,
