@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { boundedBody, gateway, guestCookie } from "../../../../lib/api/gateway";
+import { boundedBody, gateway, guestCookie, railwayResearch, researchPreparation } from "../../../../lib/api/gateway";
 
 async function forward(req: NextRequest) {
   const access = gateway(req.headers, req.method);
@@ -12,6 +12,12 @@ async function forward(req: NextRequest) {
     )
   )
     return new Response(null, { status: 404 });
+  const researchOnly = railwayResearch();
+  if (
+    researchOnly &&
+    /^(?:account|wallet|advanced|trade|strategy|register|login|logout|chat\/approve)(?:\/|$)/.test(path)
+  )
+    return new Response(null, { status: 403 });
   if (path.startsWith("strategy/") && req.method !== "POST")
     return new Response(null, { status: 405 });
   if (path.startsWith("advanced/") && req.method !== (path === "advanced/list" ? "GET" : "POST"))
@@ -57,6 +63,8 @@ async function forward(req: NextRequest) {
           : await req.text()
         : undefined;
     if (body === null) return new Response(null, { status: 413 });
+    if (researchOnly && path === "prepare" && !researchPreparation(body))
+      return new Response(null, { status: 403 });
     const res = await fetch(endpoint, {
       method: req.method,
       headers,

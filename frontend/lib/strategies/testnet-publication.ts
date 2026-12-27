@@ -5,7 +5,7 @@ import { ApiError, research, type Plan } from "../api/research";
 import type { Trial } from "../local/studio";
 import { eligibleExperiment, publishedStrategy } from "./strategy-board";
 
-type Binding = Pick<Ops, "address" | "agentId" | "signing">;
+type Binding = Pick<Ops, "address" | "agentId" | "signing" | "researchOnly">;
 type Budget = { capital: number; usd: number };
 export type Review = Binding & { previous?: WorkItem };
 
@@ -35,6 +35,8 @@ export function validBudget({ capital, usd }: Budget) {
 
 export function sameSigner(review: Binding, current: Binding) {
   return (
+    !review.researchOnly &&
+    !current.researchOnly &&
     !!review.address &&
     /^0x[\da-f]{40}$/i.test(review.address) &&
     review.signing === true &&
