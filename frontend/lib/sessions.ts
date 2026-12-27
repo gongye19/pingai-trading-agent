@@ -1,11 +1,25 @@
 import type { Asset, Market, Data } from "./demo";
-import type { Op } from "./operations";
+import type { Op, OpLink, WorkItem } from "./operations";
 
 export type Scope =
   | { entry: "workspace" }
   | { entry: "market"; markets: Market[] }
   | { entry: "strategy"; strategy: string }
   | { entry: "notebook"; note: string; excerpt?: string };
+
+// Never substitute another action on a stale chat card.
+export function chatCommand(link: OpLink, item: WorkItem) {
+  if (
+    link.id !== item.id ||
+    link.kind !== item.kind ||
+    link.revision !== item.revision ||
+    item.kind === "idea"
+  )
+    return;
+  const op = link.operation;
+  if (item.state === "paused" && op === "resume") return op;
+  if (item.state === "active" && (op === "pause" || op === "run")) return op;
+}
 
 // A live preview belongs to one pending turn. JSON snapshots never contain partial text.
 export const preview = Symbol("pending reply");
@@ -20,10 +34,12 @@ export const stages = [
 ] as const;
 export type Progress = { stage: (typeof stages)[number]; status: "start" | "done" };
 export function createPreview() {
+  const start = performance.now();
   let steps: Progress[] = [];
   let text = "";
   const listeners = new Set<() => void>();
   return {
+    elapsed: () => Math.round(performance.now() - start),
     steps: () => steps,
     progress(event: Progress) {
       const index = steps.findIndex((s) => s.stage === event.stage && s.status === "start");
@@ -49,6 +65,7 @@ export function createPreview() {
 
 export type Turn = {
   steps?: Progress[];
+  durationMs?: number;
   [preview]?: ReturnType<typeof createPreview>;
   memorySaved?: import("./research").SavedMemory;
   // Review cards created by this reply. `tool` is the single-card form saved before 2026-12-27.

@@ -11,15 +11,6 @@
 .reply .memory-receipt button {
   color: var(--rust);
 }
-.reply .pending-answer::after {
-  content: "";
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-inline-start: 3px;
-  background: var(--blue);
-  vertical-align: text-bottom;
-}
 .reply .approval-dialog .actions {
   margin-top: 0;
 }
@@ -29,4 +20,201 @@
 }
 .reply [role="alert"] {
   color: var(--rust);
+}
+.chat-layout .chat-room {
+  font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  letter-spacing: normal;
+}
+.chat-room .question {
+  margin: 18px 0 20px auto;
+  padding: 10px 15px;
+  background: #f2f5fa;
+  line-height: 1.65;
+  font-size: 15px;
+}
+.chat-room .reply {
+  line-height: 1.7;
+  font-size: 15px;
+  gap: 12px;
+}
+.chat-room .reply :is(h2, h3, h4, strong) {
+  font-weight: 600;
+}
+.chat-room .write-area {
+  max-width: 890px;
+  margin-top: 10px;
+}
+.chat-room .chat-box {
+  border-radius: 17px;
+  padding: 9px 12px 8px;
+  border-color: #d9dfe9;
+  box-shadow: 0 2px 10px #243c630a;
+}
+.chat-room .chat-box:focus-within {
+  border-color: #98b0dd;
+  box-shadow: 0 0 0 3px #335fbb0b;
+}
+.chat-room .chat-box textarea {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  field-sizing: fixed;
+  line-height: 22px;
+  padding: 0 3px;
+  overflow-y: auto;
+  font-size: 15px;
+  scrollbar-width: thin;
+}
+.chat-room .chat-foot {
+  margin: 2px 0 0;
+  min-height: 30px;
+  gap: 6px;
+}
+.chat-room .chat-send {
+  height: 30px;
+  width: 30px;
+  background: var(--blue);
+}
+.chat-room .chat-send:disabled {
+  background: var(--faint);
+  color: #8490a4;
+}
+.chat-room .attach-note {
+  padding: 5px 7px;
+  color: var(--blue);
+  font-size: 12px;
+}
+.chat-room .attach-note b {
+  font-size: 11px;
+  background: var(--selected);
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+.note-picker .chat-row {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.note-picker .chat-row:has(:checked) {
+  background: var(--selected);
+}
+.note-picker .chat-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.note-picker .chat-row small {
+  flex: none;
+}
+.note-picker .chat-search input {
+  min-width: 0;
+}
+.chat-room .prompt-list button svg:first-child {
+  color: var(--blue);
+}
+.chat-room .thread-content {
+  padding-block: 6px 18px;
+}
+.chat-room .reply .answer-steps {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-room .reply :is(div.answer-steps, .answer-steps summary) {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  gap: 8px;
+  line-height: 22px;
+}
+.answer-steps summary {
+  list-style: none;
+  cursor: pointer;
+}
+.answer-steps i {
+  width: 6px;
+  height: 6px;
+  border-radius: 100%;
+  background: #a8b2c3;
+}
+.pending-steps i {
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--selected);
+}
+.process-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.step-chevron {
+  font-size: 16px;
+}
+.answer-steps[open] .step-chevron {
+  transform: rotate(90deg);
+}
+.answer-steps ol {
+  margin: 3px 0 8px 3px;
+  padding-left: 13px;
+  list-style: none;
+  border-left: 1px solid var(--hair);
+}
+.chat-room .chat-record {
+  max-width: 550px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-block: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.chat-record small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.chat-record > div {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+}
+.chat-record button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--blue);
+}
+.chat-record .record-detail {
+  flex-basis: 100%;
+}
+.chat-room .reply .op-card,
+.chat-room .run-card {
+  max-width: 600px;
+  gap: 7px;
+  padding: 12px 14px;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.chat-room .reply .record-evidence {
+  max-width: 600px;
+  font-size: 12px;
+}
+.chat-room .reply .record-evidence time {
+  display: inline;
+  margin-right: 9px;
+  color: var(--muted);
+}
+.chat-room .reply .chat-actions {
+  margin-top: 4px;
+}
+.chat-room .reply .chat-actions button {
+  font-size: 12px;
+  padding: 5px;
+}
+.chat-room .reply .chat-actions svg {
+  width: 14px;
+  height: 14px;
 }

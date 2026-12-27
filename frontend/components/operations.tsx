@@ -1,3 +1,4 @@
+import { chatCommand } from "../lib/sessions";
 import {
   reviewBlock,
   publicationRefusal,
@@ -13,6 +14,7 @@ import {
   command,
   prepare,
   tradeLabel,
+  itemName,
   type Op,
   type Ops,
   type OpLink,
@@ -604,7 +606,15 @@ export function WorkCard({
   );
 }
 
-export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boolean }) {
+export function ChatOperation({
+  link,
+  inDialog,
+  openServer,
+}: {
+  link: OpLink;
+  inDialog?: boolean;
+  openServer: (kind: string, id: string) => void;
+}) {
   const { items, trades, refresh } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
@@ -627,10 +637,88 @@ export function ChatOperation({ link, inDialog }: { link: OpLink; inDialog?: boo
     );
   if (item.kind === "trade") return <TradeReview item={item} inDialog={inDialog} />;
   return (
-    <WorkCard
+    <ChatRecord
+      op={chatCommand(link, item)}
       item={item}
-      operation={item.revision === link.revision ? link.operation : undefined}
+      open={() => openServer(item.kind, item.id)}
     />
+  );
+}
+
+function ChatRecord({
+  item,
+  open,
+  op,
+}: {
+  op?: ReturnType<typeof chatCommand>;
+  item: WorkItem;
+  open: () => void;
+}) {
+  const tr = useText(),
+    { busy, act, error } = useAction(),
+    { offline, address } = useOps();
+  const { kind, spec: s, state, result } = item;
+  const active = state === "active",
+    relative = s.basis === "utc_open",
+    above = s.direction === "above";
+  const name =
+    kind === "alert" && relative
+      ? s.symbol +
+        " " +
+        (above ? "≥ +" : "≤ −") +
+        s.threshold +
+        tr("% vs UTC open", "% · 相对 UTC 开盘")
+      : itemName(item);
+  const status =
+    kind === "idea" && active
+      ? tr("Calculating", "计算中")
+      : kind === "idea" && result.verdict
+        ? tr(...verdicts[result.verdict])
+        : receiptState(state, tr);
+  return (
+    <section className="chat-record">
+      <strong>{name}</strong>
+      <small>{status}</small>
+      <div>
+        {op && (
+          <button
+            type="button"
+            disabled={
+              offline ||
+              busy ||
+              (op !== "pause" && kind === "strategy" && !!reviewBlock(s, address, tr))
+            }
+            onClick={() => void act(() => command(item, op))}
+          >
+            {op === "run"
+              ? tr("Run now", "立即运行")
+              : op === "pause"
+                ? tr("Pause", "暂停")
+                : tr("Resume", "恢复")}
+          </button>
+        )}
+        <button type="button" onClick={open}>
+          {tr("Details", "详情")} <ExternalLink size={12} />
+        </button>
+      </div>
+      {kind === "alert" && s.side && (
+        <small className="record-detail">
+          Testnet · {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
+          {s.reduce && tr("· Reduce only", "· 仅减仓")} ·{" "}
+          {tr("One attempt with signing", "需签名，仅尝试一次")}
+        </small>
+      )}
+      {kind === "strategy" && (
+        <small className="record-detail">
+          {reviewBlock(s, address, tr) ?? executionNotice(s.executionMode, tr, s.account)}
+        </small>
+      )}
+      {(error || item.error) && (
+        <small className="record-detail" role="alert">
+          {error || item.error}
+        </small>
+      )}
+    </section>
   );
 }
 

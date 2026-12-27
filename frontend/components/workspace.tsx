@@ -403,6 +403,7 @@ function WorkspaceView({
           )}
           {view === "ai" && (
             <Assistant
+              openServer={showServer}
               model={ai.model}
               decide={(i, approval, approve) => {
                 if (session) void ai.decide(session.id, i, approval, approve);

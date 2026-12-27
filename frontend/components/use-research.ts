@@ -188,7 +188,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       return approvalState(approval, [...trades, ...items], revision) === "ready";
     });
     if (reviewing || result.approval || result.tools?.length) await refresh();
-    place(base.id, turn.pending, { ...result, steps: live.steps() });
+    place(base.id, turn.pending, { ...result, steps: live.steps(), durationMs: live.elapsed() });
   }
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
     // Lock synchronously before the pending state renders. A lost response may still
@@ -234,7 +234,12 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       result = chatFailure(shell, e);
       if (e instanceof ApiError && e.status === 409) result.decision = "conflict";
     }
-    place(sessionId, pending, { ...result, steps: live.steps() }, approval.run);
+    place(
+      sessionId,
+      pending,
+      { ...result, steps: live.steps(), durationMs: live.elapsed() },
+      approval.run,
+    );
     void refresh();
   }
   return { model, reply, decide };
