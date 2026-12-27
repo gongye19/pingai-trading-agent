@@ -9,23 +9,24 @@
 - 研究：免费的 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`；按 treg 计费的 `web_search`、`news_search`、`x_posts`、`search_trends`、`fundamentals`，每轮最多 5 次，每次上限 0.02 美元。
 
 写工具：
-- `prepare_action`：危险操作（下单、平仓、止盈止损、改单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行并弹窗，用户批准后执行并继续回答；其他卡片直接返回。
+- `prepare_action`：危险操作（下单、平仓、止盈止损、改单、撤单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行并弹窗，用户批准后执行并继续回答；其他卡片直接返回。
 - `propose_strategy`：先按计划预取数据，再直接开始回测。
 - `validate_idea`：交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
 
-每轮最多 4 张卡、3 个想法、1 次弹窗。读取预算为每轮 20 次或 60 秒。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
+`prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/reads.py) 和 [ideas.py](../../../backend/app/ideas.py) 设定。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |
 | GET operations、account | 当前账号的任务、最近事件、订单回执和未读，或绑定的 Testnet 账户快照 |
 | POST wallet、read | 绑定或清除公开地址，按事件或全部标为已读 |
-| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户、记录和行情读取结果回传模型，写操作生成卡片，危险操作暂停运行 |
+| POST chat | 根据问题与会话 ID 组织上下文。回答、后台任务和待审批请求分别返回 |
+| POST prepare | 界面通过同一业务分发器准备卡片，界面直接复核，不创建暂停的 Agent 运行 |
 | POST chat/approve | 对暂停的运行批准或拒绝，每次运行只能决定一次，跨账号拒绝，过期返回 409 |
 | POST command | 按对象 ID 和 revision 校验状态，拒绝旧卡片 |
 | POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
 
-同一会话最多提供 12 条已启动或暂停的任务摘要。交易地址、回执与授权材料不作为任务摘要发给模型。用户主动输入的内容仍会发往模型。
+同一会话最多提供 12 条已启动或暂停的任务摘要。模型另可通过账户与工作区读取工具获取地址、订单和成交回执。签名密钥不进入模型上下文。
 
 ## 工具协议
 

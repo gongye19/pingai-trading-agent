@@ -1,6 +1,8 @@
 # PingAI 投资策略工作空间
 
-**[实现状态与待办](development/todo.md)**　从 AI Workspace 澄清想法，确认后运行历史实验，回到原会话查看结果。持续研究、策略发布和 Testnet 成交仍是交付目标。
+**[产品想法与讨论](design/ideas.md)** 用于整理新需求。**[实现状态与待办](development/todo.md)** 记录当前能力、验证范围与已知缺口。
+
+AI Workspace 可直接查资料，或把想法验证和策略回测交给后台。普通提醒和定时检索需保存卡片。即时交易、附带订单的跟踪任务与策略发布需本人批准。后两者批准后可在条件满足时自动向 Testnet 提交订单。详见[请求流程](design/architecture.md#当前请求流程)。
 
 [产品流程与架构](design/architecture.md) · [暂缓范围](design/deferred.md) · [决策与待确认项](design/decisions.md) · [任务摘要](reference/brief.md) · [Hyperliquid 速查](reference/README.md)
 

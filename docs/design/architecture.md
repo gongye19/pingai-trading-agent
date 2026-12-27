@@ -2,7 +2,34 @@
 
 [首页](../README.md) · [决策记录](decisions.md)
 
-**目标流程**　用户从一个想法出发，可以委托长期研究，也可以直接发起实验。下文为目标设计，[当前原型](../../README.md)已接通 GLM、本地 PostgreSQL 账号与[长期记忆](../modules/agent/memory.md)、独立任务进程、历史实验、持续跟踪及 Testnet 工具。当前验收边界见[实现状态](../development/todo.md)。
+## 当前请求流程
+
+Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
+
+```mermaid
+flowchart TD
+    Chat["POST /chat"] --> Agent["主 Agent"]
+    Agent --> Read["查行情、账户或研究资料"] --> Answer["回答与来源"]
+    Agent --> Research["想法验证或回测"] --> Jobs[("work_items")]
+    Agent --> Card["定时检索或纯提醒"] -->|保存卡片| Jobs
+    Agent --> Review["立即交易、带订单的跟踪任务或发布策略"]
+    Review --> Wait[("agent_runs 等待审批")]
+    Wait -->|拒绝| End["取消请求"]
+    Wait -->|批准立即交易| Exec["订单复核与执行"]
+    Wait -->|批准跟踪或发布| Jobs
+    Jobs --> Worker["Worker 领取到期任务"]
+    Worker --> Compute["研究 Agent、回测、检索或条件求值"]
+    Compute --> Report["任务结果与事件"]
+    Compute -->|已批准且触发| Exec
+    Exec -->|签名和风控通过| Venue["Hyperliquid Testnet"]
+    Venue --> Receipt["订单回执与后续对账"]
+```
+
+[审批](../../backend/app/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布批准持续求值及符合条件的自动执行。用户也可以从看板直接复核发布。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+
+## 产品目标
+
+下表与后续模块关系图描述目标设计，包含尚未完成验收的流程。
 
 | 用户的问题 | 工作区 | 留下什么 |
 | --- | --- | --- |
@@ -23,7 +50,7 @@ flowchart LR
     Knowledge -->|主观假设| Experiment[实验计划]
     Sources -->|历史快照| Replay[沙箱回测]
     Signal -->|有时点的观测| Replay
-    Experiment -->|确认后运行| Replay
+    Experiment -->|条件明确后运行| Replay
     Replay -->|可复现版本与发布申请| Strategy[策略]
     Signal -->|观测| Watch[独立跟踪与提醒]
     Signal -->|版本化观测| Strategy
@@ -55,7 +82,7 @@ flowchart LR
 ## 端到端验收
 
 - 每日 X 研究在网页关闭后仍按计划运行。重复触发不重复通知，缺来源给出缺口，不误报「没有热点」。
-- Google 跌幅未定义时先澄清。用户确认后按选定区间运行，近 30 天另作检查。失败、取消和修订均可追溯。
+- Google 跌幅未定义时先澄清。条件明确后按选定区间运行，近 30 天另作检查。失败、取消和修订均可追溯。
 - 拖动后取消不改变模拟盘。确认后只创建独立 Mainnet 草稿，原 Testnet 模拟盘保留。未映射美股仅限本地回放。
 - 无策略时可持续跟踪信号。保存新草稿后运行版本不变，批准后切换且额度不重置。
 - 从用户消息追溯到测试网成交，也能解释特定时点没有交易的原因。每条策略可查看实时净盈亏曲线，回测、本地回放和 Testnet 模拟盘分开展示。
