@@ -10,6 +10,14 @@ QUESTION = "帮我跟踪xyz:NVDA 合约价格到200就买"
 TERMS = "入20美元，有效24小时，每60秒检查一次，只触发一次。"
 
 
+def remember(a, reply):
+    turn = dict(question=QUESTION, answer=reply["answer"], model=reply["model"])
+    chat = dict(
+        id="conditional", title="NVDA", scope={"entry": "workspace"}, turns=[turn]
+    )
+    post(a, "sessions", version=0, sessions=[chat], trials=[])
+
+
 def ask(a, venue, monkeypatch, mid, question, proposed, *, streaming=False):
     sent = configure(venue, monkeypatch)
     venue[2]["allMids"][COIN] = mid
@@ -107,11 +115,7 @@ def test_form_quotes_the_exact_market_without_inventing_size(
 
     # The editable defaults are suggestions. Only the completed user turn
     # may request a review, with the user's chosen interval and lifetime.
-    turn = dict(question=QUESTION, answer=reply["answer"], model=reply["model"])
-    chat = dict(
-        id="conditional", title="NVDA", scope={"entry": "workspace"}, turns=[turn]
-    )
-    post(a, "sessions", version=0, sessions=[chat], trials=[])
+    remember(a, reply)
     trigger = "涨到或高于" if direction == "above" else "跌到或低于"
     text = f"Hyperliquid Testnet xyz:NVDA 永续合约，中间价{trigger}200美元就买" + TERMS
     result = post(a, "chat", session_id="conditional", question=text)
@@ -139,3 +143,35 @@ def test_already_met_direction_is_not_reversed(
         assert form["direction"] == wanted
     else:
         assert word in reply["answer"]
+
+
+@pytest.mark.parametrize(
+    "mid,terms,interval,lasts,gap",
+    [
+        ("199.99", TERMS, 60, "24h", "trigger"),
+        ("212.9", "入20美元，有效24小时，只触发一次。", 300, "24h", "cadence"),
+        ("212.9", "入20美元，每60秒检查一次，只触发一次。", 60, "7d", "expiry"),
+    ],
+    ids=["price-crossed", "cadence-unconfirmed", "expiry-unconfirmed"],
+)
+def test_recheck_form_submission(
+    clients, signed_exchange, monkeypatch, mid, terms, interval, lasts, gap
+):
+    a, _ = clients
+    reply, items, seen = ask(
+        a, signed_exchange, monkeypatch, "212.9", QUESTION, "below"
+    )
+    assert not seen and not items and not reply["approval"] and not reply["actions"]
+    remember(a, reply)
+    signed_exchange[2]["allMids"][COIN] = mid
+    text = "Hyperliquid Testnet xyz:NVDA 永续合约，中间价跌到或低于200美元就买" + terms
+    result = post(a, "chat", session_id="conditional", question=text)
+    state = op(a)
+    assert not signed_exchange[-1] and not state["trades"]
+    assert not result["approval"] and not result["actions"] and not state["items"]
+    assert not seen and result["answer"]
+    form = result["alertForm"]
+    assert form["price"] == mid and form["direction"] == "below"
+    assert form["usd"] == 20 and form["symbol"] == COIN
+    assert form["lasts"] == lasts and form["interval"] == interval
+    assert form["missing"] == [gap]
