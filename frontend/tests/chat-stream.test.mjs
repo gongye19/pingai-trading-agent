@@ -10,7 +10,8 @@ register(
     ),
   import.meta.url,
 );
-const { askModel, decideApproval, setWorkspace, undoMemory } = await import("../lib/research.ts");
+const { askModel, stopChat, decideApproval, setWorkspace, undoMemory } =
+  await import("../lib/research.ts");
 
 const session = { id: "conversation" };
 const reply = {
@@ -32,7 +33,9 @@ test("chat decodes split Unicode, CRLF and multiple events without a trailing ne
     assert.equal(url, "/api/v1/chat");
     assert.equal(init.headers.Accept, "application/x-ndjson");
     assert.equal(init.headers["X-Workspace-Id"], "owner");
-    assert.deepEqual(JSON.parse(init.body), { session_id: session.id, question: "q" });
+    const { request_id, ...question } = JSON.parse(init.body);
+    assert.match(request_id, /^[a-f0-9-]{36}$/);
+    assert.deepEqual(question, { session_id: session.id, question: "q" });
     return new Response(
       new ReadableStream({
         start(controller) {
@@ -206,4 +209,74 @@ test("compact result controls only offer the requested action on its current rec
       assert.equal(chatCommand({ ...action, operation: undefined }, item), undefined);
     }
   }
+});
+
+test("aborting one live response cancels its reader and drops buffered deltas and done", async (t) => {
+  const stop = new AbortController();
+  const received = [];
+  let request,
+    cancelled = false;
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    request = init.signal;
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              '{"type":"delta","text":"first"}\n{"type":"delta","text":"late"}\n' + done + "\n",
+            ),
+          );
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { headers },
+    );
+  });
+  await assert.rejects(
+    askModel(
+      session,
+      "q",
+      (text) => {
+        received.push(text);
+        stop.abort();
+      },
+      undefined,
+      { signal: stop.signal },
+    ),
+    { name: "AbortError" },
+  );
+  assert(request.aborted && cancelled);
+  assert.deepEqual(received, ["first"]);
+});
+
+test("guidance sends only earlier questions as context and uses a separate request ID", async (t) => {
+  const old = crypto.randomUUID(),
+    next = crypto.randomUUID();
+  const posted = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    posted.push([url, JSON.parse(init.body)]);
+    return Response.json(
+      url.endsWith("/stop") ? { stopped: false } : { ...reply, access: "address" },
+    );
+  });
+  assert.equal(await stopChat(session.id, old), false);
+  const answer = await askModel(session, "latest", undefined, undefined, {
+    requestId: next,
+    priorQuestions: ["first", "second"],
+  });
+  assert.equal(answer.access, "address");
+  assert.deepEqual(posted, [
+    ["/api/v1/chat/stop", { session_id: session.id, request_id: old }],
+    [
+      "/api/v1/chat",
+      {
+        session_id: session.id,
+        request_id: next,
+        question: "latest",
+        prior_questions: ["first", "second"],
+      },
+    ],
+  ]);
 });

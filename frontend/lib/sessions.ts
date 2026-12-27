@@ -127,6 +127,9 @@ export function createPreview() {
 }
 
 export type Turn = {
+  access?: "address" | "signing" | null;
+  priorQuestions?: string[];
+  interrupted?: boolean;
   steps?: Progress[];
   durationMs?: number;
   [preview]?: ReturnType<typeof createPreview>;
