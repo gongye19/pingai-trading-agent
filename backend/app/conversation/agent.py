@@ -842,6 +842,7 @@ async def ask(
         deps.tracking = tracking.pending(question, history)
         if deps.tracking and tracking.gaps(found := tracking.merged(deps.tracking)):
             deps.answer = tracking.clarify(question, found)
+            await public_access.unused()
             return deps
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
@@ -869,6 +870,7 @@ async def resume(owner, key, approve, events=None) -> Deps:
     (pending,) = row["pending"]
     meta = {k: pending[k] for k in ("id", "kind")}
     if approvals.unsafe_legacy(row):
+        await public_access.unused()
         await asyncio.to_thread(approvals.abandon, owner, None, row["carry"]["actions"])
         if approve:
             raise Conflict("Conditional order needs a new review.")
@@ -892,6 +894,7 @@ async def resume(owner, key, approve, events=None) -> Deps:
         )
         current = await asyncio.to_thread(work.controllable, owner, meta["id"])
         if not card or card.get("revision") != current["revision"]:
+            await public_access.unused()
             raise Conflict("Draft changed. Request a new approval.")
         meta["revision"] = card["revision"]
     deps = Deps(row["question"], owner, row["session_id"])
@@ -907,7 +910,8 @@ async def resume(owner, key, approve, events=None) -> Deps:
             return deps
     if meta["kind"] == "alert":
         # A reviewed condition has exactly one effect. Never return to the model
-        # for a second action after starting it.
+        # for a second action after starting it, so it costs no model credit.
+        await public_access.unused()
         result = await asyncio.to_thread(execute, owner, meta)
         deps.reviewed_id = meta["id"]
         deps.access = result.get("access")
