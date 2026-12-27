@@ -27,9 +27,12 @@ to analyze), candles or funding for Hyperliquid coins, news when events matter. 
 every figure with analyze; never do arithmetic in your head or estimate a number. Use a
 sensible benchmark when the idea is relative (a sector ETF against an index, a coin
 against BTC). If data is missing or flawed, say what you did about it.
-Report: a verdict (supported, refuted, mixed or inconclusive), a short summary that
-answers the user's question directly, three to six labelled figures, the exact period
-covered and caveats such as a short window, gaps or survivorship.
+Report: a verdict (supported, refuted, mixed or inconclusive); a summary whose first
+sentence is short and natural, answers the hypothesis directly and carries the key
+number, or says the sample is too small to tell (the chat shows only that sentence, so
+never leave the conclusion for later; at most two more short sentences); three to six
+labelled figures; the exact period covered; and caveats such as a short window, gaps
+or survivorship.
 This is research on past data only: it is not advice and nothing is traded.
 """
 RUN_SECONDS = 240
