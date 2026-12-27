@@ -1,6 +1,6 @@
 import { research, setWorkspace } from "./research";
 import { withoutReports } from "./report-facts";
-import { serverPart, type ServerPart } from "./ownership";
+import { serverPart, withServer, type ServerPart } from "./ownership";
 import type { Studio } from "./studio";
 
 export type Identity = { enabled: boolean; id?: string; username?: string | null };
@@ -27,6 +27,14 @@ export function bootstrap() {
     } catch {}
     return { ...account, history, legacy };
   })());
+}
+
+// Later saves descend from the snapshot the page shows. A remount that reuses an older
+// snapshot must get a 409 on its next save, not overwrite newer chats with the old ones.
+export function hydrate(stored: Studio, history: Snapshot) {
+  version = history.version;
+  previous = "";
+  return withServer(stored, history);
 }
 
 export function syncSessions(data: Studio, onError: (failed: boolean) => void) {

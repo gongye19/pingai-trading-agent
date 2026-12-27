@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { cryptoExample, markets, now, type Market } from "../lib/demo";
 import { stockExample } from "../lib/stocks";
 import { combine, workspaceKey } from "../lib/preferences";
-import { syncSessions, type AccountData } from "../lib/persist";
+import { hydrate, syncSessions, type AccountData } from "../lib/persist";
 import { restoreDrafts } from "../lib/board";
 import { capEvents, migrateEvents } from "../lib/events";
-import { localPart, withServer } from "../lib/ownership";
+import { localPart } from "../lib/ownership";
 import { duration, prepare, settle, type Studio } from "../lib/studio";
 
 // Workspace data: load once, persist every change, sync server-owned parts, settle demo runs.
@@ -45,7 +45,7 @@ export function useStudio(identity: AccountData) {
       }
       const { read, ...stored } = initial;
       // A new account keeps this browser's earlier chats until its first sync.
-      const merged = identity.history?.version ? withServer(stored, identity.history) : stored;
+      const merged = identity.history?.version ? hydrate(stored, identity.history) : stored;
       write({
         ...merged,
         sessions: merged.sessions?.map((s) => ({
