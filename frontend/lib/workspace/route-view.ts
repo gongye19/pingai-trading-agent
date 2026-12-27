@@ -1,5 +1,10 @@
 import type { Studio, Trial } from "../local/studio";
 
+// Keep each list's existing hash and the detail URLs under one sidebar entry.
+export function isExperimentRoute(route: string) {
+  return route === "ideas" || route === "experiments" || route.startsWith("experiment/");
+}
+
 // What a hash route points at. Unknown strategy and deployment links show "missing"
 // instead of silently falling back to Home.
 export function routeView(

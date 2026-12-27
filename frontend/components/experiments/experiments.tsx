@@ -1,12 +1,11 @@
 import "./backtests.css";
-import { backtestRules, matchesOutcome, trialStamp, type Outcome } from "./backtest-options";
+import { trialStamp } from "./backtest-options";
 import { closingPnL, tradeCounts } from "../../lib/experiments/trade-series";
 import { Progress } from "../chat/run-tools";
 import { TradeChart } from "./trade-chart";
 import { dataName } from "../../lib/api/research";
 import { useText, useTime } from "../shared/language";
-import { useState } from "react";
-import { ArrowUpRight, FlaskConical } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import { money } from "../../lib/local/demo";
 import {
   describe,
@@ -81,66 +80,22 @@ export function Experiments({
   data,
   query,
   open,
-  draft,
 }: {
   data: Studio;
   query: string;
   open: (t: Trial) => void;
-  draft: (text: string) => void;
 }) {
   const tr = useText();
 
-  const [filter, setFilter] = useState<Outcome>("all");
-  const options = [
-    ["all", tr("All", "全部")],
-    ["profit", tr("Profit", "盈利")],
-    ["loss", tr("Loss", "亏损")],
-    ["flat", tr("Break-even", "持平")],
-  ] as const;
-  const list = data.trials.filter(
-    (t) =>
-      matchesOutcome(t, filter) &&
-      [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const list = data.trials.filter((t) =>
+    [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   return (
     <div className="studio stack">
-      <section className="lab-list">
-        <div className="backtest-tools">
-          <div className="view-tabs" role="group" aria-label={tr("Net P&L", "净盈亏")}>
-            {options.map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div
-            className="backtest-rules"
-            role="group"
-            aria-label={tr("Backtest drafts", "回测草稿")}
-          >
-            <small>{tr("Try a rule", "选择规则")}</small>
-            {backtestRules(tr).map((rule) => (
-              <button
-                key={rule.title}
-                className="secondary"
-                type="button"
-                title={rule.trigger}
-                aria-description={tr("Open a new AI draft", "打开新对话草稿")}
-                onClick={() => draft(rule.draft)}
-              >
-                {rule.title} <ArrowUpRight size={14} aria-hidden />
-              </button>
-            ))}
-          </div>
-        </div>
+      <section className="lab-list" aria-label={tr("Historical simulations", "历史模拟")}>
         <div className="experiment-cards">
           {list.map((t) => (
             <ExperimentCard key={t.id} trial={t} open={open} />
@@ -148,7 +103,7 @@ export function Experiments({
         </div>
         {!list.length && (
           <p className="empty">
-            {query || filter !== "all"
+            {query.trim()
               ? tr("No matches", "没有匹配的记录")
               : tr("Ask PingAI to backtest a strategy.", "请在对话中让 PingAI 回测策略。")}
           </p>

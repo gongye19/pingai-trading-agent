@@ -390,7 +390,9 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
     <button className="secondary" onClick={() => go(path)}>
       {path === "notifications"
         ? tr("Notifications", "通知")
-        : tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
+        : path === "ideas"
+          ? tr("Ideas")
+          : tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
       {path === "notebook" && <NotebookBadge />}
       <ArrowUpRight size={15} />
     </button>
