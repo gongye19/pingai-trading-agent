@@ -60,7 +60,7 @@ export function Workspace({ api }: { api: Api }) {
         .then(setIdentity)
         .catch(() => fail(true));
   }, [api]);
-  const operations = useOperations(!!identity?.enabled);
+  const operations = useOperations(!!identity?.enabled, identity?.id);
   const { prefs, update, storageError } = usePreferences(identity);
   if (!identity)
     return (
