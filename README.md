@@ -10,7 +10,7 @@
 
 **不要在聊天或网页中发送任何密钥、私钥或助记词。** PingAI 不代办钱包授权。测试网代理密钥仅由本机操作者写入后端私有文件 `backend/.local/testnet.json`。签名默认关闭，授权和审批缺一不可。
 
-**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
 [原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 邀请试用设计（未部署）](docs/development/railway.md)
 
