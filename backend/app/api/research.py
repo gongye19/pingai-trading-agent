@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app import accounts, database
+from app import accounts, database, public_access
 from app.accounts import Owner
 from app.automation import work
 from app.contracts import Chat, Decision, StopChat
@@ -39,7 +39,7 @@ async def guarded(uid, work, session=None):
         if getattr(exc, "status_code", None) == 429:
             raise HTTPException(429, "GLM quota or rate limit") from None
         # Diagnosable without logging the question, context or credentials.
-        log.warning("Chat failed: %s: %s", type(exc).__name__, str(exc)[:300])
+        log.warning("Chat failed: %s", type(exc).__name__)
         raise HTTPException(502, "GLM response unavailable or invalid") from None
 
 
@@ -67,6 +67,7 @@ async def chat(query: Chat, request: Request):
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
+    await public_access.begin(uid)
 
     async def respond(events=None):
         await chat_turns.write(approvals.supersede, uid, query.session_id)
@@ -105,6 +106,7 @@ async def approve(body: Decision, request: Request):
     if not agent.config()[1]:
         raise HTTPException(503, "GLM is not configured")
     uid = await asyncio.to_thread(accounts.user, request)
+    await public_access.begin(uid)
 
     async def respond(events=None):
         session = await asyncio.to_thread(approvals.session_for, uid, body.run)

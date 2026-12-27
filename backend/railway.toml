@@ -2,6 +2,7 @@
 builder = "RAILPACK"
 
 [deploy]
+preDeployCommand = ["python -m app.database"]
 startCommand = "uvicorn app.main:app --host :: --port $PORT"
 healthcheckPath = "/api/v1/status"
 healthcheckTimeout = 60

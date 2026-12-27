@@ -1,0 +1,171 @@
+"""Public API and worker use the same PostgreSQL counters, no provider traffic."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import uuid4
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from app import database, worker
+from app import public_access as access
+from app.conversation import agent, reads
+from app.main import app
+from tests.api.test_public import HEADERS, configure
+from tests.conversation.test_chat_stream import sse
+from tests.experiments.test_idea_dedupe_db import ask
+from tests.support.http import stream
+from tests.support.workspace import P, model, op, wait_for_job
+
+
+@pytest.fixture
+def web(clients, monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setattr(agent, "config", lambda: ("fixture", "fixture", ""))
+    with TestClient(app, base_url="https://api.internal", headers=HEADERS) as client:
+        yield client
+
+
+def test_guest_cookie_isolation_and_redaction(web):
+    first = web.post(P + "identity")
+    cookie = first.headers["set-cookie"].lower()
+    assert all(
+        part in cookie
+        for part in ["secure", "httponly", "samesite=strict", "path=/api"]
+    )
+    assert web.post(P + "identity").json() == first.json()
+    bad = web.post(P + "register", json={"username": "bad!", "password": "private"})
+    assert bad.status_code == 422 and "private" not in bad.text
+    web.cookies.clear()
+    assert web.get(P + "sessions").status_code == 401
+    second = web.post(P + "identity")
+    assert first.json()["id"] != second.json()["id"]
+    assert (
+        web.get(
+            P + "sessions", headers={"x-workspace-id": first.json()["id"]}
+        ).status_code
+        == 409
+    )
+
+
+def test_network_identity_cap_and_expiry(web, monkeypatch):
+    monkeypatch.setitem(access.LIMITS, "identity", (1, 4))
+    assert web.post(P + "identity").status_code == 200
+    web.cookies.clear()
+    assert web.post(P + "identity").status_code == 429
+    assert (
+        web.post(
+            P + "identity", headers={"x-pingai-client-ip": "192.0.2.2"}
+        ).status_code
+        == 200
+    )
+    with database.connect() as db:
+        db.execute("UPDATE public_usage SET window_start=now()-interval '2 minutes'")
+    assert web.post(P + "identity").status_code == 200
+
+
+def test_daily_budget_prevents_steering_and_approval_preserves_reads(web, monkeypatch):
+    seen = model(monkeypatch, "fixture")
+    monkeypatch.setenv("PINGAI_USER_DAILY_REQUESTS", "1")
+    monkeypatch.setenv("PINGAI_IP_DAILY_REQUESTS", "2")
+    web.post(P + "identity").raise_for_status()
+    body = {"question": "test", "session_id": "first"}
+    web.post(P + "chat", json=body).raise_for_status()
+    assert (
+        web.post(
+            P + "chat", json=body | dict(session_id="next", prior_questions=["one"])
+        ).status_code
+        == 429
+    )
+    assert (
+        web.post(
+            P + "chat/approve", json=dict(run=str(uuid4()), approve=True)
+        ).status_code
+        == 429
+    )
+    assert web.get(P + "sessions").status_code == 200
+    web.post(
+        P + "chat/stop", json=dict(session_id="s", request_id=str(uuid4()))
+    ).raise_for_status()
+    for expected in [200, 429]:
+        web.cookies.clear()
+        web.post(P + "identity").raise_for_status()
+        assert web.post(P + "chat", json=body).status_code == expected
+    assert len(seen) == 2
+
+
+def test_competing_daily_requests_are_atomic(web, monkeypatch):
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "1")
+    gate = Barrier(5)
+
+    def reserve(n):
+        gate.wait()
+        try:
+            access.model_unit(uuid4(), str(n))
+        except access.Limit:
+            return False
+        return True
+
+    with ThreadPoolExecutor(5) as pool:
+        assert sum(pool.map(reserve, range(5))) == 1
+    with database.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM public_usage WHERE bucket LIKE 'glm:%'"
+            ).fetchone()["n"]
+            == 3
+        )
+        db.execute("UPDATE public_usage SET window_start=now()-interval '1 day'")
+    access.model_unit(uuid4(), "new")
+    monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "0")
+    with pytest.raises(access.Limit):
+        access.model_unit(uuid4(), "new")
+
+
+def test_streamed_followup_requires_another_unit(web, monkeypatch):
+    monkeypatch.setenv("PINGAI_USER_DAILY_REQUESTS", "1")
+    web.post(P + "identity").raise_for_status()
+    sent = []
+
+    def api(request):
+        sent.append(1)
+        return sse(
+            {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "c",
+                        "type": "function",
+                        "function": {"name": "quote", "arguments": '{"symbol":"ETH"}'},
+                    }
+                ],
+            },
+            finish="tool_calls",
+        )
+
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(api))
+    fixture = agent.glm("glm-5.4", "fake", "https://fixture.invalid", client)
+    monkeypatch.setattr(
+        agent, "assistant", lambda: agent.build(fixture, agent.settings("glm-5.4"))
+    )
+    monkeypatch.setattr(
+        reads.tools,
+        "quote",
+        lambda symbol: dict(symbol=symbol, price=2000, source="fixture"),
+    )
+    events = stream(web, "chat", question="ETH?", session_id="s")
+    assert events[-1]["type"] == "error" and events[-1]["status"] == 429
+    assert len(sent) == 1
+
+
+def test_worker_charged_to_original_network(web, monkeypatch):
+    monkeypatch.setenv("PINGAI_IP_DAILY_REQUESTS", "1")
+    web.post(P + "identity").raise_for_status()
+    ask(web, monkeypatch)
+    monkeypatch.setattr(worker.ideas, "run", lambda job: pytest.fail("Over quota"))
+    wait_for_job(lambda: worker.once(True))
+    (idea,) = op(web)["items"]
+    assert idea["state"] == "failed"
+    assert "Daily AI request" in str(idea)

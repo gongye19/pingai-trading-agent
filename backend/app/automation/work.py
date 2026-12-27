@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
+from app import public_access
 from app.contracts import CRYPTO
 from app.database import connect
 from app.errors import Conflict, NotFound
@@ -109,6 +110,8 @@ def add(owner, kind, spec, session=None, source=None):
                 "updated=now() WHERE id=%s RETURNING *",
                 (Jsonb(spec), row["id"]),
             ).fetchone()
+        else:
+            public_access.remember(db, row["id"])
         event(db, owner, row["id"], kind, "Review requested")
         return row
 
@@ -135,6 +138,7 @@ def start_observation(owner, kind, spec, session):
             VALUES(%s,%s,%s,%s,%s,'active',%s) RETURNING *""",
             (owner, uuid4(), kind, Jsonb(spec), session, Jsonb(result)),
         ).fetchone()
+        public_access.remember(db, row["id"])
         event(db, owner, row["id"], kind, "Started from chat")
         return row
 
@@ -162,6 +166,7 @@ def start_idea(owner, spec, session):
             VALUES(%s,%s,'idea',%s,%s,'active') RETURNING *""",
             (owner, uuid4(), Jsonb(spec), session),
         ).fetchone()
+        public_access.remember(db, row["id"])
         event(db, owner, row["id"], "idea", "start")
         return row, True
 

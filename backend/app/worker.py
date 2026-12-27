@@ -4,6 +4,7 @@ import logging
 import time
 from threading import Event, Thread
 
+from app import public_access
 from app.automation import signals, strategies, work
 from app.contracts import Plan
 from app.execution import orders
@@ -20,6 +21,7 @@ def once(ideas_only=None):
     kind = job["kind"]
     experiment = kind == "experiment"
     try:
+        public_access.begin_job(job)
         if experiment:
             plan = Plan.model_validate(job["spec"])
             data = market_data.series(plan.symbol, plan.source, plan.missing)
@@ -79,7 +81,11 @@ def once(ideas_only=None):
         if kind == "idea":
             reason = f"Idea check unavailable: {type(exc).__name__}"
         terminal = None
-        if experiment and (invalid or job["failures"] >= 2):
+        if isinstance(exc, public_access.Limit):
+            reason = exc.detail
+            if kind == "idea":
+                terminal = "failed"
+        elif experiment and (invalid or job["failures"] >= 2):
             terminal = "missing" if missing else "failed"
         elif kind == "idea" and job["failures"] >= 1:
             terminal = "failed"
@@ -108,6 +114,7 @@ def poll(stop, ideas_only):
 
 
 def run(stop=None):
+    public_access.ready()
     # One bounded research slot. Keep reconciliation and alerts on the main loop.
     stop = stop or Event()
     research = Thread(target=poll, args=(stop, True), name="idea-check", daemon=True)
