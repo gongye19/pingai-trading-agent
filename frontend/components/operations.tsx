@@ -11,7 +11,6 @@ import {
   type OpLink,
   type SignalTab,
   type Trade,
-  type WorkEvent,
   type WorkItem,
   type LinkItem,
 } from "../lib/operations";
@@ -489,10 +488,10 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
 }
 
 export function ServerSignals({ tab, query }: { tab: SignalTab; query: string }) {
-  const { items, offline } = useOps(),
+  const { items, offline, enabled } = useOps(),
     tr = useText();
-  const jobs = serverItems(items, tabKind(tab), query);
-  if (!offline && !jobs.length && !query) return null;
+  const published = serverItems(items, tabKind(tab));
+  const jobs = serverItems(published, tabKind(tab), query);
   return (
     <>
       {offline && <p role="alert">{tr("Server sync interrupted", "服务端同步中断")}</p>}
@@ -502,6 +501,13 @@ export function ServerSignals({ tab, query }: { tab: SignalTab; query: string })
             <WorkCard item={x} key={x.id} />
           ))}
         </div>
+      )}
+      {enabled && !published.length && (
+        <p className="empty">
+          {tab === "alerts"
+            ? tr("Ask AI Workspace to monitor a price.", "在 AI Workspace 中设置价格提醒。")
+            : tr("Ask AI Workspace to schedule research.", "在 AI Workspace 中创建定时研究。")}
+        </p>
       )}
     </>
   );

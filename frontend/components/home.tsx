@@ -1,9 +1,135 @@
 import { useState } from "react";
 import { ArrowRight, Sparkles, X, MessagesSquare } from "lucide-react";
-import { assets, money, type Asset, type Market, marketQuestion } from "../lib/demo";
+import {
+  assets,
+  homeData,
+  marketOf,
+  money,
+  type Asset,
+  type Item,
+  type Market,
+  type Period,
+  marketQuestion,
+} from "../lib/demo";
+import { serverItems, triggers } from "../lib/operations";
+import type { Studio } from "../lib/studio";
+import type { Scope } from "../lib/sessions";
 import { useText } from "./language";
 import { Landscape } from "./art";
-import { Composer } from "./overview";
+import { Composer, Heading, Strategies } from "./overview";
+import { useOps } from "./operations";
+import { Watchlist } from "./watchlist";
+import { SignalFeed } from "./signal-feed";
+
+type Log = (
+  title: string,
+  detail: string,
+  area: string,
+  actor?: Item["actor"],
+  values?: Partial<Studio>,
+) => void;
+
+// Home: watchlist, market updates, strategies and signals. Server records come first.
+export function HomeOverview({
+  data,
+  selected,
+  interest,
+  asOf,
+  log,
+  showAsset,
+  editWatch,
+  ask,
+  go,
+  openServer,
+  showSignal,
+  readFeed,
+}: {
+  data: Studio;
+  selected: Market[];
+  interest: string;
+  asOf: number;
+  log: Log;
+  showAsset: (a: Asset) => void;
+  editWatch: () => void;
+  ask: (q: string, scope: Scope) => void;
+  go: (to: string) => void;
+  openServer: (kind: string, ref: string) => void;
+  showSignal: (ref: string) => void;
+  readFeed: (key: string) => void;
+}) {
+  const tr = useText(),
+    ops = useOps();
+  const home = homeData({ ...data, strategies: data.strategies.filter((s) => !s.archived) }, selected);
+  const tracked = serverItems(ops.items, "strategy").filter((x) =>
+    selected.includes(marketOf(x.spec.symbol as Asset)),
+  );
+  const kinds: Record<string, string> = {
+    alert: tr("Price alert", "价格提醒"),
+    task: tr("Research task", "研究任务"),
+    strategy: tr("Forward tracking", "前向跟踪"),
+  };
+  return (
+    <>
+      <div className="dashboard home-grid">
+        <Watchlist
+          asOf={asOf}
+          choice={data.watchSymbol}
+          select={(watchSymbol) =>
+            log(tr("Chart changed", "已切换行情"), watchSymbol, "Watchlist", "user", { watchSymbol })
+          }
+          onRange={(symbol: Asset, range: Period) =>
+            log(tr("Chart period changed", "已切换图表区间"), symbol + " · " + range, "Watchlist")
+          }
+          watch={home.watch}
+          show={showAsset}
+          edit={editWatch}
+        />
+        <MarketUpdates
+          key={interest}
+          selected={selected}
+          show={showAsset}
+          ask={(q) => ask(q, { entry: "market", markets: selected })}
+          onQuestion={() =>
+            log(
+              tr("Market question answered", "已回复市场提问"),
+              tr("Demo snapshot", "示例行情"),
+              tr("Market updates", "市场资讯"),
+              "ai",
+            )
+          }
+        />
+      </div>
+      <div className="dashboard home-bottom">
+        <section className="card">
+          <Heading title={tr("Strategies")} action={() => go("strategies")} />
+          <Strategies
+            strategies={home.strategies.slice(0, 4)}
+            go={go}
+            server={tracked}
+            open={(x) => openServer(x.kind, x.id)}
+          />
+        </section>
+        <SignalFeed
+          key={"feed-" + interest}
+          asOf={asOf}
+          jobs={home.jobs}
+          signals={home.signals}
+          onRead={readFeed}
+          show={showSignal}
+          server={triggers(ops.events)
+            .slice(0, 5)
+            .map((e) => ({
+              key: "server-" + e.id,
+              title: e.title,
+              source: tr("Server", "服务端") + " · " + (kinds[e.kind] ?? e.kind),
+              time: Date.parse(e.created),
+              open: () => openServer(e.kind, e.ref),
+            }))}
+        />
+      </div>
+    </>
+  );
+}
 
 function change(move: number) {
   return (move > 0 ? "+" : "") + move.toFixed(2) + "%";
