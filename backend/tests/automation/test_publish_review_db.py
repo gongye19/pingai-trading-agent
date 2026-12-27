@@ -10,7 +10,7 @@ from app import worker
 from app.automation import work
 from tests.support.models import call, plan
 from tests.support.publishing import experiment, start
-from tests.support.workspace import P, command, model, op, post, prepare
+from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
 
 def test_only_experiments_with_fills_can_be_published(clients, monkeypatch):
@@ -33,7 +33,7 @@ def test_only_experiments_with_fills_can_be_published(clients, monkeypatch):
     monkeypatch.setattr(
         worker.ideas, "run", lambda job: ({"verdict": "supported"}, "done", {})
     )
-    assert worker.once(True)
+    wait_for_job(lambda: worker.once(True))
     for key in (empty["target"], str(draft["id"]), research["id"]):
         assert a.post(P + "prepare", json=empty | dict(target=key)).status_code == 409
     (only,) = op(a)["items"]

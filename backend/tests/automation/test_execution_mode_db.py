@@ -10,6 +10,7 @@ from app.execution import orders
 from app.market import market_data, markets
 from tests.support.models import bars, feed
 from tests.support.proposals import API, proposal
+from tests.support.workspace import wait_for_job
 
 
 def test_unlisted_symbol_never_upgrades_to_automatic_orders(clients, monkeypatch):
@@ -24,7 +25,7 @@ def test_unlisted_symbol_never_upgrades_to_automatic_orders(clients, monkeypatch
     assert a.post(API + "command", json=start).status_code == 409
     monkeypatch.setattr(market_data, "series", feed(bars))
     monkeypatch.setattr(markets, "venue", lambda _: pytest.fail("mode already fixed"))
-    assert worker.once()
+    wait_for_job(worker.once)
     data = a.get(API + "operations").json()
     (strategy,) = data["items"]
     assert strategy["spec"]["executionMode"] == "simulation"

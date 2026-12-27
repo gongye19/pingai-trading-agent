@@ -8,7 +8,7 @@ from app import worker
 from app.automation import signals
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan
-from tests.support.workspace import P, model, op, post, prepare
+from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,8 @@ def test_plain_signal_runs_from_chat(
     assert not row["spec"].get("side") and not row["spec"].get("usd")
     pause = dict(action="pause", revision=card["revision"], id=card["id"])
     assert b.post(P + "command", json=pause).status_code == 404
-    assert worker.once() and not worker.once()
+    wait_for_job(worker.once)
+    assert not worker.once()
     snapshot = op(a)
     (job,) = snapshot["items"]
     assert job["state"] == "active" and job["id"] == card["id"]
@@ -95,7 +96,8 @@ def test_order_stays_pending_then_changes_to_alert_only(
     items = {item["id"]: item for item in op(a)["items"]}
     assert items[pending["id"]]["state"] == "cancelled"
     assert items[alert["id"]]["state"] == alert["state"] == "active"
-    assert worker.once() and not worker.once()
+    wait_for_job(worker.once)
+    assert not worker.once()
     snapshot = op(a)
     assert (
         snapshot["unread"] == 1 and not snapshot["trades"] and not signed_exchange[-1]
@@ -126,7 +128,8 @@ def test_declining_order_does_not_stop_independent_search(
     (job,) = op(a)["items"]
     assert job["id"] == task_card["id"]
     assert job["state"] == task_card["state"] == "active"
-    assert worker.once() and not worker.once()
+    wait_for_job(worker.once)
+    assert not worker.once()
     assert op(a)["items"][0]["result"]["newCount"] == 0 and not signed_exchange[-1]
 
 
@@ -147,7 +150,8 @@ def test_strategy_runs_without_posting_to_runs(clients, signed_exchange, monkeyp
     path = P + "runs/" + reply["id"]
     assert a.get(path).json()["status"] == "Running"
     assert b.get(path).status_code == 404
-    assert worker.once() and not worker.once()
+    wait_for_job(worker.once)
+    assert not worker.once()
     run = a.get(path).json()
     assert run["status"] == "Completed"
     assert run["result"]["fills"][0] == dict(day=7, price=95, amount=100)

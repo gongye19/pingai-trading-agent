@@ -10,7 +10,7 @@ from threading import Barrier
 from app import worker
 from app.automation import work
 from tests.support.models import call, returns
-from tests.support.workspace import model, op, post
+from tests.support.workspace import model, op, post, wait_for_job
 
 IDEA = dict(
     title="BTC vs ETH 90d",
@@ -64,7 +64,7 @@ def test_finished_idea_can_run_again(clients, monkeypatch):
     first, _ = ask(a, monkeypatch)
     finding = {"verdict": "supported", "summary": "BTC rose more."}
     monkeypatch.setattr(worker.ideas, "run", lambda job: (finding, "done", {}))
-    assert worker.once(True)
+    wait_for_job(lambda: worker.once(True))
     (done,) = [i for i in op(a)["items"] if i["id"] == first["id"]]
     assert done["state"] == "completed" and not running(a)
     rerun, _ = ask(a, monkeypatch)

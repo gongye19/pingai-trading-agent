@@ -13,7 +13,7 @@ from app.automation import strategies, work
 from app.market import market_data, markets
 from tests.support.models import bars, feed
 from tests.support.publishing import experiment, start
-from tests.support.workspace import P, command, model, op, post, prepare
+from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
 
 def publish(client, monkeypatch, *, usd=25):
@@ -66,9 +66,9 @@ def test_board_strategy_places_one_order_per_new_close(
     }
     active = publish(a, monkeypatch, usd=usd)
     assert active["spec"]["executionMode"] == "testnet" and not submitted
-    assert worker.once()
+    wait_for_job(worker.once)
     command(a, active, "run")
-    assert worker.once()
+    wait_for_job(worker.once)
     data = op(a)
     (item,) = data["items"]
     assert item["result"]["canEnter"] and not item["result"]["changes"]
@@ -95,7 +95,7 @@ def test_rounded_order_below_minimum_reports_one_failure_per_signal(
     assert active["spec"]["executionMode"] == "testnet"
 
     def check_close():
-        assert worker.once()
+        wait_for_job(worker.once)
         snapshot = op(a)
         (item,) = snapshot["items"]
         assert item["result"]["canEnter"] and not submitted
@@ -140,7 +140,7 @@ def test_simulation_rejects_strategy_order_even_after_listing(
     active = publish(a, monkeypatch)
     assert active["spec"]["executionMode"] == "simulation"
     eth["isolatedOnly"] = False
-    assert worker.once()
+    wait_for_job(worker.once)
     (item,) = op(a)["items"]
     assert item["result"]["canEnter"] and item["testnet"] is None
     order = dict(kind="order", symbol="ETH", strategy=item["id"], usd=25, side="buy")
@@ -214,7 +214,7 @@ def test_strategy_rechecks_signer_and_order_cap_at_execution(
         info["userRole"] = {"role": "missing"}
     else:
         cfg["maxOrderUsd"] = 20
-    assert worker.once()
+    wait_for_job(worker.once)
     (trade,) = op(a)["trades"]
     assert trade["strategy"] == active["id"] and trade["state"] == "rejected"
     assert trade["result"]["reason"] and not submitted
@@ -232,7 +232,7 @@ def test_missing_authority_and_resume_do_not_backfill_entries(
         post(a, "wallet", address=None)
     else:
         cfg.clear()
-    assert worker.once()
+    wait_for_job(worker.once)
     data = op(a)
     (item,) = data["items"]
     assert not data["signing"] and not data["trades"] and not submitted
@@ -246,7 +246,7 @@ def test_missing_authority_and_resume_do_not_backfill_entries(
     assert op(a)["signing"]
     resumed = command(a, paused, "resume")
     assert not resumed["result"]["pending"] and not resumed["result"]["canEnter"]
-    assert worker.once()
+    wait_for_job(worker.once)
     assert not op(a)["trades"] and not submitted
 
 
@@ -268,7 +268,7 @@ def test_revocation_during_evaluation_discards_the_signal(
         return outcome
 
     monkeypatch.setattr(strategies, "evaluate", revoke)
-    assert worker.once()
+    wait_for_job(worker.once)
     (receipt,) = stopped
     data = op(a)
     (item,) = data["items"]

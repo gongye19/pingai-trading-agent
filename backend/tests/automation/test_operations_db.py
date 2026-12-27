@@ -38,10 +38,10 @@ def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     assert b.post(P + "command", json=body).status_code == 404
     current = command(a, draft)
     assert a.post(P + "command", json=body).status_code == 409
-    lost = work.claim()
+    lost = wait_for_job(work.claim)
     assert lost and not work.claim()
     force_due()
-    job = work.claim()
+    job = wait_for_job(work.claim)
     assert not work.finish(lost, {}, "stale")
     assert work.finish(job, {}, error="timeout")
     assert not work.claim()
@@ -49,7 +49,8 @@ def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda s: (next(prices), "fixture"))
     for count in (1, 1, 1, 2):
         force_due()
-        assert worker.once() and op(a)["unread"] == count
+        wait_for_job(worker.once)
+        assert op(a)["unread"] == count
     assert not op(b)["items"] and not op(b)["unread"]
     post(b, "read")
     post(a, "read", id=op(a)["events"][0]["id"])
@@ -57,7 +58,7 @@ def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
     post(a, "read")
     assert not op(a)["unread"]
     force_due()
-    leased = work.claim()
+    leased = wait_for_job(work.claim)
     paused = command(a, current, "pause")
     assert not work.finish(leased, {}, "late") and not worker.once()
     assert command(a, paused, "resume")["state"] == "active"
@@ -108,14 +109,15 @@ def test_report_and_x_policy(clients, monkeypatch):
         lambda *args: [dict(title="news", url="https://example.org")],
     )
     for n in (1, 0):
-        assert worker.once()
+        wait_for_job(worker.once)
         report = op(a)["items"][0]
         assert report["result"]["newCount"] == n
         assert not work.claim()
         active = command(a, active, "run")
     assert op(a)["unread"] == 2
     rerun = dict(id=active["id"], revision=active["revision"], action="run")
-    assert work.claim() and a.post(P + "command", json=rerun).status_code == 409
+    wait_for_job(work.claim)
+    assert a.post(P + "command", json=rerun).status_code == 409
     force_due()  # The worker crashed and its lease expired.
     assert command(a, active, "run")["state"] == "active"
 
@@ -310,7 +312,8 @@ def test_tracked_task_places_its_approved_order_once_then_ends(
         == 409
     )
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
-    assert worker.once() and not worker.once()
+    wait_for_job(worker.once)
+    assert not worker.once()
     (trade,) = op(a)["trades"]
     # The fixture exchange times out, so the receipt is reconciled later, never resent.
     assert trade["state"] == "unknown" and len(submitted) == 1
@@ -332,7 +335,7 @@ def test_tracked_task_expires_and_cancels(clients, monkeypatch):
     end = op(a)["items"][0]["result"]["expiresAt"]
     # A price check that does not trigger must keep the deadline.
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
-    assert worker.once()
+    wait_for_job(worker.once)
     assert op(a)["items"][0]["result"]["expiresAt"] == end
     with database.connect() as db:
         db.execute("UPDATE work_items SET due=now()")
@@ -341,7 +344,8 @@ def test_tracked_task_expires_and_cancels(clients, monkeypatch):
             "to_jsonb((now()-interval '1 minute')::text))"
         )
     monkeypatch.setattr(signals, "quote", lambda s: pytest.fail("expired"))
-    assert worker.once() and op(a)["items"][0]["state"] == "expired"
+    wait_for_job(worker.once)
+    assert op(a)["items"][0]["state"] == "expired"
     other = command(a, post(a, "prepare", **alert))
     assert command(a, other, "cancel")["state"] == "cancelled"
     assert (
@@ -395,7 +399,7 @@ def test_strategy_order_attribution_exit_and_pause(clients, exchange, monkeypatc
     job = work.change(uid, strategy["id"], "start")
     yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
     result = job["result"] | dict(through=yesterday, last=yesterday, canEnter=True)
-    leased = work.claim()
+    leased = wait_for_job(work.claim)
     monkeypatch.setattr(
         market_data, "series", lambda *a: pytest.fail("already current")
     )
@@ -452,7 +456,8 @@ def test_worker_failures_recover_and_stop(clients, monkeypatch):
     monkeypatch.setattr(market_data, "series", missing)
     for state in ("Running", "Running", "Needs data"):
         force_due()
-        assert worker.once() and not worker.once()
+        wait_for_job(worker.once)
+        assert not worker.once()
         assert a.get(P + path).json()["status"] == state
 
 
@@ -561,11 +566,12 @@ def test_approved_strategy_places_its_own_testnet_orders(
     monkeypatch.setattr(strategies, "evaluate", signal)
     force_due()
     key = cfg.pop("agentKey")
-    assert worker.once() and not submitted  # Revoked after activation.
+    wait_for_job(worker.once)
+    assert not submitted  # Revoked after activation.
     cfg["agentKey"] = key
     for _ in range(2):
         force_due()
-        assert worker.once()
+        wait_for_job(worker.once)
     # One order per signal; the next run waits for its receipt instead of resending.
     (trade,) = op(a)["trades"]
     assert trade["strategy"] == strategy["id"] and len(submitted) == 1
@@ -650,7 +656,8 @@ def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, chang
     if change == "cancel_after_draft":
         monkeypatch.setattr(orders, "prepare", prepare_then_cancel)
     monkeypatch.setattr(signals, "quote", quote)
-    assert worker.once() and not submitted
+    wait_for_job(worker.once)
+    assert not submitted
     assert (
         op(a)["items"][0]["state"]
         == dict(
