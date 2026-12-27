@@ -1,47 +1,37 @@
 import { useState } from "react";
-import { brief } from "../../lib/chat/sessions";
+import { ideaQuestion, matchingIdeas } from "../../lib/experiments/ideas";
 import "./experiment-library.css";
-import { Lightbulb } from "lucide-react";
+import { CheckTime } from "../signals/monitor-meta";
 import { useText } from "../shared/language";
 import { useOps, verdicts, workStates } from "../operations/operations";
 import { Sheet } from "../workspace/panels";
 import type { WorkItem, Finding } from "../../lib/api/operations";
 
-function IdeaCard({ item, focused }: { item: WorkItem; focused: boolean }) {
-  const tr = useText(),
-    { spec: s, result: r } = item;
-  const [open, show] = useState(focused);
-  const status = useIdeaStatus(item);
+function IdeaRow({ item, open }: { item: WorkItem; open: () => void }) {
+  const { spec: s, result: r } = item,
+    tr = useText(),
+    status = useIdeaStatus(item);
   return (
-    <>
-      <button
-        type="button"
-        className="card lab-row idea-card"
-        id={"work-" + item.id}
-        onClick={() => show(true)}
-        aria-haspopup="dialog"
-      >
-        <span className="line">
-          <span className="entity">
-            <Lightbulb size={16} />
-            <small>{s.symbols?.join(" · ") || tr("Idea", "想法")}</small>
-          </span>
-          {s.days && (
-            <small>
-              {s.days} {tr("days", "天")}
-            </small>
-          )}
+    <tr onClick={open}>
+      <th scope="row">
+        <button type="button" id={"work-" + item.id} aria-haspopup="dialog">
+          {ideaQuestion(item) || "—"}
+        </button>
+      </th>
+      <td>{s.symbols?.join(" · ") || "—"}</td>
+      <td>{s.days ? s.days + tr(" days", " 天") : "—"}</td>
+      <td>
+        <span className="status" data-verdict={r.verdict} data-state={item.state}>
+          {status}
         </span>
-        <b>{s.hypothesis || s.title}</b>
-        <span className="idea-outcome">
-          <span className="status" data-verdict={r.verdict} data-state={item.state}>
-            {status}
-          </span>
-          {(r.summary || item.error) && <span>{brief(r.summary || item.error || "", 90)}</span>}
-        </span>
-      </button>
-      {open && <IdeaDetail item={item} close={() => show(false)} />}
-    </>
+      </td>
+      <td>
+        <span className="idea-summary">{r.summary || item.error || "—"}</span>
+      </td>
+      <td>
+        <CheckTime time={item.updated ?? item.created} />
+      </td>
+    </tr>
   );
 }
 
@@ -64,8 +54,19 @@ export function IdeaDetail({ item, close }: { item: WorkItem; close: () => void 
   return (
     <Sheet title={s.title || tr("Idea", "想法")} close={close}>
       <section className="sheet-body stack idea-result">
-        <strong>{tr("Hypothesis", "假设")}</strong>
-        <p>{s.hypothesis || s.title}</p>
+        {item.question?.trim() && (
+          <>
+            <strong>{tr("Original question", "原问题")}</strong>
+            <p>{item.question}</p>
+          </>
+        )}
+        {(!item.question?.trim() ||
+          (s.hypothesis && s.hypothesis.trim() !== item.question.trim())) && (
+          <>
+            <strong>{tr("Hypothesis", "假设")}</strong>
+            <p>{s.hypothesis || s.title}</p>
+          </>
+        )}
         <strong>
           {tr("Result", "结果")} · {status}
           {s.days && " · " + s.days + tr(" days", " 天")}
@@ -106,28 +107,57 @@ function FindingSummary({ report }: { report: Finding }) {
 }
 
 export function IdeaList({ query = "", focus }: { query?: string; focus?: string }) {
-  const { items, enabled } = useOps(),
+  const { items, enabled, offline, loading, refresh } = useOps(),
     tr = useText();
-  const ideas = items.filter(
-    (i) =>
-      i.kind === "idea" &&
-      i.state !== "draft" &&
-      JSON.stringify(i.spec).toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const [selected, select] = useState(focus);
+  const ideas = matchingIdeas(items, query);
+  const current = ideas.find((item) => "work-" + item.id === selected);
+  if (loading) return <p role="status">{tr("Loading…", "正在加载…")}</p>;
   if (!enabled) return <p className="hint">{tr("Workspace offline", "工作区离线")}</p>;
   return (
     <section className="idea-list" aria-label={tr("Ideas", "想法")}>
-      {ideas.length ? (
-        <div className="experiment-cards">
-          {ideas.map((i) => (
-            <IdeaCard focused={focus === "work-" + i.id} item={i} key={i.id} />
-          ))}
-        </div>
-      ) : (
-        <p className="empty">
-          {tr("Ask PingAI to check an idea.", "在对话中让 PingAI 验证想法。")}
+      {offline && (
+        <p role="alert">
+          {tr("Sync interrupted. Data may be stale.", "同步中断，数据可能已过期。")}{" "}
+          <button className="subtle" onClick={() => void refresh()}>
+            {tr("Retry", "重试")}
+          </button>
         </p>
       )}
+      {ideas.length ? (
+        <table className="idea-table">
+          <thead>
+            <tr>
+              {[
+                tr("Question", "问题"),
+                tr("Assets", "标的"),
+                tr("Window", "窗口"),
+                tr("Verdict", "结论"),
+                tr("Summary", "摘要"),
+                tr("Updated", "更新时间"),
+              ].map((label) => (
+                <th key={label} scope="col">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ideas.map((item) => (
+              <IdeaRow key={item.id} item={item} open={() => select("work-" + item.id)} />
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        !offline && (
+          <p className="empty">
+            {query
+              ? tr("No matches", "没有匹配的记录")
+              : tr("Ask PingAI to check an idea.", "在对话中让 PingAI 验证想法。")}
+          </p>
+        )
+      )}
+      {current && <IdeaDetail item={current} close={() => select(undefined)} />}
     </section>
   );
 }

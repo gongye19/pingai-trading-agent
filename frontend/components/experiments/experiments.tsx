@@ -1,10 +1,12 @@
+import "./backtests.css";
+import { backtestRules, matchesOutcome, trialStamp, type Outcome } from "./backtest-options";
 import { closingPnL, tradeCounts } from "../../lib/experiments/trade-series";
 import { Progress } from "../chat/run-tools";
 import { TradeChart } from "./trade-chart";
 import { dataName } from "../../lib/api/research";
 import { useText, useTime } from "../shared/language";
 import { useState } from "react";
-import { FlaskConical } from "lucide-react";
+import { ArrowUpRight, FlaskConical } from "lucide-react";
 import { money } from "../../lib/local/demo";
 import {
   describe,
@@ -29,7 +31,8 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
         <span className="entity">
           {t.rule ? <Coin asset={t.rule.symbol} size={29} /> : <FlaskConical size={20} />}
           <small>
-            {t.rule?.symbol ?? tr("Research", "研究")} · {when(t.date)}
+            {t.rule?.symbol ?? tr("Research", "研究")}
+            {trialStamp(t.date, when)}
           </small>
         </span>
         <span className="status" data-state={t.state}>
@@ -48,7 +51,9 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
               <small>
                 {tr("Net P&L")} · {tr(periodName(t.window), t.window + " 天")}
               </small>
-              <strong className={run.net < 0 ? "neg" : "pos"}>{money(run.net, true)}</strong>
+              <strong className={run.net < 0 ? "neg" : run.net > 0 ? "pos" : undefined}>
+                {money(run.net, true)}
+              </strong>
             </span>
             <Trend points={run.points} net={run.net} />
           </>
@@ -76,22 +81,66 @@ export function Experiments({
   data,
   query,
   open,
+  draft,
 }: {
   data: Studio;
   query: string;
   open: (t: Trial) => void;
+  draft: (text: string) => void;
 }) {
   const tr = useText();
 
-  const list = data.trials.filter((t) =>
-    [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const [filter, setFilter] = useState<Outcome>("all");
+  const options = [
+    ["all", tr("All", "全部")],
+    ["profit", tr("Profit", "盈利")],
+    ["loss", tr("Loss", "亏损")],
+    ["flat", tr("Break-even", "持平")],
+  ] as const;
+  const list = data.trials.filter(
+    (t) =>
+      matchesOutcome(t, filter) &&
+      [trialTitle(t), tr(trialTitle(t)), t.idea, tr(t.idea), t.rule?.symbol]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   );
   return (
     <div className="studio stack">
       <section className="lab-list">
+        <div className="backtest-tools">
+          <div className="view-tabs" role="group" aria-label={tr("Net P&L", "净盈亏")}>
+            {options.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="backtest-rules"
+            role="group"
+            aria-label={tr("Backtest drafts", "回测草稿")}
+          >
+            <small>{tr("Try a rule", "选择规则")}</small>
+            {backtestRules(tr).map((rule) => (
+              <button
+                key={rule.title}
+                className="secondary"
+                type="button"
+                title={rule.trigger}
+                aria-description={tr("Open a new AI draft", "打开新对话草稿")}
+                onClick={() => draft(rule.draft)}
+              >
+                {rule.title} <ArrowUpRight size={14} aria-hidden />
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="experiment-cards">
           {list.map((t) => (
             <ExperimentCard key={t.id} trial={t} open={open} />
@@ -99,7 +148,7 @@ export function Experiments({
         </div>
         {!list.length && (
           <p className="empty">
-            {query
+            {query || filter !== "all"
               ? tr("No matches", "没有匹配的记录")
               : tr("Ask PingAI to backtest a strategy.", "请在对话中让 PingAI 回测策略。")}
           </p>
@@ -111,49 +160,61 @@ export function Experiments({
 
 export function TrialReport({ t }: { t: Trial }) {
   const tr = useText();
-  const [short, set] = useState(false);
-  const window = short ? 30 : t.window;
-  const { run, candles } = trialTape(t, short);
+  const { run, candles } = trialTape(t);
   const pnl = closingPnL(run.points, candles);
   const { buys, sells } = tradeCounts(run, t.remote?.plan.side === "short");
+  const dates =
+    candles[0]?.date && candles.at(-1)?.date
+      ? candles[0].date + " – " + candles.at(-1)?.date
+      : tr(periodName(t.window), t.window + " 天");
+  const excluded = tr("Excluded", "不计入");
+  const amount = t.remote?.plan.amount ?? t.rule?.amount;
   const metrics = [
-    [tr("Net P&L", "净盈亏"), money(run.net, true), run.net < 0 ? "neg" : "pos"],
+    [
+      tr("Net P&L", "净盈亏"),
+      money(run.net, true),
+      run.net < 0 ? "neg" : run.net > 0 ? "pos" : undefined,
+    ],
     [tr("Return", "收益率"), t.capital > 0 ? ((run.net / t.capital) * 100).toFixed(2) + "%" : "—"],
     [tr("Max drawdown", "最大回撤"), run.drawdown.toFixed(2) + "%"],
     [tr("B · Buys", "B · 买入"), buys, "pos"],
     [tr("S · Sells", "S · 卖出"), sells, "neg"],
     [tr("Open lots", "未平仓"), run.open],
+    [tr("Period", "区间"), dates, undefined, true],
+    [tr("Data source", "行情来源"), t.remote ? dataName(t.remote.plan) : "—", undefined, true],
+    [tr("Skipped for cash", "资金不足跳过"), run.skipped ?? "—"],
+    [
+      tr("Entry pending", "入场挂起"),
+      run.pending == null ? "—" : run.pending ? tr("Yes", "是") : tr("No", "否"),
+    ],
+    [tr("Starting cash", "初始资金"), t.capital > 0 ? money(t.capital) : "—"],
+    [tr("Per entry", "每次入场"), amount != null && Number.isFinite(amount) ? money(amount) : "—"],
+    [
+      tr("Holding period", "持仓期"),
+      t.hold > 0
+        ? tr(t.hold + (t.hold === 1 ? " session" : " sessions"), t.hold + " 个交易日")
+        : "—",
+    ],
+    [tr("Valuation", "期末估值"), tr("Last close", "最后收盘价")],
+    [tr("Fees & slippage", "费用与滑点"), excluded],
+    [tr("Dividends", "股息"), excluded],
   ] as const;
   return (
     <div className="trial-report">
       <div className="line">
         <b>{tr("Backtest P&L")}</b>
-        {t.window !== 30 && t.recent && (
-          <div className="seg">
-            {[false, true].map((s) => (
-              <button
-                type="button"
-                key={String(s)}
-                aria-pressed={short === s}
-                onClick={() => set(s)}
-              >
-                {s ? tr("30 days") : tr(periodName(t.window), t.window + " 天")}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       <table className="report-metrics" aria-label={tr("Backtest results", "回测结果")}>
         <tbody>
-          {metrics.map(([label, value, tone]) => (
-            <tr key={label}>
+          {metrics.map(([label, value, tone, wide]) => (
+            <tr key={label} className={wide ? "wide-metric" : undefined}>
               <th scope="row">{label}</th>
               <td className={tone}>{value}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <div className="report-charts" key={window + ":" + candles.length}>
+      <div className="report-charts">
         {!pnl &&
           (run.points?.length > 1 && run.points.every(Number.isFinite) ? (
             <>
@@ -187,27 +248,6 @@ export function TrialReport({ t }: { t: Trial }) {
           <small>{tr("No candles saved", "未保存蜡烛图数据")}</small>
         )}
       </div>
-      {run.fills.length === 0 && (
-        <p className="hint">
-          {tr("No fills in this window. Check the trigger and available cash.")}
-        </p>
-      )}
-      {(run.skipped > 0 || run.pending) && (
-        <small>
-          {run.skipped} {tr("skipped for cash")} {run.pending ? tr(" · Last entry pending") : ""}
-        </small>
-      )}
-      <small>
-        {t.remote && dataName(t.remote.plan)}
-        {candles[0]?.date &&
-          candles.at(-1)?.date &&
-          " · " + candles[0].date + " – " + candles.at(-1)?.date}
-        {" · "}
-        {tr(
-          "No fees, slippage or dividends. Open lots marked at the last close.",
-          "不计费用、滑点与股息，未平仓按最后收盘价计。",
-        )}
-      </small>
     </div>
   );
 }

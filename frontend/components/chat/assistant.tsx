@@ -23,6 +23,8 @@ import { MemoryReceipt } from "./memory-receipt";
 import "./inline.css";
 
 export function Assistant({
+  drafts,
+  experimentDraft,
   session,
   sessions,
   running,
@@ -41,6 +43,8 @@ export function Assistant({
   model,
   decide,
 }: {
+  drafts: Map<string, string>;
+  experimentDraft: boolean;
   model?: string | null;
   decide: (index: number, approval: Approval, approve: boolean) => void;
   go: (path: string) => void;
@@ -347,6 +351,8 @@ export function Assistant({
           )}
         </div>
         <ChatComposer
+          drafts={drafts}
+          experimentDraft={experimentDraft}
           ref={input}
           background={
             session &&

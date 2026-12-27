@@ -418,3 +418,8 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
+
+.chat-room .chat-box textarea[data-experiment-draft] {
+  height: 110px;
+  max-height: 110px;
+}

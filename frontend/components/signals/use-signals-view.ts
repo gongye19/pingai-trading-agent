@@ -47,9 +47,11 @@ export function useSignalsView({
           ? "strategies"
           : kind === "trade" || kind === "account"
             ? "accounts"
-            : kind === "idea" || kind === "experiment"
-              ? "experiments"
-              : undefined;
+            : kind === "idea"
+              ? "ideas"
+              : kind === "experiment"
+                ? "experiments"
+                : undefined;
     if (!page) return;
     setTarget((prev) => ({ id: "work-" + ref, page, eventId, revision: prev.revision + 1 }));
     go(page);

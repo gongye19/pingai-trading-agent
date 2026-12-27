@@ -2,6 +2,7 @@ import { NotebookBadge } from "../knowledge/notebook-badge";
 import { useText } from "../shared/language";
 import {
   FlaskConical,
+  Lightbulb,
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
@@ -29,7 +30,8 @@ export const nav = [
   ["ai", "AI Workspace", Sparkles],
   ["signals", "Signals", Radio],
   ["tracking", "Tracking", Crosshair],
-  ["experiments", "Experiments", FlaskConical],
+  ["ideas", "Ideas", Lightbulb],
+  ["experiments", "Strategy backtests", FlaskConical],
   ["strategies", "Strategies", ChartNoAxesCombined],
   ["accounts", "Trading accounts", Wallet],
   ["notebook", "Notebook", BookOpen],

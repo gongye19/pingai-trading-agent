@@ -6,7 +6,7 @@ export function ListTools({
   query,
   search,
 }: {
-  view: "signals" | "tracking" | "experiments" | "strategies";
+  view: "signals" | "tracking" | "ideas" | "experiments" | "strategies";
   query: string;
   search: (s: string) => void;
 }) {
@@ -16,9 +16,11 @@ export function ListTools({
       ? tr("Search signals", "搜索信号")
       : view === "tracking"
         ? tr("Search tracked tasks", "搜索跟踪任务")
-        : view === "experiments"
-        ? tr("Search experiments", "搜索实验")
-        : tr("Search strategies", "搜索策略");
+        : view === "ideas"
+          ? tr("Search ideas", "搜索想法")
+          : view === "experiments"
+            ? tr("Search backtests", "搜索回测")
+            : tr("Search strategies", "搜索策略");
   return (
     <label className="lab-search">
       <Search size={16} />

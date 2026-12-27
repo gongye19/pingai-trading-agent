@@ -4,7 +4,7 @@ import { IdeaList } from "../experiments/ideas";
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { useOps, useOperations, OpsContext } from "../operations/operations";
 import { ApiError } from "../../lib/api/research";
 import { bootstrap, type AccountData } from "../../lib/workspace/persist";
@@ -100,6 +100,7 @@ export function Workspace({
       <IdentityContext.Provider value={identity}>
         <Language.Provider value={prefs.language}>
           <WorkspaceView
+            key={identity.id}
             identity={identity}
             api={api}
             prefs={prefs}
@@ -172,16 +173,28 @@ function WorkspaceView({
     view,
     returnTo,
   } = routeView(route, data, undefined, currentPage?.[0]);
-  const [experimentTab, setExperimentTab] = useState<"ideas" | "strategies">("ideas");
+  // Composer text stays in this workspace only. Opening a template never persists or sends it.
+  const [drafts] = useState(() => new Map<string, string>());
+  const [experimentDraft, setExperimentDraft] = useState(false);
+  useEffect(() => {
+    if (view !== "ai") setExperimentDraft(false);
+  }, [view]);
+  function draft(text: string) {
+    drafts.set("experiment", text);
+    setExperimentDraft(true);
+    go("ai");
+  }
   const close = () => open("");
   const signals = useSignalsView({ go, search, view, items: remote.items });
-  const { focus: focusJob } = signals;
-  function showServer(kind: string, ref: string, eventId?: number) {
-    signals.showServer(kind, ref, eventId);
-    if (kind === "idea" || kind === "experiment")
-      setExperimentTab(kind === "idea" ? "ideas" : "strategies");
-  }
-  const chat = useChat({ data, log, ai, view, go, choose });
+  const { focus: focusJob, showServer } = signals;
+  const chat = useChat({
+    data: experimentDraft && view === "ai" ? { ...data, activeSession: undefined } : data,
+    log,
+    ai,
+    view,
+    go,
+    choose,
+  });
   const { session, sessions, linkedTrials } = chat;
   function stopRun(t: Trial) {
     void cancelTrial(t).catch(() =>
@@ -267,6 +280,7 @@ function WorkspaceView({
     close();
   }
   function choose(activeSession?: string) {
+    setExperimentDraft(false);
     write((prev) => ({ ...prev, activeSession }));
     go("ai");
   }
@@ -353,10 +367,7 @@ function WorkspaceView({
           back={view === "experiment" ? returnTo : undefined}
           query={query}
           search={search}
-          go={(to) => {
-            if (to === "experiments" && view === "experiment") setExperimentTab("strategies");
-            go(to);
-          }}
+          go={go}
           openMenu={() => menu(true)}
           bell={!settings && bell}
         />
@@ -392,53 +403,47 @@ function WorkspaceView({
               go={go}
             />
           )}
-          {view === "experiments" && (
+          {(view === "ideas" || view === "experiments") && (
             <section className="experiment-library">
               <header>
-                <h2>{tr("Experiment history", "实验历史")}</h2>
-                <div className="view-tabs" role="group" aria-label={tr("Experiments")}>
-                  {(["ideas", "strategies"] as const).map((key) => (
-                    <button
-                      key={key}
-                      aria-pressed={key === experimentTab}
-                      onClick={() => {
-                        if (signals.target.id) focusJob("");
-                        setExperimentTab(key);
-                        search("");
-                      }}
-                    >
-                      {key === "ideas" ? tr("Ideas", "想法") : tr("Strategies", "策略")}
-                      <span>
-                        {key === "ideas"
-                          ? remote.items.filter((i) => i.kind === "idea" && i.state !== "draft")
-                              .length
-                          : data.trials.length}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                <h2>
+                  {view === "ideas"
+                    ? tr("Idea history", "想法记录")
+                    : tr("Historical simulations", "历史模拟")}
+                </h2>
+                <button
+                  type="button"
+                  className="secondary analyze-history"
+                  onClick={() =>
+                    draft(
+                      tr(
+                        "Analyze my existing experiments and suggest new strategies or ideas worth testing.",
+                        "帮我分析已有实验，挖掘可能的新策略或值得进一步验证的想法。",
+                      ),
+                    )
+                  }
+                >
+                  <Sparkles size={15} />
+                  {tr("Analyze experiments with AI", "用 AI 分析已有实验")}
+                </button>
               </header>
-              {experimentTab === "ideas" ? (
+              {view === "ideas" ? (
                 <IdeaList key={signals.target.revision} focus={signals.target.id} query={query} />
               ) : (
-                <Experiments data={data} query={query} open={experiment} />
+                <Experiments data={data} query={query} open={experiment} draft={draft} />
               )}
             </section>
           )}
           {view === "experiment" && loaded && (
-            <ExperimentView
-              trial={selectedTrial}
-              data={data}
-              stop={stopRun}
-              openChat={choose}
-              board={() => go("strategies")}
-            />
+            <ExperimentView trial={selectedTrial} data={data} stop={stopRun} openChat={choose} />
           )}
           {view === "missing" && loaded && (
             <p className="empty">{tr("Strategy unavailable", "找不到这个策略")}</p>
           )}
           {view === "ai" && (
             <Assistant
+              drafts={drafts}
+              experimentDraft={experimentDraft}
               openServer={showServer}
               model={ai.model}
               decide={(i, approval, approve) => {
@@ -476,8 +481,15 @@ function WorkspaceView({
               session={session}
               sessions={sessions}
               choose={choose}
-              edit={chat.editSession}
-              send={(q, prior) => chat.ask(q, undefined, prior)}
+              edit={(target, patch) => {
+                if (!patch) drafts.delete("session-" + target.id);
+                chat.editSession(target, patch);
+              }}
+              send={(q, prior) => {
+                const sent = chat.ask(q, undefined, prior);
+                if (sent) setExperimentDraft(false);
+                return sent;
+              }}
               stop={(turn) => {
                 if (session) void ai.stop(session.id, turn);
               }}

@@ -120,6 +120,8 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
 }
 
 export function ChatComposer({
+  drafts,
+  experimentDraft,
   sessionId,
   showExamples,
   background,
@@ -130,6 +132,8 @@ export function ChatComposer({
   send,
   ref,
 }: {
+  drafts: Map<string, string>;
+  experimentDraft: boolean;
   sessionId?: string;
   showExamples: boolean;
   background?: React.ReactNode;
@@ -141,10 +145,14 @@ export function ChatComposer({
   ref: RefObject<HTMLTextAreaElement | null>;
 }) {
   const tr = useText();
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const draftKey = sessionId ?? "new";
-  const draft = drafts[draftKey] ?? "";
-  const type = (value: string) => setDrafts((prev) => ({ ...prev, [draftKey]: value }));
+  const draftKey = sessionId ? "session-" + sessionId : experimentDraft ? "experiment" : "new";
+  const [texts, setTexts] = useState(() => Object.fromEntries(drafts));
+  const draft = texts[draftKey] ?? "";
+  function type(value: string) {
+    if (value) drafts.set(draftKey, value);
+    else drafts.delete(draftKey);
+    setTexts((prev) => ({ ...prev, [draftKey]: value }));
+  }
   const prompts = [
     [
       ChartNoAxesCombined,
@@ -191,6 +199,8 @@ export function ChatComposer({
         <textarea
           ref={ref}
           value={draft}
+          autoFocus={experimentDraft}
+          data-experiment-draft={experimentDraft || undefined}
           maxLength={1500}
           aria-label={tr("Ask PingAI")}
           placeholder={
