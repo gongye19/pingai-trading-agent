@@ -5,11 +5,13 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from eth_account import Account
 from fastapi.testclient import TestClient
+from hyperliquid.api import API
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from app import database, markets
+from app import database, markets, testnet
 from app.main import app
 
 prefix = "/api/v1/"
@@ -74,3 +76,57 @@ def clients(monkeypatch):
             admin.execute(
                 sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema))
             )
+
+
+@pytest.fixture
+def exchange(monkeypatch):
+    address = "0x" + "1" * 40
+    info = {
+        "meta": {"universe": [{"name": "ETH", "szDecimals": 4}]},
+        "allMids": {"ETH": "2000"},
+        "spotMeta": {"tokens": [], "universe": []},
+        "userRole": {"role": "agent", "data": {"user": address}},
+        "clearinghouseState": {
+            "withdrawable": "500",
+            "assetPositions": [],
+            "marginSummary": {"accountValue": "500", "totalMarginUsed": "0"},
+        },
+        "historicalOrders": [],
+        "userFills": [],
+        "openOrders": [dict(coin="ETH", oid=123, sz="0.01", limitPx="1900", side="B")],
+    }
+    submitted = []
+
+    def read(name, dex=None):
+        # Builder-dex reads fall back to the main-dex fixture unless set per dex.
+        return info.get((name, dex), info[name])
+
+    def fake(self, url_path, payload=None):
+        assert self.base_url == "https://api.hyperliquid-testnet.xyz"
+        if url_path == "/info":
+            return read(payload["type"], payload.get("dex") or None)
+        assert (
+            url_path == "/exchange" and payload["signature"] and payload["expiresAfter"]
+        )
+        submitted.append(payload["action"])
+        if payload["action"]["type"] in info.get("replies", {}):
+            return info["replies"][payload["action"]["type"]]
+        if payload["action"]["type"] == "order":
+            raise TimeoutError()
+        return {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
+
+    monkeypatch.setattr(API, "post", fake)
+    monkeypatch.setattr(testnet, "info", lambda name, **kw: read(name, kw.get("dex")))
+    cfg = {}
+    monkeypatch.setattr(testnet, "credentials", lambda *args: cfg or None)
+    return address, cfg, info, submitted
+
+
+@pytest.fixture
+def signed_exchange(clients, exchange):
+    """Bind a synthetic address and use an ephemeral SDK key only on fake transport."""
+    a, _ = clients
+    address, cfg, _, _ = exchange
+    a.post(prefix + "wallet", json={"address": address}).raise_for_status()
+    cfg["agentKey"] = Account.create().key
+    return exchange
