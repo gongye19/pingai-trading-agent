@@ -163,84 +163,131 @@
 }
 .chat-room .reply .answer-steps {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.65;
+  font-size: 13px;
+  line-height: 20px;
 }
 .answer-steps :is(.step-heading, summary) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   width: fit-content;
-  gap: 2px 10px;
-  line-height: 24px;
+  gap: 4px 10px;
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 520;
+  font-variant-numeric: tabular-nums;
 }
 .answer-steps summary {
   list-style: none;
   cursor: pointer;
+  border-radius: 5px;
+}
+.answer-steps summary:hover {
+  color: var(--blue);
+}
+.answer-steps summary::-webkit-details-marker {
+  display: none;
 }
 .process-time {
-  font-variant-numeric: tabular-nums;
-}
-.step-chevron {
-  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 450;
 }
 .answer-steps[open] .step-chevron {
   transform: rotate(90deg);
 }
 .answer-steps ol {
-  margin: 3px 0 10px;
-  padding: 0;
   list-style: none;
+  margin: 5px 0 12px;
+  padding: 0;
 }
 .call-steps li {
+  position: relative;
   display: grid;
-  grid-template-columns: 6px minmax(0, auto) max-content;
-  justify-content: start;
-  gap: 9px;
-  padding: 3px 0;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px;
+  padding: 4px 0;
   overflow-wrap: anywhere;
 }
-.call-steps li b,
+.call-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 7.5px;
+  top: 23px;
+  bottom: -5px;
+  width: 1px;
+  background: #dce2eb;
+}
+.step-marker {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  height: 16px;
+  width: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  color: #62738b;
+  background: #edf1f6;
+}
+.step-done .step-marker {
+  background: #e5f5ef;
+  color: #167654;
+}
+.step-failed .step-marker {
+  background: #fce7e7;
+  color: #b52d3b;
+}
+.step-start .step-marker {
+  background: transparent;
+}
+.step-start .step-marker b,
 .pending-steps .step-heading:only-child::before {
   content: "";
-  width: 6px;
-  height: 6px;
-  margin-top: 7px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #a8b2c3;
-}
-.call-steps li.step-start b,
-.pending-steps .step-heading:only-child::before {
   background: var(--blue);
   box-shadow: 0 0 0 3px var(--selected);
 }
-.pending-steps .step-heading:only-child::before {
-  margin-top: 0;
+.step-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 9px;
+  min-width: 0;
+}
+.step-content > span {
+  min-width: 0;
 }
 .step-detail {
-  display: block;
   font-variant-numeric: tabular-nums;
+  font-size: 12px;
 }
 .step-name {
-  color: #45536b;
   font-weight: 500;
+  color: #39475a;
 }
-.step-start .step-name,
-.step-start .step-state {
+.step-start .step-name {
   color: var(--blue);
 }
-.call-steps .step-failed .step-state,
-.call-steps .steps-failed {
-  color: var(--red);
-}
-.call-steps li.step-failed b {
-  background: var(--red);
-}
 .step-state {
+  font-size: 12px;
+}
+.call-steps .step-failed :is(.step-name, .step-state),
+.call-steps .steps-failed {
+  color: #b12e39;
+}
+.call-steps .steps-failed,
+.step-failed .step-state {
   font-size: 11px;
-  line-height: 20px;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #fff0f1;
+  font-weight: 550;
 }
 @keyframes step-pulse {
   50% {
