@@ -99,7 +99,9 @@ def authenticate(origin, service, client_ip):
 
 
 def debit(db, group, scopes, *, day=False):
-    """Always lock global first. Any exceeded cap rolls back all increments."""
+    """Always lock global first. Any exceeded cap rolls back all increments.
+    Returns the window that was charged."""
+    window = None
     for scope, cap in scopes:
         row = db.execute(
             """INSERT INTO public_usage AS u(bucket,window_start,used)
@@ -109,7 +111,7 @@ def debit(db, group, scopes, *, day=False):
               used=CASE WHEN u.window_start<excluded.window_start
                         THEN 1 ELSE u.used+1 END
             WHERE u.used<%s OR u.window_start<excluded.window_start
-            RETURNING used""",
+            RETURNING used,window_start""",
             (f"{group}:{scope}", "day" if day else "minute", cap),
         ).fetchone()
         if cap == 0 or not row:
@@ -118,6 +120,8 @@ def debit(db, group, scopes, *, day=False):
                 if day
                 else "Too many requests. Try again in one minute."
             )
+        window = row["window_start"]
+    return window
 
 
 def rate(group, network):
@@ -163,7 +167,7 @@ def model_unit(owner, network, *, first=False, claim=None):
             result = claim(db) if claim else None
             if first:
                 debit(db, "chat", [("user:" + str(owner), 12)])
-            debit(
+            window = debit(
                 db,
                 "glm",
                 [
@@ -173,7 +177,7 @@ def model_unit(owner, network, *, first=False, claim=None):
                 ],
                 day=True,
             )
-            return result
+            return result, window
     except psycopg.Error:
         raise Unavailable("AI usage unavailable") from None
 
@@ -183,6 +187,7 @@ class Allowance:
     owner: object
     network: str
     prepaid: bool = True
+    window: object = None  # The UTC day that paid for the prepaid unit.
 
 
 _run = ContextVar("paid_request", default=None)
@@ -192,11 +197,50 @@ async def begin(owner, *, claim=None):
     """Reserve a GLM call before side effects or alongside an approval claim."""
     if enabled():
         network = source.get()
-        result = await asyncio.to_thread(
+        result, window = await asyncio.to_thread(
             model_unit, owner, network, first=True, claim=claim
         )
-        _run.set(Allowance(owner, network))
+        _run.set(Allowance(owner, network, window=window))
         return result
+
+
+def refund(owner, network, window):
+    """Return a GLM unit to the day that paid for it, never to a later day."""
+    try:
+        with database.connect() as db:
+            # Lock in debit()'s order so a concurrent charge cannot slip between.
+            for scope in ("site", network, "user:" + str(owner)):
+                key = ("glm:" + scope, window)
+                row = db.execute(
+                    """SELECT used FROM public_usage
+                    WHERE bucket=%s AND window_start=%s FOR UPDATE""",
+                    key,
+                ).fetchone()
+                if row and row["used"] > 1:
+                    db.execute(
+                        """UPDATE public_usage SET used=used-1
+                        WHERE bucket=%s AND window_start=%s""",
+                        key,
+                    )
+                elif row:
+                    db.execute(
+                        "DELETE FROM public_usage WHERE bucket=%s AND window_start=%s",
+                        key,
+                    )
+    except psycopg.Error:
+        raise Unavailable("AI usage unavailable") from None
+
+
+async def unused():
+    """A fixed server reply did not call the model. The limit checks and the
+    per-minute request count still applied; only the prepaid GLM unit returns."""
+    if enabled():
+        current = _run.get()
+        if current and current.prepaid:
+            current.prepaid = False
+            await asyncio.to_thread(
+                refund, current.owner, current.network, current.window
+            )
 
 
 async def before_model():
