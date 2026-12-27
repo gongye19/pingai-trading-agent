@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  alertPrompt,
   alertQuestion,
   baseQuantity,
   initialInputs,
@@ -94,10 +95,7 @@ test("amount, editable schedule and margin mode stay independent of quoted price
 
 test("leaving both margin fields empty preserves existing settings for USD and base orders", () => {
   const keep = { ...initialInputs(f), unit: "quantity", size: "0.25" };
-  assert.match(
-    alertQuestion(f, keep, en),
-    /buy quantity 0.25 NVDA, valid for 7 days/,
-  );
+  assert.match(alertQuestion(f, keep, en), /buy quantity 0.25 NVDA, valid for 7 days/);
   assert.match(
     alertQuestion(f, { ...keep, unit: "usd", size: "50" }, zh),
     /名义金额 50 美元，有效 7 天/,
@@ -120,4 +118,45 @@ test("default to an empty base quantity while preserving explicit size and unit"
   const amount = initialInputs({ ...f, usd: 25 });
   assert.equal(amount.unit, "usd");
   assert.equal(amount.size, "25");
+});
+
+test("reduce only the duplicated initial confirmation, keeping price conflicts and explicit terms", () => {
+  const form = { ...f, missing: ["size", "expiry", "cadence"] };
+  const english = `Please confirm this conditional order.
+Noted: buy, Testnet mid now 212.9, so at or below 200 USD.
+Still needed:
+- How much NVDA to buy, or the USD notional to buy
+- Expiry: today, 24h, 7d or 30d
+- Polling interval, such as every 300s
+
+It triggers once. No task, leverage change or order has been made.`;
+  const chinese = `请确认这笔条件单。
+已记下：买入，Testnet 中间价现为 212.9，按跌到或低于 200 美元时触发。
+还需确认：
+- 买入多少 NVDA，或按多少美元名义金额买入
+- 有效期：今天、24 小时、7 天或 30 天
+- 检查频率，例如每 300 秒
+
+只触发一次。尚未创建任务、调整杠杆或下单。`;
+  assert.equal(
+    alertPrompt(form, english, en),
+    "Enter how much NVDA to buy, or switch to USD notional.",
+  );
+  assert.equal(alertPrompt(form, chinese, zh), "请填写买入多少 NVDA，或切换到美元名义金额。");
+  for (const patch of [
+    { price: null },
+    { price: "200" },
+    { price: "199" },
+    { leverage: 3 },
+    { usd: 50 },
+    { quantity: "0.01" },
+    { missing: ["trigger"] },
+  ])
+    assert.equal(alertPrompt({ ...form, ...patch }, chinese, zh), chinese);
+  for (const answer of [
+    english + "\nCheck these conflicting instructions.",
+    chinese.replace("已记下：", "已记下：2 张，"),
+    english.replace("212.9", "190.2"),
+  ])
+    assert.equal(alertPrompt(form, answer, en), answer);
 });
