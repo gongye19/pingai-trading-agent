@@ -25,6 +25,22 @@ def bound(db, owner):
     return row["address"]
 
 
+def address(owner):
+    """The bound public Testnet address, or None."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
+        ).fetchone()
+    return row and row["address"]
+
+
+def reviewed_account(spec, current):
+    """A Testnet strategy acts only for the account it was reviewed with. Strategies
+    saved before the account was recorded carry no `account` key."""
+    if "account" in spec and spec["account"] != (current and current.lower()):
+        raise Conflict("The Testnet account changed after this review. Review again.")
+
+
 def bind(owner, address):
     """Store or clear the public Testnet address. It never grants signing authority."""
     with connect() as db:
@@ -88,6 +104,7 @@ def check_signal(db, job, address, side, symbol):
     spec = job["spec"]
     if spec.get("executionMode") == "simulation":
         raise Conflict("Simulation only. No exchange orders are allowed.")
+    reviewed_account(spec, address)
     r = job["result"]
     if (
         job["kind"] != "strategy"
@@ -233,7 +250,9 @@ def follow(job):
     Pre-submission refusals (no signal, already placed, reconciling) are normal and
     silent; anything sent to the exchange is recorded by process(). Each signal gets
     one automatic attempt: a refusal, such as revoked agent authority, waits for the
-    next signal or a person's review instead of repeating every run.
+    next signal or a person's review instead of repeating every run. Only the
+    account the strategy was reviewed for may trade: strategies saved before the
+    account was recorded, or previewed with none bound, observe without orders.
     """
     spec = job["spec"]
     if (
@@ -246,7 +265,11 @@ def follow(job):
         wallet = db.execute(
             "SELECT address FROM testnet_accounts WHERE owner=%s", (job["owner"],)
         ).fetchone()
-    if not wallet or not testnet.credentials(job["owner"], wallet["address"]):
+    if (
+        not wallet
+        or spec.get("account") != wallet["address"]
+        or not testnet.credentials(job["owner"], wallet["address"])
+    ):
         return []
     long = spec.get("side", "long") == "long"
     placed = []

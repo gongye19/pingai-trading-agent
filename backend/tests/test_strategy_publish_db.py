@@ -5,8 +5,9 @@ Testnet orders only with signing. Simulation stays labelled and order-free."""
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+import pytest
 from eth_account import Account
-from test_operations_db import P, force_due, op, post
+from test_operations_db import P, force_due, model, op, post, prepare
 from test_research import python_plan
 
 from app import database, strategies, work, worker
@@ -142,3 +143,91 @@ def test_revoked_authority_rejects_one_automatic_order_per_signal(
     review = post(a, "prepare", **buy)
     assert post(a, "trade", id=review["id"], operation="confirm")["state"] != "rejected"
     assert len(submitted) == 1 and len(op(a)["trades"]) == 2
+
+
+def test_legacy_or_unbound_testnet_strategies_never_send_automatically(
+    clients, exchange, monkeypatch
+):
+    a, _ = clients
+    address, cfg, info, submitted = exchange
+    info["replies"] = {
+        "order": {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
+    }
+    uid = UUID(post(a, "identity")["id"])
+    # Saved before the reviewed account was recorded.
+    spec = python_plan().model_dump() | dict(
+        symbol="ETH", amount=25, executionMode="testnet"
+    )
+    legacy = work.change(uid, work.add(uid, "strategy", spec, "s")["id"], "start")
+    # Previewed while no account was bound: it observes only.
+    unbound = post(a, "prepare", **experiment(a, "ETH"))
+    assert unbound["spec"]["account"] is None
+    unbound = command(a, unbound, "start").json()
+    post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    signal(monkeypatch)
+    run(2)
+    rows = strategies_of(a)
+    assert {rows[str(legacy["id"])]["state"], rows[unbound["id"]]["state"]} == {
+        "active"
+    }
+    assert not op(a)["trades"] and not submitted
+    # A fresh review with the bound account is what lets a strategy trade.
+    draft = post(a, "prepare", **experiment(a, "ETH"))
+    assert draft["spec"]["account"] == address
+    command(a, draft, "start").raise_for_status()
+    run()
+    (trade,) = op(a)["trades"]
+    assert trade["strategy"] == draft["id"] and len(submitted) == 1
+
+
+@pytest.mark.parametrize("usd", [9.99, 1000.01])
+def test_testnet_amount_outside_order_range_is_refused_in_board_and_chat(
+    clients, exchange, monkeypatch, usd
+):
+    a, _ = clients
+    address, cfg, _, submitted = exchange
+    post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    action = experiment(a, "ETH") | dict(usd=usd, capital=5000)
+    refused = a.post(P + "prepare", json=action)
+    assert refused.status_code == 422
+    assert "10" in refused.json()["detail"] and "1000" in refused.json()["detail"]
+    model(monkeypatch, prepare(**action), "不能发布。")
+    reply = post(a, "chat", question="发布这个策略", session_id="research")
+    assert not reply["actions"] and not reply["approval"]
+    assert not op(a)["items"] and not submitted
+    # Simulation places no orders, so any amount within its capital is fine.
+    sim = post(a, "prepare", **(experiment(a, "XBI") | dict(usd=usd, capital=5000)))
+    assert sim["spec"]["executionMode"] == "simulation" and "account" not in sim["spec"]
+
+
+def test_rebinding_never_sends_from_the_new_account(clients, exchange, monkeypatch):
+    a, _ = clients
+    address, cfg, info, submitted = exchange
+    info["replies"] = {
+        "order": {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
+    }
+    post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    card = post(a, "prepare", **experiment(a, "ETH"))
+    command(a, card, "start").raise_for_status()
+    signal(monkeypatch)
+    run()
+    (sent,) = op(a)["trades"]
+    assert sent["address"] == address and len(submitted) == 1
+    # A pending review prepared for the old account cannot be confirmed later.
+    pending = post(a, "prepare", kind="order", symbol="ETH", side="buy", usd=20)
+    other = "0x" + "2" * 40
+    post(a, "wallet", address=other)
+    info["userRole"]["data"]["user"] = other
+    assert op(a)["signing"] is True
+    confirm = dict(id=pending["id"], operation="confirm")
+    assert a.post(P + "trade", json=confirm).status_code == 409
+    run(2)
+    assert len(submitted) == 1
+    assert {t["address"] for t in op(a)["trades"]} == {address}
+    # Resuming under the new account is refused until a fresh review.
+    paused = command(a, strategies_of(a)[card["id"]], "pause").json()
+    refused = command(a, paused, "resume")
+    assert refused.status_code == 409 and "account" in refused.json()["detail"]

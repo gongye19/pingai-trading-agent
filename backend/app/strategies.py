@@ -9,14 +9,16 @@ from zoneinfo import ZoneInfo
 from . import market_data, markets, signals, testnet, work
 from .contracts import MAX_CLOSES, Plan
 from .database import connect
-from .errors import Conflict, NotBuilt, VenueUnsupported
+from .errors import Conflict, Invalid, NotBuilt, VenueUnsupported
 from .replay import decision
 from .sandbox import monty_signal
 
 SPACING = timedelta(minutes=15)
 
 
-def prepare(owner, key, capital, amount, session=None):
+def prepare(owner, key, capital, amount, session=None, account=None):
+    """Preview a strategy from a completed experiment with fills. A Testnet strategy
+    records the account it is reviewed for; only that account may run it."""
     with connect() as db:
         row = work.item(db, owner, key)
     if (
@@ -33,12 +35,22 @@ def prepare(owner, key, capital, amount, session=None):
     except (NotBuilt, VenueUnsupported):
         mode = "simulation"
     spec = plan.model_dump() | {"executionMode": mode}
+    if mode == "testnet":
+        low, high = testnet.MIN_ORDER_USD, testnet.MAX_ORDER_USD
+        if not low <= plan.amount <= high:
+            raise Invalid(
+                f"Hyperliquid Testnet orders must be between {low} and {high} USD "
+                "each. Change the amount per trade."
+            )
+        # None: previewed without a bound account, so it only observes.
+        spec["account"] = account and account.lower()
     return work.add(owner, "strategy", spec, session or row["session_id"], key)
 
 
 def evaluate(job):
     spec = job["spec"].copy()
     mode = spec.pop("executionMode", None)
+    spec.pop("account", None)  # Checked when an order is prepared, not here.
     p = Plan.model_validate(spec)
     # A failed run keeps the stored ledger. Never age lots or log fills in place.
     r = deepcopy(job["result"])
