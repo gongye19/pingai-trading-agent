@@ -318,7 +318,7 @@
   border-radius: 7px !important;
   padding: 10px 14px !important;
 }
-.setting-body .connection-fields label:not(.venue-choice) {
+.setting-body .connection-fields label {
   display: grid;
   gap: 7px;
   font-size: 13px;

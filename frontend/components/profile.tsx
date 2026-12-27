@@ -17,10 +17,8 @@ import {
 import {
   type Preferences,
   type SettingsTab,
-  providers,
   connectionSettings,
   publicAddress,
-  modelName,
   emptyConnections,
 } from "../lib/preferences";
 import { Avatar } from "./navigation";
@@ -245,29 +243,20 @@ function Connections({ value, save }: Pick<Props, "value" | "save">) {
   const tr = useText();
   const original = value.connections ?? emptyConnections;
   const [links, configure] = useState(original);
-  const [expanded, expand] = useState("");
-  const [error, warn] = useState("");
+  const [expanded, expand] = useState(false);
+  const [error, warn] = useState(false);
   function submit() {
-    const invalid =
-      links.provider && !modelName(links.model.trim())
-        ? "model"
-        : links.address && !publicAddress(links.address.trim())
-          ? "wallet"
-          : "";
-    if (invalid) {
-      expand(invalid);
-      warn(invalid);
+    if (links.address && !publicAddress(links.address.trim())) {
+      expand(true);
+      warn(true);
       return;
     }
-    const connections = connectionSettings({
-      ...links,
-      address: links.address.trim(),
-      model: links.model.trim(),
-    });
+    const connections = connectionSettings({ address: links.address.trim() });
     configure(connections);
-    warn("");
+    warn(false);
     save({ ...value, connections });
   }
+  const saved = publicAddress(links.address);
   return (
     <Card
       title={tr("Connections", "连接管理")}
@@ -282,183 +271,109 @@ function Connections({ value, save }: Pick<Props, "value" | "save">) {
             "仅在本地保存配置，不会连接服务或授权交易。请勿输入任何密钥或助记词。",
           )}
         </p>
-        {(
-          [
-            [
-              "model",
-              BrainCircuit,
-              tr("AI model", "大模型"),
-              links.provider
-                ? [links.provider, modelName(links.model) ? links.model : ""].filter(Boolean).join(" · ")
-                : tr("Choose a provider and model", "选择服务商和模型"),
-            ],
-            [
-              "wallet",
-              Wallet,
-              tr("Wallet", "账户钱包"),
-              publicAddress(links.address)
-                ? links.address.slice(0, 6) + "…" + links.address.slice(-4)
-                : tr("Public address only", "仅填写公开地址"),
-            ],
-            ["testnet", Cable, "Hyperliquid", tr("Paper · Testnet", "模拟盘 · Testnet")],
-          ] as const
-        ).map(([key, Icon, title, detail]) => {
-          const active = expanded === key;
-          const setUp =
-            key === "model"
-              ? !!links.provider && modelName(links.model)
-              : key === "wallet"
-                ? publicAddress(links.address)
-                : links.testnet;
-          return (
-            <div className="connection" key={key}>
-              <button
-                type="button"
-                className="line"
-                aria-expanded={active}
-                onClick={() => expand(active ? "" : key)}
-              >
-                <span className="entity">
-                  <span className="service-icon">
-                    <Icon size={19} />
-                  </span>
-                  <span>
-                    <b>{title}</b>
-                    <small>{detail}</small>
-                  </span>
-                </span>
-                <small>{setUp ? tr("Draft", "草稿") : tr("Not connected", "未连接")}</small>
-                <ChevronDown size={15} />
-              </button>
-              {active && (
-                <div className="connection-fields">
-                  {key === "model" ? (
-                    <>
-                      <label>
-                        {tr("Provider", "模型服务商")}
-                        <select
-                          value={links.provider}
-                          onChange={(e) => {
-                            configure({
-                              ...links,
-                              provider: e.target.value as typeof links.provider,
-                              model: "",
-                            });
-                            warn("");
-                          }}
-                        >
-                          <option value="">{tr("Select provider", "选择服务商")}</option>
-                          {providers.map((v) => (
-                            <option key={v} value={v}>
-                              {v}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {links.provider && (
-                        <label>
-                          {tr("Model ID", "模型名称")}
-                          <input
-                            value={links.model}
-                            maxLength={80}
-                            autoComplete="off"
-                            onChange={(e) => {
-                              configure({ ...links, model: e.target.value });
-                              warn("");
-                            }}
-                            placeholder={tr(
-                              "Model name only, no API key",
-                              "只填模型名称，勿填 API 密钥",
-                            )}
-                          />
-                        </label>
-                      )}
-                      {error === "model" && (
-                        <p role="alert">
-                          {tr(
-                            "Enter a valid model ID without credentials.",
-                            "请填写有效的模型名称，不要包含凭据。",
-                          )}
-                        </p>
-                      )}
-                    </>
-                  ) : key === "wallet" ? (
-                    <>
-                      <label>
-                        {tr("Public wallet address", "钱包公开地址")}
-                        <input
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder="0x…"
-                          value={links.address}
-                          onChange={(e) => {
-                            configure({ ...links, address: e.target.value, testnet: false });
-                            warn("");
-                          }}
-                        />
-                      </label>
-                      <p>
-                        {tr(
-                          "Only a public 0x address is stored in this browser. No signature is requested.",
-                          "浏览器仅保存 0x 开头的公开地址，不请求签名。",
-                        )}
-                      </p>
-                      {error === "wallet" && (
-                        <p role="alert">
-                          {tr(
-                            "Use 0x followed by 40 hexadecimal characters.",
-                            "请输入 0x 和 40 位十六进制字符。",
-                          )}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <p>
-                        {tr(
-                          "Paper trading uses Testnet. Live trading on Mainnet is disabled.",
-                          "模拟盘使用 Testnet，Mainnet 实盘交易未启用。",
-                        )}
-                      </p>
-                      {publicAddress(links.address) ? (
-                        <label className="venue-choice">
-                          <input
-                            type="checkbox"
-                            checked={links.testnet}
-                            onChange={(e) => configure({ ...links, testnet: e.target.checked })}
-                          />
-                          {tr("Use wallet for read-only testnet preview", "将钱包用于只读测试网预览")}
-                        </label>
-                      ) : (
-                        <button type="button" className="secondary" onClick={() => expand("wallet")}>
-                          {tr("Set up wallet first", "先设置账户钱包")}
-                        </button>
-                      )}
-                    </>
+        <div className="connection">
+          <div className="line">
+            <span className="entity">
+              <span className="service-icon">
+                <BrainCircuit size={19} />
+              </span>
+              <span>
+                <b>{tr("AI model", "大模型")}</b>
+                <small>
+                  {tr(
+                    "Configured on the server. The browser never stores model keys.",
+                    "由服务端配置，浏览器不保存模型密钥。",
                   )}
-                  {setUp && (
-                    <button
-                      className="subtle"
-                      type="button"
-                      onClick={() => {
-                        warn("");
-                        configure(
-                          key === "model"
-                            ? { ...links, provider: "", model: "" }
-                            : key === "wallet"
-                              ? { ...links, address: "", testnet: false }
-                              : { ...links, testnet: false },
-                        );
-                      }}
-                    >
-                      {tr("Clear configuration", "清除配置")}
-                    </button>
+                </small>
+              </span>
+            </span>
+          </div>
+        </div>
+        <div className="connection">
+          <button
+            type="button"
+            className="line"
+            aria-expanded={expanded}
+            onClick={() => expand(!expanded)}
+          >
+            <span className="entity">
+              <span className="service-icon">
+                <Wallet size={19} />
+              </span>
+              <span>
+                <b>{tr("Wallet", "账户钱包")}</b>
+                <small>
+                  {saved
+                    ? links.address.slice(0, 6) + "…" + links.address.slice(-4)
+                    : tr("Public address only", "仅填写公开地址")}
+                </small>
+              </span>
+            </span>
+            <small>{saved ? tr("Draft", "草稿") : tr("Not connected", "未连接")}</small>
+            <ChevronDown size={15} />
+          </button>
+          {expanded && (
+            <div className="connection-fields">
+              <label>
+                {tr("Public wallet address", "钱包公开地址")}
+                <input
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="0x…"
+                  value={links.address}
+                  onChange={(e) => {
+                    configure({ address: e.target.value });
+                    warn(false);
+                  }}
+                />
+              </label>
+              <p>
+                {tr(
+                  "Only a public 0x address is stored in this browser. No signature is requested.",
+                  "浏览器仅保存 0x 开头的公开地址，不请求签名。",
+                )}
+              </p>
+              {error && (
+                <p role="alert">
+                  {tr(
+                    "Use 0x followed by 40 hexadecimal characters.",
+                    "请输入 0x 和 40 位十六进制字符。",
                   )}
-                </div>
+                </p>
+              )}
+              {saved && (
+                <button
+                  className="subtle"
+                  type="button"
+                  onClick={() => {
+                    warn(false);
+                    configure({ address: "" });
+                  }}
+                >
+                  {tr("Clear configuration", "清除配置")}
+                </button>
               )}
             </div>
-          );
-        })}
+          )}
+        </div>
+        <div className="connection">
+          <div className="line">
+            <span className="entity">
+              <span className="service-icon">
+                <Cable size={19} />
+              </span>
+              <span>
+                <b>Hyperliquid</b>
+                <small>
+                  {tr(
+                    "Paper trading uses Testnet. Live trading on Mainnet is disabled.",
+                    "模拟盘使用 Testnet，Mainnet 实盘交易未启用。",
+                  )}
+                </small>
+              </span>
+            </span>
+          </div>
+        </div>
       </div>
     </Card>
   );

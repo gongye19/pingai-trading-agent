@@ -199,17 +199,10 @@ export function SideNav({
               }}
             >
               <div className="user-id">
+                {/* One entry point: settings open on the profile tab. */}
                 <button data-user="profile" onClick={() => openTab("profile")}>
                   <b>{prefs.displayName || username || tr("My account", "我的账户")}</b>
-                  <small>{tr("Personal workspace", "个人工作区")}</small>
-                </button>
-                <button
-                  data-user="settings"
-                  className="icon-btn"
-                  aria-label={tr("Settings")}
-                  onClick={() => openTab("profile")}
-                >
-                  <Settings />
+                  <small>{tr("Profile and settings", "个人资料与设置")}</small>
                 </button>
               </div>
               {(["interest", "language"] as const).map((key) => (

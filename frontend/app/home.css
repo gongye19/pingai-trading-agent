@@ -1,9 +1,6 @@
-.account-trigger,
-.venue-choice {
+.account-trigger {
   display: flex;
   align-items: center;
-}
-.account-trigger {
   gap: 7px;
   padding: 3px;
   border-radius: 22px;
@@ -116,7 +113,7 @@
 .connection + .connection {
   margin-top: 9px;
 }
-.connection > button {
+.connection > .line {
   width: 100%;
   text-align: left;
   padding: 14px 13px;
@@ -145,17 +142,6 @@
   display: grid;
   gap: 10px;
   padding: 14px;
-}
-.connection-fields label.venue-choice {
-  display: flex;
-  gap: 10px;
-  cursor: pointer;
-}
-.venue-choice input {
-  margin: 0;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--orange);
 }
 .connection-fields p[role="alert"] {
   color: var(--red);

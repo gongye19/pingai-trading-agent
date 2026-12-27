@@ -101,8 +101,12 @@ export async function drive(
       if (!document.querySelector(".user-pop"))
         await act(".account-trigger", tr("Opening account", "打开账户菜单"));
       const field = command.field;
-      if (field === "settings") await act('[data-user="settings"]', tr("Opening settings", "打开设置"));
-      else await act('[data-user="profile"]', tr("Opening profile", "打开个人资料"));
+      await act(
+        '[data-user="profile"]',
+        field === "settings"
+          ? tr("Opening settings", "打开设置")
+          : tr("Opening profile", "打开个人资料"),
+      );
       if (field && field !== "settings") {
         if (field === "en" || field === "zh-CN")
           await act(".language-field select", tr("Selecting language", "选择语言"), field);

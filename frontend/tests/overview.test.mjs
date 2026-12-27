@@ -12,32 +12,16 @@ test("market questions compare visible symbols and respect the home market scope
   assert.deepEqual(marketQuestion("Tell me tomorrow's news", ["stocks"]), []);
 });
 
-test("only the public draft fields survive reload, never a signing option", () => {
-  const connections = {
-    provider: "Ollama",
-    model: "local-model:7b",
-    address: "0x" + "12".repeat(20),
-    testnet: true,
-  };
+test("only the public address survives reload, never model or signing drafts", () => {
+  const address = "0x" + "12".repeat(20);
+  const old = { provider: "Ollama", model: "local-model:7b", address, testnet: true };
   assert.deepEqual(
-    preferences({ connections: { ...connections, secret: "dummy", sign: true } }).connections,
-    connections,
+    preferences({ connections: { ...old, secret: "dummy", sign: true } }).connections,
+    { address },
   );
-  assert.deepEqual(connectionSettings({ ...connections, address: "invalid" }), {
-    ...connections,
-    address: "",
-    testnet: false,
-  });
-  assert.deepEqual(
-    connectionSettings({
-      provider: "unknown",
-      model: "bad",
-      address: "0x" + "a".repeat(64),
-      testnet: true,
-    }),
-    emptyConnections,
-  );
-  assert.equal(connectionSettings({ ...connections, model: "sk-invalid" }).model, "");
+  assert.deepEqual(connectionSettings({ address: "invalid" }), emptyConnections);
+  assert.deepEqual(connectionSettings({ address: "0x" + "a".repeat(64) }), emptyConnections);
+  assert.deepEqual(connectionSettings(undefined), emptyConnections);
 });
 
 import { assets, days, ranges, quoteHistory, symbols } from "../lib/demo.ts";
