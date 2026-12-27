@@ -1,15 +1,17 @@
 import { research } from "./research";
 
-// Read-only Yahoo Finance charts from GET /api/v1/market/chart. Money stays a decimal string.
+// Read-only charts from GET /api/v1/market/chart. Money stays a decimal string.
+// Watchlist entries are Yahoo Finance tickers or hl:<exact Hyperliquid Testnet coin>.
 export const chartRanges = ["1D", "7D", "30D", "90D", "5Y"] as const;
 export type ChartRange = (typeof chartRanges)[number];
 export type Chart = {
   symbol: string;
   name: string;
-  market: "stocks" | "crypto";
+  venue?: "yahoo" | "hyperliquid-testnet";
+  market: "stocks" | "crypto" | "perp" | "spot";
   range: ChartRange;
   interval: string;
-  currency: "USD";
+  currency: string;
   source: string;
   asOf: string;
   price: string;
@@ -23,8 +25,23 @@ export type Chart = {
   dropped: number;
 };
 
+// A live Hyperliquid Testnet market from GET /api/v1/market/search.
+export type Listing = {
+  id: string;
+  coin: string;
+  name: string;
+  kind: "perp" | "spot";
+  dex: string;
+  quote: string;
+  maxLeverage: number | null;
+  isolatedOnly: boolean;
+};
+export type MarketSearch = { query: string; source: string; markets: Listing[]; more: number };
+
 export const WATCH_LIMIT = 12;
 const TICKER = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/;
+const TESTNET = /^hl:[A-Za-z0-9@][A-Za-z0-9:/._-]{0,39}$/;
+export const SEARCH_TEXT = /^[A-Za-z0-9 .:/@_-]{1,40}$/;
 
 // Both Overview panels ask for the same public 1D series. Share only the
 // in-flight request, so retries and refreshes always fetch a fresh response.
@@ -39,17 +56,47 @@ export function marketChart(symbol: string, range: ChartRange = "1D") {
   return request;
 }
 
+// Recent searches answer again for a minute, so retyping does not ask the server.
+const found = new Map<string, { at: number; result: Promise<MarketSearch> }>();
+
+export function searchMarkets(text: string, now = Date.now()) {
+  const q = text.trim();
+  const hit = found.get(q);
+  if (hit && now - hit.at < 60000) return hit.result;
+  const result = research<MarketSearch>("market/search?q=" + encodeURIComponent(q));
+  found.delete(q);
+  found.set(q, { at: now, result });
+  result.catch(() => found.get(q)?.result === result && found.delete(q));
+  if (found.size > 30) found.delete(found.keys().next().value!);
+  return result;
+}
+
 export function ticker(raw: string) {
   const symbol = raw.trim().toUpperCase();
   return TICKER.test(symbol) ? symbol : null;
 }
 
-// The person's own list, newest last, without duplicates or invalid tickers.
+export const testnet = (entry: string) => entry.startsWith("hl:");
+
+// A saved entry: Testnet ids keep their exact case, tickers are upper-cased.
+export function entry(raw: string) {
+  const value = raw.trim();
+  return testnet(value) ? (TESTNET.test(value) ? value : null) : ticker(value);
+}
+
+// How an entry reads on screen: the exact coin for Testnet, the ticker for Yahoo.
+export const entryLabel = (entry: string) => (testnet(entry) ? entry.slice(3) : entry);
+
+// The asset an icon depicts: xyz:NVDA and PURR/USDC show NVDA and PURR.
+export const entryAsset = (entry: string) =>
+  testnet(entry) ? entry.slice(3).replace(/^[a-z0-9]+:|\/.*$/g, "") : entry;
+
+// The person's own list, newest last, without duplicates or invalid entries.
 export function watchlist(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   const out: string[] = [];
   for (const raw of list) {
-    const symbol = typeof raw === "string" ? ticker(raw) : null;
+    const symbol = typeof raw === "string" ? entry(raw) : null;
     if (symbol && !out.includes(symbol)) out.push(symbol);
   }
   return out.slice(0, WATCH_LIMIT);
@@ -79,6 +126,19 @@ export function usd(value: string | number, signed = false) {
   const text =
     "$" + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
   return (n < 0 ? "−" : signed && n > 0 ? "+" : "") + text;
+}
+
+// USD as dollars; Testnet prices in their own collateral or quote token, e.g. 1.25 USDC.
+export function money(value: string | number, currency = "USD", signed = false) {
+  if (currency === "USD") return usd(value, signed);
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  const digits = Math.abs(n) >= 1 ? 2 : 6;
+  const text = Math.abs(n).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: digits,
+  });
+  return (n < 0 ? "−" : signed && n > 0 ? "+" : "") + text + " " + currency;
 }
 
 // Axis and cursor labels in the viewer's time zone, sized to the range.

@@ -28,6 +28,7 @@ MAX_BARS = 500
 MAX_MATCHES = 6
 MAX_DEXES = 12  # Each live-context read costs 20 of 1200 weight per minute.
 _cache: dict[str, tuple[float, object]] = {}
+_loading: dict[str, Lock] = {}
 _lock = Lock()
 
 
@@ -43,15 +44,22 @@ def call(kind, **params):
 
 
 def cached(key, seconds, load):
-    now = time.monotonic()
+    """A fresh value, loaded once even when several callers miss at the same time."""
     with _lock:
         hit = _cache.get(key)
-    if hit and hit[0] > now:
-        return hit[1]
-    value = load()
-    with _lock:
-        _cache[key] = (now + seconds, value)
-    return value
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+        gate = _loading.setdefault(key, Lock())
+    with gate:
+        now = time.monotonic()
+        with _lock:
+            hit = _cache.get(key)
+        if hit and hit[0] > now:
+            return hit[1]
+        value = load()
+        with _lock:
+            _cache[key] = (now + seconds, value)
+        return value
 
 
 def number(value):

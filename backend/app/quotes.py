@@ -1,13 +1,18 @@
-"""Read-only price charts for the Overview watchlist, from Yahoo Finance's free chart.
+"""Read-only price charts and market search for the Overview watchlist.
 
-Every value comes from the source as returned: rows without a close are dropped, never
-filled, and nothing is sampled or invented. No account, order or model is involved.
+Plain tickers chart from Yahoo Finance's free chart. Entries named hl:<coin> chart from
+Hyperliquid Testnet candles and are found through its cached market directory.
+Every value comes from the source as returned: incomplete or inconsistent bars are
+dropped, never filled, and nothing is sampled or invented. No account, order or model
+is involved.
 """
 
 import re
 import time
-from datetime import UTC, datetime
+from collections import deque
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from threading import Lock
 from typing import Annotated, Literal
 
 import httpx
@@ -16,12 +21,16 @@ from pydantic import BaseModel
 
 from . import markets
 from .contracts import CRYPTO
-from .errors import DataIssue, Invalid, NotFound, Unavailable
+from .errors import DataIssue, Invalid, NotFound, Unavailable, VenueUnsupported
 
 router = APIRouter()
 SOURCE = "Yahoo Finance"
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 TICKER = re.compile(r"^\^?[A-Z0-9][A-Z0-9.=\-]{0,14}$")
+# A Hyperliquid watchlist entry: hl: plus the exact, case-sensitive coin.
+TESTNET = re.compile(r"^hl:[A-Za-z0-9@][A-Za-z0-9:/._-]{0,39}$")
+QUERY = re.compile(r"^[A-Za-z0-9 .:/@_-]{1,40}$")
+MATCHES = 20
 Range = Literal["1D", "7D", "30D", "90D", "5Y"]
 # Yahoo bar size, look-back in days (None: the latest session) and cache seconds.
 WINDOWS: dict[str, tuple[str, int | None, int]] = {
@@ -31,6 +40,19 @@ WINDOWS: dict[str, tuple[str, int | None, int]] = {
     "90D": ("1d", 90, 900),
     "5Y": ("1wk", 5 * 365, 3600),
 }
+# Hyperliquid candle size and count per range, each within one candleSnapshot.
+CANDLES: dict[str, tuple[str, int]] = {
+    "1D": ("5m", 288),
+    "7D": ("1h", 168),
+    "30D": ("4h", 180),
+    "90D": ("1d", 90),
+    "5Y": ("1w", 260),
+}
+# Chart loads per minute. Each candleSnapshot weighs about 25 of the 1200 per minute
+# that Hyperliquid allows this server, so watchlists leave room for agent and trades.
+BUDGET = 20
+_loads: deque[float] = deque()
+_budget = Lock()
 
 
 class Point(BaseModel):
@@ -39,12 +61,13 @@ class Point(BaseModel):
 
 
 class Chart(BaseModel):
-    symbol: str
+    symbol: str  # As requested: a Yahoo ticker or hl:<coin>.
     name: str
-    market: Literal["stocks", "crypto"]
+    venue: Literal["yahoo", "hyperliquid-testnet"]
+    market: Literal["stocks", "crypto", "perp", "spot"]
     range: Range
-    interval: str  # Bar size: 5m, 30m, 60m, 1d or 1wk.
-    currency: Literal["USD"]
+    interval: str  # Bar size: 5m, 30m, 60m, 1d or 1wk; Testnet 5m, 1h, 4h, 1d or 1w.
+    currency: str  # USD on Yahoo; the collateral or quote token on Testnet, e.g. USDC.
     source: str
     asOf: datetime
     price: Decimal
@@ -57,6 +80,24 @@ class Chart(BaseModel):
     low: Decimal
     points: list[Point]  # Bar closes.
     dropped: int  # Bars left out because they were empty or inconsistent.
+
+
+class Listing(BaseModel):
+    id: str  # The watchlist entry and chart symbol, hl:<coin>.
+    coin: str  # Exact Hyperliquid coin, e.g. xyz:NVDA, kPEPE, PURR/USDC or @107.
+    name: str  # The coin for perps, base/quote for spot.
+    kind: Literal["perp", "spot"]
+    dex: str  # main, a builder-deployed dex such as xyz, or spot.
+    quote: str  # Collateral for perps, quote token for spot.
+    maxLeverage: int | None
+    isolatedOnly: bool
+
+
+class Search(BaseModel):
+    query: str
+    source: str
+    markets: list[Listing]  # Best match first, never delisted markets.
+    more: int  # Further matches left out; type more to narrow.
 
 
 def number(value):
@@ -102,9 +143,24 @@ def moment(value):
         return None
 
 
-def bars(data):
+def clean(rows):
     """(time, open, high, low, close) for complete, consistent bars in time order,
     and how many were left out."""
+    kept, total = [], 0
+    for t, *prices in rows:
+        total += 1
+        o, h, low, c = (number(p) for p in prices)
+        if (
+            t
+            and None not in (o, h, low, c)
+            and low <= min(o, c) <= max(o, c) <= h
+            and (not kept or t > kept[-1][0])
+        ):
+            kept.append((t, o, h, low, c))
+    return kept, total - len(kept)
+
+
+def bars(data):
     try:
         stamps = data.get("timestamp") or []
         quote = (data.get("indicators") or {}).get("quote") or [{}]
@@ -115,18 +171,10 @@ def bars(data):
         not isinstance(c, list) or len(c) != len(stamps) for c in columns
     ):
         raise DataIssue(f"{SOURCE} returned an unreadable chart")
-    kept = []
-    for i, stamp in enumerate(stamps):
-        t = moment(stamp)
-        o, h, low, c = (number(column[i]) for column in columns)
-        if (
-            t
-            and None not in (o, h, low, c)
-            and low <= min(o, c) <= max(o, c) <= h
-            and (not kept or t > kept[-1][0])
-        ):
-            kept.append((t, o, h, low, c))
-    return kept, len(stamps) - len(kept)
+    return clean(
+        (moment(stamp), *(column[i] for column in columns))
+        for i, stamp in enumerate(stamps)
+    )
 
 
 def parse(symbol, period, data):
@@ -145,6 +193,7 @@ def parse(symbol, period, data):
     return Chart(
         symbol=symbol,
         name=name if isinstance(name, str) and name.strip() else symbol,
+        venue="yahoo",
         market="crypto" if meta.get("instrumentType") == "CRYPTOCURRENCY" else "stocks",
         range=period,
         interval=WINDOWS[period][0],
@@ -163,8 +212,79 @@ def parse(symbol, period, data):
     )
 
 
+def spend():
+    """Count one Hyperliquid chart load, refusing it past the per-minute budget."""
+    now = time.monotonic()
+    with _budget:
+        while _loads and _loads[0] <= now - 60:
+            _loads.popleft()
+        if len(_loads) >= BUDGET:
+            raise Unavailable(
+                f"{markets.SOURCE} chart limit reached. Retry in about a minute."
+            )
+        _loads.append(now)
+
+
+def listed(coin):
+    """The live directory row for an exact coin. Case matters: kPEPE is not KPEPE."""
+    row = next((r for r in markets.directory() if r["coin"] == coin), None)
+    if not row or row["delisted"]:
+        raise VenueUnsupported(f"{markets.SOURCE} lists no live market {coin}")
+    return row
+
+
+def label(row):
+    return f"{row['base']}/{row['quote']}" if row["kind"] == "spot" else row["coin"]
+
+
+def testnet_chart(symbol, period):
+    coin = symbol.removeprefix("hl:")
+    interval, count = CANDLES[period]
+
+    def load():
+        row = listed(coin)
+        spend()
+        data = markets.candles(coin, interval, count)
+        rows, dropped = clean(
+            (datetime.fromisoformat(c["t"]), c["open"], c["high"], c["low"], c["close"])
+            for c in data["candles"]
+        )
+        if not rows:
+            raise NotFound(f"{markets.SOURCE} has no prices for {coin} in {period}")
+        # Trading never closes, so every range compares with its first bar's open.
+        price, base = rows[-1][4], rows[0][1]
+        end = rows[-1][0] + timedelta(seconds=markets.INTERVALS[interval])
+        return Chart(
+            symbol=symbol,
+            name=label(row),
+            venue="hyperliquid-testnet",
+            market=row["kind"],
+            range=period,
+            interval=interval,
+            currency=row.get("collateral") or row.get("quote") or "USDC",
+            source=data["source"],
+            asOf=min(end, datetime.now(UTC)),
+            price=price,
+            previousClose=None,
+            change=price - base,
+            changePct=round(float((price - base) * 100 / base), 2),
+            open=base,
+            high=max(r[2] for r in rows),
+            low=min(r[3] for r in rows),
+            points=[Point(t=r[0], price=r[4]) for r in rows],
+            dropped=dropped,
+        )
+
+    return markets.cached(f"chart:{symbol}:{period}", WINDOWS[period][2], load)
+
+
 def chart(symbol: str, period: str) -> Chart:
-    symbol = symbol.strip().upper()
+    symbol = symbol.strip()
+    if symbol.startswith("hl:"):
+        if not TESTNET.match(symbol):
+            raise Invalid("Use a Hyperliquid Testnet market from search")
+        return testnet_chart(symbol, period)
+    symbol = symbol.upper()
     if not TICKER.match(symbol):
         raise Invalid("Use a Yahoo Finance ticker such as NVDA, BTC or ^NDX")
     interval, days, seconds = WINDOWS[period]
@@ -182,15 +302,75 @@ def chart(symbol: str, period: str) -> Chart:
     return markets.cached(f"chart:{ticker}:{period}", seconds, load)
 
 
+def search(query: str) -> Search:
+    q = query.strip()
+    if not QUERY.match(q):
+        raise Invalid("Search with letters, digits, spaces or . : / @ _ -")
+    key, words = q.upper(), q.upper().split()
+
+    def tier(row):
+        coin, name, base = row["coin"].upper(), label(row).upper(), row["base"].upper()
+        if key in (coin, name):
+            return 0
+        if key == base:
+            return 1
+        if any(s.startswith(key) for s in (coin, name, base)):
+            return 2
+        text = " ".join((coin, name, row["dex"].upper()))
+        if len(key) >= 2 and all(w in text for w in words):
+            return 3
+        return None
+
+    found = []
+    for row in markets.directory():
+        if row["delisted"] or not TESTNET.match("hl:" + row["coin"]):
+            continue
+        rank = tier(row)
+        if rank is not None:
+            place = 2 if row["kind"] == "spot" else row["dex"] != "main"
+            found.append(((rank, place, len(label(row)), label(row)), row))
+    found.sort(key=lambda pair: pair[0])
+    return Search(
+        query=q,
+        source=markets.SOURCE,
+        markets=[
+            Listing(
+                id="hl:" + row["coin"],
+                coin=row["coin"],
+                name=label(row),
+                kind=row["kind"],
+                dex=row["dex"],
+                quote=row.get("collateral") or row.get("quote") or "",
+                maxLeverage=row.get("maxLeverage"),
+                isolatedOnly=bool(row.get("isolatedOnly")),
+            )
+            for _, row in found[:MATCHES]
+        ],
+        more=max(0, len(found) - MATCHES),
+    )
+
+
 @router.get("/market/chart")
 def market_chart(
-    symbol: Annotated[str, Query(min_length=1, max_length=16)],
+    symbol: Annotated[str, Query(min_length=1, max_length=43)],
     range: Range = "1D",
 ) -> Chart:
-    """Bar closes for one ticker over a range, oldest first, from Yahoo Finance.
+    """Bar closes for one watchlist entry over a range, oldest first.
 
-    1D is the latest session compared with the previous close; other ranges compare
-    with their first close. Errors: 422 for an unsupported ticker or currency, 404
-    when the source has no prices, 503 when it is unreachable, rate limited or its
-    reply is unreadable."""
+    A plain ticker charts from Yahoo Finance: 1D is the latest session compared with
+    the previous close, other ranges compare with their first close. hl:<coin> charts
+    from Hyperliquid Testnet candles and compares with the range's first open.
+    Errors: 422 for an unsupported ticker, currency or market, 404 when the source has
+    no prices, 503 when it is unreachable, rate limited, over this server's
+    Hyperliquid chart budget or its reply is unreadable."""
     return chart(symbol, range)
+
+
+@router.get("/market/search")
+def market_search(q: Annotated[str, Query(min_length=1, max_length=40)]) -> Search:
+    """Hyperliquid Testnet markets matching the text, best first: exact coin, exact
+    base, prefix, then every word contained. Main-dex perps rank before builder-deployed
+    perps such as xyz:NVDA, then spot. Reads the directory cached for 10 minutes, so
+    typing never calls the venue. 200 with an empty list when nothing matches, 422 for
+    other characters, 503 when the directory is unreachable or rate limited."""
+    return search(q)

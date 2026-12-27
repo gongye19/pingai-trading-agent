@@ -120,3 +120,55 @@ test("two panels share a quote in flight, never a completed response or failed r
   assert.equal((await m.marketChart("BTC")).symbol, "BTC");
   assert.equal(calls, 4);
 });
+
+test("Testnet entries keep their exact coin next to Yahoo tickers", () => {
+  const list = ["hl:xyz:NVDA", "NVDA", "hl:BTC", "btc", "hl:kPEPE", "hl:KPEPE", "hl:@107"];
+  assert.deepEqual(m.watchlist([...list, "hl:xyz:NVDA", "hl:a b", "hl:", "HL:BTC"]), [
+    "hl:xyz:NVDA",
+    "NVDA",
+    "hl:BTC",
+    "BTC",
+    "hl:kPEPE",
+    "hl:KPEPE",
+    "hl:@107",
+  ]);
+  assert.deepEqual(m.toggleWatch(["NVDA"], "hl:xyz:NVDA"), ["NVDA", "hl:xyz:NVDA"]);
+  assert.deepEqual(m.toggleWatch(["NVDA", "hl:xyz:NVDA"], "hl:xyz:NVDA"), ["NVDA"]);
+  assert.deepEqual(m.shownWatchlist(["hl:PURR/USDC"], ["ETH"]), ["hl:PURR/USDC"]);
+  assert.deepEqual(
+    ["hl:xyz:NVDA", "hl:PURR/USDC", "hl:@107", "hl:kPEPE", "^NDX"].map((e) => [
+      m.entryLabel(e),
+      m.entryAsset(e),
+    ]),
+    [
+      ["xyz:NVDA", "NVDA"],
+      ["PURR/USDC", "PURR"],
+      ["@107", "@107"],
+      ["kPEPE", "kPEPE"],
+      ["^NDX", "^NDX"],
+    ],
+  );
+  assert.equal(m.money("184.62", "USD"), "$184.62");
+  assert.equal(m.money("1.5", "USDC"), "1.50 USDC");
+  assert.equal(m.money("-0.000123", "USDC", true), "−0.000123 USDC");
+  assert.equal(m.money("2", "USDH", true), "+2.00 USDH");
+  assert.equal(m.money("x", "USDC"), "—");
+});
+
+test("search reuses a recent answer for a minute and never keeps a failure", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    asked.push(String(url));
+    if (asked.length === 2) return new Response("{}", { status: 503 });
+    return Response.json({ query: "x", source: "Hyperliquid Testnet", markets: [], more: 0 });
+  });
+  const now = 1_000_000;
+  const first = m.searchMarkets(" xyz:NVDA ", now);
+  assert.equal(m.searchMarkets("xyz:NVDA", now + 59000), first);
+  await first;
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /market\/search\?q=xyz%3ANVDA$/);
+  await assert.rejects(m.searchMarkets("xyz:NVDA", now + 60000), /503/);
+  await m.searchMarkets("xyz:NVDA", now + 60001);
+  assert.equal(asked.length, 3);
+});

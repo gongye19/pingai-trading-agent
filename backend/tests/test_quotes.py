@@ -83,6 +83,7 @@ def test_chart_returns_source_bars_with_decimal_strings(client, source):
     body = client.get(URL, params={"symbol": "nvda"}).json()
     assert body["symbol"] == "NVDA" and body["name"] == "NVIDIA Corporation"
     assert (body["market"], body["range"], body["interval"]) == ("stocks", "1D", "5m")
+    assert (body["venue"], body["currency"]) == ("yahoo", "USD")
     assert body["source"] == quotes.SOURCE and body["dropped"] == 2
     assert [p["price"] for p in body["points"]] == ["180.1", "183.2", "184.0"]
     assert body["points"][0]["t"] == "2026-12-27T00:00:00Z"
