@@ -20,7 +20,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
-from . import market_data, markets, tools, work
+from . import market_data, markets, sandbox, tools, work
 from .contracts import Action, Plan, Suggestion, Symbol
 from .errors import Problem
 from .sandbox import InvalidSignal, monty_signal
@@ -264,6 +264,22 @@ def build(model, model_settings=None):
         """This account's alerts, tasks and strategies with ids and states, recent
         Testnet order reviews and the latest notifications."""
         return await read(ctx, tools.records, ctx.deps.owner)
+
+    @agent.tool
+    async def analyze(
+        ctx: RunContext[Deps], code: str, data: dict[str, list[float]] | None = None
+    ) -> dict:
+        """Run a short Python calculation in a sandbox (no imports, files or network)
+        over numbers you already fetched, passed by name in data. The last expression
+        is returned. Use it for returns, volatility, drawdown, correlation or
+        comparisons instead of mental arithmetic."""
+        return await read(ctx, sandbox.analyze, code, data or {})
+
+    @agent.tool
+    async def experiment_ledger(ctx: RunContext[Deps], id: str) -> dict:
+        """One of this account's backtests by id (from context or records): plan,
+        figures, data source, dropped rows and every dated buy and sell."""
+        return await read(ctx, tools.experiment, ctx.deps.owner, id)
 
     @agent.tool
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:

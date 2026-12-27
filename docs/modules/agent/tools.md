@@ -2,13 +2,13 @@
 
 [Agent 编排](README.md) · [Signal DSL](../signals/dsl.md) · [Strategy DSL](../strategies/dsl.md) · [审批与审计](../permissions.md)
 
-**本机实现**　模型可调用两个公开行情工具：`quote` 读取现价，`daily_closes` 读取最多 30 个已完成交易日的开收盘价。结果回到模型，答复附来源。其余操作通过 [Action](../../../backend/app/contracts.py) 返回类型化意图，每轮最多三个、其中最多一个测试网订单。由[工具分发器](../../../backend/app/tools.py)逐个执行，单个被拒不影响其他意图。账户与任务列表由宿主直接展示，不回传模型。任务、提醒、发布、暂停、恢复、重跑、订单和撤单需人确认。模型无审批能力。意图表同时驱动校验和模型看到的输出结构，提示词只写行为规则。后文为扩展协议。
+**本机实现**　模型自行决定调用哪些工具，回答由模型直接写。读工具的结果回传给模型：`quote`、`daily_closes`（Yahoo，附被丢弃的行）、`search_symbols`，以及 Hyperliquid Testnet 的 `find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`、账户 `testnet_account`、工作区 `workspace_records`、回测账本 `experiment_ledger`，和在 Monty 沙箱中计算的 `analyze`。写工具只创建待确认卡片：`prepare_action`（提醒可附触发后的订单，另有任务、订单、撤单、发布、暂停、恢复、重跑）、`propose_backtest`（建卡前按计划的数据源和缺失处理预取数据）、`suggest_memory`。每轮最多 4 张卡、1 笔订单。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此说明是平台不支持还是产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |
 | GET operations、account | 当前账号的任务、最近事件、订单回执和未读，或绑定的 Testnet 账户快照 |
 | POST wallet、read | 绑定或清除公开地址，按事件或全部标为已读 |
-| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户与任务读取结果不拼回模型上下文，公开行情工具除外 |
+| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户、记录和行情读取结果回传模型，写操作只生成卡片 |
 | POST command | 按对象 ID 和 revision 校验状态，拒绝旧卡片 |
 | POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
 

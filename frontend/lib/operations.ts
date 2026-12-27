@@ -42,6 +42,9 @@ export type WorkItem = Base & {
     capital?: number;
     hold?: number;
     condition?: string;
+    side?: "buy" | "sell";
+    usd?: number;
+    reduce?: boolean;
   };
 };
 // Two-phase Testnet requests. The spec is the server-built draft, never edited by the client.

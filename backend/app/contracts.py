@@ -111,9 +111,11 @@ class Need(NamedTuple):
 ACTIONS = {
     "alert": Need(
         ("symbol", "direction", "threshold"),
-        "Price alert. For a crypto percent move from the UTC daily open set "
-        "basis utc_open and threshold to the positive percent. Never treat a "
-        "percent as a dollar level. Clarify unclear references.",
+        "Price alert. For a percent move from the UTC daily open set basis utc_open "
+        "and threshold to the positive percent. Never treat a percent as a dollar "
+        "level. To act when it fires, also set side and usd (reduce for exits): a "
+        "Testnet order card is then prepared for the user to confirm; the coin must "
+        "be a Hyperliquid perp.",
     ),
     "task": Need(
         ("query", "source"),
@@ -195,6 +197,8 @@ class Action(Strict):
     def required_fields(self):
         if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
             raise ValueError("Ask for missing tool parameters")
+        if self.kind == "alert" and (self.side is None) != (self.usd is None):
+            raise ValueError("An alert order needs both side and usd")
         if self.basis == "utc_open" and (self.kind != "alert" or self.threshold >= 100):
             raise ValueError("UTC open requires a percentage alert below 100%")
         if self.kind == "task" and self.interval < 300 and not self.dailyAt:

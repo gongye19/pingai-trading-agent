@@ -1,12 +1,18 @@
-"""Each daily decision runs in a fresh, bounded Monty interpreter without host tools."""
+"""Model-written Python runs only in fresh, bounded Monty interpreters, never on host.
+
+Signals must stay simple so replays match the DSL. Analyses may use any Python Monty
+supports; Monty itself has no files, network or imports.
+"""
 
 import ast
+import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from pydantic_monty import Monty
 
 from .contracts import Plan
+from .errors import Invalid
 
 
 class InvalidSignal(ValueError):
@@ -111,3 +117,38 @@ def monty_signal(plan: Plan) -> Iterator[Callable[[list[float]], bool]]:
         if evaluate([100.0]) is not False:
             raise InvalidSignal("Insufficient history must return False")
         yield evaluate
+
+
+def analyze(code: str, data: dict[str, list[float]]):
+    """Run one calculation over numbers the agent already fetched; return its value."""
+    if len(code) > 4000:
+        raise Invalid("Keep the calculation under 4000 characters")
+    if len(data) > 12 or any(len(v) > 3000 for v in data.values()):
+        raise Invalid("Pass at most 12 series of 3000 numbers")
+    if not all(k.isidentifier() for k in data):
+        raise Invalid("Data names must be Python identifiers")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        raise Invalid(f"Python syntax error at line {exc.lineno}: {exc.msg}") from None
+    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in ast.walk(tree)):
+        raise Invalid("No imports. Use plain Python; x ** 0.5 for square roots")
+    try:
+        with (
+            Monty(max_processes=1, checkout_timeout=3, request_timeout=5) as pool,
+            pool.checkout(
+                limits={
+                    "max_memory": 32_000_000,
+                    "max_feed_duration_secs": 2,
+                    "max_recursion_depth": 64,
+                    "max_suspensions": 0,
+                }
+            ) as vm,
+        ):
+            value = vm.feed_run(code, inputs=data)
+    except Exception as exc:
+        raise Invalid(f"Calculation failed: {str(exc)[:240]}") from None
+    text = json.dumps(value, default=str)
+    if len(text) > 4000:
+        raise Invalid("Result too large. Return a summary, not raw series")
+    return {"source": "Monty sandbox", "result": json.loads(text)}

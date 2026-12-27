@@ -6,7 +6,7 @@ Reads return data to the model. Writes only create cards a human must confirm.
 from . import market_data, markets, orders, signals, strategies, testnet, work
 from .context import facts
 from .database import connect
-from .errors import Conflict, Unavailable, VenueUnsupported
+from .errors import Conflict, NotFound, Unavailable, VenueUnsupported
 
 MAX_CLOSES = 30
 
@@ -125,6 +125,28 @@ def records(owner):
     )
 
 
+def experiment(owner, key):
+    """One experiment's ledger with dated buys and sells, for "why" questions."""
+    row = work.experiments(owner, [key]).get(str(key))
+    if not row:
+        raise NotFound("No such experiment in this account")
+    report = row["result"] or {}
+    r = report.get("result") or {}
+    dates = {c["day"]: c["date"] for c in r.get("candles", [])}
+    return dict(
+        source="PingAI experiment ledger",
+        id=str(row["id"]),
+        state=row["state"],
+        plan={k: v for k, v in row["spec"].items() if k != "checks"},
+        figures=summary(row),
+        data=report.get("data"),
+        buys=[b | {"date": dates.get(b["day"])} for b in r.get("fills", [])][-40:],
+        sells=[x | {"date": dates.get(x["day"])} for x in r.get("sales", [])][-40:],
+        signalsWithoutCash=r.get("skipped"),
+        openLots=r.get("open"),
+    )
+
+
 def latest_experiment(owner, session):
     if not session:
         return None
@@ -151,6 +173,8 @@ def dispatch(owner, a, session=None):
         return work.public(work.controllable(owner, a.target)) | {"operation": k}
     if a.basis == "utc_open" and not markets.venue(a.symbol):
         raise VenueUnsupported("UTC-open alerts need an exact Hyperliquid coin")
+    if k == "alert" and a.side:
+        testnet.perp(a.symbol)  # An attached order must be reviewable when it fires.
     if a.source == "X" and not signals.x_token(owner):
         raise Conflict("X access is not configured. Select an authorized source.")
     spec = a.model_dump(
@@ -165,6 +189,9 @@ def dispatch(owner, a, session=None):
             "source",
             "dailyAt",
             "zone",
+            "side",
+            "usd",
+            "reduce",
         },
         exclude_none=True,
     )

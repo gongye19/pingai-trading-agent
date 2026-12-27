@@ -7,8 +7,9 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from . import testnet, work
+from .contracts import Action
 from .database import connect
-from .errors import Conflict, Forbidden
+from .errors import Conflict, Forbidden, Problem
 
 
 def bound(db, owner):
@@ -107,11 +108,18 @@ def check_signal(db, job, address, side, symbol):
     return r["last"], None
 
 
-def prepare(owner, action, session=None):
+def prepare(owner, action, session=None, trigger=None, minutes=2):
     with connect() as db:
         address = bound(db, owner)
+        if (
+            trigger
+            and db.execute(
+                "SELECT 1 FROM trade_requests WHERE owner=%s AND trigger_id=%s",
+                (owner, trigger),
+            ).fetchone()
+        ):
+            raise Conflict("This trigger already has an order card")
     strategy = action.strategy
-    trigger = None
     quantity = None
     if strategy:
         with connect() as db:
@@ -151,14 +159,34 @@ def prepare(owner, action, session=None):
         row = db.execute(
             """INSERT INTO trade_requests(id,owner,address,draft,
             session_id,strategy_id,trigger_id,expires)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,now()+interval '2 minutes')
+            VALUES (%s,%s,%s,%s,%s,%s,%s,now()+make_interval(mins => %s))
             ON CONFLICT DO NOTHING RETURNING *""",
-            (key, owner, address, Jsonb(draft), session, strategy, trigger),
+            (key, owner, address, Jsonb(draft), session, strategy, trigger, minutes),
         ).fetchone()
         if not row:
             raise Conflict("Strategy signal already reviewed")
         work.event(db, owner, key, "trade", "Testnet · review", draft)
     return public(row)
+
+
+def triggered(job, result, title, detail):
+    """A fired alert with an order attached prepares one card; a person confirms it."""
+    spec = job["spec"]
+    action = Action(
+        kind="order",
+        symbol=spec["symbol"],
+        side=spec["side"],
+        usd=spec["usd"],
+        reduce=spec.get("reduce"),
+    )
+    moment = result.get("day") or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
+    try:
+        card = prepare(
+            job["owner"], action, job["session_id"], f"alert:{job['id']}:{moment}", 15
+        )
+    except Problem as exc:
+        return f"{title} · order not prepared: {exc.detail}", detail
+    return f"{title} · order card ready", detail | {"trade": str(card["id"])}
 
 
 def public(row):

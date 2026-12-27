@@ -13,6 +13,7 @@ from app import (
     database,
     market_data,
     markets,
+    orders,
     signals,
     strategies,
     testnet,
@@ -356,6 +357,37 @@ def test_shorts_and_builder_dex_orders(clients, exchange, monkeypatch):
     _, result = confirm(symbol="xyz:NVDA", side="buy")
     assert result["state"] == "unknown" and len(submitted) == count + 1
     assert submitted[-1]["orders"][0]["a"] == 110000
+
+
+def test_fired_alert_prepares_one_order_card(clients, exchange, monkeypatch):
+    a, b = clients
+    address, cfg, info, submitted = exchange
+    alert = dict(kind="alert", symbol="ETH", threshold=100, direction="above")
+    order = alert | dict(side="buy", usd=20)
+    assert a.post(P + "prepare", json=alert | dict(side="buy")).status_code == 422
+    post(a, "wallet", address=address)
+    job = command(a, post(a, "prepare", **order))
+    command(b, post(b, "prepare", **order))  # b has no Testnet address.
+    monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
+    assert worker.once() and worker.once()
+    (trade,) = op(a)["trades"]
+    assert trade["state"] == "review" and trade["spec"]["side"] == "buy"
+    with database.connect() as db:
+        left = db.execute(
+            "SELECT expires-now() AS left FROM trade_requests WHERE id=%s",
+            (trade["id"],),
+        ).fetchone()["left"]
+    assert 14 * 60 < left.total_seconds() <= 15 * 60
+    fired = [e["title"] for e in op(a)["events"] if "USD" in e["title"]]
+    assert fired == ["ETH · 2000 USD · order card ready"]
+    assert any("order not prepared" in e["title"] for e in op(b)["events"])
+    assert not op(b)["trades"]
+    # A retried run for the same trigger never creates a second card.
+    leased = dict(job, owner=UUID(post(a, "identity")["id"]), session_id=None)
+    title, _ = orders.triggered(leased, {"day": "x"}, "t", {})
+    again, _ = orders.triggered(leased, {"day": "x"}, "t", {})
+    assert title.endswith("ready") and "already" in again
+    assert not submitted
 
 
 def test_revoked_changed_expired_and_risk_checks(clients, exchange):

@@ -308,6 +308,8 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "search_symbols",
         "testnet_account",
         "workspace_records",
+        "analyze",
+        "experiment_ledger",
         "prepare_action",
         "propose_backtest",
         "suggest_memory",
@@ -439,3 +441,18 @@ def test_failed_forward_run_keeps_the_stored_ledger(monkeypatch):
         result = strategies.evaluate(job | dict(result=result))[0]
     # Marks within 15 minutes replace the live point instead of growing the curve.
     assert len(result["points"]) == 2
+
+
+def test_analysis_runs_in_monty_and_errors_go_back_to_the_model(monkeypatch):
+    seen = use(
+        monkeypatch,
+        call("analyze", code="round(a[-1] / a[0] - 1, 4)", data={"a": [100, 110]}),
+        call("analyze", code="import os"),
+        call("analyze", code="open('/etc/passwd').read()"),
+        "Up 10%.",
+    )
+    done = ask("How much did it rise?")
+    ok, imported, opened = returns(seen)
+    assert ok == {"source": "Monty sandbox", "result": 0.1}
+    assert imported["error"] == "invalid" and "imports" in imported["detail"]
+    assert opened["error"] == "invalid" and done.answer == "Up 10%."

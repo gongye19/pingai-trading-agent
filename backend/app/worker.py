@@ -34,7 +34,10 @@ def once():
             work.finish(job, result, plan.name + " · completed", terminal="completed")
         else:
             fn = strategies.evaluate if job["kind"] == "strategy" else signals.evaluate
-            work.finish(job, *fn(job))
+            result, title, detail = fn(job)
+            if job["kind"] == "alert" and title and job["spec"].get("side"):
+                title, detail = orders.triggered(job, result, title, detail)
+            work.finish(job, result, title, detail)
     except Exception as exc:
         missing = isinstance(exc, market_data.MissingData)
         invalid = isinstance(exc, InvalidSignal)

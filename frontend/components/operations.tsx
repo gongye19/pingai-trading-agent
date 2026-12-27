@@ -378,9 +378,18 @@ export function WorkCard({
           )}
         </>
       )}
+      {s.side && s.usd && (
+        <small>
+          {tr("When it fires", "触发后")} ·{" "}
+          {s.side === "buy" ? tr("buy", "买入") : tr("sell", "卖出")} ${s.usd} ·{" "}
+          {tr("Testnet order card for your review", "生成 Testnet 订单卡，由你确认")}
+        </small>
+      )}
       {draft && (
         <small>
-          {tr("First run on confirmation. No automatic orders.", "确认后首次执行。不会自动下单。")}
+          {s.side
+            ? tr("First run on confirmation. Orders still need your approval.", "确认后首次执行。订单仍需你批准。")
+            : tr("First run on confirmation. No automatic orders.", "确认后首次执行。不会自动下单。")}
         </small>
       )}
       {active && (
