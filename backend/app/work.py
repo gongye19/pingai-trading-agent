@@ -93,6 +93,19 @@ def add(owner, kind, spec, session=None, source=None):
         return row
 
 
+def supersede_draft(db, owner, key, revision):
+    """Retire only the reviewed draft. Strategies can be previewed again by source."""
+    row = db.execute(
+        """UPDATE work_items SET revision=revision+1, updated=now(),
+        state=CASE WHEN kind='alert' THEN 'cancelled' ELSE state END
+        WHERE owner=%s AND id=%s AND state='draft' AND revision=%s
+        AND kind IN ('alert','strategy') RETURNING kind""",
+        (owner, key, revision),
+    ).fetchone()
+    if row:
+        event(db, owner, key, row["kind"], "Review superseded")
+
+
 def controllable(owner, key):
     """Tasks, alerts and strategies take commands. Experiments and ideas do not."""
     with connect() as db:

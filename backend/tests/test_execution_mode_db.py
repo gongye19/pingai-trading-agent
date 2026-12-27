@@ -70,3 +70,20 @@ def test_changed_execution_mode_invalidates_old_review(clients, monkeypatch):
     assert (
         a.get(API + "operations").json()["items"][0]["revision"] == current["revision"]
     )
+
+
+def test_replaced_strategy_requires_new_preview(clients, monkeypatch):
+    from test_operations_db import model, post, prepare
+
+    a, _ = clients
+    action = proposal(a, "ETH")
+    model(monkeypatch, prepare(**action), "ok")
+    first = post(a, "chat", session_id="research", question="发布策略")
+    card = first["actions"][0]
+    post(a, "chat", session_id="research", question="等一下，先不发")
+    old = dict(run=first["approval"]["run"], approve=True)
+    assert a.post(API + "chat/approve", json=old).status_code == 409
+    stale = dict(id=card["id"], revision=card["revision"], action="start")
+    assert a.post(API + "command", json=stale).status_code == 409
+    fresh = post(a, "prepare", **action)
+    assert fresh["revision"] > card["revision"] and fresh["state"] == "draft"

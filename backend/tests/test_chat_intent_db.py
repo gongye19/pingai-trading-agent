@@ -104,3 +104,48 @@ def test_other_chats_preserve_review(clients, signed_exchange, monkeypatch):
     assert op(a)["trades"][0]["state"] == "review"
     post(a, "chat/approve", run=approval["run"], approve=False)
     assert not signed_exchange[-1]
+
+
+def test_replaced_conditional_cannot_be_armed(clients, signed_exchange, monkeypatch):
+    a, _ = clients
+    action = prepare(
+        kind="alert",
+        symbol="ETH",
+        direction="below",
+        threshold=1900,
+        side="buy",
+        usd=20,
+        lasts="today",
+    )
+    model(monkeypatch, action, "新问题")
+    first = post(a, "chat", session_id="s", question="今天跌到1900买入20美元ETH")
+    card = first["actions"][0]
+    post(a, "chat", session_id="s", question="不要买了，先看看")
+    old = dict(run=first["approval"]["run"], approve=True)
+    assert a.post(P + "chat/approve", json=old).status_code == 409
+    start = dict(id=card["id"], revision=card["revision"], action="start")
+    assert a.post(P + "command", json=start).status_code == 409
+    assert op(a)["items"][0]["state"] == "cancelled"
+    assert not signed_exchange[-1]
+
+
+def test_chat_continuation_preserves_active_tracking(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    action = prepare(
+        kind="alert",
+        symbol="ETH",
+        direction="below",
+        threshold=1900,
+        side="buy",
+        usd=20,
+        lasts="today",
+    )
+    model(monkeypatch, action, "已启动", "说明")
+    first = post(a, "chat", session_id="s", question="今天跌到1900买入20美元ETH")
+    post(a, "chat/approve", run=first["approval"]["run"], approve=True)
+    before = op(a)["items"]
+    post(a, "chat", session_id="s", question="为什么还没买？")
+    assert before[0]["state"] == "active" and op(a)["items"] == before
+    assert not signed_exchange[-1]

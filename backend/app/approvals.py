@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from . import orders
+from . import orders, work
 from .database import connect
 from .errors import Conflict, NotFound
 
@@ -53,17 +53,24 @@ def claim(owner, key):
     )
 
 
-def supersede_trades(owner, session):
-    """A trade review is valid only until this conversation continues."""
+def supersede(owner, session):
+    """A pending chat review is valid only until this conversation continues."""
     if not session:
         return
     with connect() as db:
         rows = db.execute(
             """UPDATE agent_runs SET state='superseded'
             WHERE owner=%s AND session_id=%s AND state='waiting'
-            AND pending->0->>'kind'='trade'
-            RETURNING pending->0->>'id' AS trade""",
+            RETURNING pending->0 AS request,carry->'actions' AS cards""",
             (owner, session),
         ).fetchall()
         for row in rows:
-            orders.supersede_review(db, owner, row["trade"])
+            request = row["request"]
+            key = request["id"]
+            if request["kind"] == "trade":
+                orders.supersede_review(db, owner, key)
+            else:
+                for card in row["cards"]:
+                    if card.get("id") == key and card.get("kind") == request["kind"]:
+                        work.supersede_draft(db, owner, key, card.get("revision"))
+                        break

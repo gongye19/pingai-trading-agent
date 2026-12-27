@@ -406,7 +406,7 @@ def receipts(owner, session, key=None):
         state = row["state"]
         if state == "review" and row["expired"]:
             state = "expired"
-        title = ["Testnet", d.get("symbol"), d.get("side") or d.get("kind")]
+        title = ["Testnet", d.get("symbol"), d.get("side") or d.get("action")]
         if r.get("totalSz"):
             title += [
                 str(r["totalSz"]),
@@ -423,12 +423,13 @@ def receipts(owner, session, key=None):
                 order={
                     k: d[k]
                     for k in (
-                        "kind",
+                        "action",
                         "symbol",
                         "side",
                         "notional",
                         "quantity",
-                        "limit",
+                        "price",
+                        "tif",
                         "reduceOnly",
                         "trigger",
                         "oid",

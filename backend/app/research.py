@@ -64,7 +64,7 @@ async def chat(query: Chat, request: Request):
     uid = await asyncio.to_thread(accounts.user, request)
 
     async def respond():
-        await asyncio.to_thread(approvals.supersede_trades, uid, query.session_id)
+        await asyncio.to_thread(approvals.supersede, uid, query.session_id)
         context, refs, history = await asyncio.to_thread(assemble, uid, query)
         done = await agent.ask(
             query.question, history, context, owner=uid, session=query.session_id
