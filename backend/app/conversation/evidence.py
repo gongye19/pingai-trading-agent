@@ -39,21 +39,42 @@ OFFLINE = re.compile(
     r"internet)|don['’]t (?:search|browse|look (?:it )?up))\b",
     re.I,
 )
-FILLER = re.compile(
-    r"我觉得|我认为|我感觉|我看|感觉|觉得|认为|是不是|是否|有点|有些|实在|真的|确实|"
-    r"现在|目前|已经|估值|高估|低估|泡沫|太贵|贵了|便宜了|值不值|值这个价|"
-    r"你怎么看|怎么看|如何|被|了|吗|呢|吧|啊|呀|的|太|很|"
-    r"[，。！？、?!,.:：;；\"'“”‘’()（）\s]+"
+CLAUSE = re.compile(r"[，。！？、；?!,;：:\n]+|\.(?=\s|$)")
+# Addresses and long numbers never belong in a search query.
+PRIVATE = re.compile(r"\S+@\S+|https?://\S+|\b\w*\d{4,}\w*\b", re.I)
+# What precedes these words is who holds the opinion, not what it is about.
+ASKING = re.compile(r"你们?(?:觉得|认为|怎么看)|怎么看")
+OPINION = re.compile(
+    r"觉得|认为|感觉|担心|怀疑|听说|说|想知道|看看|看|问|分析|评估|讨论|聊聊|"
+    r"\b(?:thinks?|feel|believes?|guess|says?|said|told|heard|wonder|worried)\b",
+    re.I,
 )
+FILLER = re.compile(
+    r"我(?:手里|持有|重仓)|市场(?=是不是|会不会|是否)|是不是|会不会|是否|有点|有些|实在|真的|确实|一下|"
+    r"现在|目前|已经|最近|当前|但是|不过|这么|那么|这个|那个|这家|那家|"
+    r"公司|股票|股价|市值|业务|增长|潜力|未来|"
+    r"估值|高估|低估|泡沫|太贵|贵了|便宜了|值不值|值这个价|"
+    r"[太过偏很][高低]|[高低]了|如何|太(?![阳平])|[被了吗呢吧啊呀的很但是都]"
+)
+PERSONAL = re.compile(
+    r"[我你您他她咱俺]|自己|老婆|老公|爸|妈|父亲|母亲|父母|儿子|女儿|孩子|朋友|同事|"
+    r"工资|薪水|房贷|房租|病|"
+    r"\b(?:my|our|we|me|us|your|his|her|their|he|she|wife|husband|boss|friend|"
+    r"salary|rent|mortgage)\b",
+    re.I,
+)
+COMPANY = re.compile(r"公司|股票|股价|[A-Za-z]")
 STOP = set(
     "i i'm im think feel believe guess is are was were be been the a an too so very "
     "really quite overvalued undervalued over-valued under-valued overpriced "
     "over-priced valuation valuations bubble priced in it its it's stock stocks "
-    "share shares company now getting seems seem looks look to me of do you what "
-    "about how expensive that this".split()
+    "share shares company now getting seems seem looks look feels to of do does you "
+    "what about how expensive that this and or but with after given than from at on "
+    "for by if whether why high low still currently right".split()
 )
 INDICES = ("^GSPC", "^IXIC", "^VIX")
 FRESH_DAYS = 45
+QUOTE_DAYS = 5
 SECONDS = 12
 
 
@@ -73,33 +94,66 @@ def topic(question):
 
 
 def subject(question):
-    words = [
-        w
-        for w in re.findall(r"[A-Za-z][A-Za-z0-9.&'-]*", question)
-        if w.lower() not in STOP
-    ]
-    if words:
-        return " ".join(words[:3])
-    rest = FILLER.sub(" ", re.sub(r"[A-Za-z0-9]+", " ", question)).strip()
-    return rest.split()[0] if rest.split() else ""
+    """The one short name being valued, or "" when it is unclear. This text leaves
+    the server, so a personal or ambiguous sentence is never sent."""
+    text = PRIVATE.sub(" ", question.replace("’", "'"))
+    clauses = [c for c in CLAUSE.split(text) if c.strip()]
+    for n, clause in enumerate(clauses):
+        view = VALUATION.search(clause)
+        if not view:
+            continue
+        before, after = clause[: view.start()], clause[view.end() :]
+        name = entity(before)
+        if name is None and re.search(r"估|valu", view[0], re.I):
+            name = entity(after, first=True)
+        if name is None and n and COMPANY.search(clauses[n - 1]):
+            # "Anthropic 这家公司，我觉得被高估了"
+            name = entity(clauses[n - 1])
+        if name:
+            return name
+    return ""
+
+
+def entity(text, first=False):
+    """The name in a fragment, "" if it is personal or unclear, None if empty."""
+    text = FILLER.sub(" ", OPINION.split(ASKING.sub(" ", text))[-1])
+    if PERSONAL.search(text):
+        return ""
+    runs = [[]]
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9.&'-]*|[^A-Za-z\s]+", text):
+        word = re.sub(r"'s$", "", word, flags=re.I).rstrip(".'-")
+        if word.isascii() and word[:1].isalpha() and word.lower() not in STOP:
+            runs[-1].append(word)
+        else:
+            runs.append([])
+    if runs := [r for r in runs if r]:
+        run = runs[0 if first else -1]
+        name = " ".join(run)
+        return name if len(run) <= 3 and len(name) <= 40 else ""
+    names = re.findall(r"[\u4e00-\u9fff]{2,}", text)
+    if not names:
+        return None
+    return names[0] if len(names) == 1 and len(names[0]) <= 8 else ""
 
 
 def recent(items, now):
+    """Titled headlines from the last FRESH_DAYS, newest first; none from the future."""
     cutoff = now - timedelta(days=FRESH_DAYS)
     dated = []
     for item in items or []:
         try:
+            title = item["title"].strip()
             stamp = datetime.fromisoformat(str(item["date"]).replace("Z", "+00:00"))
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             continue
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=UTC)
-        if cutoff <= stamp <= now + timedelta(days=1):
-            dated.append((stamp, item))
+        if title and cutoff <= stamp <= now:
+            dated.append((stamp, title, item))
     dated.sort(key=lambda pair: pair[0], reverse=True)
     return [
-        {"title": i.get("title"), "url": i.get("url"), "date": s.date().isoformat()}
-        for s, i in dated[:8]
+        {"title": t, "url": i.get("url"), "date": s.date().isoformat()}
+        for s, t, i in dated[:8]
     ]
 
 
@@ -150,9 +204,19 @@ def named(match, name):
     return bool(words) and all(w in have for w in words)
 
 
-def listing(name):
-    """Ticker matches for the name. Only an equity whose name matches is quoted;
-    futures, tokens and look-alike names are listed, never priced as the company."""
+def current(label, now):
+    """The quote label carries a time no older than QUOTE_DAYS and not ahead of now."""
+    found = re.search(r"(\d{4}-\d\d-\d\d \d\d:\d\d) UTC", label or "")
+    try:
+        stamp = datetime.fromisoformat(found[1]).replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return False
+    return now - timedelta(days=QUOTE_DAYS) <= stamp <= now
+
+
+def listing(name, now):
+    """Ticker matches for the name. Only an equity whose name matches is quoted, and
+    only with a current dated price; anything else leaves the listing unknown."""
     found = market_data.search(name)
     matches = found.get("matches", [])[:8]
     item = {
@@ -163,17 +227,22 @@ def listing(name):
     equity = next(
         (m for m in matches if m.get("type") == "EQUITY" and named(m, name)), None
     )
-    if equity:
-        try:
-            price, label = market_data.latest(equity["symbol"])
-            item["quote"] = {
-                "symbol": equity["symbol"],
-                "price": price,
-                "source": label,
-            }
-        except Exception:
-            item["quote"] = {"symbol": equity["symbol"], "error": "unavailable"}
-    return item
+    if not equity:
+        return item | {"note": "No name-matched stock found; listing unverified"}
+    symbol = equity["symbol"]
+    try:
+        price, label = market_data.latest(symbol)
+    except Exception:
+        problem = "unavailable"
+    else:
+        if current(label, now):
+            quote = {"symbol": symbol, "price": price, "source": label}
+            return item | {"quote": quote}
+        problem = "undated or outdated"
+    return item | {
+        "quote": {"symbol": symbol, "error": problem},
+        "note": f"No quote dated within {QUOTE_DAYS} days; price unknown",
+    }
 
 
 def jobs(kind, name, question, now):
@@ -181,7 +250,7 @@ def jobs(kind, name, question, now):
         return [
             ("Yahoo Finance · headlines", lambda: news(name, "Yahoo Finance", now)),
             ("Hacker News · headlines", lambda: news(name, "Hacker News", now)),
-            ("Yahoo Finance search", lambda: listing(name)),
+            ("Yahoo Finance search", lambda: listing(name, now)),
         ]
     tasks = [(f"Yahoo Finance · {s}", (lambda s=s: move(s))) for s in INDICES] + [
         ("U.S. Treasury yields", sources.treasury_yields),
