@@ -7,7 +7,7 @@ from threading import Event, Thread
 from app import public_access
 from app.automation import signals, strategies, work
 from app.contracts import Plan
-from app.execution import orders
+from app.execution import advanced_queue, orders
 from app.experiments import ideas
 from app.experiments.replay import replay
 from app.experiments.sandbox import InvalidSignal
@@ -118,12 +118,17 @@ def run(stop=None):
     # One bounded research slot. Keep reconciliation and alerts on the main loop.
     stop = stop or Event()
     research = Thread(target=poll, args=(stop, True), name="idea-check", daemon=True)
+    advanced = Thread(
+        target=advanced_queue.poll, args=(stop,), name="advanced-orders", daemon=True
+    )
+    advanced.start()
     research.start()
     try:
         poll(stop, False)
     finally:
         stop.set()
         research.join(timeout=5)
+        advanced.join(timeout=5)
 
 
 if __name__ == "__main__":

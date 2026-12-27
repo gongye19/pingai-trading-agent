@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from pydantic import Field, SecretStr, ValidationError
 
 from app.accounts import Owner
+from app.api import advanced
 from app.automation import alert_replay, work
 from app.contracts import Action, Strict
 from app.conversation import tools
@@ -14,6 +15,7 @@ from app.errors import Invalid, Problem, Unavailable
 from app.execution import agents, orders
 
 router = APIRouter()
+router.include_router(advanced.router)
 
 
 @router.get("/operations")
