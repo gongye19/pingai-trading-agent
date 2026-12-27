@@ -9,7 +9,7 @@
 | 主题 | 基线可见的差距 | 复核重点 |
 | --- | --- | --- |
 | 数据与实验 | [两套预置数据](../../frontend/components/use-studio.ts)经[初始化](../../frontend/lib/studio.ts)和[合并](../../frontend/lib/preferences.ts)产生两条预置草稿 `open-question` 与 `crypto-open-question`。[实验列表](../../frontend/components/experiments.tsx)仍有状态筛选 | 新工作区和旧缓存均不再出现 NVIDIA、ETH 预置研究草稿或其他样例。保留本人同名研究，核对详情、搜索和计数。一次性实验只按两种类型浏览 |
-| 发布与运行 | [基线看板](../../frontend/components/board.tsx)展示模拟盘、本地预览、废弃。后端已有发布资格与模式检查 | 按[发布流程](../modules/strategies/README.md#从拖动到持续监控)复验三列、独立运行概览、取消和冲突、重复确认、关页后持续求值，以及仅模拟零送单 |
+| 发布与运行 | [基线看板](../../frontend/components/board.tsx)展示模拟盘、本地预览、废弃。后端已有发布资格与模式检查 | 复验三列、独立概览、关页后持续求值与仅模拟零送单。[#20 发布审批](../modules/strategies/README.md#发布审批验收)待验拒绝或取消后重新申请、旧版本失效、换绑复核和每笔 10 美元下限 |
 | 跟踪、设置与 AI | [Tracking](../../frontend/components/watch-list.tsx)沿用任务卡片，[偏好](../../frontend/components/profile.tsx)含 Local account。[对话](../../frontend/components/assistant.tsx)仍有欢迎标题、模型底注和 View context | 按[截图与交互步骤](../design/ui-references.md#交互验收)复验表格、账号隔离、会话比例、原创标志、Markdown 和真实步骤，核对断线与无数据状态 |
 
 **分工与证据**　01 产品与文档、02 核心与接口、03 前端与交互、04 独立回归各在原会话实施。仅用固定替身、临时端口和 55438 临时 schema，记录候选提交、操作、预期、实际结果及限制。00 负责协调、真实数据、联调验收、合并和部署。

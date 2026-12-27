@@ -49,7 +49,7 @@
 | 6 | 原创标志与导航 | PINGAI 使用原创标志。点击右侧按钮收起主导航，图标可识别、当前页清晰，可键盘展开。主导航与 Sessions 分别操作 |
 | 7 | Signals 紧凑展示 | 任务与报告直接可见，取消多余折叠和大片留白。分别检查空列表、单条和多条记录 |
 | 8 | Tracking 专业表格 | 一行一项条件，列对齐展示标的、触发规则、最新观测、检查时间、期限、状态及操作。区分提醒与带单任务、无数据与未触发，UTC 条件保留回放入口 |
-| 9 | 一次性实验与运行策略 | Experiments 仅有想法实验、策略实验两种。移除 All、Running、Completed、Draft、Published 等状态过滤，记录仍显示实际进度或失败原因。Strategies 按[三列看板与独立运行概览](../modules/strategies/README.md#目标设计)复核发布与后续监控 |
+| 9 | 一次性实验与运行策略 | Experiments 仅有想法实验、策略实验两种。移除 All、Running、Completed、Draft、Published 等状态过滤，记录仍显示实际进度或失败原因。Strategies 按[三列看板与独立运行概览](../modules/strategies/README.md#目标设计)复核发布与后续监控，另测 [#20 发布审批边界](../modules/strategies/README.md#发布审批验收) |
 | 10 | Trading Account 只用真实 Testnet 数据 | 余额、持仓、委托和成交只来自当前账号的 Hyperliquid Testnet 记录。无连接、空账户或查询失败如实显示，不混入 Mainnet、样例、回测或本地模拟 |
 | 11 | Notebook 会话移到 Chat 栏 | 在 Notebook 的 Chat 栏切换会话，来源栏只管资料。原消息、勾选来源和草稿仍随会话切换，不与工作区会话混合 |
 | 12 | Activity 沿用原样式 | 对照原有页面的字体、间距、状态和列表交互。核对活动时间、对象、结果及跳转，不改变事件含义 |
