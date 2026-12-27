@@ -12,13 +12,26 @@ async function forward(req: NextRequest) {
     return new Response(null, { status: 403 });
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|runs\/[a-f0-9-]{36})$/.test(
+    !/^(operations|alert-replay|account|wallet|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|runs\/[a-f0-9-]{36}|market\/chart)$/.test(
       path,
     )
   )
     return new Response(null, { status: 404 });
+  // Only the market chart takes a query, and only a ticker and a known range.
+  let query = "";
+  if (path === "market/chart") {
+    const symbol = req.nextUrl.searchParams.get("symbol") ?? "";
+    const range = req.nextUrl.searchParams.get("range") ?? "1D";
+    if (
+      req.method !== "GET" ||
+      !/^\^?[A-Za-z0-9][A-Za-z0-9.=-]{0,14}$/.test(symbol) ||
+      !["1D", "7D", "30D", "90D", "5Y"].includes(range)
+    )
+      return new Response(null, { status: 422 });
+    query = "?" + new URLSearchParams({ symbol, range });
+  }
   const endpoint = new URL(
-    "/api/v1/" + path,
+    "/api/v1/" + path + query,
     process.env.API_BASE_URL ?? "http://127.0.0.1:8000",
   );
   if (!["127.0.0.1", "localhost"].includes(endpoint.hostname))
