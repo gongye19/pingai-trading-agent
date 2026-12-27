@@ -10,7 +10,7 @@
 
 **不要在聊天或网页中发送任何密钥、私钥或助记词。** PingAI 不代办钱包授权。测试网代理密钥仅由本机操作者写入后端私有文件 `backend/.local/testnet.json`。签名默认关闭，授权和审批缺一不可。
 
-**[本轮待验收](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板未启用签名时默认选本地模拟，签名可用时可切换模式。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、在 Watchlist 搜索并点选 Testnet 标的。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。[历史测试网成交](docs/modules/execution.md#测试网验收记录)由脚本发起，从聊天到成交仍需[单独验证](docs/development/todo.md#交付前)。
 
 [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 部署准备](docs/development/railway.md)
 
@@ -70,7 +70,7 @@ make db
 
 1. 输入「比较过去 90 天 BTC 和 ETH 的涨幅」。想法验证期间可继续聊天。原会话收到简短结论，数字和来源见 Experiments → Ideas。
 2. 输入「每天香港时间 09:00 在 Hacker News 搜索 NVDA」。委托明确且来源可用时任务在后台启动。回到 Signals 核对来源、计划和历史报告。
-3. 输入「帮我跟踪英伟达价格，跌了5%告诉我」。这是价格提醒，只通知、不下单。按 [#33 待验收分类](docs/development/delivery-scope.md#从对话到交易账户)，价格提醒和定时任务都在 Signals 查看。只有触发后要下单的条件任务才进 Tracking。
+3. 输入「帮我跟踪英伟达价格，跌了5%告诉我」。这是价格提醒，只通知、不下单。按 [任务分类](docs/development/delivery-scope.md#从对话到交易账户)，价格提醒和定时任务都在 Signals 查看。只有触发后要下单的条件任务才进 Tracking。
 4. 若要持续模拟，在 Strategies 打开有回测成交的策略实验，或将卡片拖至中列。复核规则、本金、单笔金额和执行模式，确认显示**仅模拟**后再启动。看不到该模式就取消复核。模拟不会自动转为 Testnet 下单。详见[发布流程](docs/modules/strategies/README.md#从拖动到持续监控)。
 
 **审批提醒**　「ETH 今天相对 UTC 开盘跌 3% 就买 100 美元」是一次性带单条件，批准后触发时可能自动下单。只想了解流程请拒绝审批。在原会话追问「为什么没买」可查看决策依据。发送任何新消息（包括追问）都会使该会话待批的直接订单、带单条件和策略发布审批失效，需重新复核。已启动的任务继续运行，已提交的订单须另行撤单。
