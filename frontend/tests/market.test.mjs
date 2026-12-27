@@ -43,8 +43,8 @@ test("the watchlist keeps valid, unique tickers in order and caps its size", () 
   ]);
   assert.deepEqual(m.watchlist("NVDA"), []);
   assert.equal(m.watchlist(Array.from({ length: 20 }, (_, i) => "T" + i)).length, m.WATCH_LIMIT);
-  assert.deepEqual(m.toggleWatch(["NVDA"], "AAPL"), ["NVDA", "AAPL"]);
-  assert.deepEqual(m.toggleWatch(["NVDA", "AAPL"], "NVDA"), ["AAPL"]);
+  assert.deepEqual(m.watchChange("AAPL", true)(["NVDA"]), ["NVDA", "AAPL"]);
+  assert.deepEqual(m.watchChange("NVDA", false)(["NVDA", "AAPL"]), ["AAPL"]);
   assert.equal(m.ticker("xyz:NVDA"), null);
 });
 
@@ -132,8 +132,8 @@ test("Testnet entries keep their exact coin next to Yahoo tickers", () => {
     "hl:KPEPE",
     "hl:@107",
   ]);
-  assert.deepEqual(m.toggleWatch(["NVDA"], "hl:xyz:NVDA"), ["NVDA", "hl:xyz:NVDA"]);
-  assert.deepEqual(m.toggleWatch(["NVDA", "hl:xyz:NVDA"], "hl:xyz:NVDA"), ["NVDA"]);
+  assert.deepEqual(m.watchChange("hl:xyz:NVDA", true)(["NVDA"]), ["NVDA", "hl:xyz:NVDA"]);
+  assert.deepEqual(m.watchChange("hl:xyz:NVDA", false)(["NVDA", "hl:xyz:NVDA"]), ["NVDA"]);
   assert.deepEqual(m.shownWatchlist(["hl:PURR/USDC"], ["ETH"]), ["hl:PURR/USDC"]);
   assert.deepEqual(
     ["hl:xyz:NVDA", "hl:PURR/USDC", "hl:@107", "hl:kPEPE", "^NDX"].map((e) => [
@@ -171,4 +171,12 @@ test("search reuses a recent answer for a minute and never keeps a failure", asy
   await assert.rejects(m.searchMarkets("xyz:NVDA", now + 60000), /503/);
   await m.searchMarkets("xyz:NVDA", now + 60001);
   assert.equal(asked.length, 3);
+});
+
+test("a delayed Yahoo addition respects intervening Testnet edits", () => {
+  const add = m.watchChange("QQQ", true);
+  const remaining = m.watchChange("hl:BTC", false)(["hl:ETH", "hl:BTC"]);
+  assert.deepEqual(add(remaining), ["hl:ETH", "QQQ"]);
+  assert.deepEqual(add(add(remaining)), ["hl:ETH", "QQQ"]);
+  assert.deepEqual(add([]), ["QQQ"]);
 });

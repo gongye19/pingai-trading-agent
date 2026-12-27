@@ -102,10 +102,10 @@ export function watchlist(list: unknown): string[] {
   return out.slice(0, WATCH_LIMIT);
 }
 
-export function toggleWatch(list: string[], symbol: string) {
-  return list.includes(symbol)
-    ? list.filter((s) => s !== symbol)
-    : watchlist([...list, symbol]);
+// Resolve a pending quote check against the latest saved list, even across editor remounts.
+export function watchChange(symbol: string, add: boolean) {
+  return (current: string[]) =>
+    add ? watchlist([...current, symbol]) : current.filter((s) => s !== symbol);
 }
 
 // Largest moves first. Ties keep the watchlist order.

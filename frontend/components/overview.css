@@ -131,6 +131,25 @@
   padding: 2px 7px;
   font-size: 11px;
 }
+@container workspace (max-width: 450px) {
+  .quotes .quote-choice {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+  }
+  .quotes .quote-head .divider {
+    display: none;
+  }
+  .quotes .symbol-picker {
+    max-width: 100%;
+    font-size: 14px;
+    gap: 5px;
+  }
+  .quotes .quote-head {
+    align-items: flex-start;
+  }
+}
 .watch-symbols {
   display: grid;
   gap: 4px;

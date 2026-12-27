@@ -21,7 +21,7 @@ import {
   stamps,
   testnet,
   ticker,
-  toggleWatch,
+  watchChange,
   WATCH_LIMIT,
   type Chart,
   type ChartRange,
@@ -83,7 +83,7 @@ export function Watchlist({
   initializing: boolean;
   choice?: string;
   select: (symbol: string) => void;
-  save: (symbols: string[]) => void;
+  save: (change: ReturnType<typeof watchChange>) => void;
   ask: (question: string) => void;
 }) {
   const tr = useText();
@@ -264,7 +264,7 @@ function WatchEditor({
   close,
 }: {
   symbols: string[];
-  save: (symbols: string[]) => void;
+  save: (change: ReturnType<typeof watchChange>) => void;
   close: () => void;
 }) {
   const tr = useText();
@@ -350,7 +350,7 @@ function WatchEditor({
         setBusy(false);
       }
     }
-    save(toggleWatch(symbols, option.id));
+    save(watchChange(option.id, true));
     set("");
     setActive(-1);
     setNote(tr(`Added ${label}.`, `已添加 ${label}。`));
@@ -501,7 +501,7 @@ function WatchEditor({
               <button
                 className="icon-btn"
                 aria-label={tr("Remove " + entryLabel(s), "移除 " + entryLabel(s))}
-                onClick={() => save(toggleWatch(symbols, s))}
+                onClick={() => save(watchChange(s, false))}
               >
                 <X size={15} />
               </button>

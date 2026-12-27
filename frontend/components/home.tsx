@@ -22,7 +22,7 @@ export function HomeOverview({
   data: Studio;
   go: (to: string) => void;
   openServer: (kind: string, id: string) => void;
-  save: (changes: Pick<Studio, "watchlist" | "watchSymbol">) => void;
+  save: (update: (current: Studio) => Pick<Studio, "watchlist" | "watchSymbol">) => void;
   ask: (question: string) => void;
 }) {
   const tr = useText(),
@@ -32,7 +32,7 @@ export function HomeOverview({
     ...data.trials.map((t) => t.remote?.plan.symbol ?? t.rule?.symbol),
   ], ops.loading);
   const initializing = data.watchlist === undefined && ops.loading;
-  const choose = (watchSymbol: string) => save({ watchSymbol });
+  const choose = (watchSymbol: string) => save(() => ({ watchSymbol }));
   function openEvent(e: WorkEvent, item?: WorkItem) {
     if (e.unread) void research("read", "POST", { id: e.id }).then(ops.refresh, () => {});
     if (item && (item.kind === "strategy" ? publishedStrategy(item) : item.state !== "draft"))
@@ -62,7 +62,7 @@ export function HomeOverview({
           symbols={symbols}
           choice={data.watchSymbol}
           select={choose}
-          save={(watchlist) => save({ watchlist })}
+          save={(change) => save((prev) => ({ watchlist: change(prev.watchlist ?? symbols) }))}
           ask={ask}
         />
         <MarketUpdates initializing={initializing} symbols={symbols} select={choose} ask={ask} />

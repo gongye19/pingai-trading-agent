@@ -366,7 +366,7 @@ function WorkspaceView({
               data={data}
               go={go}
               openServer={showServer}
-              save={(changes) => write((prev) => ({ ...prev, ...changes }))}
+              save={(update) => write((prev) => ({ ...prev, ...update(prev) }))}
               ask={(q) => chat.ask(q, { entry: "workspace" })}
             />
           )}
