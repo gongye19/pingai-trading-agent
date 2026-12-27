@@ -20,6 +20,31 @@ from .errors import Unavailable
 
 MAX_COST = "0.02"
 TEXT = ("title", "name", "url", "link", "snippet", "description", "text", "date")
+# Who said it and when matters for posts and news.
+TEXT += ("author", "publisher", "created", "likes", "reposts")
+METRICS = (
+    "marketCapitalization",
+    "peTTM",
+    "psTTM",
+    "pbQuarterly",
+    "epsTTM",
+    "revenueGrowthTTMYoy",
+    "revenueGrowthQuarterlyYoy",
+    "epsGrowthTTMYoy",
+    "grossMarginTTM",
+    "operatingMarginTTM",
+    "netProfitMarginTTM",
+    "roeTTM",
+    "currentEv/freeCashFlowTTM",
+    "totalDebt/totalEquityQuarterly",
+    "currentDividendYieldTTM",
+    "beta",
+    "52WeekHigh",
+    "52WeekHighDate",
+    "52WeekLow",
+    "52WeekLowDate",
+    "52WeekPriceReturnDaily",
+)
 
 
 def treg_credentials():
@@ -61,7 +86,50 @@ def trim(data, limit=8):
     return out
 
 
-def treg(endpoint, params, label):
+def recent_weeks(data, weeks=12):
+    """Google Trends: yearly averages and the latest weeks, not just the oldest ones."""
+    series = data.get("series") if isinstance(data, dict) else None
+    if not series:
+        return trim(data)
+    out = []
+    for row in series:
+        points = row.get("data") or []
+        out.append(
+            {
+                "keywords": row.get("keywords"),
+                "scale": "relative interest, 100 = peak in the span",
+                "span": points
+                and f"{points[0].get('date_from')} to {points[-1].get('date_to')}",
+                "averages": row.get("averages"),
+                "weeks": [
+                    {"from": p.get("date_from"), "values": p.get("values")}
+                    for p in points[-weeks:]
+                ],
+            }
+        )
+    return out
+
+
+def key_metrics(data):
+    """Finnhub sends about 130 metrics and long series; keep the common ones."""
+    metric = data.get("metric") if isinstance(data, dict) else None
+    if not isinstance(metric, dict):
+        return trim(data)
+    kept = {k: metric[k] for k in METRICS if k in metric}
+    return kept | {
+        "symbol": data.get("symbol"),
+        "units": "marketCapitalization in USD millions; margins and growth in %",
+    }
+
+
+def cost_of(response, free):
+    micro = response.headers.get("x-treg-cost-micro")
+    if micro and micro.isdigit():
+        return f"${int(micro) / 1e6:.4f}" if int(micro) else "free"
+    return "free quota" if free else f"≤ ${MAX_COST}"
+
+
+def treg(endpoint, params, label, shape=trim, method="POST"):
     credentials = treg_credentials()
     if not credentials or not credentials[1]:
         raise Unavailable("treg is not configured. Set TREG_TOKEN or run treg login.")
@@ -69,24 +137,28 @@ def treg(endpoint, params, label):
     headers = {"X-Treg-Token": token, "X-Treg-Route-Max-Cost": MAX_COST}
     if org:
         headers["X-Treg-Org"] = org
+    body = {"json": params} if method == "POST" else {"params": params}
     for target in (endpoint + ":free", endpoint):
-        response = httpx.post(
-            f"{base}/call/{target}", json=params, headers=headers, timeout=35
+        response = httpx.request(
+            method, f"{base}/call/{target}", headers=headers, timeout=35, **body
         )
         code = response.status_code
+        free = target.endswith(":free")
         if code == 401:
             raise Unavailable("treg token invalid or expired. Run treg login.")
-        if code >= 400 and target.endswith(":free") and code not in (400, 422):
-            continue  # The daily free quota is used up; pay within MAX_COST.
+        no_quota = code not in (400, 422) or (
+            response.headers.get("x-treg-error-code") == "sponsored_not_offered"
+        )
+        if code >= 400 and free and no_quota:
+            continue  # No free quota left or none offered; pay within MAX_COST.
         if code >= 400:
             raise Unavailable(f"treg {label} failed with HTTP {code}")
-        cost = next(
-            (v for k, v in response.headers.items() if "cost" in k.lower()),
-            "free quota" if target.endswith(":free") else f"≤ ${MAX_COST}",
-        )
+        data = response.json()
+        if isinstance(data, dict) and "output" in data:
+            data = data["output"]
         return {
-            "source": f"treg · {label} · {cost}",
-            "results": trim(response.json()),
+            "source": f"treg · {label} · {cost_of(response, free)}",
+            "results": shape(data),
         }
     raise Unavailable(f"treg {label} unavailable")
 
@@ -105,13 +177,20 @@ def x_posts(query):
 
 def search_trends(keywords):
     return treg(
-        "treg.google.keywords.trends", {"keywords": keywords[:5]}, "Google Trends"
+        "treg.google.keywords.trends",
+        {"keywords": keywords[:5]},
+        "Google Trends",
+        recent_weeks,
     )
 
 
 def fundamentals(ticker):
     return treg(
-        "finnhub.metrics.basic", {"symbol": ticker, "metric": "all"}, "fundamentals"
+        "finnhub.metrics.basic",
+        {"symbol": ticker, "metric": "all"},
+        "fundamentals",
+        key_metrics,
+        "GET",
     )
 
 

@@ -52,7 +52,7 @@ def build(model, model_settings=None):
         instructions=PROMPT,
         retries=1,
         model_settings=model_settings,
-        toolsets=[reads.TOOLS],
+        toolsets=[reads.OPEN],
     )
 
 

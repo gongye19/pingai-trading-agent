@@ -7,7 +7,13 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelResponse,
+    TextPart,
+    ThinkingPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models.function import FunctionModel
 
 from app import (
@@ -22,7 +28,7 @@ from app import (
     worker,
 )
 from app.contracts import ACTIONS, Action, Plan
-from app.errors import Invalid, VenueUnsupported
+from app.errors import Invalid, Unavailable, VenueUnsupported
 from app.main import app
 from app.market_data import Bar, MissingData, Series
 from app.replay import decision, replay
@@ -176,13 +182,26 @@ def test_worker_never_stores_synthetic_results(monkeypatch, history, state, mess
     assert args[1] == {} and kw == dict(error=message, terminal=state)
 
 
+class Seen(list):
+    """Messages per model request, plus the tool names offered at each request."""
+
+    def __init__(self):
+        super().__init__()
+        self.offered = []
+
+
 def scripted(*replies):
-    """A stand-in model: tool calls first, then the text answer. No provider calls."""
-    seen = []
+    """A stand-in model: tool calls first, then the text answer. No provider calls.
+
+    A list step sends several tool calls in one response, as parallel calls do."""
+    seen = Seen()
 
     def respond(messages, info):
         seen.append(messages)
+        seen.offered.append({t.name for t in info.function_tools})
         step = replies[min(len(seen), len(replies)) - 1]
+        if isinstance(step, list):
+            return ModelResponse(parts=step)
         if isinstance(step, ToolCallPart):
             return ModelResponse(parts=[step])
         return ModelResponse(parts=[TextPart(step)])
@@ -353,6 +372,17 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "validate_idea",
         "suggest_memory",
     }
+    # GLM-5.4 thinks while it still reads; once reads are spent the answer skips it.
+    built = agent.build(model, agent.settings("glm-5.4"))
+    monkeypatch.setattr(agent, "assistant", lambda: built)
+    ask("ETH?")
+    assert sent[-1]["thinking"] == {"type": "enabled"} and "quote" in str(sent[-1])
+    monkeypatch.setattr(reads, "SOFT_SECONDS", -1)
+    ask("ETH?")
+    assert sent[-1]["thinking"] == {"type": "disabled"}
+    assert not {t["function"]["name"] for t in sent[-1]["tools"]} & set(
+        reads.TOOLS.tools
+    )
 
 
 def test_unavailable_price_is_reported_to_the_model(monkeypatch):
@@ -567,16 +597,27 @@ def test_analysis_runs_in_monty_and_errors_go_back_to_the_model(monkeypatch):
 
 
 def test_tool_budget_asks_for_an_answer_and_limits_keep_cards(monkeypatch):
-    monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
-    monkeypatch.setattr(reads, "TOOL_BUDGET", 1)
+    quotes = []
+    monkeypatch.setattr(
+        signals, "quote", lambda symbol: quotes.append(symbol) or ("1", "fixture")
+    )
+    monkeypatch.setattr(reads, "TOOL_BUDGET", 2)
     seen = use(
         monkeypatch,
         call("quote", symbol="ETH"),
-        call("quote", symbol="BTC"),
-        "ETH is 1; I did not check BTC.",
+        # A repeat is served from this reply's reads and does not use the budget.
+        [
+            call("quote", symbol="ETH"),
+            call("quote", symbol="BTC"),
+            call("quote", symbol="SOL"),
+        ],
+        "ETH and BTC are 1; I did not check SOL.",
     )
-    done = ask("ETH and BTC?")
-    assert returns(seen)[-1] == agent.BUDGET and done.answer.startswith("ETH is 1")
+    done = ask("ETH, BTC and SOL?")
+    assert quotes == ["ETH", "BTC"] and returns(seen)[-1] == agent.BUDGET
+    # Once the budget is spent, reads are no longer offered, so the model answers.
+    assert "quote" in seen.offered[1] and "quote" not in seen.offered[2]
+    assert "prepare_action" in seen.offered[2] and done.answer.startswith("ETH and")
     # A runaway model hits the hard limit; created cards survive with a fallback.
     monkeypatch.setattr(agent, "LIMITS", agent.UsageLimits(tool_calls_limit=1))
     monkeypatch.setattr(agent.tools, "dispatch", lambda *a: {"id": 1, "kind": "alert"})
@@ -609,8 +650,9 @@ def test_answer_cannot_claim_a_card_that_was_not_created(monkeypatch):
 def test_reads_stop_after_the_time_budget(monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
     monkeypatch.setattr(reads, "SOFT_SECONDS", -1)
-    seen = use(monkeypatch, call("quote", symbol="ETH"), "No time for more data.")
-    assert ask("ETH?").answer.startswith("No time") and returns(seen) == [agent.BUDGET]
+    seen = use(monkeypatch, "No time for more data.")
+    assert ask("ETH?").answer.startswith("No time")
+    assert "quote" not in seen.offered[0] and "web_search" not in seen.offered[0]
 
 
 def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
@@ -675,25 +717,73 @@ def test_paid_searches_are_capped_and_free_quota_comes_first(monkeypatch):
     calls = []
 
     class Reply:
-        def __init__(self, code):
-            self.status_code, self.headers = code, {}
+        def __init__(self, code, body, headers=None):
+            self.status_code, self.body, self.headers = code, body, headers or {}
 
         def json(self):
-            return {"results": [{"title": "t", "url": "u", "extra": "x"}]}
+            return self.body
 
-    def post(url, json, headers, timeout):
-        calls.append(url)
+    replies = {}
+
+    def request(method, url, headers, timeout, json=None, params=None):
+        calls.append((method, url.removeprefix("https://t/call/"), json or params))
         assert headers["X-Treg-Route-Max-Cost"] == "0.02"
-        return Reply(429 if url.endswith(":free") else 200)
+        return replies[url.removeprefix("https://t/call/")]
 
     monkeypatch.setattr(sources, "treg_credentials", lambda: ("https://t", "k", None))
-    monkeypatch.setattr(sources.httpx, "post", post)
+    monkeypatch.setattr(sources.httpx, "request", request)
+    posts = {"posts": [{"text": "CUDA moat", "author": "a", "created": "2026-12-27"}]}
+    replies["treg.web.search:free"] = Reply(429, {})
+    replies["treg.web.search"] = Reply(
+        200,
+        {"output": {"results": [{"title": "t", "url": "u", "extra": "x"}]}},
+        {"x-treg-cost-micro": "12300"},
+    )
+    replies["treg.x.search.posts:free"] = Reply(
+        200, {"output": posts}, {"x-treg-cost-micro": "0"}
+    )
     found = sources.web_search("Anthropic valuation")
-    assert calls == [
-        "https://t/call/treg.web.search:free",
-        "https://t/call/treg.web.search",
+    assert [c[1] for c in calls] == ["treg.web.search:free", "treg.web.search"]
+    assert found == {
+        "source": "treg · web search · $0.0123",
+        "results": [{"title": "t", "url": "u"}],
+    }
+    # Who posted and when survive trimming; the free quota is labelled free.
+    assert sources.x_posts("NVDA") == {
+        "source": "treg · X posts · free",
+        "results": posts["posts"],
+    }
+    # Trends keep the latest weeks rather than the oldest 400 characters.
+    weeks = [
+        {"date_from": f"w{i}", "date_to": f"e{i}", "values": [i]} for i in range(52)
     ]
-    assert found["results"] == [{"title": "t", "url": "u"}]
+    replies["treg.google.keywords.trends:free"] = Reply(
+        200, {"output": {"series": [{"keywords": ["btc"], "data": weeks}]}}
+    )
+    trend = sources.search_trends(["btc"])["results"][0]
+    assert trend["span"] == "w0 to e51" and len(trend["weeks"]) == 12
+    assert trend["weeks"][-1] == {"from": "w51", "values": [51]}
+    # A GET endpoint without free calls falls through to the paid route.
+    replies["finnhub.metrics.basic:free"] = Reply(
+        400, {}, {"x-treg-error-code": "sponsored_not_offered"}
+    )
+    replies["finnhub.metrics.basic"] = Reply(
+        200,
+        {"output": {"symbol": "NVDA", "metric": {"peTTM": 15.0, "noise": 1}}},
+        {"x-treg-cost-micro": "0"},
+    )
+    metrics = sources.fundamentals("NVDA")
+    assert calls[-1] == (
+        "GET",
+        "finnhub.metrics.basic",
+        {"symbol": "NVDA", "metric": "all"},
+    )
+    assert metrics["results"]["peTTM"] == 15.0 and "noise" not in metrics["results"]
+    # A malformed request is not retried as a paid call.
+    replies["treg.web.search.news:free"] = Reply(422, {})
+    with pytest.raises(Unavailable):
+        sources.news_search("")
+    assert calls[-1][1] == "treg.web.search.news:free"
     monkeypatch.setattr(sources, "treg_credentials", lambda: None)
     seen = use(
         monkeypatch,
@@ -717,3 +807,25 @@ def test_review_hint_only_for_cards_still_waiting_on_the_person(monkeypatch):
     assert research.reply(done)["answer"].endswith(research.REVIEW)
     done.approval = {"run": "r", "id": "2", "kind": "alert"}
     assert research.reply(done)["answer"] == "Started."
+
+
+def test_final_answer_request_drops_earlier_reasoning(monkeypatch):
+    # GLM kept reasoning for 30 s on the answer when earlier reasoning was in history.
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
+    monkeypatch.setattr(reads, "TOOL_BUDGET", 1)
+    got = []
+
+    def respond(messages, info):
+        thoughts = [p for m in messages for p in m.parts if isinstance(p, ThinkingPart)]
+        got.append((info.model_settings["extra_body"]["thinking"]["type"], thoughts))
+        if len(got) == 1:
+            return ModelResponse(
+                parts=[ThinkingPart("long plan"), call("quote", symbol="ETH")]
+            )
+        return ModelResponse(parts=[TextPart("ETH is 1.")])
+
+    model = agent.Writer(FunctionModel(respond))
+    on = {"extra_body": {"thinking": {"type": "enabled"}}}
+    monkeypatch.setattr(agent, "assistant", lambda: agent.build(model, on))
+    assert ask("ETH?").answer == "ETH is 1."
+    assert got == [("enabled", []), ("disabled", [])]

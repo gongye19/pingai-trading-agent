@@ -18,7 +18,7 @@ from .contracts import Plan, Suggestion, Symbol
 from .errors import Problem
 
 TOOL_BUDGET = 20
-SOFT_SECONDS = 60  # Leaves time to write the answer within the run limit.
+SOFT_SECONDS = 45  # GLM can take 50 s to write a long answer; the run limit is 110 s.
 PAID_BUDGET = 5
 BUDGET = {
     "error": "policy_blocked",
@@ -57,6 +57,15 @@ class Deps:
     started: float = field(default_factory=time.monotonic)
     # Fetched closes by series name, so analyze() never needs numbers retyped.
     series: dict[str, list[float]] = field(default_factory=dict)
+    # Successful reads by call, so a repeated search costs no time or money.
+    seen: dict[tuple, dict] = field(default_factory=dict)
+
+
+def spent(deps):
+    """Read budget used up: by count, or by time so the answer can still be written."""
+    soft = SOFT_SECONDS if deps.soft is None else deps.soft
+    late = time.monotonic() - deps.started > soft
+    return deps.calls >= (deps.budget or TOOL_BUDGET) or late
 
 
 def failure(exc):
@@ -70,11 +79,12 @@ def failure(exc):
 async def read(ctx: RunContext[Deps], fn, *args, paid=False):
     """Run a read tool; failures come back as a kind the model can explain."""
     deps = ctx.deps
-    deps.calls += 1
-    soft = SOFT_SECONDS if deps.soft is None else deps.soft
-    late = time.monotonic() - deps.started > soft
-    if deps.calls > (deps.budget or TOOL_BUDGET) or late:
+    key = (getattr(fn, "__name__", repr(fn)), repr(args))
+    if key in deps.seen:
+        return deps.seen[key]
+    if spent(deps):
         return BUDGET
+    deps.calls += 1
     if paid:
         deps.paid += 1
         if deps.paid > PAID_BUDGET:
@@ -84,6 +94,7 @@ async def read(ctx: RunContext[Deps], fn, *args, paid=False):
     except Exception as exc:
         return failure(exc)
     deps.reads.append(data)
+    deps.seen[key] = data
     return data
 
 
@@ -277,3 +288,8 @@ async def search_trends(ctx: RunContext[Deps], keywords: list[str]) -> dict:
 async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
     """Paid (treg, Finnhub): P/E, margins, growth and 52-week range for a US stock."""
     return await read(ctx, sources.fundamentals, ticker, paid=True)
+
+
+# Once the budget is spent the model no longer sees read tools, so its next response
+# is the answer instead of another slow round trip that only returns BUDGET.
+OPEN = TOOLS.filtered(lambda ctx, _: not spent(ctx.deps))

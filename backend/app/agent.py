@@ -12,6 +12,7 @@ import json
 import os
 import re
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,8 +26,14 @@ from pydantic_ai import (
     ToolDenied,
 )
 from pydantic_ai.exceptions import ApprovalRequired, UsageLimitExceeded
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPart
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    ModelResponse,
+    TextPart,
+    ThinkingPart,
+)
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
@@ -239,7 +246,7 @@ def build(model, model_settings=None):
         output_type=[str, DeferredToolRequests],
         retries=1,
         model_settings=model_settings,
-        toolsets=[reads.TOOLS],
+        toolsets=[reads.OPEN],
     )
 
     @agent.tool
@@ -340,9 +347,31 @@ def build(model, model_settings=None):
     return agent
 
 
+class Writer(WrapperModel):
+    """GLM thinks for 15-20 s on every request. Once read tools are hidden only the
+    answer is left to write, so that request skips thinking and fits the run limit.
+    Earlier reasoning is dropped too: GLM keeps reasoning when the history has it."""
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        offered = {t.name for t in model_request_parameters.function_tools}
+        extra = (model_settings or {}).get("extra_body") or {}
+        if extra.get("thinking") and not offered & reads.TOOLS.tools.keys():
+            extra = extra | {"thinking": {"type": "disabled"}}
+            model_settings = model_settings | {"extra_body": extra}
+            messages = [
+                replace(
+                    m, parts=[p for p in m.parts if not isinstance(p, ThinkingPart)]
+                )
+                if isinstance(m, ModelResponse)
+                else m
+                for m in messages
+            ]
+        return await super().request(messages, model_settings, model_request_parameters)
+
+
 def glm(name, key, url, http_client=None):
     provider = OpenAIProvider(base_url=url, api_key=key, http_client=http_client)
-    return OpenAIChatModel(name, provider=provider)
+    return Writer(OpenAIChatModel(name, provider=provider))
 
 
 def settings(name):
