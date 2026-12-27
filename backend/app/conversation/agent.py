@@ -14,8 +14,10 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import lru_cache
+from typing import Annotated
 
 from dotenv import dotenv_values
+from pydantic import BeforeValidator
 from pydantic_ai import (
     Agent,
     DeferredToolRequests,
@@ -24,7 +26,11 @@ from pydantic_ai import (
     RunContext,
     ToolDenied,
 )
-from pydantic_ai.exceptions import ApprovalRequired, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    ApprovalRequired,
+    ToolRetriesExceeded,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelResponse,
@@ -346,6 +352,18 @@ def decline(owner, meta):
         work.change(owner, meta["id"], "cancel", meta["revision"])
 
 
+def idea_object(value):
+    """Some providers encode the nested object as a JSON string. Decode once."""
+    if not isinstance(value, str):
+        return value
+    if len(value) > 16_384:
+        raise ValueError("Pass a short idea object")
+    try:
+        return json.loads(value)
+    except (ValueError, RecursionError):
+        raise ValueError("Pass idea as a JSON object") from None
+
+
 def build(model, model_settings=None):
     agent = Agent(
         model,
@@ -454,13 +472,19 @@ def build(model, model_settings=None):
 
     @agent.tool
     async def validate_idea(
-        ctx: RunContext[Deps], idea: Idea, window_quote: str = ""
+        ctx: RunContext[Deps],
+        idea: Annotated[Idea, BeforeValidator(idea_object)],
+        window_quote: str = "",
     ) -> dict:
         """Check an idea against history in the background. The result is posted to
         this conversation and the Ideas list in Experiments when it is done. The
         same check already running in this conversation is returned, not repeated.
-        In window_quote copy the user's exact phrase choosing the look-back or
-        accepting the default. Without a choice ask first, don't guess."""
+        Pass two arguments. The first, idea, must be a nested object with all
+        five fields: title (short string), hypothesis (claim), symbols (array of
+        ticker strings), days (integer 1–1095) and method (how to calculate the
+        requested metric, in words). Put window_quote outside idea, copying the
+        user's exact phrase choosing the look-back or accepting the default.
+        Without a choice ask first, don't guess."""
         deps = ctx.deps
         if explaining(ctx.deps.question):
             return read_only
@@ -610,6 +634,28 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
                 usage_limits=LIMITS,
                 event_stream_handler=events,
             )
+    except ToolRetriesExceeded as exc:
+        if exc.tool_name != "validate_idea" or exc.last_cause != "validation_error":
+            raise
+        # Only this invalid call failed. Preserve any checks that already ran.
+        chinese = re.search(r"[\u4e00-\u9fff]", deps.question)
+        if any(a.get("kind") == "idea" for a in deps.actions):
+            deps.answer = (
+                "已有验证任务请查看卡片。另一个请求的参数有误，未启动额外验证。"
+                "请确认要补充的标的、时段和比较指标。"
+                if chinese
+                else "See the cards for existing checks. The extra check could not "
+                "start. Please confirm its symbols, period and comparison metric."
+            )
+        else:
+            deps.answer = (
+                "我没能整理好验证参数，未启动验证任务。请用一句话确认标的、时段和要比较的指标。"
+                if chinese
+                else "I couldn't prepare the check, so no idea check started. Please "
+                "confirm the symbols, period and comparison metric in one sentence."
+            )
+        deps.approval = None
+        return deps
     except (UsageLimitExceeded, TimeoutError):
         # Keep what was created; never discard a turn for running long.
         deps.answer = INCOMPLETE
