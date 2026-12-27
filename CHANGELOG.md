@@ -48,6 +48,12 @@ NDJSON 保留阶段和每次调用的 step。开始时可带标的、周期、�
 
 `make check`、`make smoke` 通过。隔离数据库和固定模型、行情及交易替身的聊天流测试 17 项通过，未访问真实服务。
 
+### 明确同址模拟提现、质押余额和 TWAP 回查边界
+
+按 `4ef09ee` 修订[账户操作](docs/modules/execution.md#本人签名的账户操作)和[验收用例](docs/development/delivery-scope.md#账户操作与高级任务)。区分提现预留与手续费、解委托与退出质押、受理与到账。补充 `40ed17b` 的 TWAP 超时手动查询条件，避免重复下单。
+
+仅改文档。`4ef09ee` 离线副本 `make check` 通过，后端 277 项通过、297 项跳过，前端 144 项及构建通过，随机端口 `make smoke` 通过。未另跑数据库或浏览器，未接真实钱包，未部署。
+
 ### 区分账户受理、计划执行与原生交易成交
 
 补录 00 在 `159ee3f` 的本机浏览器与替身[联调结果](docs/development/todo.md#工作区优化)，对照 `40ed17b` 更新[原生订单矩阵](docs/modules/execution.md#原生交易复核与回执)。聊天只复核原生交易，账户和高级计划由本人在 Trading Account 操作。TWAP 受理与实际分片成交分别核对。
