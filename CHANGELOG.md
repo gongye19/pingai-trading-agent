@@ -4,6 +4,10 @@
 
 ## 2026-12-27
 
+### 策略自动单取整后低于下限时显示拒单原因 (#20)
+
+QA 在 0e4186f 复现：ETH 中价 2000，买入保护价 2010，数量保留 4 位小数，每笔 10 USD 取整后为 0.0049 ETH，约 9.849 USD。`testnet.build_order` 拒绝后，`orders.follow` 不留任何记录。现在自动策略单遇到交易所规则拒单（`testnet.Refused`）时，`orders.not_sent` 写入一条未读活动，ref 为策略 id，title 为“Testnet · order not sent · Rounded order is 9.85 USD, below the 10 USD Testnet minimum. Use a larger amount.”。Activity 只显示 title，所以原因放在 title 中。原因文本由本服务生成，不含凭据或交易所原文。超过 1000 USD 时提示上限。每个信号只写一次：去重由 `work.event_once` 在 work.py 内完成，按“策略 + 信号”取事务级 advisory 锁，标记写入 `detail.once`。不会自动加价或改数量。行情暂时不可用不算拒单，下一轮照常重试。人工复核同一信号时直接返回 422 和原因，不再另发活动。模拟策略不受影响，10.05 USD 照常下单。验证：QA 在 team/qa b05960c 的两份文件导出到 /tmp 运行，19 项通过（修复前取整用例失败）。新增 2 项数据库回归，在旧代码上失败：一项覆盖只记一条、原因在 title、已读后不再出现、不下单不改金额、模拟和他人不受影响、人工复核返回 422；另一项是 4 线程并发写同一信号只得一条，不同信号各一条。make check（后端离线 144 项）、make db-test（78 项）和 make smoke 通过。限制：下一信号若仍低于下限会再提示一次；同一信号每轮仍会读取一次行情来构建订单。
+
 ### 聊天和审批流显示工具进度
 
 NDJSON 流在原有 delta、done、error 之外新增 `{"type":"progress","stage":...,"status":"start"|"done"}`。stage 取值为 research、market、account、experiment、monitor、memory、review。事件来自 Pydantic AI 实际的工具调用和返回事件，不是预设动画。每个工具固定归入一个 stage。prepare_action 按动作种类判断：交易、发布和带下单的提醒归 review，其余提醒、任务和控制归 monitor。同一 stage 的并行调用只发一次 start，全部返回后发一次 done。等待审批或超时未返回的调用在 done 行之前补发 done，错误行仍是最后一行。进度行只含这三个字段，不含工具名、参数、结果或推理。JSON 响应不变。前端分支 team/frontend 已按普通 `Accept: application/x-ndjson` 解析 progress。main 上旧前端遇到未知类型会报错，因此两边需要一起合并。新增 4 项离线测试，覆盖：每个注册工具都有 stage，prepare_action 只按 kind 判断，并行聚合与收尾，以及经 ndjson 的提问和审批续跑两段完整行序列（不含工具名、参数、价格和推理）。`test_chat_stream_db.py` 的两处精确断言同步加入 review 进度行。make check（后端离线 144 项）、make db-test（76 项）和 make smoke 通过。限制：一个 stage 的 done 只表示调用已返回，不区分成功或被策略拒绝，结果仍以 done 行为准。

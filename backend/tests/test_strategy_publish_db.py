@@ -2,8 +2,9 @@
 as the workspace does it: one card per experiment, the reviewed revision only, and
 Testnet orders only with signing. Simulation stays labelled and order-free."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from eth_account import Account
@@ -231,3 +232,56 @@ def test_rebinding_never_sends_from_the_new_account(clients, exchange, monkeypat
     paused = command(a, strategies_of(a)[card["id"]], "pause").json()
     refused = command(a, paused, "resume")
     assert refused.status_code == 409 and "account" in refused.json()["detail"]
+
+
+def test_rounded_below_minimum_shows_one_reason_per_signal(
+    clients, exchange, monkeypatch
+):
+    a, b = clients
+    address, cfg, _, submitted = exchange
+    post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    # ETH mid 2000, buy guard 2010, 4 decimals: 10 USD rounds to 9.849 USD.
+    card = post(a, "prepare", **(experiment(a, "ETH") | dict(usd=10)))
+    sim = post(a, "prepare", **(experiment(a, "XBI") | dict(usd=10)))
+    for draft in (card, sim):
+        command(a, draft, "start").raise_for_status()
+    signal(monkeypatch)
+    run(3)
+
+    def refusals(client):
+        return [e for e in op(client)["events"] if "order not sent" in e["title"]]
+
+    (shown,) = refusals(a)
+    # The Activity list shows titles only, so the reason is in the title.
+    assert shown["ref"] == card["id"] and shown["unread"]
+    assert "9.85 USD" in shown["title"] and "10 USD Testnet minimum" in shown["title"]
+    assert not submitted and not op(a)["trades"] and not refusals(b)
+    assert strategies_of(a)[card["id"]]["spec"]["amount"] == 10  # Never resized.
+    post(a, "read", id=shown["id"])
+    run(2)
+    assert refusals(a) == [shown | {"unread": False}]
+    # A person reviewing the same signal sees the reason directly, not another alert.
+    buy = dict(kind="order", side="buy", strategy=card["id"], symbol="ETH", usd=10)
+    manual = a.post(P + "prepare", json=buy)
+    assert manual.status_code == 422 and "10 USD" in manual.json()["detail"]
+    assert len(refusals(a)) == 1 and not submitted
+
+
+def test_one_refusal_event_per_signal_under_concurrent_runs(clients):
+    a, _ = clients
+    uid = UUID(post(a, "identity")["id"])
+    key = uuid4()
+
+    def write(signal):
+        return work.event_once(uid, key, "strategy", "not sent", {}, signal)
+
+    with ThreadPoolExecutor(4) as pool:
+        first = list(pool.map(write, ["day-1"] * 4))
+    assert sorted(first) == [False, False, False, True]
+    assert write("day-2") and not write("day-1")
+    with database.connect() as db:
+        rows = db.execute(
+            "SELECT detail FROM work_events WHERE owner=%s AND ref=%s", (uid, key)
+        ).fetchall()
+    assert sorted(r["detail"]["once"] for r in rows) == ["day-1", "day-2"]

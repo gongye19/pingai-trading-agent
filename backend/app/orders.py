@@ -189,7 +189,13 @@ def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
         long = job["spec"].get("side", "long") == "long"
         entry = action.side == ("buy" if long else "sell")
         action = action.model_copy(update={"reduce": not entry})
-    draft = draft_for(address, action, quantity)
+    try:
+        draft = draft_for(address, action, quantity)
+    except testnet.Refused as exc:
+        # Market data outages are not refusals: the next run simply tries again.
+        if strategy and not retry:
+            not_sent(owner, strategy, trigger, action, exc.detail)
+        raise
     with connect() as db:
         key = uuid4()
         if strategy:
@@ -213,6 +219,20 @@ def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
             raise Conflict("Strategy signal already reviewed")
         work.event(db, owner, key, "trade", "Testnet · review", draft)
     return public(row)
+
+
+def not_sent(owner, strategy, signal, action, reason):
+    """An automatic order the exchange rules refuse to build, such as one that rounds
+    below the minimum, is shown once per signal. Nothing is sent or resized. The
+    reason is ours (testnet.Refused), so it is safe to show in the title."""
+    work.event_once(
+        owner,
+        strategy,
+        "strategy",
+        f"Testnet · order not sent · {reason}",
+        dict(signal=signal, side=action.side, usd=action.usd, reason=reason),
+        f"not-sent:{signal}",
+    )
 
 
 def triggered(job, result, title, detail):
@@ -248,7 +268,8 @@ def follow(job):
     """An approved Testnet strategy places the order for each new signal itself.
 
     Pre-submission refusals (no signal, already placed, reconciling) are normal and
-    silent; anything sent to the exchange is recorded by process(). Each signal gets
+    silent. An order the exchange rules refuse to build is shown once per signal by
+    not_sent(); anything sent to the exchange is recorded by process(). Each signal gets
     one automatic attempt: a refusal, such as revoked agent authority, waits for the
     next signal or a person's review instead of repeating every run. Only the
     account the strategy was reviewed for may trade: strategies saved before the
