@@ -21,7 +21,7 @@ export type Chart = {
   open: string;
   high: string;
   low: string;
-  points: { t: string; price: string }[];
+  points: { t: string; price: string; open?: string; high?: string; low?: string }[];
   dropped: number;
 };
 

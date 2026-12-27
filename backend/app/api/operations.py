@@ -12,7 +12,7 @@ from app.automation import alert_replay, work
 from app.contracts import Action, Strict
 from app.conversation import tools
 from app.errors import Invalid, Problem, Unavailable
-from app.execution import agents, orders
+from app.execution import agents, orders, performance
 
 router = APIRouter()
 router.include_router(advanced.router)
@@ -21,6 +21,16 @@ router.include_router(advanced.router)
 @router.get("/operations")
 def operations(owner: Owner):
     return tools.overview(owner)
+
+
+class StrategyQuery(Strict):
+    id: UUID
+
+
+@router.post("/strategy/performance")
+def strategy_performance(body: StrategyQuery, owner: Owner) -> performance.Ledger:
+    """Only linked orders and fills for one active Testnet strategy."""
+    return performance.read(owner, body.id)
 
 
 class Wallet(Strict):

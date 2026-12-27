@@ -230,6 +230,9 @@ def test_testnet_chart_charts_candles_for_the_exact_coin(client, venue):
     assert body["source"] == "Hyperliquid Testnet · candleSnapshot"
     assert (body["range"], body["interval"], body["dropped"]) == ("1D", "5m", 1)
     assert [p["price"] for p in body["points"]] == ["10.5", "11.5", "12"]
+    assert [
+        tuple(p[k] for k in ("open", "high", "low", "price")) for p in body["points"]
+    ] == [BARS[i] for i in (0, 1, 3)]
     # Around-the-clock trading: compare with the range's first open, no previous close.
     assert body["previousClose"] is None
     assert (body["price"], body["open"], body["change"], body["changePct"]) == (

@@ -58,7 +58,10 @@ _budget = Lock()
 
 class Point(BaseModel):
     t: datetime
-    price: Decimal
+    price: Decimal  # Close
+    open: Decimal
+    high: Decimal
+    low: Decimal
 
 
 class Chart(BaseModel):
@@ -208,7 +211,9 @@ def parse(symbol, period, data):
         open=rows[0][1],
         high=max(r[2] for r in rows),
         low=min(r[3] for r in rows),
-        points=[Point(t=r[0], price=r[4]) for r in rows],
+        points=[
+            Point(t=r[0], open=r[1], high=r[2], low=r[3], price=r[4]) for r in rows
+        ],
         dropped=dropped,
     )
 
@@ -272,7 +277,9 @@ def testnet_chart(symbol, period):
             open=base,
             high=max(r[2] for r in rows),
             low=min(r[3] for r in rows),
-            points=[Point(t=r[0], price=r[4]) for r in rows],
+            points=[
+                Point(t=r[0], open=r[1], high=r[2], low=r[3], price=r[4]) for r in rows
+            ],
             dropped=dropped,
         )
 

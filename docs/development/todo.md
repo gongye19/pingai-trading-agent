@@ -1,5 +1,7 @@
 # 实现状态与开发待办
 
+**运行中 Testnet 策略详情 · testing**　02 负责实际成交账本、行情和双图，03 接入策略管理页，代理开放 POST `/strategy/performance`。基线 `c1f352e` 隔离库及行情 29 项和中英文桌面替身联调通过，待 00 组合验收。仅显示本工作区当前地址的运行中 Testnet 实例。详情取最近 30 条订单与成交列表，逐笔时间缺失时不绘制盈亏。
+
 [文档首页](../README.md) · [交付目标](delivery-scope.md) · [任务验收摘要](../reference/brief.md) · [明确暂缓](../design/deferred.md) · [变更记录](../../CHANGELOG.md)
 
 ## 原始任务书核对
