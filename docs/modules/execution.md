@@ -93,7 +93,7 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 
 ## Tracking 条件杠杆
 
-**`4db82dd` 后的约定，待验收。** 现有 `kind=alert` 带 `side` 的一次性条件单仍归 Tracking。以下为 02 的 `spec` 业务字段样本，省略由服务端附加的 `account` 与[签名授权快照](#交易复核与代理切换)。不能按客户端输入替换绑定或复用旧授权。
+**[`8af751f` 本机替身验收](../development/todo.md#工作区优化)，未验真实杠杆送单。** 现有 `kind=alert` 带 `side` 的一次性条件单仍归 Tracking。以下为 02 的 `spec` 业务字段样本，省略由服务端附加的 `account` 与[签名授权快照](#交易复核与代理切换)。不能按客户端输入替换绑定或复用旧授权。
 
 ```json
 {

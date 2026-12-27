@@ -79,13 +79,14 @@ make db
 1. 输入「比较过去 90 天 BTC 和 ETH 的涨幅」。想法验证期间可继续聊天。原会话收到简短结论，数字和来源见想法报告。
 2. 输入「每天香港时间 09:00 在 Hacker News 搜索 NVDA」。委托明确且来源可用时任务在后台启动。回到 Signals 核对来源、计划和历史报告。
 3. 输入「帮我跟踪英伟达价格，跌了5%告诉我」。这是价格提醒，只通知、不下单。按 [任务分类](docs/development/delivery-scope.md#从对话到交易账户)，价格提醒和定时任务都在 Signals 查看。只有触发后要下单的条件任务才进 Tracking。
-4. **[策略管理新版流程，待验收](docs/modules/strategies/README.md#从拖动到持续监控)**　在 Strategies 点卡查看详情。将符合条件的回测拖到 Testnet 后，核对默认参数、绑定账户、签名授权状态与自动交易风险。本人确认一次才启动。无需与 AI 对话或选模式，未授权时不能启动，也不会转为模拟。
+4. **[本机策略管理](docs/modules/strategies/README.md#从拖动到持续监控)**　在 Strategies 点卡查看详情。将符合条件的回测拖到 Testnet 后，核对默认参数、绑定账户、签名授权状态与自动交易风险。本人确认一次才启动。无需与 AI 对话或选模式，未授权时不能启动，也不会转为模拟。
 
 **审批提醒**　「ETH 今天相对 UTC 开盘跌 3% 就买 100 美元」是一次性带单条件，批准后触发时可能自动下单。只想了解流程请拒绝审批。在原会话追问「为什么没买」可查看决策依据。发送任何新消息（包括追问）都会使该会话待批的直接订单、带单条件和策略发布审批失效，需重新复核。已启动的任务继续运行，已提交的订单须另行撤单。
 
 ### 页面与记录
 
-- **[桌面调整，待验收](docs/development/delivery-scope.md#实验与策略管理)**　从侧栏 Experiments 进入 Ideas 或策略回测。实验 AI 入口可预填新对话，发送后结合本人历史分析。Tracking 在表格工具栏组合筛选，聊天发起的[杠杆条件单](docs/development/delivery-scope.md#nvda-条件杠杆)仍先澄清再单卡批准。
+- **[本机实验与策略](docs/development/delivery-scope.md#实验与策略管理)**　从侧栏 Experiments 进入 Ideas 或策略回测。实验 AI 入口可预填新对话，发送后结合本人历史分析。Tracking 在表格工具栏组合筛选，聊天发起的[杠杆条件单](docs/development/delivery-scope.md#nvda-条件杠杆)仍先澄清再单卡批准。
+- **[本轮待验收](docs/development/todo.md#工作区优化)**　时效估值与本月市场问题先查资料再判断。Signals 左运行、右暂停，拖动切换。Tracking 区分监控与执行状态。Ideas 仅列问题、结果和时间。
 - **[任务删除](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
 - [本机已验收 `07ee7d6`](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。
