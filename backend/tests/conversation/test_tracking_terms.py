@@ -321,3 +321,25 @@ def test_open_short_needs_reduce_false():
     assert tracking.mismatch(found, Action(**action, reduce=False)) is None
     for flag in (None, True):
         assert "reduce" in tracking.mismatch(found, Action(**action, reduce=flag))
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "不要开空",
+        "禁止开空",
+        "不要开仓",
+        "别开空",
+        "don't open a short",
+        "no new position",
+    ],
+)
+def test_negated_open_means_reduce_only(intent):
+    found = tracking.merged(
+        [f"xyz:NVDA 合约涨到200就卖出20美元，{intent}，有效24小时，每60秒检查一次"]
+    )
+    action = ALERT | {"side": "sell", "direction": "above"}
+    assert tracking.form(found)["reduce"] is True
+    assert "reduce" in tracking.mismatch(found, Action(**action, reduce=False))
+    for flag in (None, True):
+        assert tracking.mismatch(found, Action(**action, reduce=flag)) is None
