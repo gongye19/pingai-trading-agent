@@ -9,6 +9,8 @@ from test_research import call, use
 from app import agent
 
 DECLINED = [
+    "英伟达跌5%也不要告诉我",
+    "Don’t tell me when NVDA falls 5%",
     "不要帮我创建ETH跌到1900的提醒，只解释含义。",
     "Do not create an alert when ETH falls below $1900.",
     "不要跟踪 ETH 到 1900 的条件。",

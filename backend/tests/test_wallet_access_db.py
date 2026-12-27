@@ -81,3 +81,33 @@ def test_read_only_address_cannot_enable_automatic_orders(
             == 403
         )
     assert not submitted and not op(a)["trades"]
+
+
+def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypatch):
+    from app import markets
+
+    a, _ = clients
+    nvda = dict(markets.directory()[0], coin="xyz:NVDA", base="NVDA", dex="xyz")
+    monkeypatch.setattr(markets, "directory", lambda: [nvda])
+    alert = dict(
+        kind="alert",
+        direction="below",
+        threshold=5,
+        basis="utc_open",
+        symbol="xyz:NVDA",
+    )
+    for i, question in enumerate(
+        [
+            "帮我跟踪英伟达价格，跌了5%告诉我",
+            "跌了5%告诉我，不要自动买入",
+            "Tell me if NVDA falls 5%, don't buy",
+        ]
+    ):
+        model(monkeypatch, prepare(**alert, side="buy", usd=20), "OK")
+        reply = post(a, "chat", question=question, session_id=f"notice-{i}")
+        assert not reply["approval"] and not reply.get("access")
+        (card,) = reply["actions"]
+        assert card["state"] == "active" and card["kind"] == "alert"
+        assert card["spec"]["basis"] == "utc_open"
+        assert not {"account", "side", "usd", "reduce"}.intersection(card["spec"])
+    assert not op(a)["trades"]

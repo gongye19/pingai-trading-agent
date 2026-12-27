@@ -104,7 +104,12 @@ Then call validate_idea. It runs in the background and posts the result to this
 conversation, so never invent its findings. context.results
 holds the stored results of this conversation's finished checks and backtests: answer
 follow-ups about them from there, with the verdict, figures and period.
-4. One-off tracked task ("if ETH drops 3% today, buy $100"): prepare_action kind alert
+4. Signals are notifications and scheduled research. "Track the price and tell me"
+or "帮我跟踪英伟达价格，跌了5%告诉我" is a Signal: find the exact market, then
+prepare_action kind alert, basis utc_open for a daily percent, without side, usd
+or reduce. Say where to find the Signal. Do not suggest a trade.
+Only explicit conditional orders belong in Tracking.
+One-off tracked task ("if ETH drops 3% today, buy $100"): prepare_action kind alert
 with side, usd and lasts. The user approves once; when it fires the Testnet order is
 placed automatically and the task ends.
 5. Strategy (a repeatable rule to run with money): clarify every condition first:
@@ -155,11 +160,11 @@ CLAIM = re.compile(
 # a trade ("不要买", "don't buy") is not a decline of the reminder itself.
 WATCH_DECLINED = re.compile(
     r"(?:不要|别|不用|无需|不必|不想|不需要|勿|千万别)(?!忘|错过)"
-    r"[^，。,.;；!！?？\n买卖单仓]{0,16}(?:提醒|跟踪|追踪|监控|盯|监测|预警|警报|通知)|"
+    r"[^，。,.;；!！?？\n买卖单仓]{0,16}(?:提醒|跟踪|追踪|监控|盯|监测|预警|警报|通知|告诉我)|"
     r"只解释|只是解释|仅解释|只说明|只需解释|解释就行|解释即可|只是问问|只是想问|"
     r"(?:\b(?:do\s+not|never|no\s+need\s+to|stop)|n[’'`]t)\b(?!\s+(?:forget|miss))"
     r"(?:\s+(?!(?:buy|sell|trade|order)\b)\w+){0,4}?\s+(?:create|set|add|start|make|"
-    r"track|watch|monitor|alerts?|remind|notify|ping|reminders?)\b|"
+    r"track|watch|monitor|alerts?|remind|tell\s+me|notify|ping|reminders?)\b|"
     r"\bno\s+(?:alert|watch|tracking|reminder)s?\b|"
     r"\b(?:just|only)\s+(?:explain|asking|curious|wondering)\b|\bexplain\s+only\b",
     re.I,
@@ -170,9 +175,26 @@ MEANING = re.compile(
     re.I,
 )
 WATCH_REQUEST = re.compile(
-    r"提醒我|通知我|帮我(?:设|建|创建|加|盯|跟踪|监控)|给我(?:设|建|加)|设(?:一个|个)?提醒|"
+    r"提醒我|通知我|告诉我|帮我(?:设|建|创建|加|盯|跟踪|监控)|给我(?:设|建|加)|设(?:一个|个)?提醒|"
     r"盯着|盯一下|\b(?:remind|alert|notify|ping)\s+me\b|"
     r"\b(?:set\s+up|create|add|start)\s+(?:an?\s+)?(?:alert|watch|reminder)\b",
+    re.I,
+)
+
+
+NOTIFICATION = re.compile(
+    r"提醒我|通知我|告诉我|只(?:要|需)?(?:提醒|通知)|\b(?:alert|notify|ping|tell|remind)\s+me\b",
+    re.I,
+)
+ORDER_INTENT = re.compile(
+    r"买|卖|下单|交易|开仓|平仓|加仓|减仓|做多|做空|止盈|止损|"
+    r"\b(?:buy|sell|trade|order|long|short|close|reduce|enter|exit)\b",
+    re.I,
+)
+NO_ORDER = re.compile(
+    r"(?:不要|别|不用|不需要|无需|勿)(?:自动|帮我)?(?:买|卖|交易|下单|开仓)|"
+    r"\b(?:do not|don['’]t|never|no)\s+(?:place an? )?"
+    r"(?:buy|sell|trad(?:e|ing)|orders?)\b",
     re.I,
 )
 
@@ -350,6 +372,16 @@ def build(model, model_settings=None):
                 "detail": "The user declined this watch or only asked what it means. "
                 "Explain without creating it.",
             }
+        # A notification request cannot gain order terms from a tool suggestion.
+        if (
+            action.kind == "alert"
+            and action.side
+            and NOTIFICATION.search(deps.question)
+            and (
+                NO_ORDER.search(deps.question) or not ORDER_INTENT.search(deps.question)
+            )
+        ):
+            action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
         if len(deps.actions) >= MAX_CARDS:
             return {"error": "policy_blocked", "detail": "Card limit for one reply"}
         armed = dangerous(action)
