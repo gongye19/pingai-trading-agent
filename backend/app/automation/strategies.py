@@ -36,6 +36,8 @@ def prepare(owner, key, capital, amount, session=None, account=None, mode=None):
             testnet.perp(plan.symbol)
             mode = "testnet"
         except (NotBuilt, VenueUnsupported):
+            if mode == "testnet":  # An explicit choice is never downgraded.
+                raise
             mode = "simulation"
     spec = plan.model_dump() | {"executionMode": mode}
     if mode == "testnet":
