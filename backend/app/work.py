@@ -19,6 +19,22 @@ def event(db, owner, key, kind, title, detail=None, unread=False):
     )
 
 
+def event_once(owner, key, kind, title, detail, once):
+    """An unread event for `key`, written only the first time for `once`."""
+    with connect() as db:
+        db.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"event:{key}:{once}",)
+        )
+        if db.execute(
+            "SELECT 1 FROM work_events WHERE owner=%s AND ref=%s "
+            "AND detail->>'once'=%s",
+            (owner, key, once),
+        ).fetchone():
+            return False
+        event(db, owner, key, kind, title, detail | {"once": once}, True)
+        return True
+
+
 PUBLIC = (
     "id",
     "kind",

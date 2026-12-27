@@ -149,9 +149,15 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
             raise Refused("Invalid exit quantity")
         quantity = exit_quantity
     notional = quantity * price
-    if not MIN_ORDER_USD <= notional <= MAX_ORDER_USD:
+    if notional < MIN_ORDER_USD:
         raise Refused(
-            f"Rounded order must be between {MIN_ORDER_USD} and {MAX_ORDER_USD} USD"
+            f"Rounded order is {notional:.2f} USD, below the {MIN_ORDER_USD} USD "
+            "Testnet minimum. Use a larger amount."
+        )
+    if notional > MAX_ORDER_USD:
+        raise Refused(
+            f"Rounded order is {notional:.2f} USD, above the {MAX_ORDER_USD} USD "
+            "Testnet maximum. Use a smaller amount."
         )
     return dict(
         action="order",
