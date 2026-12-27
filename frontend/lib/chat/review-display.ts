@@ -1,5 +1,5 @@
 import type { Turn } from "./sessions";
-import type { OpLink } from "../api/operations";
+import type { OpLink, WorkItem } from "../api/operations";
 
 // Keep the original history for subsequent requests. The card shows the decision.
 export function visibleQuestion(turn: Turn) {
@@ -33,4 +33,21 @@ export function repeatedReview(turns: Turn[], index: number, link: OpLink) {
       (other) => other.id === link.id && other.kind === link.kind && !other.operation,
     )
   );
+}
+
+// Historical alert evidence has no side. Show it only when the workspace
+// still identifies that exact record as a price notification.
+export function visibleRecords(
+  records: NonNullable<Turn["records"]>,
+  items: WorkItem[],
+  researchOnly: boolean,
+) {
+  if (!researchOnly) return records;
+  return records.filter(({ kind, id }) => {
+    if (kind === "trade" || kind === "strategy") return false;
+    if (kind !== "alert") return true;
+    return items.some(
+      (item) => item.kind === "alert" && item.id === id && !item.spec.side && !item.execution,
+    );
+  });
 }

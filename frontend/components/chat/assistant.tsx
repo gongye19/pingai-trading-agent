@@ -1,4 +1,9 @@
-import { reviewAnswer, visibleQuestion, repeatedReview } from "../../lib/chat/review-display";
+import {
+  reviewAnswer,
+  visibleQuestion,
+  repeatedReview,
+  visibleRecords,
+} from "../../lib/chat/review-display";
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { AccessLink } from "../accounts/wallet-access";
 import { TaskReceipt, TaskStatus } from "./background-tasks";
@@ -67,7 +72,7 @@ export function Assistant({
 }) {
   const tr = useText(),
     time = useTime(),
-    { trades, items, offline } = useOps();
+    { trades, items, offline, researchOnly } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [expanded, expand] = useState(() => !narrow());
@@ -85,6 +90,20 @@ export function Assistant({
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
   const identity = useContext(IdentityContext);
+  function evidence(records: NonNullable<Turn["records"]>) {
+    const visible = visibleRecords(records, items, researchOnly);
+    if (!visible.length) return null;
+    return (
+      <ul className="record-evidence">
+        {visible.map((record, index) => (
+          <li key={record.id + "-" + index}>
+            <time dateTime={record.at}>{time(record.at)}</time>
+            {record.title} · {receiptState(record.state, tr)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
   function statusOf(approval: Approval, index: number) {
     const { tool, tools = tool ? [tool] : [] } = turns[index];
     const revision = tools.find((link) => link.id === approval.id)?.revision;
@@ -265,20 +284,12 @@ export function Assistant({
                             )}
                           {!pending && (
                             <>
-                              {!!records?.length && (
-                                <ul className="record-evidence">
-                                  {records.map((record, index) => (
-                                    <li key={record.id + "-" + index}>
-                                      <time dateTime={record.at}>{time(record.at)}</time>
-                                      {record.title} · {receiptState(record.state, tr)}
-                                    </li>
-                                  ))}
-                                </ul>
-                              )}
+                              {records && evidence(records)}
                               {!!recall?.length && <MemoryEvidence refs={recall} />}
                             </>
                           )}
                           {alertForm &&
+                            !researchOnly &&
                             workspace &&
                             !approval &&
                             !pending &&
