@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from app import worker
 from app.automation import signals, work
 from tests.support.models import returns
-from tests.support.workspace import force_due, model, op, post, prepare
+from tests.support.workspace import force_due, model, op, post, prepare, wait_for_job
 
 
 def context(seen):
@@ -44,7 +44,7 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
     job = draft
     assert job["state"] == "active"
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
-    assert worker.once()
+    wait_for_job(worker.once)
     monkeypatch.setattr(signals, "quote", lambda s: ("1700", "later"))
     order = prepare(kind="order", symbol="ETH", side="buy", usd=20)
     seen = model(monkeypatch, order, "未触发")
@@ -64,7 +64,7 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
 
     monkeypatch.setattr(signals, "quote", unavailable)
     force_due()
-    assert worker.once()
+    wait_for_job(worker.once)
     seen = model(monkeypatch, "行情读取失败")
     post(a, "chat", session_id="s", question="why didn't it trigger?")
     (sample,) = context(seen)["decisionRecords"][0]["samples"]
@@ -92,7 +92,7 @@ def test_approval_trigger_and_uncertain_receipt(clients, signed_exchange, monkey
     (item,) = post(a, "chat/approve", run=approval["run"], approve=True)["evidence"]
     assert item["state"] == "active" and item["id"] == approval["id"]
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
-    assert worker.once()
+    wait_for_job(worker.once)
     seen = model(monkeypatch, "尚未核实")
     reply = post(a, "chat", session_id="s", question="这笔成交依据是什么？")
     rows = {r["kind"]: r for r in context(seen)["decisionRecords"]}
