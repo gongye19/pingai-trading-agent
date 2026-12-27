@@ -45,7 +45,7 @@ flowchart TD
     Venue --> Receipt["订单回执与后续对账"]
 ```
 
-[审批](../../backend/app/conversation/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/permissions.md#当前授权方式)。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+[审批](../../backend/app/conversation/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布只批准复核时选定的模式。仅模拟只记本地账本，获准自动交易的实例在实际送单时仍须通过[执行校验](../modules/permissions.md#当前授权方式)。[桌面移动前复核](../modules/strategies/README.md#从拖动到持续监控)要求 AI 先追问缺失条件，继续沿用服务端校验。拖动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
 
 ## 产品目标
 
