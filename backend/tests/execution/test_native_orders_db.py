@@ -365,6 +365,15 @@ def test_conflicting_review_is_never_saved(
         ("用 TWAP 一个半小时不随机买入40美元 ETH", 90, False),
         ("Buy $40 ETH via TWAP over half an hour without randomization", 30, False),
         ("Buy $40 ETH with a randomized half-hour TWAP", 30, True),
+        ("Buy $40 ETH via TWAP over one and a half hours, randomized", 90, True),
+        (
+            "Buy $40 ETH via TWAP over an hour and a half without randomization",
+            90,
+            False,
+        ),
+        ("Buy $40 ETH via a two-and-a-half-hour TWAP, randomized", 150, True),
+        ("用 TWAP 在半小时内买入40美元 ETH，不要采用随机间隔。", 30, False),
+        ("用 TWAP 在半小时内买入40美元 ETH，采用随机间隔。", 30, True),
         ("Buy $40 ETH via TWAP over 5 minutes, do not randomize", 5, False),
         ("Buy $40 ETH via TWAP over 5 minutes, randomize the timing", 5, True),
         ("使用 TWAP 在5分钟内买入40美元 ETH，随机执行。", 5, True),
@@ -374,13 +383,10 @@ def test_twap_duration_and_randomization_match_both_ways(
     clients, venue, monkeypatch, question, minutes, randomize
 ):
     a, _ = clients
-    for duration, random in [
-        (5 if minutes == 30 else 30, randomize),
-        (minutes, not randomize),
-        (minutes, randomize),
-    ]:
-        if random != randomize and "随机" not in question and "random" not in question:
-            continue
+    proposals = [(n, randomize) for n in (5, 30) if n != minutes]
+    if "随机" in question or "random" in question:
+        proposals.append((minutes, not randomize))
+    for duration, random in [*proposals, (minutes, randomize)]:
         action = TWAP | dict(minutes=duration, randomize=random)
         model(monkeypatch, prepare(**action), "Review")
         answer = post(a, "chat", question=question)

@@ -118,8 +118,13 @@ DURATION = re.compile(
     r"(分钟|分鐘|小时|小時|minutes?|mins?|hours?|hrs?|[hm]\b)",
     re.I,
 )
+# Consume the whole mixed duration before its trailing "half hour" can match.
+HOURS = "zero one two three four five six seven eight nine ten eleven twelve".split()
 HALF_HOUR = re.compile(
     r"(?:(\d+|[一二两三四五六七八九十]+)\s*[个個]?\s*)?半\s*[个個]?\s*小[时時]|"
+    rf"\b(\d+|an|{'|'.join(HOURS)})[ -]+(?:"
+    r"and[ -]+a[ -]+half[ -]+(?:hours?|hrs?)|"
+    r"(?:hours?|hrs?)[ -]+and[ -]+a[ -]+half)\b|"
     r"\b(?:half(?:[ -]an)?|1/2)[ -]?(?:hours?|hrs?|h)\b",
     re.I,
 )
@@ -127,7 +132,7 @@ RANDOM = r"(?:随[机機]|隨機|random(?:ly|i[sz](?:ed?|ation|ing))?)"
 FIXED = re.compile(
     rf"(?:不(?:要|用|需要|许)?|别|勿|禁止|无需|取消|关闭|禁用|非|"
     rf"\b(?:no|non|not|without|never|don't|don’t|disable|avoid)\b)"
-    rf"[\s-]*(?:使用|开启|启用|用|use|enable|any)?\s*{RANDOM}|"
+    rf"[\s-]*(?:采用|採用|使用|开启|启用|用|use|enable|any)?\s*{RANDOM}|"
     rf"{RANDOM}\s*(?:关闭|禁用|关|[:=]?\s*(?:false|off|no)\b)|"
     r"固定间隔|均匀执行|\b(?:fixed|regular|even) intervals\b",
     re.I,
@@ -170,8 +175,12 @@ def money_conflict(question: str, action: Action) -> bool:
 
 def twap_conflict(question: str, action: Action) -> bool:
     def half_hour(match):
-        whole = duration_minutes(match[1], "hours") if match[1] else 0
-        return f"{whole + 30} minutes"
+        count = (match[1] or match[2] or "0").lower()
+        if count == "an":
+            count = "one"
+        if count in HOURS:
+            count = str(HOURS.index(count))
+        return f"{duration_minutes(count, 'hours') + 30} minutes"
 
     duration = HALF_HOUR.sub(half_hour, question)
     if any(
