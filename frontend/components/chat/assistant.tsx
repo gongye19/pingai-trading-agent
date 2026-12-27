@@ -348,6 +348,7 @@ export function Assistant({
           }
           notes={notes}
           sessionId={session?.id}
+          showExamples={workspace && turns.length === 0}
           offline={workspace && model === null}
           busy={busy && !canGuide}
           stop={canGuide ? () => stop(activeReply) : undefined}

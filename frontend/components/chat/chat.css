@@ -339,6 +339,8 @@ main[data-view="notebook"] .content {
   display: grid;
   gap: 2px;
   margin: 0 0 17px 2px;
+  max-height: max(48px, calc(100dvh - 275px));
+  overflow-y: auto;
   justify-items: start;
 }
 .prompt-list button {
@@ -351,6 +353,12 @@ main[data-view="notebook"] .content {
   font-size: 14px;
   color: #606168;
 }
+.prompt-list button:focus-visible {
+  outline-offset: -3px;
+}
+.prompt-list button:disabled {
+  opacity: 1;
+}
 .prompt-list button svg:first-child {
   color: var(--rust);
   flex: none;
@@ -359,7 +367,7 @@ main[data-view="notebook"] .content {
   opacity: 0;
   color: #95959a;
 }
-.prompt-list button:is(:hover, :focus-visible) svg:last-child {
+.prompt-list button:enabled:is(:hover, :focus-visible) svg:last-child {
   opacity: 1;
 }
 .chat-row {

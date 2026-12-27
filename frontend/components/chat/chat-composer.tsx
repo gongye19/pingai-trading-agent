@@ -5,8 +5,9 @@ import {
   Square,
   ArrowUpRight,
   ChartNoAxesCombined,
-  Radio,
-  FlaskConical,
+  Dna,
+  Activity,
+  TrendingDown,
   BookOpen,
   Search,
 } from "lucide-react";
@@ -114,6 +115,7 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
 
 export function ChatComposer({
   sessionId,
+  showExamples,
   background,
   notes,
   busy,
@@ -123,6 +125,7 @@ export function ChatComposer({
   ref,
 }: {
   sessionId?: string;
+  showExamples: boolean;
   background?: React.ReactNode;
   notes: Note[];
   busy: boolean;
@@ -139,31 +142,28 @@ export function ChatComposer({
   const prompts = [
     [
       ChartNoAxesCombined,
-      tr("Portfolio review", "复盘组合"),
-      tr("How is my portfolio doing?", "我的组合盈亏如何？"),
+      tr("I think Anthropic is overvalued.", "我觉得 Anthropic 的估值太高了。"),
     ],
+    [Dna, tr("Biotech is going to be massive.", "生物科技未来大有可为。")],
+    [Activity, tr("I’m nervous about the market this month.", "我有点担心这个月的市场走势。")],
     [
-      Radio,
-      tr("Track a topic", "跟踪话题"),
-      tr("Summarize NVDA trends on X every morning.", "每天早上整理 X 上关于 NVDA 的热点。"),
-    ],
-    [
-      FlaskConical,
-      tr("Test an idea", "验证想法"),
-      tr("Buy $100 of GOOGL when it drops 3%", "谷歌下跌 3% 时买入 100 美元"),
+      TrendingDown,
+      tr("If ETH drops 3% today, buy $100 of it.", "如果 ETH 今天跌了 3%，就买入 100 美元的 ETH。"),
     ],
   ] as const;
   return (
     <div className="write-area">
       {background}
-      {!sessionId && (
+      {showExamples && (
         <div className="prompt-list">
-          {prompts.map(([Icon, label, value]) => (
+          {prompts.map(([Icon, value]) => (
             <button
-              key={label}
+              key={value}
+              type="button"
+              disabled={draft.length > 0}
               onClick={() => {
                 type(value);
-                ref.current?.focus();
+                ref.current?.focus({ preventScroll: true });
               }}
             >
               <Icon />
@@ -199,7 +199,7 @@ export function ChatComposer({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
+              if (!e.repeat) e.currentTarget.form?.requestSubmit();
             }
           }}
         />
