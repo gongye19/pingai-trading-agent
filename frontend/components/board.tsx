@@ -47,7 +47,9 @@ function Summary({ running }: { running: WorkItem[] }) {
             <strong>{s.name || s.symbol}</strong>
             <span>
               {s.executionMode === "testnet"
-                ? "Testnet"
+                ? s.account === null
+                  ? tr("Testnet · Observation only", "Testnet · 仅观察")
+                  : "Testnet"
                 : s.executionMode === "simulation"
                   ? tr("Simulation only · No orders", "仅模拟 · 不会送单")
                   : tr("Mode unverified", "模式未核实")}

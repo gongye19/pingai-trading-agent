@@ -14,6 +14,8 @@ test("only an explicit execution mode can be approved, regardless of data source
   assert.match(executionNotice("simulation", zh), /不向交易所下单/);
   assert.equal(hasExecutionMode({ executionMode: "testnet" }), true);
   assert.match(executionNotice("testnet", en), /signing enabled/);
+  assert.match(executionNotice("testnet", en, null), /Observation only, no orders/);
+  assert.match(executionNotice("testnet", zh, null), /仅观察，不会送单/);
 });
 
 test("a price, a submission or a zero quantity cannot establish a fill", () => {

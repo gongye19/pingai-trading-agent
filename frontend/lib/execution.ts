@@ -2,9 +2,18 @@ import type { Trade, WorkItem } from "./operations";
 
 type Translate = (en: string, zh: string) => string;
 
-export function executionNotice(mode: WorkItem["spec"]["executionMode"], tr: Translate) {
+export function executionNotice(
+  mode: WorkItem["spec"]["executionMode"],
+  tr: Translate,
+  account?: string | null,
+) {
   if (mode === "simulation")
     return tr("Simulation only · No exchange orders", "仅模拟跟踪 · 不向交易所下单");
+  if (mode === "testnet" && account === null)
+    return tr(
+      "Testnet · No account at review · Observation only, no orders",
+      "Testnet · 复核时未绑定账户，仅观察，不会送单",
+    );
   if (mode === "testnet")
     return tr(
       "Testnet · Eligible signals can submit orders automatically with signing enabled",
