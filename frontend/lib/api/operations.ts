@@ -48,6 +48,11 @@ export type WorkItem = Base & {
   question?: string;
   startedAt?: string | null;
   session_id?: string | null;
+  execution?: {
+    id: string;
+    state: string;
+    result: { totalSz?: string; avgPx?: string; oid?: number | string; reason?: string };
+  } | null;
   testnet?: { quantity: string; due: string; net: string | null; busy: boolean } | null;
   error?: string;
   due: string;
@@ -131,6 +136,7 @@ export type WorkEvent = {
   created: string;
 };
 export type Ops = {
+  researchOnly?: boolean;
   items: WorkItem[];
   trades: Trade[];
   events: WorkEvent[];
@@ -140,6 +146,32 @@ export type Ops = {
   signing: boolean;
   agentId?: string | null;
 };
+// Discard account data before sharing the snapshot with navigation, search,
+// chat and notifications. A stale or mixed-version API must not enable trading.
+export function workspaceOperations(next: Ops, researchOnly = false): Ops {
+  const notifications = next.notifications ?? [];
+  if (!researchOnly && !next.researchOnly)
+    return { ...next, researchOnly: false, notifications, unread: next.notifications ? next.unread : 0 };
+  const items = next.items.filter((item) =>
+    item.kind === "idea" || item.kind === "task" ||
+    (item.kind === "alert" && !item.spec.side && !item.execution),
+  );
+  const alerts = new Set(items.filter((i) => i.kind === "alert").map((i) => i.id));
+  const visible = (event: WorkEvent) =>
+    ["experiment", "idea", "task"].includes(event.kind) ||
+    (event.kind === "alert" && alerts.has(event.ref));
+  const feed = notifications.filter(visible);
+  return {
+    researchOnly: true,
+    signing: false,
+    trades: [],
+    items,
+    events: next.events.filter(visible),
+    notifications: feed,
+    unread: feed.filter((event) => event.unread).length,
+  };
+}
+
 export type Balance = {
   network?: string;
   address: string;

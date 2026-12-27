@@ -17,6 +17,8 @@ const config = {
   API_BASE_URL: "http://api.railway.internal:8080",
   PINGAI_SERVICE_TOKEN: "s".repeat(48),
 };
+// Isolate simulated public and Railway deployments from the host environment.
+for (const key of Object.keys(process.env)) if (key.startsWith("RAILWAY_")) delete process.env[key];
 Object.assign(process.env, config);
 const headers = {
   origin,
@@ -95,4 +97,66 @@ test("the strategy proxy only accepts performance POST requests", async (t) => {
   assert.equal(call.method, "POST");
   assert.equal((await send("strategy/publish", "POST")).status, 404);
   assert.equal(calls.length, 1);
+});
+
+test("any Railway marker disables identity changes and execution without disabling research", async (t) => {
+  process.env.RAILWAY_EXAMPLE = "";
+  t.after(() => {
+    delete process.env.RAILWAY_EXAMPLE;
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(url.pathname);
+    return Response.json({ ok: true });
+  });
+  for (const path of [
+    "account",
+    "account/inspect",
+    "account/prepare",
+    "account/confirm",
+    "account/controls",
+    "wallet",
+    "wallet/agent",
+    "wallet/agent/prepare",
+    "wallet/agent/confirm",
+    "wallet/agent/disable",
+    "trade",
+    "advanced/list",
+    "advanced/preview",
+    "advanced/confirm",
+    "advanced/cancel",
+    "strategy/performance",
+    "register",
+    "login",
+    "logout",
+    "chat/approve",
+  ]) {
+    for (const method of ["POST", "GET", "DELETE"])
+      assert.equal((await send(path, method)).status, 403, path);
+  }
+  for (const body of [
+    { kind: "publish", executionMode: "testnet" },
+    { kind: "order" },
+    { kind: "alert", side: "buy" },
+    { kind: "cancel" },
+    { kind: "unknown" },
+    null,
+  ])
+    assert.equal((await send("prepare", "POST", JSON.stringify(body))).status, 403);
+  assert.equal(calls.length, 0);
+  for (const path of [
+    "identity",
+    "sessions",
+    "chat",
+    "chat/stop",
+    "command",
+    "read",
+    "alert-replay",
+  ])
+    assert.equal((await send(path, "POST", "{}")).status, 200, path);
+  for (const path of ["operations", "market/search?q=ETH", "market/chart?symbol=hl:ETH"])
+    assert.equal((await send(path, "GET")).status, 200, path);
+  for (const kind of ["alert", "task", "pause", "resume", "run", "delete"])
+    assert.equal((await send("prepare", "POST", JSON.stringify({ kind }))).status, 200, kind);
+  assert.equal(calls.length, 16);
 });

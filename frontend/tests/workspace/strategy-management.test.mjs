@@ -145,6 +145,7 @@ test("reject mismatched rules, account, agent, expiry of authority, offline or s
     ops([{ ...draft, revision: 2 }]),
     { ...ops([draft]), agentId: null },
     { ...ops([draft]), signing: false },
+    { ...ops([draft]), researchOnly: true },
     { ...ops([draft]), address: "0x" + "2".repeat(40) },
   ]) {
     values.push(ops(), draft, latest);
@@ -166,4 +167,53 @@ test("simulation fallback never starts or cancels a concurrent or previously see
     calls.map(([path]) => path),
     ["/api/v1/operations", "/api/v1/prepare", "/api/v1/operations", "/api/v1/prepare"],
   );
+});
+
+test("research-only changes prevent preparing a Testnet strategy even with an old signer", async (t) => {
+  const calls = fixture(t, [{ ...ops(), researchOnly: true }]);
+  await assert.rejects(publish(), { status: 409 });
+  assert.deepEqual(calls, [["/api/v1/operations", undefined]]);
+});
+
+test("either research-only flag removes accounts, orders, conditional trades and related notifications", async () => {
+  const { workspaceOperations } = await import("../../lib/api/operations.ts");
+  const items = [
+    draft,
+    { kind: "task", id: "task" },
+    { kind: "idea", id: "idea" },
+    { kind: "alert", spec: { side: "buy" }, id: "order" },
+    { kind: "alert", spec: {}, execution: { id: "trade" }, id: "executed" },
+    { kind: "alert", spec: {}, id: "pure" },
+  ];
+  const events = [...items, { kind: "experiment", id: "test" }, { kind: "trade", id: "trade" }].map(
+    ({ kind, id }) => ({ kind, ref: id, unread: true }),
+  );
+  const data = {
+    ...ops(items),
+    trades: [{ id: "trade" }],
+    events,
+    notifications: events,
+    unread: events.length,
+  };
+  for (const result of [
+    workspaceOperations(data, true),
+    workspaceOperations({ ...data, researchOnly: true }),
+  ]) {
+    assert.equal(result.researchOnly, true);
+    assert.equal(result.address, undefined);
+    assert.equal(result.agentId, undefined);
+    assert.equal(result.signing, false);
+    assert.deepEqual(result.trades, []);
+    assert.deepEqual(
+      result.items.map((x) => x.id),
+      ["task", "idea", "pure"],
+    );
+    assert.deepEqual(
+      result.events.map((e) => e.ref),
+      ["task", "idea", "pure", "test"],
+    );
+    assert.deepEqual(result.events, result.notifications);
+    assert.equal(result.unread, 4);
+  }
+  assert.deepEqual(workspaceOperations(data), { ...data, researchOnly: false });
 });

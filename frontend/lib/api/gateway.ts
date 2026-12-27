@@ -16,13 +16,35 @@ function origin(value: string | undefined) {
   }
 }
 
+// Set by Railway at runtime. Never take this capability from browser headers.
+export function railwayResearch(env: Env = process.env) {
+  return Object.keys(env).some((k) => k.startsWith("RAILWAY_"));
+}
+
+// "prepare" is shared with pure notifications and research jobs. The API must
+// additionally check target ownership and kind for all ID-based actions.
+export function researchPreparation(body?: Uint8Array | string) {
+  try {
+    const action = JSON.parse(
+      typeof body === "string" ? body : new TextDecoder("utf-8", { fatal: true }).decode(body),
+    );
+    return (
+      ["alert", "task", "pause", "resume", "run", "delete"].includes(action?.kind) &&
+      action.side == null &&
+      action.executionMode == null
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Server only. The target always comes from configuration, never an HTTP header.
 // "page" is the server-rendered status probe, which has no browser API credentials.
 export function gateway(input: Headers, method: string, env: Env = process.env): Gateway {
   const publicSite =
     env.PINGAI_PUBLIC_ORIGIN !== undefined ||
     env.PINGAI_SERVICE_TOKEN !== undefined ||
-    Object.keys(env).some((k) => k.startsWith("RAILWAY_"));
+    railwayResearch(env);
   const denied = { status: 403, publicSite } as const;
   const missing = { status: 503, publicSite } as const;
   const host = input.get("host") ?? "";

@@ -47,10 +47,12 @@ type Api = "ready" | "offline" | "unexpected";
 export function Workspace({
   api,
   publicSite,
+  researchOnly,
   failure,
 }: {
   api: Api;
   publicSite: boolean;
+  researchOnly: boolean;
   failure?: number;
 }) {
   const [identity, setIdentity] = useState<AccountData | undefined>(
@@ -72,7 +74,7 @@ export function Workspace({
         .then(setIdentity)
         .catch((e) => fail(e instanceof ApiError ? e.status : 503));
   }, [api, publicSite]);
-  const operations = useOperations(!!identity?.enabled, identity?.id);
+  const operations = useOperations(!!identity?.enabled, identity?.id, researchOnly);
   const { prefs, update, storageError } = usePreferences(identity);
   if (!identity)
     return (
