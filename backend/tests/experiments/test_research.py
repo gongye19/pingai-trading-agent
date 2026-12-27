@@ -332,7 +332,8 @@ def test_trades_pause_for_approval_and_resume_once(monkeypatch):
         "Filled at 2000.",
     )
     done = ask("buy $100 of ETH on Testnet", owner="u", session="s")
-    # Nothing is sent until the person decides in the dialog.
+    # The approval card appears in the chat message before anything is sent.
+    assert "card in this message" in done.answer
     assert done.answer == agent.WAITING and not sent
     assert done.approval == {
         "call": done.approval["call"],

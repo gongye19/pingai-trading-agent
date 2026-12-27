@@ -229,8 +229,9 @@ INCOMPLETE = (
     "created; ask a narrower question for the analysis. · 本次查询超出时间或工具"
     "预算，未完成分析；已显示的卡片仍有效，可缩小问题后再问。"
 )
-WAITING = "Review the request in the dialog · 请在弹窗中核对后确认"
-DECLINED = "The user declined in the dialog. Nothing was sent or started."
+WAITING = "Review the card in this message, then choose Approve or Decline."
+WAITING_ZH = "请核对这条消息中的卡片，再选择「批准」或「拒绝」。"
+DECLINED = "The user declined the request in chat. Nothing was sent or started."
 RUN_SECONDS = 110
 QUEUE_SECONDS = 20
 MAX_CARDS = 4
@@ -711,7 +712,9 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
         carry,
     )
     deps.approval = pending[0] | {"run": str(key)}
-    deps.answer = preamble(result.new_messages()) or WAITING
+    deps.answer = preamble(result.new_messages()) or (
+        WAITING_ZH if re.search(r"[\u4e00-\u9fff]", deps.question) else WAITING
+    )
     return deps
 
 
