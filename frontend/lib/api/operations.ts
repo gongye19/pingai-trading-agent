@@ -42,6 +42,7 @@ export type WorkItem = Base & {
   source_id?: string;
   operation?: string;
   spec: {
+    agentId?: string | null;
     query?: string;
     source?: string;
     account?: string | null;
@@ -77,6 +78,7 @@ export type Trade = Base & {
   strategy?: string | null;
   operation?: undefined;
   spec: {
+    agentId?: string | null;
     action: "order" | "cancel" | "modify" | "cancel_all" | "leverage";
     symbol: string;
     side?: string;
@@ -112,6 +114,7 @@ export type Ops = {
   unread: number;
   address?: string;
   signing: boolean;
+  agentId?: string | null;
 };
 export type Balance = {
   network?: string;

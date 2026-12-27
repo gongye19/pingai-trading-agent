@@ -1,8 +1,7 @@
 import { AccessGuide, SigningGuide } from "./wallet-access";
-import { useState } from "react";
+import { AgentAccess, ReadOnlyConnection } from "./agent-access";
 import { Cable, Wallet } from "lucide-react";
-import { research } from "../../lib/api/research";
-import { useAction, useOps } from "../operations/operations";
+import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 import { AccountSkeleton, TestnetPanel } from "./testnet";
 
@@ -26,9 +25,7 @@ function ConnectionStatus() {
 }
 export function Connections() {
   const tr = useText(),
-    { address, signing, offline, enabled, loading, forgetAccount } = useOps();
-  const { act, busy, error } = useAction();
-  const [confirm, setConfirm] = useState(false);
+    { address, offline, enabled, loading } = useOps();
   return (
     <section className="setting-card">
       <div className="setting-body exchange">
@@ -39,70 +36,11 @@ export function Connections() {
         {!enabled || offline || loading ? (
           <ConnectionStatus />
         ) : address ? (
-          <>
-            <b>{signing ? tr("Signing enabled", "签名已启用") : tr("Read only", "只读")}</b>
-            <code>{address}</code>
-            {confirm ? (
-              <div className="stack">
-                <p>
-                  {tr(
-                    "Disconnect this wallet? Open orders will remain on Hyperliquid.",
-                    "断开这个钱包？交易所内已有挂单仍会保留。",
-                  )}
-                </p>
-                <div className="actions start">
-                  <button className="secondary" disabled={busy} onClick={() => setConfirm(false)}>
-                    {tr("Cancel")}
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(async () => {
-                        await research("wallet", "POST", { address: null });
-                        forgetAccount();
-                        setConfirm(false);
-                      })
-                    }
-                  >
-                    {tr("Confirm disconnect", "确认断开")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <button className="secondary" onClick={() => setConfirm(true)}>
-                  {tr("Disconnect", "断开连接")}
-                </button>
-              </div>
-            )}
-          </>
+          <AgentAccess key={address} owner={address} />
         ) : (
-          <form
-            className="op-fields"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const address = new FormData(e.currentTarget).get("address");
-              void act(() => research("wallet", "POST", { address }));
-            }}
-          >
-            <label>
-              {tr("Account address · Not the API Wallet", "账户公开地址 · 请勿填 API Wallet 地址")}
-              <input
-                name="address"
-                autoComplete="off"
-                required
-                pattern="0x[0-9a-fA-F]{40}"
-                placeholder="0x…"
-              />
-            </label>
-            <button className="primary" disabled={busy}>
-              {tr("Connect read-only", "只读连接")}
-            </button>
-          </form>
+          <ReadOnlyConnection />
         )}
-        {enabled && !loading && !offline && !signing && <SigningGuide />}
-        {error && <small role="alert">{error}</small>}
+        <SigningGuide />
       </div>
     </section>
   );

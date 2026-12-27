@@ -65,3 +65,12 @@ export function fillNotice(result: Trade["result"], tr: Translate) {
     (result.avgPx ? " @ " + result.avgPx : "")
   );
 }
+
+// A renewed delegation, even for the same account, needs a new approval.
+// Missing IDs on both sides preserve the existing manual signer contract.
+export function changedAgent(
+  spec: { agentId?: string | null },
+  current: string | null | undefined,
+) {
+  return (spec.agentId ?? null) !== (current ?? null);
+}

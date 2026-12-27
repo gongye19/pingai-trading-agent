@@ -1,3 +1,6 @@
+import { changedAgent } from "../../lib/accounts/execution";
+import { useContext } from "react";
+import { IdentityContext } from "../knowledge/memory";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, ShieldCheck } from "lucide-react";
 import { useText } from "../shared/language";
 import { useOps } from "../operations/operations";
@@ -14,10 +17,14 @@ export function cannotActivate(
   item: WorkItem,
   address: string | null | undefined,
   signing: boolean,
+  agentId: string | null | undefined,
 ) {
   return (
     automatic(item) &&
-    (!signing || !address || item.spec.account?.toLowerCase() !== address.toLowerCase())
+    (!signing ||
+      !address ||
+      changedAgent(item.spec, agentId) ||
+      item.spec.account?.toLowerCase() !== address.toLowerCase())
   );
 }
 
@@ -54,8 +61,8 @@ export function AccessGuide({ settings }: { settings: () => void }) {
       Eye,
       tr("Read-only · Public address", "只读 · 公开地址"),
       tr(
-        "View balances, positions, orders and fills with your Hyperliquid Testnet account address.",
-        "填写 Hyperliquid Testnet 账户的公开地址，查看余额、持仓、委托和成交。",
+        "Enter a public address or connect a browser wallet to view your Hyperliquid Testnet account.",
+        "输入公开地址或连接浏览器钱包，查看 Hyperliquid Testnet 余额、持仓、委托和成交。",
       ),
     ],
     [
@@ -93,30 +100,41 @@ export function AccessGuide({ settings }: { settings: () => void }) {
 
 export function SigningGuide() {
   const tr = useText();
+  const { username, publicSite } = useContext(IdentityContext);
   return (
     <div className="signing-guide">
-      <strong>{tr("Optional · Enable Testnet trading", "可选 · 启用 Testnet 交易")}</strong>
-      <ol>
-        <li>
-          {tr("Use the same account to authorize a dedicated API Wallet on ", "用同一账户在 ")}
-          <a href="https://app.hyperliquid-testnet.xyz/API" target="_blank" rel="noreferrer">
-            Hyperliquid Testnet <ArrowUpRight size={13} />
-          </a>
-          {tr(".", " 授权专用 API Wallet。")}
-        </li>
-        <li>
-          {tr(
-            "Configure that agent for this workspace on the PingAI server. Return here to check the signing status.",
-            "在 PingAI 服务端为当前工作区配置该代理，然后回到这里核对签名状态。",
-          )}
-        </li>
-      </ol>
+      <strong>{tr("Wallet safety", "钱包安全")}</strong>
       <small>
         {tr(
-          "Never enter a private key or recovery phrase in chat or on this page.",
-          "请勿在对话或本页输入私钥或助记词。",
+          "Never enter private keys or recovery phrases here or in chat. Use a dedicated Testnet account.",
+          "请使用专用测试网账户，切勿在本页或聊天中输入私钥或助记词。",
         )}
       </small>
+      {!username && (
+        <small>
+          {tr(
+            "Your guest workspace uses a browser cookie. Clearing it or losing this session may prevent you from managing the API Wallet here.",
+            "访客工作区依赖浏览器 Cookie。清除 Cookie 或丢失会话后，你可能无法在此管理 API Wallet。",
+          )}
+        </small>
+      )}
+      <small>
+        {tr(
+          "To revoke access, remove the matching agent by name and address on ",
+          "如需撤权，请按名称和地址移除对应代理，前往 ",
+        )}
+        <a href="https://app.hyperliquid-testnet.xyz/API" target="_blank" rel="noopener noreferrer">
+          Hyperliquid Testnet API <ArrowUpRight size={13} />
+        </a>
+      </small>
+      {publicSite && (
+        <small>
+          {tr(
+            "Research uses the site’s shared model. Upstream requests count toward workspace, IP and site limits each UTC day. A single question may use multiple requests.",
+            "研究使用站点共享模型。每次上游请求计入工作区、IP 和全站的 UTC 日限额，一次提问可能产生多次请求。",
+          )}
+        </small>
+      )}
     </div>
   );
 }

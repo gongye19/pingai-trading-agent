@@ -1,3 +1,4 @@
+import { changedAgent } from "../accounts/execution";
 import type { WorkItem } from "../api/operations";
 import type { Trial } from "../local/studio";
 import { serverTrial } from "../workspace/workspace-records";
@@ -73,8 +74,14 @@ export function reviewBlock(
   spec: WorkItem["spec"],
   address: string | null | undefined,
   tr: Translate,
+  agentId?: string | null,
 ) {
   if (spec.executionMode !== "testnet") return;
+  if (changedAgent(spec, agentId))
+    return tr(
+      "Signing authority changed. Request a new review.",
+      "签名授权已变更，请重新申请复核。",
+    );
   if (accountChanged(spec, address)) return changedMessage(tr);
   if (
     spec.amount == null ||

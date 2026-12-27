@@ -48,14 +48,14 @@ function StrategyTicket({
   onDrag?: (id?: string) => void;
 }) {
   const tr = useText();
-  const { address } = useOps();
+  const { address, agentId } = useOps();
   const spec = item?.spec;
   const plan = trial?.remote?.plan;
   const symbol = spec?.symbol ?? plan?.symbol;
   const mode = spec?.executionMode;
   const simulated = mode === "simulation";
   const testnet = mode === "testnet";
-  const blocked = spec && reviewBlock(spec, address, tr);
+  const blocked = spec && reviewBlock(spec, address, tr, agentId);
   const amount = simulated ? item?.result.net : testnet ? item?.testnet?.net : undefined;
   const state = item?.state ?? "completed";
   const status = !item
