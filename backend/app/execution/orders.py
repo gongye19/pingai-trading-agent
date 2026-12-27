@@ -15,7 +15,8 @@ from app.automation import work
 from app.contracts import Action
 from app.database import connect
 from app.errors import AddressRequired, Conflict, Problem, SigningRequired
-from app.execution import testnet
+from app.execution import testnet, tracking
+from app.execution.account_controls import binding
 from app.market import markets
 
 
@@ -59,6 +60,27 @@ def require_signing(owner, account, review=None):
         raise SigningRequired()
 
 
+def tracking_review(owner, spec):
+    """Only public identifiers are frozen with the review. Never signs or writes."""
+    row = tracking.market(spec)
+    address = spec.get("account")
+    cfg = testnet.credentials(owner, address) if address else None
+    reviewed_agent(spec, testnet.agent_id(cfg))
+    tracking.review(spec, row, cfg, testnet.MIN_ORDER_USD, testnet.MAX_ORDER_USD)
+    snapshot = dict(symbol=row["coin"], szDecimals=row["szDecimals"])
+    if address:
+        with connect() as db:
+            snapshot["bindingId"] = str(binding(db, owner, address)["binding_id"])
+        snapshot["signer"] = tracking.signer(cfg)
+    return snapshot
+
+
+def verify_tracking(owner, spec):
+    for key, value in tracking_review(owner, spec).items():
+        if spec.get(key) != value:
+            raise Conflict("Testnet binding or instrument changed. Review again.")
+
+
 def check_activation(owner, row):
     """Verify before scheduling an automatic action, as well as before submission."""
     spec = row["spec"]
@@ -73,6 +95,8 @@ def check_activation(owner, row):
         current = address(owner)
         reviewed_account(spec, current)
         require_signing(owner, current, spec)
+        if tracking.extended(spec):
+            verify_tracking(owner, spec)
 
 
 def bind(owner, address):
@@ -272,7 +296,8 @@ def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
     authority = testnet.review_authority(owner, address)
     if alert:
         reviewed_agent(alert["spec"], authority.get("agentId"))
-    strategy = action.strategy
+    tracked = alert["spec"] if alert and tracking.extended(alert["spec"]) else None
+    strategy = None if tracked else action.strategy
     quantity = None
     if strategy:
         with connect() as db:
@@ -291,7 +316,22 @@ def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
         entry = action.side == ("buy" if long else "sell")
         action = action.model_copy(update={"reduce": not entry})
     try:
-        draft = draft_for(address, action, quantity) | authority
+        if tracked:
+            reviewed_account(tracked, address)
+            require_signing(owner, address, tracked)
+            verify_tracking(owner, tracked)
+            draft = (
+                testnet.build_order(
+                    tracked["symbol"],
+                    tracked["side"],
+                    tracked.get("usd"),
+                    reduce=tracked.get("reduce"),
+                    tracked=tracked,
+                )
+                | authority
+            )
+        else:
+            draft = draft_for(address, action, quantity) | authority
     except testnet.Refused as exc:
         # Market data outages are not refusals: the next run simply tries again.
         if strategy and not retry:
@@ -300,8 +340,10 @@ def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
     with connect() as db:
         key = uuid4()
         if alert:
-            work.current_alert(db, alert)
-        if action.kind == "twap_cancel":
+            current = work.current_alert(db, alert)
+            if current["spec"] != alert["spec"] or work.expired(current):
+                raise Conflict("Tracking authorization changed")
+        if not tracked and action.kind == "twap_cancel":
             active_twap(db, owner, address, draft)
         if strategy:
             # Expired reviews and refused requests sent nothing, so the same
@@ -343,12 +385,16 @@ def not_sent(owner, strategy, signal, action, reason):
 def triggered(job, result, title, detail):
     """A tracked task fired: place the order the person approved, once per trigger."""
     spec = job["spec"]
-    action = Action(
-        kind="order",
-        symbol=spec["symbol"],
-        side=spec["side"],
-        usd=spec["usd"],
-        reduce=spec.get("reduce"),
+    action = (
+        None
+        if tracking.extended(spec)
+        else Action(
+            kind="order",
+            symbol=spec["symbol"],
+            side=spec["side"],
+            usd=spec["usd"],
+            reduce=spec.get("reduce"),
+        )
     )
     card = None
     try:
@@ -450,14 +496,55 @@ def public(row):
 
 
 @contextmanager
-def live_tracking(job):
-    # Serialize the final send with pause/delete even if preflight took a long time.
+def live_tracking(job, row):
+    # Lock only the actual venue write. Pause/delete can win during preflight
+    # or between the non-atomic leverage update and the order.
     with connect() as db:
         try:
-            work.current_alert(db, job)
-        except Conflict as exc:
+            current = work.current_alert(db, job)
+            spec = current["spec"]
+            if spec != job["spec"] or work.expired(current):
+                raise Conflict("Tracking authorization changed or expired")
+            if row["draft"].get("tracking"):
+                account = binding(db, job["owner"], row["address"])
+                cfg = testnet.credentials(job["owner"], row["address"])
+                if (
+                    str(account["binding_id"]) != spec["bindingId"]
+                    or not cfg
+                    or tracking.signer(cfg) != spec["signer"]
+                    or testnet.agent_id(cfg) != spec.get("agentId")
+                    or row["expires"] <= datetime.now(UTC)
+                    or not db.execute(
+                        "SELECT 1 FROM trade_requests WHERE id=%s AND owner=%s "
+                        "AND state='submitting' AND receipt=%s FOR UPDATE",
+                        (row["id"], job["owner"], Jsonb(row["receipt"])),
+                    ).fetchone()
+                ):
+                    raise Conflict("Testnet approval or signing changed")
+                if tracking.in_flight(db, row):
+                    raise Conflict("Unfinished order or TWAP on this contract")
+        except Problem as exc:
             raise testnet.Refused(exc.detail) from exc
         yield
+
+
+def submit_tracking(row, job):
+    d = row["draft"]
+    if d.get("tracking") and "leverage" in d:
+        change = testnet.configure_tracking(row, live_tracking(job, row))
+        if change in ("rejected", "unknown"):
+            return change, tracking.no_order(change)
+        # From here, even a crash leaves evidence that settings may have changed.
+        checkpoint = {"leverageStatus": change}
+        with connect() as db:
+            if not db.execute(
+                "UPDATE trade_requests SET receipt=%s,updated=now() WHERE id=%s "
+                "AND owner=%s AND state='submitting' AND receipt=%s RETURNING id",
+                (Jsonb(checkpoint), row["id"], job["owner"], Jsonb(row["receipt"])),
+            ).fetchone():
+                raise testnet.Refused("Submission interrupted. Check leverage.")
+        row["receipt"] = checkpoint
+    return testnet.submit(row, guard=live_tracking(job, row))
 
 
 def process(owner, key, confirm, *, alert=None, recover=False):
@@ -507,6 +594,9 @@ def process(owner, key, confirm, *, alert=None, recover=False):
                 (key,),
             )
             work.event(db, owner, key, "trade", "Testnet · confirmed")
+        elif row["receipt"].get("orderSent") is False:
+            # Unknown leverage is never an unknown order. There is no cloid to poll.
+            return public(row)
         elif row["state"] == "twap_active":
             row["accepted_at"] = work.twap_accepted_at(db, owner, key)
         elif row["state"] == "submitting" and not recover:
@@ -522,13 +612,18 @@ def process(owner, key, confirm, *, alert=None, recover=False):
             return public(row)
     try:
         if confirm and alert:
-            status, receipt = testnet.submit(row, guard=live_tracking(alert))
+            status, receipt = submit_tracking(row, alert)
+        elif tracking.before_order(row):  # Recovered after a crash.
+            status, receipt = "unknown", tracking.no_order("unknown")
         else:
             status, receipt = testnet.submit(row) if confirm else testnet.reconcile(row)
     except testnet.Refused as exc:
         status, receipt = "rejected", {"reason": str(exc)}
     except Exception:
         status, receipt = "unknown", row["receipt"]
+        if tracking.before_order(row):
+            receipt = tracking.no_order("unknown")
+    receipt = tracking.with_leverage(status, receipt, row["receipt"])
     with connect() as db:
         current = db.execute(
             "SELECT * FROM trade_requests WHERE id=%s AND owner=%s FOR UPDATE",
@@ -581,6 +676,7 @@ def due_reconciliation():
             WHERE (state IN ('submitting','unknown','resting',
                               'partial','open','triggered','twap_active')
                  OR (state='filled' AND NOT receipt ? 'fills'))
+            AND (receipt->>'orderSent') IS DISTINCT FROM 'false'
             AND NOT (state='unknown' AND draft->>'action' IN ('twap','twap_cancel'))
             AND EXISTS (SELECT 1 FROM testnet_accounts a WHERE
                  a.owner=trade_requests.owner AND a.address=trade_requests.address)
@@ -647,12 +743,23 @@ def receipts(owner, session, key=None):
                         "reduceOnly",
                         "trigger",
                         "oid",
+                        "leverage",
+                        "cross",
                     )
                     if k in d
                 },
                 receipt={
                     k: r[k]
-                    for k in ("oid", "twapId", "totalSz", "avgPx", "reason", "count")
+                    for k in (
+                        "oid",
+                        "twapId",
+                        "totalSz",
+                        "avgPx",
+                        "reason",
+                        "count",
+                        "leverageStatus",
+                        "orderSent",
+                    )
                     if k in r
                 },
                 strategy=str(row["strategy_id"]) if row["strategy_id"] else None,
