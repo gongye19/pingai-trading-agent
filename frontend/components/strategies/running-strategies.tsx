@@ -7,7 +7,7 @@ import { Sheet } from "../workspace/panels";
 import { Coin } from "../shared/art";
 import { performance, type Ledger } from "../../lib/api/performance";
 import { marketChart, type Chart } from "../../lib/api/market";
-import { runningItems, observedBars, type Period, type Profit } from "../../lib/strategies/running";
+import { runningItems, observedBars, type Period } from "../../lib/strategies/running";
 import type { WorkItem } from "../../lib/api/operations";
 import { RunningChart, figure } from "./running-chart";
 import "./running-strategies.css";
@@ -23,11 +23,10 @@ function Net({ value }: { value?: string | null }) {
   );
 }
 
-export function RunningStrategies({ query = "", profit }: { query?: string; profit?: Profit }) {
+export function RunningStrategies({ query = "" }: { query?: string }) {
   const tr = useText(),
     ops = useOps();
   const [selected, select] = useState("");
-  const [filter, change] = useState<Profit>("all");
   if (!ops.enabled || ops.offline)
     return (
       <div role="alert" className="running-empty">
@@ -40,21 +39,12 @@ export function RunningStrategies({ query = "", profit }: { query?: string; prof
       </div>
     );
   if (ops.loading) return <p role="status">{tr("Loading…", "加载中…")}</p>;
-  const rows = runningItems(ops.items, ops.address, query, profit ?? filter);
+  const rows = runningItems(ops.items, ops.address, query);
   const current = rows.find((r) => r.id === selected);
   return (
     <section className="running-view">
       <div className="running-line">
         <b>Hyperliquid Testnet</b>
-        {!profit && (
-          <div className="running-switch">
-            {(["all", "profit", "loss"] as const).map((k, n) => (
-              <button key={k} aria-pressed={k === filter} onClick={() => change(k)}>
-                {[tr("All", "全部"), tr("Profit", "盈利"), tr("Loss", "亏损")][n]}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
       {!rows.length ? (
         <div className="running-empty">

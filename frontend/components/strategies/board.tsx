@@ -7,16 +7,14 @@ import { Coin } from "../shared/art";
 import { TicketValue } from "../shared/trend";
 import {
   ledgerNet,
-  managementBoard,
+  testnetBoard,
   reviewBlock,
   strategyBoard,
-  type ProfitFilter,
-  type ManagementMode,
 } from "../../lib/strategies/strategy-board";
 import type { Trial } from "../../lib/local/studio";
 import type { WorkItem } from "../../lib/api/operations";
 import { RunningStrategies } from "./running-strategies";
-import { StrategyAdvisor } from "./advisor";
+import { TestnetPublication } from "./testnet-publication";
 import "./strategy-board.css";
 
 function Lane({
@@ -61,9 +59,6 @@ function StrategyTicket({
   const spec = item?.spec;
   const plan = trial?.remote?.plan;
   const symbol = spec?.symbol ?? plan?.symbol;
-  const mode = spec?.executionMode;
-  const simulated = mode === "simulation";
-  const testnet = mode === "testnet";
   const blocked = spec && reviewBlock(spec, address, tr, agentId);
 
   const state = item?.state ?? "completed";
@@ -80,13 +75,9 @@ function StrategyTicket({
           : state;
   const modeLabel = trial
     ? tr("Backtest", "回测")
-    : simulated
-      ? tr("Simulation only", "仅模拟")
-      : testnet
-        ? spec?.account === null
-          ? tr("Observation only", "仅观察")
-          : "Testnet"
-        : tr("Mode unverified", "模式未核实");
+    : spec?.account === null
+      ? tr("Observation only", "仅观察")
+      : "Testnet";
   return (
     <button
       type="button"
@@ -116,23 +107,9 @@ function StrategyTicket({
       </span>
       <strong className="ticket-name">{spec?.name || plan?.name || symbol}</strong>
       <TicketValue
-        label={
-          trial
-            ? tr("Backtest P&L", "回测盈亏")
-            : simulated
-              ? tr("Simulated P&L", "模拟盈亏")
-              : testnet
-                ? tr("Testnet gross P&L", "测试网毛盈亏")
-                : tr("P&L", "盈亏")
-        }
+        label={trial ? tr("Backtest P&L", "回测盈亏") : tr("Testnet gross P&L", "测试网毛盈亏")}
         net={item ? ledgerNet(item) : trial?.result?.net}
-        points={
-          trial
-            ? trial.result?.points
-            : simulated
-              ? item?.result.points?.map((x) => x[1])
-              : undefined
-        }
+        points={trial?.result?.points}
       />
       <span className="ticket-meta">
         <span>{status}</span>
@@ -165,21 +142,12 @@ export function StrategyBoard({
   const [dragging, drag] = useState<string>();
   const [over, hover] = useState(false);
   const [view, setView] = useState<"manage" | "running">("manage");
-  const [mode, setMode] = useState<ManagementMode>("testnet");
-  const [profit, setProfit] = useState<ProfitFilter>("all");
   const [moving, move] = useState<string>();
   const board = strategyBoard(trials, ops.items, query);
-  const { experiments, current, archived } = managementBoard(board, mode, profit);
-  const hasLegacy = [...board.current, ...board.archived].some((item) => !item.spec.executionMode);
-  const modeLabel =
-    mode === "simulation"
-      ? tr("Simulation", "仅模拟")
-      : mode === "legacy"
-        ? tr("Unverified mode", "模式未核实")
-        : "Testnet";
+  const { experiments, current, archived } = testnetBoard(board);
   const unavailable = !ops.enabled || ops.offline || ops.loading;
   const trial = board.experiments.find((t) => t.id === moving);
-  const strategy = [...board.current, ...board.archived].find((i) => i.id === selected);
+  const strategy = [...current, ...archived].find((i) => i.id === selected);
   const cards = (items: WorkItem[]) =>
     items.map((item) => <StrategyTicket key={item.id} item={item} open={() => select(item.id)} />);
   const noMatch = tr("No matches", "没有匹配的记录");
@@ -194,32 +162,6 @@ export function StrategyBoard({
             {tr("Running", "运行中")}
           </button>
         </div>
-        {view === "manage" && (
-          <div className="strategy-filters">
-            <select
-              value={mode}
-              aria-label={tr("Tracking ledger", "跟踪账本")}
-              onChange={(e) => setMode(e.target.value as ManagementMode)}
-            >
-              <option value="testnet">Testnet</option>
-              <option value="simulation">{tr("Simulation only", "仅模拟")}</option>
-              {(hasLegacy || mode === "legacy") && (
-                <option value="legacy">{tr("Unverified mode", "模式未核实")}</option>
-              )}
-            </select>
-            <div className="view-tabs" role="group" aria-label={tr("Profit and loss", "盈亏")}>
-              <button aria-pressed={profit === "all"} onClick={() => setProfit("all")}>
-                {tr("All", "全部")}
-              </button>
-              <button aria-pressed={profit === "profit"} onClick={() => setProfit("profit")}>
-                {tr("Profit", "盈利")}
-              </button>
-              <button aria-pressed={profit === "loss"} onClick={() => setProfit("loss")}>
-                {tr("Loss", "亏损")}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
       {view === "running" ? (
         <RunningStrategies query={query} />
@@ -245,7 +187,7 @@ export function StrategyBoard({
                   title={tr("Experiments", "实验")}
                   count={experiments.length}
                   empty={
-                    query || profit !== "all"
+                    query
                       ? noMatch
                       : tr(
                           "Completed backtests with fills appear here.",
@@ -253,14 +195,6 @@ export function StrategyBoard({
                         )
                   }
                 >
-                  {!!experiments.length && (
-                    <small className="strategy-hint">
-                      {tr(
-                        "Move or drag to ask AI. Uses AI quota.",
-                        "点击移动或拖入中列询问 AI，会使用 AI 额度。",
-                      )}
-                    </small>
-                  )}
                   {experiments.map((t) => (
                     <div className="candidate-entry" key={t.id}>
                       <StrategyTicket
@@ -281,7 +215,7 @@ export function StrategyBoard({
                         aria-haspopup="dialog"
                         onClick={() => move(t.id)}
                       >
-                        {tr("Move · Ask AI", "移动 · 询问 AI")} <ArrowRight size={15} />
+                        {tr("Move to Testnet", "移至 Testnet")} <ArrowRight size={15} />
                       </button>
                     </div>
                   ))}
@@ -310,9 +244,9 @@ export function StrategyBoard({
               >
                 <Lane
                   icon={<Layers size={16} />}
-                  title={modeLabel}
+                  title="Testnet"
                   count={current.length}
-                  empty={query || profit !== "all" ? noMatch : tr("No strategies yet", "暂无策略")}
+                  empty={query ? noMatch : tr("No strategies yet", "暂无策略")}
                 >
                   {cards(current)}
                 </Lane>
@@ -322,11 +256,7 @@ export function StrategyBoard({
                   icon={<Archive size={16} />}
                   title={tr("Archived", "已归档")}
                   count={archived.length}
-                  empty={
-                    query || profit !== "all"
-                      ? noMatch
-                      : tr("No archived strategies", "暂无归档策略")
-                  }
+                  empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}
                 >
                   {cards(archived)}
                 </Lane>
@@ -348,22 +278,7 @@ export function StrategyBoard({
             </Sheet>
           )}
           {trial && (
-            <Sheet
-              title={tr("AI strategy advisor", "AI 策略顾问")}
-              center
-              close={() => move(undefined)}
-            >
-              <StrategyAdvisor
-                trial={trial}
-                key={trial.id}
-                report={() => go("experiment/" + trial.id + "/board")}
-                done={(mode) => {
-                  move(undefined);
-                  setMode(mode);
-                  setProfit("all");
-                }}
-              />
-            </Sheet>
+            <TestnetPublication key={trial.id} trial={trial} close={() => move(undefined)} />
           )}
         </>
       )}

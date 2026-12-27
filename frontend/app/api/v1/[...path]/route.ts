@@ -7,7 +7,7 @@ async function forward(req: NextRequest) {
   const { base, headers, publicSite } = access;
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|strategy\/(?:advice|performance)|advanced\/(?:list|preview|confirm|cancel)|alert-replay|account(?:\/(?:controls|inspect|prepare|confirm))?|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
+    !/^(operations|strategy\/performance|advanced\/(?:list|preview|confirm|cancel)|alert-replay|account(?:\/(?:controls|inspect|prepare|confirm))?|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
       path,
     )
   )

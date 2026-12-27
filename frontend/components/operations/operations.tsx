@@ -1,15 +1,9 @@
 import { orderTerms, triggerNotice } from "../../lib/signals/conditional-order";
-import type { Publication } from "../../lib/api/strategy-advice";
 import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { accountSnapshot, lostBinding } from "../../lib/accounts/account-snapshot";
 import { monitorPage, signalLabel } from "../../lib/signals/monitors";
-import {
-  reviewBlock,
-  publicationRefusal,
-  eligibleExperiment,
-  publishedStrategy,
-} from "../../lib/strategies/strategy-board";
+import { reviewBlock, publicationRefusal } from "../../lib/strategies/strategy-board";
 import {
   createContext,
   useCallback,
@@ -32,13 +26,11 @@ import {
   tradeTerms,
   tradeReceipt,
   incompleteTrade,
-  hasExecutionMode,
   receiptState,
 } from "../../lib/accounts/execution";
 import { ApiError, research } from "../../lib/api/research";
 import {
   command,
-  prepare,
   tradeLabel,
   itemName,
   type Op,
@@ -48,7 +40,6 @@ import {
   type WorkItem,
   type LinkItem,
 } from "../../lib/api/operations";
-import type { Trial } from "../../lib/local/studio";
 import { useText } from "../shared/language";
 
 const empty: Ops = {
@@ -799,169 +790,5 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
         </>
       )}
     </>
-  );
-}
-
-export function ForwardForm({
-  trial,
-  publication,
-  edit,
-  done,
-}: {
-  trial: Trial;
-  publication: Publication;
-  edit: () => void;
-  done: () => void;
-}) {
-  const tr = useText(),
-    { items, enabled, loading, offline, address, signing, agentId } = useOps(),
-    { executionMode: mode, capital, usd } = publication,
-    { busy, error, act } = useAction(),
-    [preview, setPreview] = useState<WorkItem>(),
-    [published, setPublished] = useState<WorkItem>(),
-    review = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (preview) review.current?.focus();
-  }, [preview]);
-  const active = items.find((x) => publishedStrategy(x) && x.source_id === trial.id) ?? published;
-  if (!enabled || !trial.remote || !eligibleExperiment(trial)) return null;
-  if (active) return <WorkCard item={active} />;
-  const p = trial.remote.plan;
-  const blocked = preview && reviewBlock(preview.spec, address, tr, agentId);
-  const stale =
-    preview &&
-    items.some(
-      (item) =>
-        item.id === preview.id && (item.state !== "draft" || item.revision !== preview.revision),
-    );
-  return (
-    <div className="publication-review">
-      <strong>
-        {tr("Publication review", "发布复核")} · {p.symbol}
-      </strong>
-      {(preview || mode === "testnet") && <PublicationAccount spec={preview?.spec} />}
-      {preview ? (
-        <>
-          <div role="status" tabIndex={-1} ref={review}>
-            {stale && (
-              <p role="alert">
-                {tr("This draft changed. Review again.", "草稿已变更，请重新复核。")}
-              </p>
-            )}
-            {!blocked && !stale && (
-              <b>{executionNotice(preview.spec.executionMode, tr, preview.spec.account)}</b>
-            )}
-            <p>
-              {preview.spec.symbol} · {preview.spec.condition} · {preview.spec.hold}{" "}
-              {tr("sessions", "交易日")}
-            </p>
-            <small>
-              {tr("Capital", "本金")} ${preview.spec.capital} · {tr("Per order", "每笔")} $
-              {preview.spec.amount}
-            </small>
-          </div>
-          <div className="actions start">
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                setPreview(undefined);
-                edit();
-              }}
-            >
-              {blocked || stale ? tr("Review again", "重新复核") : tr("Edit settings", "修改参数")}
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={
-                busy ||
-                loading ||
-                offline ||
-                !!blocked ||
-                !!stale ||
-                cannotActivate(preview, address, signing, agentId) ||
-                !hasExecutionMode(preview.spec)
-              }
-              onClick={() =>
-                void act(async () => {
-                  try {
-                    const started = await command(preview, "start");
-                    if (
-                      started?.kind !== "strategy" ||
-                      started.id !== preview.id ||
-                      started.state !== "active" ||
-                      started.source_id !== trial.id ||
-                      started.spec.executionMode !== preview.spec.executionMode ||
-                      (preview.spec.executionMode === "testnet" &&
-                        (changedAgent(started.spec, preview.spec.agentId) ||
-                          started.spec.account !== preview.spec.account ||
-                          started.spec.amount !== preview.spec.amount ||
-                          started.spec.capital !== preview.spec.capital))
-                    )
-                      throw new ApiError(409, "");
-                    setPublished(started);
-                    done();
-                  } finally {
-                    setPreview(undefined);
-                  }
-                })
-              }
-            >
-              {preview.spec.executionMode === "simulation"
-                ? tr("Confirm simulation", "确认模拟跟踪")
-                : tr("Confirm publication", "确认发布")}
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="actions">
-          <button type="button" className="subtle" disabled={busy} onClick={edit}>
-            {tr("Edit settings", "修改参数")}
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || loading || offline || (mode === "testnet" && (!address || !signing))}
-            onClick={() =>
-              void act(async () => {
-                const item = await prepare<WorkItem>({
-                  kind: "publish",
-                  target: trial.id,
-                  ...publication,
-                });
-                if (
-                  item.kind !== "strategy" ||
-                  item.state !== "draft" ||
-                  item.source_id !== trial.id ||
-                  item.spec.executionMode !== mode ||
-                  item.spec.symbol !== p.symbol ||
-                  item.spec.condition !== p.condition ||
-                  item.spec.side !== (p.side ?? "long") ||
-                  item.spec.crossing !== p.crossing ||
-                  item.spec.days !== p.days ||
-                  item.spec.hold !== p.hold ||
-                  item.spec.amount !== usd ||
-                  item.spec.capital !== capital ||
-                  (mode === "testnet" && cannotActivate(item, address, signing, agentId))
-                )
-                  throw new ApiError(
-                    409,
-                    tr(
-                      "The returned plan does not match your choices. Check market support and review again.",
-                      "返回计划与选择不符，请检查市场支持并重新复核。",
-                    ),
-                  );
-                setPreview(item);
-              })
-            }
-          >
-            {tr("Prepare publication", "准备发布")}
-          </button>
-        </div>
-      )}
-      {error && <small role="alert">{error}</small>}
-    </div>
   );
 }

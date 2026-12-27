@@ -3,17 +3,10 @@ import type { Chart } from "../api/market";
 
 import type { WorkItem } from "../api/operations";
 
-export type Profit = "all" | "profit" | "loss";
-
-export function runningItems(
-  items: WorkItem[],
-  address?: string,
-  query = "",
-  profit: Profit = "all",
-) {
+export function runningItems(items: WorkItem[], address?: string, query = "") {
   const term = query.trim().toLowerCase();
   return items.filter(
-    ({ state, kind, id, source_id, spec, testnet }) =>
+    ({ state, kind, id, source_id, spec }) =>
       !!address &&
       state === "active" &&
       kind === "strategy" &&
@@ -22,9 +15,7 @@ export function runningItems(
       !source_id?.startsWith("sample-") &&
       spec.executionMode === "testnet" &&
       spec.account?.toLowerCase() === address.toLowerCase() &&
-      [spec.name, spec.symbol, spec.condition].join(" ").toLowerCase().includes(term) &&
-      (profit === "all" ||
-        (profit === "profit" ? Number(testnet?.net) > 0 : Number(testnet?.net) < 0)),
+      [spec.name, spec.symbol, spec.condition].join(" ").toLowerCase().includes(term),
   );
 }
 

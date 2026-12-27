@@ -106,32 +106,18 @@ export function publicationRefusal(status: number, detail: string, tr: Translate
   if (range) return amountMessage(tr, Number(range[1]), Number(range[2]));
 }
 
-export type ManagementMode = "testnet" | "simulation" | "legacy";
-export type ProfitFilter = "all" | "profit" | "loss";
-
-// A Testnet strategy may also have a shadow simulation. Never use that value for its card.
+// Only the exchange ledger can establish Testnet P&L.
 export function ledgerNet(item: WorkItem) {
-  const mode = item.spec.executionMode;
-  const net =
-    mode === "testnet" ? item.testnet?.net : mode === "simulation" ? item.result.net : null;
-  return net != null && net !== "" && Number.isFinite(Number(net)) ? Number(net) : undefined;
+  const net = item.spec.executionMode === "testnet" ? item.testnet?.net : null;
+  return net != null && net.trim() && Number.isFinite(Number(net)) ? Number(net) : undefined;
 }
 
-export function matchesProfit(filter: ProfitFilter, value?: number | null) {
-  if (filter === "all") return true;
-  return value != null && Number.isFinite(value) && (filter === "profit" ? value > 0 : value < 0);
-}
-
-export function managementBoard(
-  board: ReturnType<typeof strategyBoard>,
-  mode: ManagementMode,
-  profit: ProfitFilter,
-) {
-  const show = (item: WorkItem) =>
-    (item.spec.executionMode ?? "legacy") === mode && matchesProfit(profit, ledgerNet(item));
+// Keep all published source IDs reserved, even when their historical ledger is hidden.
+export function testnetBoard(board: ReturnType<typeof strategyBoard>) {
+  const testnet = (item: WorkItem) => item.spec.executionMode === "testnet";
   return {
-    experiments: board.experiments.filter((trial) => matchesProfit(profit, trial.result?.net)),
-    current: board.current.filter(show),
-    archived: board.archived.filter(show),
+    experiments: board.experiments,
+    current: board.current.filter(testnet),
+    archived: board.archived.filter(testnet),
   };
 }
