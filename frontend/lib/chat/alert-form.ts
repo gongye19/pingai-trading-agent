@@ -1,0 +1,141 @@
+export type AlertForm = {
+  symbol: string;
+  side: "buy" | "sell";
+  threshold: number;
+  direction: "above" | "below" | null;
+  basis: "price";
+  price: string | null;
+  missing?: string[];
+  interval: number;
+  lasts: "today" | "24h" | "7d" | "30d";
+  quantity?: string;
+  usd?: number;
+  leverage?: number;
+  cross?: boolean;
+  reduce?: boolean;
+};
+
+type Translate = (en: string, zh: string) => string;
+export type OrderInputs = {
+  unit: "quantity" | "usd" | "contracts" | "";
+  size: string;
+  perContract: string;
+  margin: "isolated" | "cross" | "";
+  leverage: string;
+  interval: string;
+  lasts: AlertForm["lasts"];
+};
+
+const duration = {
+  today: ["today (UTC)", "今天（UTC）"],
+  "24h": ["24 hours", "24 小时"],
+  "7d": ["7 days", "7 天"],
+  "30d": ["30 days", "30 天"],
+} as const;
+export function durationLabel(value: AlertForm["lasts"], tr: Translate) {
+  const [en, zh] = duration[value];
+  return tr(en, zh);
+}
+
+// The quote and direction must come from the same server response, never a local ticker.
+export function usableQuote(f: AlertForm) {
+  return (
+    typeof f?.symbol === "string" &&
+    /^(?:[a-zA-Z0-9]{1,10}:)?[a-zA-Z0-9]{1,12}$/.test(f.symbol) &&
+    (f.side === "buy" || f.side === "sell") &&
+    f.basis === "price" &&
+    typeof f.price === "string" &&
+    /^\d+(?:\.\d+)?$/.test(f.price) &&
+    Number.isFinite(Number(f.price)) &&
+    Number(f.price) > 0 &&
+    typeof f.threshold === "number" &&
+    f.threshold > 0 &&
+    f.threshold <= 1e10 &&
+    !String(f.threshold).includes("e") &&
+    (f.direction === "above"
+      ? Number(f.price) < f.threshold
+      : f.direction === "below" && Number(f.price) > f.threshold) &&
+    (f.reduce == null || typeof f.reduce === "boolean") &&
+    (f.cross == null || typeof f.cross === "boolean") &&
+    !(f.quantity != null && f.usd != null) &&
+    Object.hasOwn(duration, f.lasts)
+  );
+}
+
+export function initialInputs(f: AlertForm): OrderInputs {
+  return {
+    unit: f.quantity != null ? "quantity" : f.usd != null ? "usd" : "",
+    size: String(f.quantity ?? f.usd ?? ""),
+    perContract: "",
+    margin: f.cross == null ? "" : f.cross ? "cross" : "isolated",
+    leverage: String(f.leverage ?? ""),
+    interval: String(f.interval),
+    lasts: f.lasts,
+  };
+}
+
+const quantityPattern = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,8})?$/;
+export function baseQuantity({ unit, size, perContract }: OrderInputs) {
+  if (unit === "quantity") return quantityPattern.test(size) && Number(size) > 0 ? size : undefined;
+  if (
+    unit !== "contracts" ||
+    !/^[1-9]\d{0,11}$/.test(size) ||
+    !quantityPattern.test(perContract) ||
+    !Number(perContract)
+  )
+    return;
+  // The user supplies the multiplier. Never infer contract size from a quote or leverage.
+  const [whole, fraction = ""] = perContract.split(".");
+  const product = BigInt(size) * BigInt(whole + fraction.padEnd(8, "0"));
+  const digits = product.toString().padStart(9, "0");
+  const exact = (digits.slice(0, -8) + "." + digits.slice(-8)).replace(/\.?0+$/, "");
+  return quantityPattern.test(exact) ? exact : undefined;
+}
+
+export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
+  const { unit, size, interval, lasts, margin, leverage } = input;
+  if (
+    !usableQuote(f) ||
+    !Object.hasOwn(duration, lasts) ||
+    !/^\d{2,6}$/.test(interval) ||
+    Number(interval) < 60 ||
+    Number(interval) > 604800
+  )
+    return;
+  const reduce = f.reduce ?? f.side === "sell";
+  if (
+    !reduce &&
+    ((margin !== "cross" && margin !== "isolated") || !/^(?:[1-9]|[1-4]\d|50)$/.test(leverage))
+  )
+    return;
+  if (reduce && (leverage || margin)) return;
+  const qty = baseQuantity(input);
+  const usd =
+    unit === "usd" && /^[1-9]\d{0,7}(?:\.\d{1,2})?$/.test(size) && Number(size) <= 10000000;
+  if (!qty && !usd) return;
+  const base = f.symbol.split(":").at(-1);
+  const count =
+    unit === "contracts"
+      ? tr(size + (size === "1" ? " contract, " : " contracts, "), size + " 张合约，")
+      : "";
+  const amount = qty
+    ? count + tr("quantity ", "实际数量 ") + qty + " " + base
+    : tr(size + " USD notional", "名义金额 " + size + " 美元");
+  const mode = margin === "cross" ? tr("cross", "全仓") : tr("isolated", "逐仓");
+  const risk = reduce
+    ? tr("reduce only", "仅减仓")
+    : tr(leverage + "x " + mode, mode + " " + leverage + " 倍");
+  const way =
+    f.direction === "above" ? tr("at or above", "涨到或高于") : tr("at or below", "跌到或低于");
+  const action =
+    f.side === "buy"
+      ? tr("buy", "买入")
+      : reduce
+        ? tr("sell", "卖出")
+        : tr("sell to open a short", "卖出开空");
+  const expiry = durationLabel(lasts, tr);
+  return tr(
+    `Track Hyperliquid Testnet ${f.symbol} perpetual. If the mid price is ${way} ${f.threshold} USD, ${action} ${amount}, ${risk}, valid for ${expiry}, check every ${interval} seconds.`,
+    `跟踪 Hyperliquid Testnet ${f.symbol} 永续合约，中间价${way} ${f.threshold} 美元时${action}，${amount}，${risk}，有效 ${expiry}，每 ${interval} 秒检查一次。`,
+  );
+}

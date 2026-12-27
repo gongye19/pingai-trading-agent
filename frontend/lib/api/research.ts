@@ -88,6 +88,7 @@ export type Approval = { run: string; id: string; kind: string };
 export type RecordEvidence = { id: string; kind: string; state: string; title: string; at: string };
 export type SavedMemory = { id: string; version: number; kind: string; body: string };
 export type ChatReply = {
+  alertForm?: import("../chat/alert-form").AlertForm | null;
   memorySaved?: SavedMemory | null;
   evidence?: RecordEvidence[];
   answer: string;
