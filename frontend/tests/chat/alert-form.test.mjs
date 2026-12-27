@@ -33,6 +33,8 @@ test("only the explicit market and untriggered server quote can prefill the cond
     { price: "NaN" },
     { price: null },
     { direction: null },
+    { side: null },
+    { threshold: null },
     { cross: "false" },
     { price: "200" },
     { price: "180" },
@@ -94,11 +96,15 @@ test("leaving both margin fields empty preserves existing settings for USD and b
   const keep = { ...initialInputs(f), unit: "quantity", size: "0.25" };
   assert.match(
     alertQuestion(f, keep, en),
-    /buy quantity 0.25 NVDA, keep current leverage and margin mode/,
+    /buy quantity 0.25 NVDA, valid for 7 days/,
   );
   assert.match(
     alertQuestion(f, { ...keep, unit: "usd", size: "50" }, zh),
-    /名义金额 50 美元，沿用当前杠杆和保证金模式/,
+    /名义金额 50 美元，有效 7 天/,
+  );
+  assert.equal(
+    alertQuestion(f, { ...keep, unit: "usd", size: "50" }, en),
+    "Track Hyperliquid Testnet xyz:NVDA perpetual contract. If the mid price is at or below 200 USD, buy 50 USD notional, valid for 7 days, check every 300 seconds.",
   );
   assert.equal(alertQuestion(f, { ...keep, margin: "cross" }, zh), undefined);
   assert.equal(alertQuestion(f, { ...keep, leverage: "2" }, en), undefined);

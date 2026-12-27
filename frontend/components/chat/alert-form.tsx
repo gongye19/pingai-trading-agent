@@ -26,7 +26,7 @@ export function AlertEditor({
   const { researchOnly, offline } = useOps();
   const [values, set] = useState(() => initialInputs(form));
   const submitted = useRef(false);
-  if (researchOnly) return null;
+  if (researchOnly || !form.side || form.threshold == null) return null;
   const direction = form.direction === "above" ? "≥" : form.direction === "below" ? "≤" : "·";
   if (!usableQuote(form))
     return (
