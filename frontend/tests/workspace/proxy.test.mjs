@@ -75,3 +75,24 @@ test("route authenticates all upstream methods, filters headers and does not pro
     assert(!call.headers.has("authorization"));
   }
 });
+
+test("only the strategy advice and performance POST routes reach the API", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ url, ...init });
+    return Response.json({ ok: true });
+  });
+  for (const path of ["strategy/advice", "strategy/performance"]) {
+    assert.equal((await send(path, "GET")).status, 405);
+    assert.equal((await send(path, "DELETE")).status, 405);
+    const reply = await send(path, "POST", "{}");
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers.get("cache-control"), "no-store");
+    const call = calls.at(-1);
+    assert.equal(call.url.pathname, "/api/v1/" + path);
+    assert.equal(call.headers.get("x-pingai-service"), config.PINGAI_SERVICE_TOKEN);
+    assert.equal(call.method, "POST");
+  }
+  assert.equal((await send("strategy/publish", "POST")).status, 404);
+  assert.equal(calls.length, 2);
+});
