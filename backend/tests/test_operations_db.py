@@ -5,7 +5,6 @@ from uuid import UUID
 
 import pytest
 from eth_account import Account
-from hyperliquid.api import API
 from test_research import bars, call, feed, python_plan, scripted
 
 from app import (
@@ -222,50 +221,6 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     job = work.claim()
     assert a.delete(P + "runs/" + key).json()["status"] == "Cancelled"
     assert not work.finish(job, {}, terminal="completed")
-
-
-@pytest.fixture
-def exchange(monkeypatch):
-    address = "0x" + "1" * 40
-    info = {
-        "meta": {"universe": [{"name": "ETH", "szDecimals": 4}]},
-        "allMids": {"ETH": "2000"},
-        "spotMeta": {"tokens": [], "universe": []},
-        "userRole": {"role": "agent", "data": {"user": address}},
-        "clearinghouseState": {
-            "withdrawable": "500",
-            "assetPositions": [],
-            "marginSummary": {"accountValue": "500", "totalMarginUsed": "0"},
-        },
-        "historicalOrders": [],
-        "userFills": [],
-        "openOrders": [dict(coin="ETH", oid=123, sz="0.01", limitPx="1900", side="B")],
-    }
-    submitted = []
-
-    def read(name, dex=None):
-        # Builder-dex reads fall back to the main-dex fixture unless set per dex.
-        return info.get((name, dex), info[name])
-
-    def fake(self, url_path, payload=None):
-        assert self.base_url == "https://api.hyperliquid-testnet.xyz"
-        if url_path == "/info":
-            return read(payload["type"], payload.get("dex") or None)
-        assert (
-            url_path == "/exchange" and payload["signature"] and payload["expiresAfter"]
-        )
-        submitted.append(payload["action"])
-        if payload["action"]["type"] in info.get("replies", {}):
-            return info["replies"][payload["action"]["type"]]
-        if payload["action"]["type"] == "order":
-            raise TimeoutError()
-        return {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
-
-    monkeypatch.setattr(API, "post", fake)
-    monkeypatch.setattr(testnet, "info", lambda name, **kw: read(name, kw.get("dex")))
-    cfg = {}
-    monkeypatch.setattr(testnet, "credentials", lambda *args: cfg or None)
-    return address, cfg, info, submitted
 
 
 def test_sdk_signing_timeout_partial_duplicate_and_cancellation(
