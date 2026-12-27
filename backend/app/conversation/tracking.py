@@ -13,13 +13,14 @@ from app.contracts import (
     _NEGATED_ORDER,
     conditional_order,
     notification_only,
+    reduce_only,
 )
 from app.market import markets
 
 EXTENDED = re.compile(
-    r"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|合约|合約|张|張|数量|數量|"
+    r"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|合约|合約|张|張|数量|數量|减仓|減倉|平空|平多|"
     r"\d\s*[xX×]|\b(?:leverage\w*|contracts?|lots?|quantity|units?|"
-    r"isolated|cross margin)\b",
+    r"isolated|cross margin|reduce[- ]?only)\b",
     re.I,
 )
 RESEARCH = re.compile(r"回测|回測|历史验证|模拟|\b(?:backtest\w*|simulate)\b", re.I)
@@ -93,6 +94,20 @@ LASTS = (
             r"30\s*天|三十天|一个月|一個月|30d\b|\b(?:30 days|one month)\b", re.I
         ),
     ),
+)
+# Closing or reducing only, versus explicitly opening a position. A negated
+# reduce-only is an explicit open, never a reduce.
+NOT_REDUCE = re.compile(
+    r"不(?:要|是)?(?:只|仅|僅)?减仓|非(?:只|仅)?减仓|\bnot reduce[- ]?only\b", re.I
+)
+REDUCE = re.compile(
+    r"只减仓|仅减仓|僅減倉|只減倉|平空|平多|平仓|平倉|"
+    r"\b(?:reduce[- ]?only|close (?:the |my |a )?(?:short|long|position))\b",
+    re.I,
+)
+OPEN = re.compile(
+    r"开空|开多|开仓|開空|開多|開倉|\bopen (?:a |new )?(?:short|long|position)\b",
+    re.I,
 )
 TICKER = re.compile(
     r"(?<![A-Za-z0-9:])([A-Za-z][A-Za-z0-9]{0,9}:[A-Za-z0-9]{1,12}|[A-Z][A-Z0-9]{1,9})"
@@ -240,6 +255,11 @@ def terms(text, symbol=None):
         scale = 1 if u.startswith(("秒", "s")) else 3600 if u[0] in "小h" else 60
         seconds.append(value * scale if value is not None else None)
     found["interval"] = one(seconds)
+    shut = REDUCE.search(NOT_REDUCE.sub(" ", text))
+    opened = OPEN.search(text) or NOT_REDUCE.search(text)
+    found["reduce"] = (
+        False if shut and opened else "reduce" if shut else "open" if opened else None
+    )
     return found
 
 
@@ -277,7 +297,16 @@ def gaps(found):
         missing.append("expiry")
     if not found["interval"]:
         missing.append("cadence")
+    if found.get("reduce") is False:
+        missing.append("reduce")
     return missing
+
+
+def closing(found):
+    """Whether the user's order may only reduce a position: stated, or a sell
+    with nothing said (sells reduce a long unless a short is opened)."""
+    stated = {"reduce": True, "open": False}.get(found.get("reduce"))
+    return found["side"] == "sell" if stated is None else stated
 
 
 def mid(coin):
@@ -341,6 +370,8 @@ def form(found):
         out["leverage"] = int(found["leverage"])
     if found["cross"] in ("cross", "isolated"):
         out["cross"] = found["cross"] == "cross"
+    if found.get("reduce") in ("reduce", "open"):
+        out["reduce"] = found["reduce"] == "reduce"
     return out
 
 
@@ -385,6 +416,9 @@ def noted(found, zh):
     mode = {"cross": ("全仓", "cross"), "isolated": ("逐仓", "isolated")}
     if found["cross"] in mode:
         kept.append(mode[found["cross"]][0 if zh else 1])
+    way = {"reduce": ("只减仓", "reduce only"), "open": ("开仓", "opens a position")}
+    if found.get("reduce") in way:
+        kept.append(way[found["reduce"]][0 if zh else 1])
     return kept
 
 
@@ -452,6 +486,7 @@ def question_for(gap, found, zh):
             "Expiry: today, 24h, 7d or 30d",
         ),
         # A known market gets the form, whose suggested interval is 300 seconds.
+        "reduce": ("只减仓还是开仓", "Reduce only, or open a position"),
         "cadence": (
             f"检查频率，例如每 {300 if coin else 60} 秒",
             f"Polling interval, such as every {300 if coin else 60}s",
@@ -516,6 +551,8 @@ def mismatch(found, action):
         wrong.append("expiry")
     if found["interval"] != action.interval:
         wrong.append("cadence")
+    if action.side and closing(found) != reduce_only(action.side, action.reduce):
+        wrong.append("reduce")
     if wrong:
         return (
             "The proposal differs from the user's terms: "

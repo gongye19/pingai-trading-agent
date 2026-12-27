@@ -485,7 +485,10 @@ def build(model, model_settings=None):
                     "detail": "Preserve the conditional order as one alert.",
                 }
         if order and (
-            deps.tracking or action.quantity is not None or action.leverage is not None
+            deps.tracking
+            or action.quantity is not None
+            or action.leverage is not None
+            or action.reduce is not None
         ):
             found = deps.tracking_terms or tracking.merged(
                 deps.tracking or (deps.question,), action.symbol

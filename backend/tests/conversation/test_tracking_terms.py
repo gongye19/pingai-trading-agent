@@ -255,3 +255,69 @@ def test_known_market_names_the_unit_and_the_form_interval(monkeypatch):
     reply = tracking.clarify(SHORT, tracking.resolve(tracking.merged([SHORT])))
     assert "买入多少 NVDA，或按多少美元名义金额买入" in reply
     assert "每 300 秒" in reply and "二选一" not in reply
+
+
+REDUCE_BUY = (
+    "帮我跟踪xyz:NVDA 合约价格跌到200就买入20美元，{intent}，有效24小时，每60秒检查一次"
+)
+ALERT = dict(
+    kind="alert",
+    symbol="xyz:NVDA",
+    side="buy",
+    threshold=200,
+    direction="below",
+    usd=20,
+    interval=60,
+    lasts="24h",
+)
+
+
+@pytest.mark.parametrize(
+    ("intent", "stated", "ok", "wrong"),
+    [
+        ("只减仓", True, True, [None, False]),
+        ("仅减仓", True, True, [None, False]),
+        ("平空", True, True, [None, False]),
+        ("reduce only", True, True, [None, False]),
+        ("开多", False, None, [True]),
+        ("不要只减仓", False, False, [True]),
+    ],
+)
+def test_reduce_only_is_kept_and_compared(intent, stated, ok, wrong):
+    found = tracking.merged([REDUCE_BUY.format(intent=intent)])
+    assert not tracking.gaps(found)
+    assert tracking.form(found)["reduce"] is stated
+    assert tracking.mismatch(found, Action(**ALERT, reduce=ok)) is None
+    for flag in wrong:
+        assert "reduce" in tracking.mismatch(found, Action(**ALERT, reduce=flag))
+
+
+@pytest.mark.parametrize(
+    ("side", "ok", "wrong"), [("buy", None, True), ("sell", None, False)]
+)
+def test_unstated_reduce_keeps_the_side_default(side, ok, wrong):
+    word = "买入" if side == "buy" else "卖出"
+    found = tracking.merged(
+        [f"xyz:NVDA 合约跌到200就{word}20美元，有效24小时，每60秒检查一次"]
+    )
+    assert "reduce" not in tracking.form(found)
+    action = ALERT | {"side": side}
+    assert tracking.mismatch(found, Action(**action, reduce=ok)) is None
+    assert "reduce" in tracking.mismatch(found, Action(**action, reduce=wrong))
+
+
+def test_open_and_reduce_together_are_asked():
+    found = tracking.merged([REDUCE_BUY.format(intent="只减仓，开多")])
+    assert tracking.gaps(found) == ["reduce"]
+    assert "只减仓还是开仓" in tracking.clarify(REDUCE_BUY, found)
+
+
+def test_open_short_needs_reduce_false():
+    found = tracking.merged(
+        ["xyz:NVDA 合约涨到200就卖出20美元开空，有效24小时，每60秒检查一次"]
+    )
+    action = ALERT | {"side": "sell", "direction": "above"}
+    assert tracking.form(found)["reduce"] is False
+    assert tracking.mismatch(found, Action(**action, reduce=False)) is None
+    for flag in (None, True):
+        assert "reduce" in tracking.mismatch(found, Action(**action, reduce=flag))
