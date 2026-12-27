@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg import sql
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import database, markets
 from app.main import app
@@ -47,7 +47,10 @@ def clients(monkeypatch):
         pytest.skip("Run make db-test against local Postgres")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     original = database.url()
-    assert original and "@127.0.0.1:55437/pingai" in original
+    assert original
+    params = conninfo_to_dict(original)
+    assert params.get("host") == "127.0.0.1" and not params.get("hostaddr")
+    assert params.get("port") in {"55437", "55438"} and params.get("dbname") == "pingai"
     schema = "test_" + uuid4().hex
     with psycopg.connect(original, autocommit=True) as admin:
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
