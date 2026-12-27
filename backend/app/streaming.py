@@ -13,13 +13,13 @@ result or the model's reasoning. A stage starts when its first tool call begins 
 is done when the last one returns; every started stage is done before the done line.
 
 Each call also gets its own lines without a stage, which older clients skip:
-{"type": "progress", "step": 1, "action": "quote", "status": "start", "symbol": "ETH"}
-then "done" or "failed" for the same step. `action` is a key from ACTIONS, never a
-tool name or argument; `symbol` is present only when the call names a ticker
-and passes TICKER. A failed read, a blocked call and one cut off by the time limit
-are "failed"; a trade, publish or armed alert paused for the person's review is
-"done". In a stream that continues an approved run, the approved call is "send" or
-"start" instead of "prepare".
+{"type": "progress", "step": 1, "action": "check_price", "status": "start",
+"symbol": "ETH"}, then "done" or "failed" for the same step. `action` is a key from
+ACTIONS, never a tool name or argument; `symbol` is present only when a structured
+ticker argument (never a search query) passes TICKER. A failed read, a blocked call
+and one cut off by the time limit are "failed"; a trade, publish or armed alert
+paused for the person's review is "done". In a stream that continues an approved
+run, the approved call is "send" or "start" instead of "prepare".
 
 The turn runs in its own task. A client that disconnects does not cancel it half-way:
 tools run once, a paused approval is saved and the account lock is released when the
@@ -136,8 +136,8 @@ ACTIONS = frozenset(ACTION.values()) | {
     "start_task",
     "control_task",
 }
-# The argument that names a ticker, per tool. Free-text queries count only when
-# they look like a ticker.
+# The structured argument that names a ticker, per tool. Free-text queries never
+# show: a short private search word can look like a ticker.
 TICKERS = {
     "quote": "symbol",
     "price_history": "symbol",
@@ -146,8 +146,6 @@ TICKERS = {
     "candles": "coin",
     "funding_history": "coin",
     "order_book": "coin",
-    "find_market": "query",
-    "news": "query",
 }
 TICKER = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.^=:_-]{0,23}$")
 

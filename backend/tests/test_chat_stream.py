@@ -300,6 +300,8 @@ def test_steps_name_each_call_in_safe_words_only():
         ("news", {"query": "Nvidia earnings call"}),
         ("web_search", {"query": "my secret plan"}),
         ("find_market", {"query": "xyz:NVDA"}),
+        ("find_market", {"query": "divorce"}),
+        ("news", {"query": "mylawyer"}),
         ("candles", {"coin": "ETH<script>"}),
         ("fundamentals", {"ticker": "A" * 25}),
         ("validate_idea", {"idea": {"symbols": ["BTC", "ETH", "ETH", "x y", "SOL"]}}),
@@ -322,7 +324,10 @@ def test_steps_name_each_call_in_safe_words_only():
         ("check_price", "ETH"),
         ("read_news", None),
         ("search_web", None),
-        ("find_hyperliquid_market", "xyz:NVDA"),
+        # Search words never show, even short ones that look like tickers.
+        ("find_hyperliquid_market", None),
+        ("find_hyperliquid_market", None),
+        ("read_news", None),
         ("read_candles", None),
         ("read_fundamentals", None),
         ("start_idea_check", "BTC · ETH"),
@@ -335,10 +340,11 @@ def test_steps_name_each_call_in_safe_words_only():
         ("prepare_publish", None),
         ("save_memory", None),
     ]
-    assert [e["step"] for e in out] == list(range(1, 16))
+    assert [e["step"] for e in out] == list(range(1, 18))
     assert {e["action"] for e in out} <= streaming.ACTIONS
     shown = json.dumps(out)
-    assert not any(w in shown for w in ("secret", "private", "Nvidia", "like", "c1"))
+    hidden = ("secret", "private", "Nvidia", "like", "c1", "NVDA", "divorce", "lawyer")
+    assert not any(w in shown for w in hidden)
 
     out.clear()
     fail = {"error": "unavailable", "detail": "provider said something private"}
@@ -347,7 +353,7 @@ def test_steps_name_each_call_in_safe_words_only():
     retry = ToolReturnPart("web_search", "bad", tool_call_id="c2", outcome="retried")
     steps(FunctionToolResultEvent(retry))
     steps(FunctionToolResultEvent(ToolReturnPart("quote", {"price": 1}, "c0")))
-    steps(FunctionToolResultEvent(ToolReturnPart("made_up", "ok", "c16")))
+    steps(FunctionToolResultEvent(ToolReturnPart("made_up", "ok", "c18")))
     assert out == [
         {"step": 1, "action": "check_price", "status": "done"},
         {"step": 2, "action": "read_news", "status": "failed"},
@@ -360,7 +366,7 @@ def test_steps_name_each_call_in_safe_words_only():
     done = {e["action"]: e["status"] for e in out}
     assert done["prepare_trade"] == done["prepare_publish"] == "done"
     assert done["find_hyperliquid_market"] == done["start_alert"] == "failed"
-    assert "check_price" not in done and len(out) == 12
+    assert "check_price" not in done and len(out) == 14
 
 
 def test_an_approved_stream_sends_only_the_approved_call():
