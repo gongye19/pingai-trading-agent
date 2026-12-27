@@ -4,6 +4,8 @@
 
 ## 当前请求流程
 
+下图对应上一轮 `f52e368`。[目标流程](../development/delivery-scope.md#从请求到回执)待验证。新一轮由 Agent 调用受限的业务命令，服务端核验归属、去重并返回记录。流式文本与任务、记忆和审批的持久化结果分开，客户端断线后按记录恢复。
+
 Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
 
 ```mermaid
