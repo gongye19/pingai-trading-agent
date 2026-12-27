@@ -20,7 +20,14 @@ router.include_router(advanced.router)
 
 @router.get("/operations")
 def operations(owner: Owner):
-    return tools.overview(owner)
+    data = tools.overview(owner)
+    tracked = [
+        x for x in data["items"] if x["kind"] == "alert" and x["spec"].get("side")
+    ]
+    placed = orders.executions(owner, [x["id"] for x in tracked])
+    for item in tracked:
+        item["execution"] = placed.get(str(item["id"]))
+    return data
 
 
 class StrategyQuery(Strict):

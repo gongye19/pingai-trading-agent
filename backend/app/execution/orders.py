@@ -778,6 +778,37 @@ def receipts(owner, session, key=None):
     return result
 
 
+def executions(owner, alerts):
+    """The order each tracked alert placed, by alert id. Sizes are fills, never the
+    requested amount. A leverage change that never reached an order is not one."""
+    if not alerts or public_access.research_only():
+        return {}
+    with connect() as db:
+        rows = db.execute(
+            """SELECT DISTINCT ON (trigger_id) id,trigger_id,state,draft,receipt
+            FROM trade_requests WHERE owner=%s AND trigger_id=ANY(%s)
+            AND draft->>'action'='order' AND state<>'review'
+            AND (receipt->>'orderSent') IS DISTINCT FROM 'false'
+            ORDER BY trigger_id,created DESC,id""",
+            (owner, [f"alert:{key}" for key in alerts]),
+        ).fetchall()
+    found = {}
+    for row in rows:
+        if row["state"] == "submitting" and tracking.before_order(row):
+            continue
+        receipt = row["receipt"]
+        found[row["trigger_id"].removeprefix("alert:")] = dict(
+            id=str(row["id"]),
+            state=row["state"],
+            result={
+                k: receipt[k]
+                for k in ("totalSz", "avgPx", "oid", "reason")
+                if receipt.get(k) is not None
+            },
+        )
+    return found
+
+
 def overview(db, owner, items):
     if public_access.research_only():
         return {}, dict(
