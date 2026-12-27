@@ -428,6 +428,15 @@ def build(model, model_settings=None):
                 "detail": "One approval at a time. Ask for the next after this one.",
             }
         try:
+            if action.symbol and action.kind in (
+                "order",
+                "twap",
+                "twap_cancel",
+                "cancel",
+            ):
+                await asyncio.to_thread(
+                    trade_intent.check_market, deps.question, action
+                )
             card = await chat_turns.write(
                 tools.dispatch,
                 deps.owner,

@@ -313,3 +313,44 @@ def test_twap_final_check_uses_first_acceptance_not_review_or_partial(clients, v
     assert partial["state"] == "twap_active" and partial["result"]["totalSz"] == "0.01"
     assert tick(901)["state"] == "unknown"
     assert len(sent) == 1
+
+
+PERP = BUY | dict(symbol="ETH")
+WRONG_SPOT = BUY | dict(symbol="@107", market="spot")
+
+
+@pytest.mark.parametrize(
+    "question,action",
+    [
+        ("现在买入40美元 HYPE/USDC 现货。", WRONG_SPOT),
+        ("现在买入40美元 HYPE 现货。", WRONG_SPOT),
+        ("Buy $40 of hype spot", WRONG_SPOT),
+        ("取消 ETH TWAP 82", STOP),
+        ("使用 TWAP 在30分钟内买入40美元 ETH。", TWAP),
+        ("使用 TWAP 在三十分钟内买入40美元 ETH。", TWAP),
+        ("不要用 TWAP，立即一次性买入40美元 ETH。", TWAP),
+        ("Buy $40 ETH over 30 minutes using TWAP", TWAP),
+        ("买入40美元 ETH 永续", PERP | dict(side="sell", reduce=False)),
+        ("买入40美元 BTC 永续", PERP),
+        ("买入80美元 ETH 永续", PERP),
+        ("Buy $80 ETH at $1900", PERP | dict(limit=1900)),
+        ("买入40美元 ETH，限价1900", PERP | dict(limit=1910)),
+        ("以1900美元限价买入40美元 ETH", PERP | dict(limit=1910)),
+        ("Buy $40 ETH at $1900", PERP | dict(limit=1910)),
+        (
+            "买入40美元 ETH 现货，仅挂单，限价19.5",
+            BUY | SPOT | dict(limit=19.5, postOnly=True),
+        ),
+    ],
+)
+def test_conflicting_review_is_never_saved(
+    clients, venue, monkeypatch, question, action
+):
+    a, _ = clients
+    if action == STOP:
+        decide(a, post(a, "prepare", **TWAP))
+    before = op(a)["trades"]
+    model(monkeypatch, prepare(**action), "Clarify")
+    answer = post(a, "chat", question=question)
+    assert not answer["approval"] and not answer["actions"]
+    assert op(a)["trades"] == before
