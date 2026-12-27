@@ -37,9 +37,112 @@
   overflow: hidden;
 }
 .account-stats > .line {
-  padding: 15px 22px;
+  padding: 14px 22px;
+}
+.account-binding,
+.address-toggle,
+.signing-state,
+.account-precision,
+.account-stats [role="status"] {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+}
+.account-binding,
+.account-stats [role="status"] {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  min-width: 0;
+}
+.address-toggle {
+  background: #f1f4f8;
+  border-radius: 7px;
+  padding: 7px 9px;
+  text-align: left;
+  min-width: 0;
+  color: #37425a;
+}
+.address-toggle:hover {
+  background: #e8eef8;
+}
+.address-toggle svg {
+  flex: none;
+}
+.address-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.signing-state[data-signed="true"] {
+  color: #087352;
+}
+.account-precision {
+  cursor: pointer;
+  color: var(--muted);
+  min-height: 28px;
+}
+.account-precision input {
+  margin: 0;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--blue);
+}
+.account-stats .stale,
+.account-error,
+.account-ledger [role="alert"] {
+  color: #a3382c;
+  font-size: 13px;
+  font-weight: 520;
+}
+.account-error,
+.account-ledger [role="alert"] {
+  background: white;
+  padding: 16px;
+  border-radius: 12px;
+}
+.account-reviews {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+  gap: 12px;
+}
+.account-reviews legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 580;
+}
+.account-reviews .op-card {
+  overflow-wrap: anywhere;
+}
+.account-wait {
+  display: grid;
+  gap: 18px;
+}
+.account-wait > div {
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+.account-wait i {
+  display: block;
+  height: 25px;
+  border-radius: 6px;
+  background: #eff2f6;
+}
+.account-wait > div > i:first-child {
+  width: 38%;
+}
+.account-wait .balances {
+  gap: 18px;
+}
+.account-wait .balances i {
+  height: 52px;
 }
 .account-stats footer {
+  padding-block: 8px;
   background: #fafbfc;
   border-top: 1px solid var(--hair);
 }
@@ -81,7 +184,7 @@
 .table-scroll th,
 .table-scroll td {
   text-align: right;
-  padding: 14px 18px;
+  padding: 13px 18px;
   border-block: 1px solid var(--hair);
 }
 .table-scroll th {
@@ -90,6 +193,8 @@
   background: #f8f9fb;
   color: var(--muted);
   font-weight: 520;
+  font-size: 12px;
+  padding-block: 11px;
 }
 .table-scroll :is(th, td):first-child {
   text-align: left;
@@ -118,5 +223,63 @@
   }
   .account-stats > .line {
     padding: 12px 16px;
+  }
+  .account-stats footer.line {
+    gap: 4px;
+  }
+  .account-stats [role="status"] {
+    flex: 1;
+  }
+  .account-stats footer .subtle {
+    padding-inline: 2px;
+  }
+  .account-ledger .view-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: auto;
+    max-width: none;
+    margin: 12px;
+  }
+  .account-ledger .view-tabs button {
+    justify-content: center;
+  }
+  .table-scroll {
+    max-height: 65dvh;
+  }
+  .table-scroll :is(table, tbody, tr) {
+    display: block;
+  }
+  .table-scroll thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .table-scroll tbody tr {
+    border-top: 1px solid var(--hair);
+    padding: 10px 16px;
+  }
+  .table-scroll td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .table-scroll td:first-child {
+    margin-bottom: 3px;
+  }
+  .table-scroll td:not(:first-child)::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .table-scroll td .subtle {
+    padding-right: 0;
   }
 }

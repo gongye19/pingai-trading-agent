@@ -3,7 +3,7 @@ import { Cable, Wallet } from "lucide-react";
 import { research } from "../lib/research";
 import { useAction, useOps } from "./operations";
 import { useText } from "./language";
-import { TestnetPanel } from "./testnet";
+import { AccountSkeleton, TestnetPanel } from "./testnet";
 
 function ConnectionStatus() {
   const tr = useText(),
@@ -25,7 +25,7 @@ function ConnectionStatus() {
 }
 export function Connections() {
   const tr = useText(),
-    { address, signing, offline, enabled, loading } = useOps();
+    { address, signing, offline, enabled, loading, forgetAccount } = useOps();
   const { act, busy, error } = useAction();
   const [confirm, setConfirm] = useState(false);
   return (
@@ -59,6 +59,7 @@ export function Connections() {
                     onClick={() =>
                       void act(async () => {
                         await research("wallet", "POST", { address: null });
+                        forgetAccount();
                         setConfirm(false);
                       })
                     }
@@ -106,7 +107,7 @@ export function Connections() {
 }
 export function TradingAccounts({ settings }: { settings: () => void }) {
   const tr = useText(),
-    { address, offline, enabled, loading } = useOps();
+    { account, offline, enabled, loading } = useOps();
   return (
     <div className="exchange">
       <div className="line">
@@ -119,9 +120,10 @@ export function TradingAccounts({ settings }: { settings: () => void }) {
           {tr("Connections", "连接管理")}
         </button>
       </div>
-      {(!enabled || offline || loading) && <ConnectionStatus />}
-      {address ? (
-        <TestnetPanel key={address} />
+      {(!enabled || offline) && <ConnectionStatus />}
+      {loading && <AccountSkeleton />}
+      {account ? (
+        <TestnetPanel key={account.key} reader={account} />
       ) : (
         enabled &&
         !loading &&

@@ -1,3 +1,4 @@
+import { accountSnapshot, lostBinding } from "../lib/account-snapshot";
 import { chatCommand } from "../lib/sessions";
 import {
   reviewBlock,
@@ -5,7 +6,7 @@ import {
   eligibleExperiment,
   publishedStrategy,
 } from "../lib/strategy-board";
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
 import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
@@ -26,10 +27,19 @@ import type { Trial } from "../lib/studio";
 import { useText } from "./language";
 
 const empty: Ops = { items: [], trades: [], events: [], unread: 0, signing: false };
-export function useOperations(enabled: boolean) {
+export function useOperations(enabled: boolean, owner?: string) {
   const [data, set] = useState(empty),
     [loading, load] = useState(enabled),
     [offline, fail] = useState(false);
+  const account = useMemo(
+    () => accountSnapshot(enabled ? owner : undefined, data.address),
+    [enabled, owner, data.address],
+  );
+  const binding = useRef(0);
+  const forgetAccount = useCallback(() => {
+    binding.current++;
+    set((prev) => ({ ...prev, address: undefined, signing: false, trades: [] }));
+  }, []);
   const inFlight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
   const refresh = useCallback(async () => {
@@ -42,10 +52,14 @@ export function useOperations(enabled: boolean) {
     inFlight.current = (async () => {
       do {
         again.current = false;
+        const before = binding.current;
         try {
-          set(await research<Ops>("operations"));
+          const next = await research<Ops>("operations");
+          if (binding.current !== before) continue;
+          set(next);
           fail(false);
-        } catch {
+        } catch (error) {
+          if (lostBinding(error)) forgetAccount();
           fail(true);
         } finally {
           load(false);
@@ -54,7 +68,7 @@ export function useOperations(enabled: boolean) {
       inFlight.current = null;
     })();
     return inFlight.current;
-  }, [enabled]);
+  }, [enabled, forgetAccount]);
   const checking = data.items.some((item) => item.kind === "idea" && item.state === "active");
   useEffect(() => {
     if (enabled) void refresh();
@@ -81,10 +95,12 @@ export function useOperations(enabled: boolean) {
       document.removeEventListener("visibilitychange", schedule);
     };
   }, [enabled, refresh, checking]);
-  return { ...data, enabled, offline, loading, refresh };
+  return { ...data, enabled, offline, loading, refresh, account, forgetAccount };
 }
 export const OpsContext = createContext<ReturnType<typeof useOperations>>({
   ...empty,
+  account: undefined,
+  forgetAccount: () => {},
   enabled: false,
   loading: false,
   offline: false,

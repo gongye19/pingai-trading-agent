@@ -115,6 +115,7 @@ export type Ops = {
   signing: boolean;
 };
 export type Balance = {
+  network?: string;
   address: string;
   asOf: number;
   equity: string;
