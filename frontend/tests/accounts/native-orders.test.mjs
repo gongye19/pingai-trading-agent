@@ -92,3 +92,13 @@ test("TWAP acceptance and cancellation are not fills, timeouts never ask for a r
     /#42.*已成交数量 0.12 @ 1.23/,
   );
 });
+
+test("IOC terms explain the displayed price bound without assuming a market order or fixed offset", () => {
+  const child = { action: "order", tif: "Ioc", price: "1990" };
+  assert.match(
+    tradeTerms(child, en),
+    /IOC.*immediately.*displayed protection price or better.*Cancel the remainder/,
+  );
+  assert.match(tradeTerms(child, zh), /IOC.*所示保护价或更优价格.*立即.*未成交部分自动取消/);
+  for (const tr of [en, zh]) assert.doesNotMatch(tradeTerms(child, tr), /market|市价|0\.5%/i);
+});

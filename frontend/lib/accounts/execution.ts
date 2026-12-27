@@ -169,7 +169,10 @@ export function tradeTerms(s: TradeSpec, tr: Translate) {
       "只挂单限价（Alo），若会立即成交则取消。",
     );
   if (s.tif === "Ioc")
-    return tr("Market, limited to 0.5% from the mid", "市价，偏离中间价不超过 0.5%");
+    return tr(
+      "IOC · Try to fill immediately at the displayed protection price or better. Cancel the remainder.",
+      "IOC · 按所示保护价或更优价格立即尝试成交，未成交部分自动取消。",
+    );
   if (s.tif === "Trigger")
     return tr("Market order when the mark crosses the trigger", "标记价格触及时提交市价单");
   if (s.tif === "Gtc") return tr("Limit (GTC)", "限价（GTC）");
