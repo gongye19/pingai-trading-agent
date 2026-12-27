@@ -4,7 +4,7 @@
 
 ## 当前请求流程
 
-下图对应上一轮 `f52e368`。[新流程](../development/delivery-scope.md#从请求到回执)已有[联调与复测记录](../development/todo.md#工作区优化)。新一轮由 Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
+下图对应基线 `629a23e` 的[对话流程](../development/delivery-scope.md#从请求到回执)。Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
 
 Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
 
@@ -13,7 +13,7 @@ flowchart TD
     Chat["POST /chat"] --> Agent["主 Agent"]
     Agent --> Read["查行情、账户或研究资料"] --> Answer["回答与来源"]
     Agent --> Research["想法验证或回测"] --> Jobs[("work_items")]
-    Agent --> Card["定时检索或纯提醒"] -->|保存卡片| Jobs
+    Agent --> Observe["定时检索或纯提醒"] -->|请求明确且校验通过| Jobs
     Agent --> Review["立即交易、带订单的跟踪任务或发布策略"]
     Review --> Wait[("agent_runs 等待审批")]
     Wait -->|拒绝| End["取消请求"]
@@ -22,12 +22,12 @@ flowchart TD
     Jobs --> Worker["Worker 领取到期任务"]
     Worker --> Compute["研究 Agent、回测、检索或条件求值"]
     Compute --> Report["任务结果与事件"]
-    Compute -->|已批准且触发| Exec
+    Compute -->|已获交易授权且触发| Exec
     Exec -->|签名和风控通过| Venue["Hyperliquid Testnet"]
     Venue --> Receipt["订单回执与后续对账"]
 ```
 
-[审批](../../backend/app/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布批准持续求值及符合条件的自动执行。用户也可以从看板直接复核发布。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
+[审批](../../backend/app/approvals.py)只恢复一次暂停的对话。即时交易批准一笔请求，跟踪任务批准一次触发，策略发布批准持续求值及符合条件的自动执行。本轮[拖动发布](../modules/strategies/README.md#从拖动到持续监控)沿用同一服务端校验，移动卡片本身没有授权效力。前向账本和 Testnet 成交分开核对，详见[当前验证范围](../development/todo.md)。
 
 ## 产品目标
 
@@ -86,7 +86,7 @@ flowchart LR
 
 - 以已接通的检索源验证关闭页面后仍按期运行。X 缺少授权时报告缺口，不能误报「没有热点」。
 - 历史实验的失败、取消和修订均可追溯。
-- 从模拟盘拖至实盘列时，取消不改变模拟盘。确认只创建独立 Mainnet 草稿，保留原模拟盘。
+- 从策略实验发起发布，取消不启动，重复确认只生成一个运行实例。仅模拟的实例绝不送单。
 - 无策略时可持续跟踪信号。保存新草稿后运行版本不变，批准后切换且额度不重置。
 - 每条策略可查看实时净盈亏曲线，回测、本地回放和 Testnet 模拟盘分开展示。
 - 用户之间数据隔离。刷新、重新登录、服务重启和请求超时后，状态可恢复且不重复送单。
