@@ -2,13 +2,13 @@
 
 [Agent 编排](README.md) · [Signal DSL](../signals/dsl.md) · [Strategy DSL](../strategies/dsl.md) · [审批与审计](../permissions.md)
 
-**本机实现**　[Action](../../../backend/app/contracts.py) 每轮返回一个意图，由[工具分发器](../../../backend/app/tools.py)执行。报价、账户和任务列表可以只读查询。任务、提醒、发布、暂停、恢复、重跑、订单和撤单需人确认。模型无审批能力。后文为扩展协议。
+**本机实现**　模型可调用两个公开行情工具：`quote` 读取现价，`daily_closes` 读取最多 30 个已完成交易日的开收盘价。结果回到模型，答复附来源。其余操作通过 [Action](../../../backend/app/contracts.py) 返回类型化意图，每轮最多三个、其中最多一个测试网订单。由[工具分发器](../../../backend/app/tools.py)逐个执行，单个被拒不影响其他意图。账户与任务列表由宿主直接展示，不回传模型。任务、提醒、发布、暂停、恢复、重跑、订单和撤单需人确认。模型无审批能力。意图表同时驱动校验和模型看到的输出结构，提示词只写行为规则。后文为扩展协议。
 
-| /api/v1/research 路径 | 边界 |
+| /api/v1 路径 | 边界 |
 | --- | --- |
 | GET operations、account | 当前账号的任务、最近事件、订单回执和未读，或绑定的 Testnet 账户快照 |
 | POST wallet、read | 绑定或清除公开地址，按事件或全部标为已读 |
-| POST chat、prepare | 主 Agent 或界面使用同一个分发器。工具读取结果不拼回后续模型上下文 |
+| POST chat、prepare | 主 Agent 或界面使用同一个分发器。账户与任务读取结果不拼回模型上下文，公开行情工具除外 |
 | POST command | 按对象 ID 和 revision 校验状态，拒绝旧卡片 |
 | POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
 
