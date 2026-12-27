@@ -8,6 +8,10 @@
 
 对照 `9b823f2` 更新[设计依据和组件状态](docs/design/ui-references.md#contra-浅色工作台)、[原会话分工和验收缺口](docs/development/todo.md#工作区优化)。区分参考示例的尺寸、候选 CSS 和尚未验证的实机表现。产品分支复跑 `make check`（后端离线 73 项、前端 76 项及构建）与 `make smoke` 通过。数据库 59 项引用候选记录，本次未重跑。通知来源与实机端到端待验。
 
+### 重试回答不再重复启动想法验证 (#12)
+
+QA 在 9b823f2 复现：validate_idea 落库后、done 之前断流，点 Retry 后同一会话出现两个相同的运行中想法。原因是每次调用都直接新建并启动。现在由 `work.start_idea` 在单个事务里按“账户 + 会话”加 advisory 锁，若已有相同内容（忽略只作标签的 title）且仍处于 active 的想法，就返回该想法，工具结果为 `already_running`、同一 id；否则新建并直接置为 active。完成、失败或取消后可以重跑，其他会话、其他内容和其他账户互不影响。启动事件由 "Review requested" + "start" 合并为 "start"。交易权限、审批流程和其他任务类型均未改动。新增 3 项数据库回归，覆盖重试、改标题、合法重跑、跨会话、跨账户和 4 线程并发启动；在旧代码上重试用例失败（新建了第二个 id），修复后通过。离线想法测试的替身改为 `start_idea`，此前若不改会连到本地开发库。make check、make smoke 和 make db-test 通过，后端离线 108 项、数据库 63 项、前端 76 项。限制：只识别完全相同的 symbols、days、hypothesis 和 method，模型重试时若改写了这些字段，仍会视为新的验证。
+
 ### 收紧聊天自动记忆的写入条件 (#7)
 
 审查集成后的 `memory.remember`，发现只要句中出现“偏好”“prefer”“remember”等词就可能写入记忆，“本次偏好…”、“only for today I prefer…”、“never remember…”、“不需要记住…”、“without asking”、“auto-trade”、API key、助记词等都会误存。现在先由 `memory.consented` 判断：本条消息里须有明确的持久表述，记忆正文须是用户原话，且不能含拒绝、仅限本次或今天或本对话、提问、回忆、假设、交易授权（含免确认、直接或自动买卖下单）以及秘密内容，任意一项出现即不保存。“从今天起”仍算持久。同时复核自动观察信号：`tools.dispatch` 只在没有 side 时自动启动，`work.start_observation` 在访问数据库前拒绝带 side 或 usd 的条件和非观察类型，带下单的条件仍须审批，以上均有测试覆盖。新增离线回归 35 项，对照旧规则，23 个拒绝样例中有 19 个会被误存，6 个应保存的样例新旧规则都保留；另新增 1 项经 `/chat` 的数据库回归，覆盖不保存、正向保存一次和跨账户不可见。make check、make smoke 和 make db-test 通过，后端离线 108 项、数据库 60 项、前端 76 项。限制：仍是规则匹配，宁可漏存；“remember to…”、含“token”或“下单”的正常偏好也会被拒；英文否定只识别否定词后三个词以内的写法。
