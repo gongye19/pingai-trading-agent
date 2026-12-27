@@ -244,10 +244,14 @@ def test_old_approval_cannot_resume_into_a_trade(
     # The same decision below HTTP still cannot send or start anything.
     token = access.source.set("fixture")
     try:
-        done = asyncio.run(agent.resume(owner, UUID(approval["run"]), True))
+        if kind == "alert":
+            with pytest.raises(Forbidden):
+                asyncio.run(agent.resume(owner, UUID(approval["run"]), True))
+        else:
+            done = asyncio.run(agent.resume(owner, UUID(approval["run"]), True))
+            assert address not in str(done.actions) + done.answer
     finally:
         access.source.reset(token)
-    assert address not in str(done.actions) + done.answer
     assert saved() == before and not sent
 
 
@@ -271,6 +275,8 @@ def test_old_order_work_is_hidden_and_cannot_restart(legacy, exchange, monkeypat
     a, owner, ids = legacy
     local = op(a)
     assert local["researchOnly"] is False and local["address"] and local["trades"]
+    before = saved()
+    revisions = {row["id"]: row["revision"] for row in before[0]}
     hosted(monkeypatch)
     with browser(a) as web:
         data = op(web)
@@ -281,16 +287,68 @@ def test_old_order_work_is_hidden_and_cannot_restart(legacy, exchange, monkeypat
         assert exchange[0] not in str(data)
         assert "Testnet" not in str(data["events"])
         for key in ids.values():
-            with database.connect() as db:
-                row = work.item(db, owner, key)
-            body = dict(id=str(key), revision=row["revision"])
-            for action in ("run", "start", "resume"):
+            body = dict(id=str(key), revision=revisions[UUID(str(key))])
+            for action in ("run", "start", "pause", "resume", "cancel", "delete"):
                 res = web.post(P + "command", json=body | dict(action=action))
-                assert res.status_code == 403
-            # Ending old work is always allowed.
-            assert post(web, "command", **body, action="cancel")["state"] == "cancelled"
+                assert res.status_code == 403 and exchange[0] not in res.text
+            for kind in ("pause", "resume", "run", "delete"):
+                res = web.post(P + "prepare", json=dict(kind=kind, target=str(key)))
+                assert res.status_code == 403 and exchange[0] not in res.text
+            res = web.post(P + "alert-replay", json=dict(id=str(key)))
+            assert res.status_code == 403
+        assert saved() == before
     assert not orders.receipts(owner, None) and not work.decisions(owner, None)[1:]
     assert not exchange[-1]
+
+
+def test_chat_and_read_receipts_never_touch_old_order_work(
+    legacy, exchange, monkeypatch
+):
+    a, owner, ids = legacy
+    with database.connect() as db:
+        db.execute("UPDATE work_items SET session_id='s'")
+    hosted(monkeypatch)
+    secrets = (exchange[0], *map(str, ids.values()), "Testnet · old")
+
+    def unread():
+        with database.connect() as db:
+            rows = db.execute(
+                """SELECT title FROM work_events WHERE unread
+                AND notification IS NOT NULL ORDER BY title"""
+            ).fetchall()
+        return [row["title"] for row in rows]
+
+    with browser(a) as web:
+        # Ordinary, "why" and control questions each build a different context.
+        for session, question in (
+            ("s", "ETH 最近怎么样？"),
+            ("s", "为什么没有成交？"),
+            ("other", "恢复全部tracking"),
+            ("other", f"暂停 {ids['tracked']}"),
+        ):
+            seen = model(monkeypatch, "好的。")
+            reply = post(web, "chat", session_id=session, question=question)
+            text = str(seen) + str(reply)
+            # The person typed the last id, so only the server's own data counts.
+            hidden = secrets if ids["tracked"] not in question else secrets[:1]
+            assert not any(value in text for value in hidden), question
+            assert not reply["actions"]
+            assert {e["title"] for e in reply["evidence"]} <= {"ETH · above 100 USD"}
+        assert not work.monitor_jobs(owner, True) and not work.session_jobs(owner, "s")
+        before = unread()
+        assert "plain hit" in before and len(before) > 1
+        hidden_id = [e["id"] for e in local_events(owner) if e["title"] == "old hit"]
+        post(web, "read", id=hidden_id[0])
+        assert unread() == before
+        post(web, "read")
+        assert unread() == [t for t in before if t != "plain hit"]
+
+
+def local_events(owner):
+    with database.connect() as db:
+        return db.execute(
+            "SELECT id,title FROM work_events WHERE owner=%s", (owner,)
+        ).fetchall()
 
 
 def test_registered_workspace_is_not_opened(clients, monkeypatch):
