@@ -26,6 +26,10 @@
 
 make check（前端 100 通过，后端 170 通过、102 跳过）和 make smoke 通过。隔离 Chrome 1440px 英文、375px 中文触屏验证列卡等高、等宽标签、拖放、键盘和触摸进入、账户换绑拦截、冲突后重新复核、防重复确认、暂停恢复和归档。使用固定 HTTP 替身，未连接真实账户。
 
+### 进度步骤不显示搜索词（#28 后端）
+
+00 复核 d17a2ca：find_market 和 news 的自由文本查询若形似代码会作为 `symbol` 显示，24 字符以内的私密搜索词（如 divorce、mylawyer）可能透出。现只从结构化代码参数（symbol、coin、ticker 及动作、回测、想法里的代码）取 `symbol`，搜索类调用只给动作。补短英文隐私词回归；后端离线 172 项、流式数据库测试 2 项通过。
+
 ### 聊天流逐次工具步骤（#28 后端）
 
 用户反馈进度只显示"Responding 14s · Account"，看不出在做什么。NDJSON 流在原有阶段事件之外，为每次工具调用发出不带 `stage` 的进度行：`{"type":"progress","step":1,"action":"check_price","status":"start","symbol":"ETH"}`，随后同一 `step` 的 `done` 或 `failed`。旧前端按 `stage` 过滤会跳过这些行，原阶段事件不变。`action` 取自白名单 `streaming.ACTIONS`（如 read_testnet_account、read_price_history、prepare_trade、start_idea_check），不是工具名；下单类按动作区分 prepare_trade、prepare_publish、prepare_order_alert、start_alert、start_task、control_task，批准后继续的流里被批准的那次为 send_trade、start_publish、start_order_alert。`symbol` 只在调用参数含代码且通过 `TICKER` 校验时出现，最多 3 个；自由文本查询、金额、方向、记忆内容、报错详情和推理都不发出。读取报错、被策略拦截、重试或被时限截断记为 failed；等待用户复核的 prepare_* 记为 done；用户拒绝不算失败。
