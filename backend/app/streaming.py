@@ -12,6 +12,15 @@ Progress names only the kind of work (STAGES), never the tool, its arguments, it
 result or the model's reasoning. A stage starts when its first tool call begins and
 is done when the last one returns; every started stage is done before the done line.
 
+Each call also gets its own lines without a stage, which older clients skip:
+{"type": "progress", "step": 1, "action": "quote", "status": "start", "symbol": "ETH"}
+then "done" or "failed" for the same step. `action` is a key from ACTIONS, never a
+tool name or argument; `symbol` is present only when the call names a ticker
+and passes TICKER. A failed read, a blocked call and one cut off by the time limit
+are "failed"; a trade, publish or armed alert paused for the person's review is
+"done". In a stream that continues an approved run, the approved call is "send" or
+"start" instead of "prepare".
+
 The turn runs in its own task. A client that disconnects does not cancel it half-way:
 tools run once, a paused approval is saved and the account lock is released when the
 turn ends, exactly as for a JSON request.
@@ -20,6 +29,7 @@ turn ends, exactly as for a JSON request.
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from types import SimpleNamespace
 
@@ -31,11 +41,12 @@ from pydantic_ai.messages import (
     FunctionToolResultEvent,
     PartDeltaEvent,
     PartStartEvent,
+    RetryPromptPart,
     TextPart,
     TextPartDelta,
 )
 
-from .contracts import dangerous
+from .contracts import TRADES, dangerous
 from .errors import Problem
 
 MEDIA = "application/x-ndjson"
@@ -83,6 +94,62 @@ STAGES = {
     "memory": ("suggest_memory",),
 }
 STAGE = {tool: stage for stage, names in STAGES.items() for tool in names}
+# What a call does, for the person. Keys are product words, never tool names, so a
+# client can label them and tools can be renamed. prepare_action is keyed by what
+# the action asks for (see `described`).
+ACTION = {
+    "quote": "check_price",
+    "price_history": "read_price_history",
+    "search_symbols": "search_tickers",
+    "find_market": "find_hyperliquid_market",
+    "market_snapshot": "read_market",
+    "candles": "read_candles",
+    "funding_history": "read_funding",
+    "order_book": "read_order_book",
+    "testnet_account": "read_testnet_account",
+    "testnet_history": "read_testnet_history",
+    "order_status": "check_order",
+    "workspace_records": "read_workspace",
+    "experiment_ledger": "read_experiment",
+    "propose_strategy": "start_backtest",
+    "validate_idea": "start_idea_check",
+    "analyze": "compute",
+    "news": "read_news",
+    "crypto_sentiment": "read_sentiment",
+    "defi_overview": "read_defi",
+    "treasury_yields": "read_yields",
+    "web_search": "search_web",
+    "news_search": "search_news",
+    "x_posts": "read_x_posts",
+    "search_trends": "read_search_trends",
+    "fundamentals": "read_fundamentals",
+    "suggest_memory": "save_memory",
+}
+ACTIONS = frozenset(ACTION.values()) | {
+    "prepare_trade",
+    "send_trade",
+    "prepare_publish",
+    "start_publish",
+    "prepare_order_alert",
+    "start_order_alert",
+    "start_alert",
+    "start_task",
+    "control_task",
+}
+# The argument that names a ticker, per tool. Free-text queries count only when
+# they look like a ticker.
+TICKERS = {
+    "quote": "symbol",
+    "price_history": "symbol",
+    "fundamentals": "ticker",
+    "market_snapshot": "coin",
+    "candles": "coin",
+    "funding_history": "coin",
+    "order_book": "coin",
+    "find_market": "query",
+    "news": "query",
+}
+TICKER = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.^=:_-]{0,23}$")
 
 
 def wanted(request):
@@ -98,6 +165,91 @@ def stage(call):
     action = action if isinstance(action, dict) else {}
     armed = dangerous(SimpleNamespace(kind=action.get("kind"), side=action.get("side")))
     return "review" if armed else "monitor"
+
+
+def arguments(call):
+    try:
+        args = call.args_as_dict()
+    except ValueError:
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+def described(call, approved):
+    """The ACTIONS key and a safe ticker for one call, or None for unknown tools."""
+    args, name = arguments(call), call.tool_name
+    if name == "prepare_action":
+        action = args.get("action") if isinstance(args.get("action"), dict) else {}
+        kind, verb = action.get("kind"), "send" if approved else "prepare"
+        if kind in TRADES:
+            key = verb + "_trade"
+        elif kind == "publish":
+            key = ("start" if approved else "prepare") + "_publish"
+        elif kind == "alert" and action.get("side"):
+            key = ("start" if approved else "prepare") + "_order_alert"
+        elif kind in ("alert", "task"):
+            key = "start_" + kind
+        elif kind in ("pause", "resume", "run"):
+            key = "control_task"
+        else:
+            return None
+        symbols = [action.get("symbol")]
+    elif name in ACTION:
+        key = ACTION[name]
+        nested = args.get("plan") or args.get("idea")
+        nested = nested if isinstance(nested, dict) else {}
+        listed = nested.get("symbols")
+        symbols = listed if isinstance(listed, list) else [nested.get("symbol")]
+        symbols = symbols + [args.get(TICKERS.get(name))]
+    else:
+        return None
+    shown = [s for s in symbols if isinstance(s, str) and TICKER.match(s)][:3]
+    return key, " · ".join(dict.fromkeys(shown))
+
+
+def failed(part):
+    """A retry, a failed or interrupted call, or a tool that answered with an error
+    kind. A call the person declined is not a failure."""
+    if isinstance(part, RetryPromptPart):
+        return True
+    if getattr(part, "outcome", "success") in ("failed", "interrupted", "retried"):
+        return True
+    content = getattr(part, "content", None)
+    return isinstance(content, dict) and "error" in content
+
+
+class Steps:
+    """Each tool call as a numbered step: start, then done or failed."""
+
+    def __init__(self, emit, approved=False):
+        self.emit, self.approved, self.open, self.count = emit, approved, {}, 0
+
+    def __call__(self, event):
+        if isinstance(event, FunctionToolCallEvent):
+            if event.tool_call_id in self.open:
+                return
+            about = described(event.part, self.approved)
+            if not about:
+                return
+            if event.part.tool_name == "prepare_action":
+                self.approved = False  # Only the first call was approved.
+            self.count += 1
+            key, symbol = about
+            self.open[event.tool_call_id] = self.count, key
+            line = {"step": self.count, "action": key, "status": "start"}
+            self.emit(line | ({"symbol": symbol} if symbol else {}))
+        elif isinstance(event, FunctionToolResultEvent):
+            step = self.open.pop(event.tool_call_id, None)
+            if step:
+                status = "failed" if failed(event.part) else "done"
+                self.emit({"step": step[0], "action": step[1], "status": status})
+
+    def finish(self):
+        """A call paused for review was prepared; any other open call was cut off."""
+        for number, key in self.open.values():
+            status = "done" if key.startswith("prepare_") else "failed"
+            self.emit({"step": number, "action": key, "status": status})
+        self.open.clear()
 
 
 def relay(*steps):
@@ -182,8 +334,9 @@ def error(exc):
     return {"type": "error", "status": 500, "detail": "Internal Server Error"}
 
 
-def ndjson(work):
-    """Stream one chat turn. `work(events)` runs it and returns the reply."""
+def ndjson(work, approved=False):
+    """Stream one chat turn. `work(events)` runs it and returns the reply.
+    `approved` marks a stream that continues a run the person just approved."""
     queue = asyncio.Queue()
 
     put = queue.put_nowait
@@ -195,9 +348,11 @@ def ndjson(work):
                     {"type": "progress", "stage": s, "status": status}
                 )
             )
+            steps = Steps(lambda line: put({"type": "progress"} | line), approved)
             text = text_parts(lambda t: put({"type": "delta", "text": t}))
-            reply = jsonable_encoder(await work(relay(text, progress)))
+            reply = jsonable_encoder(await work(relay(text, progress, steps)))
             progress.finish()
+            steps.finish()
             put({"type": "done", "reply": reply})
         except Exception as exc:
             put(error(exc))

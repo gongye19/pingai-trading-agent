@@ -2,7 +2,7 @@
 
 import json
 
-from test_chat_stream import streamed, tool
+from test_chat_stream import step, streamed, tool
 from test_operations_db import P, model, post
 
 from app import agent
@@ -62,7 +62,9 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
         {"type": "delta", "text": "I'll buy "},
         {"type": "delta", "text": "$20 of ETH."},
         REVIEW | {"status": "start"},
+        step(1, "prepare_trade", "start") | {"symbol": "ETH"},
         REVIEW | {"status": "done"},
+        step(1, "prepare_trade", "done"),
     ]
     reply = done["reply"]
     assert done["type"] == "done" and set(reply) == REPLY
@@ -77,7 +79,10 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     *events, done = stream(a, "chat/approve", **decision)
     assert events == [
         REVIEW | {"status": "start"},
+        # Only the approved call is shown as sending the order.
+        step(1, "send_trade", "start") | {"symbol": "ETH"},
         REVIEW | {"status": "done"},
+        step(1, "send_trade", "done"),
         {"type": "delta", "text": "Filled "},
         {"type": "delta", "text": "on Testnet."},
     ]

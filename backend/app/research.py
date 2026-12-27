@@ -108,7 +108,7 @@ async def approve(body: Decision, request: Request):
         }
 
     if streaming.wanted(request):
-        return streaming.ndjson(respond)
+        return streaming.ndjson(respond, approved=body.approve)
     return await respond()
 
 
