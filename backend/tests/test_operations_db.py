@@ -60,7 +60,7 @@ def prepare(**action):
 
 
 def backtest():
-    return call("propose_backtest", plan=python_plan().model_dump())
+    return call("propose_strategy", plan=python_plan().model_dump())
 
 
 def test_confirm_leases_retries_alert_and_read_isolation(clients, monkeypatch):
@@ -122,7 +122,7 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
         for p in getattr(m, "parts", [])
         if p.part_kind == "tool-return"
     )
-    assert alert["status"] == "awaiting_user_confirmation"
+    assert alert["status"] == "card_ready_for_user"
     assert refused["error"] == "conflict" and "X" in refused["detail"]
     # The model sees this account's own records, including the new draft.
     assert [x["kind"] for x in records["items"]] == ["alert"]
@@ -255,6 +255,8 @@ def exchange(monkeypatch):
             url_path == "/exchange" and payload["signature"] and payload["expiresAfter"]
         )
         submitted.append(payload["action"])
+        if payload["action"]["type"] in info.get("replies", {}):
+            return info["replies"][payload["action"]["type"]]
         if payload["action"]["type"] == "order":
             raise TimeoutError()
         return {"status": "ok", "response": {"data": {"statuses": ["success"]}}}
@@ -359,35 +361,66 @@ def test_shorts_and_builder_dex_orders(clients, exchange, monkeypatch):
     assert submitted[-1]["orders"][0]["a"] == 110000
 
 
-def test_fired_alert_prepares_one_order_card(clients, exchange, monkeypatch):
+def test_tracked_task_places_its_approved_order_once_then_ends(
+    clients, exchange, monkeypatch
+):
     a, b = clients
     address, cfg, info, submitted = exchange
     alert = dict(kind="alert", symbol="ETH", threshold=100, direction="above")
-    order = alert | dict(side="buy", usd=20)
+    order = alert | dict(side="buy", usd=20, lasts="today")
     assert a.post(P + "prepare", json=alert | dict(side="buy")).status_code == 422
     post(a, "wallet", address=address)
-    job = command(a, post(a, "prepare", **order))
+    model(monkeypatch, prepare(**order), "Done.")
+    reply = post(a, "chat", question="If ETH is above 100 today, buy $20")
+    approval = reply["approval"]
+    assert approval["kind"] == "alert" and op(a)["items"][0]["state"] == "draft"
+    # The approval starts the task; the dialog is the only confirmation.
+    post(a, "chat/approve", run=approval["run"], approve=True)
+    (job,) = op(a)["items"]
+    assert job["state"] == "active" and job["result"]["expiresAt"].endswith("+00:00")
     command(b, post(b, "prepare", **order))  # b has no Testnet address.
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
+    cfg["agentKey"] = Account.create().key
     assert worker.once() and worker.once()
     (trade,) = op(a)["trades"]
-    assert trade["state"] == "review" and trade["spec"]["side"] == "buy"
-    with database.connect() as db:
-        left = db.execute(
-            "SELECT expires-now() AS left FROM trade_requests WHERE id=%s",
-            (trade["id"],),
-        ).fetchone()["left"]
-    assert 14 * 60 < left.total_seconds() <= 15 * 60
+    # The fixture exchange times out, so the receipt is reconciled later, never resent.
+    assert trade["state"] == "unknown" and len(submitted) == 1
+    assert op(a)["items"][0]["state"] == "completed"
     fired = [e["title"] for e in op(a)["events"] if "USD" in e["title"]]
-    assert fired == ["ETH · 2000 USD · order card ready"]
-    assert any("order not prepared" in e["title"] for e in op(b)["events"])
-    assert not op(b)["trades"]
-    # A retried run for the same trigger never creates a second card.
+    assert fired == ["ETH · 2000 USD · Testnet order unknown"]
+    assert any("order not placed" in e["title"] for e in op(b)["events"])
+    assert not op(b)["trades"] and not worker.once()
+    # A retried run for the same task never sends a second order.
     leased = dict(job, owner=UUID(post(a, "identity")["id"]), session_id=None)
-    title, _ = orders.triggered(leased, {"day": "x"}, "t", {})
-    again, _ = orders.triggered(leased, {"day": "x"}, "t", {})
-    assert title.endswith("ready") and "already" in again
-    assert not submitted
+    again, _ = orders.triggered(leased, {}, "t", {})
+    assert "already placed" in again and len(submitted) == 1
+
+
+def test_tracked_task_expires_and_cancels(clients, monkeypatch):
+    a, _ = clients
+    alert = dict(kind="alert", symbol="ETH", threshold=1, direction="below")
+    job = command(a, post(a, "prepare", **alert, lasts="today"))
+    end = op(a)["items"][0]["result"]["expiresAt"]
+    # A price check that does not trigger must keep the deadline.
+    monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
+    assert worker.once()
+    assert op(a)["items"][0]["result"]["expiresAt"] == end
+    with database.connect() as db:
+        db.execute("UPDATE work_items SET due=now()")
+        db.execute(
+            "UPDATE work_items SET result=jsonb_set(result,'{expiresAt}',"
+            "to_jsonb((now()-interval '1 minute')::text))"
+        )
+    monkeypatch.setattr(signals, "quote", lambda s: pytest.fail("expired"))
+    assert worker.once() and op(a)["items"][0]["state"] == "expired"
+    other = command(a, post(a, "prepare", **alert))
+    assert command(a, other, "cancel")["state"] == "cancelled"
+    assert (
+        a.post(
+            P + "command", json=dict(id=job["id"], revision=99, action="cancel")
+        ).status_code
+        == 409
+    )
 
 
 def test_revoked_changed_expired_and_risk_checks(clients, exchange):
@@ -492,3 +525,117 @@ def test_worker_failures_recover_and_stop(clients, monkeypatch):
         force_due()
         assert worker.once() and not worker.once()
         assert a.get(P + path).json()["status"] == state
+
+
+def test_trade_dialog_runs_once_and_decline_sends_nothing(
+    clients, exchange, monkeypatch
+):
+    a, b = clients
+    address, cfg, info, submitted = exchange
+    cfg["agentKey"] = Account.create().key
+    post(a, "wallet", address=address)
+    order = prepare(kind="order", symbol="ETH", side="buy", usd=20)
+    model(monkeypatch, order, "Sent; the receipt is pending.")
+    reply = post(a, "chat", question="buy $20 of ETH")
+    assert reply["actions"][0]["state"] == "review" and not submitted
+    body = dict(run=reply["approval"]["run"], approve=True)
+    assert b.post(P + "chat/approve", json=body).status_code == 404
+    done = post(a, "chat/approve", **body)
+    assert done["answer"].startswith("Sent") and len(submitted) == 1
+    # A double click or a replayed request never sends a second order.
+    assert a.post(P + "chat/approve", json=body).status_code == 409
+    model(monkeypatch, order, "Not sent, as you asked.")
+    run = post(a, "chat", question="buy again")["approval"]["run"]
+    post(a, "chat/approve", run=run, approve=False)
+    assert len(submitted) == 1
+    latest = op(a)["trades"][0]
+    assert latest["state"] == "rejected" and "Declined" in latest["result"]["reason"]
+
+
+def test_close_tpsl_modify_cancel_all_and_leverage(clients, exchange):
+    a, _ = clients
+    address, cfg, info, submitted = exchange
+    cfg["agentKey"] = Account.create().key
+    post(a, "wallet", address=address)
+
+    def run(**action):
+        row = post(a, "prepare", **action)
+        return row, post(a, "trade", operation="confirm", id=row["id"])
+
+    close = dict(kind="close", symbol="ETH")
+    assert a.post(P + "prepare", json=close).status_code == 422  # No position.
+    short = {"position": {"coin": "ETH", "szi": "-0.004"}}
+    info["clearinghouseState"]["assetPositions"] = [short]
+    row, _ = run(**close)
+    # Closing a short buys back the whole size, reduce-only, even below $10.
+    assert row["spec"]["side"] == "buy" and row["spec"]["quantity"] == "0.004"
+    sent = submitted[-1]["orders"][0]
+    assert sent["b"] is True and sent["r"] is True and sent["s"] == "0.004"
+    stop = dict(kind="tpsl", symbol="ETH", tpsl="sl")
+    refused = a.post(P + "prepare", json=stop | dict(trigger=1900))
+    assert refused.status_code == 422 and "above" in refused.json()["detail"]
+    run(**stop, trigger=2100)
+    trigger = submitted[-1]["orders"][0]["t"]["trigger"]
+    assert trigger["tpsl"] == "sl" and trigger["isMarket"] and trigger["triggerPx"]
+    info["replies"] = {
+        "batchModify": {
+            "status": "ok",
+            "response": {"data": {"statuses": [{"resting": {"oid": 124}}]}},
+        },
+        "updateLeverage": {"status": "ok", "response": {"type": "default"}},
+    }
+    row, result = run(kind="modify", oid="123", limit=1950, usd=20)
+    assert result["state"] == "resting" and submitted[-1]["type"] == "batchModify"
+    assert row["spec"]["side"] == "buy" and float(row["spec"]["price"]) == 1950
+    _, result = run(kind="cancel_all")
+    assert result["state"] == "cancelled" and result["result"]["count"] == 1
+    _, result = run(kind="leverage", symbol="ETH", leverage=5, cross=False)
+    assert result["state"] == "applied"
+    assert submitted[-1] | {} == dict(
+        type="updateLeverage", asset=0, isCross=False, leverage=5
+    )
+    too_high = dict(kind="leverage", symbol="ETH", leverage=50)
+    assert a.post(P + "prepare", json=too_high).status_code == 422
+
+
+def test_approved_strategy_places_its_own_testnet_orders(
+    clients, exchange, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    a, _ = clients
+    address, cfg, info, submitted = exchange
+    uid = UUID(post(a, "identity")["id"])
+    post(a, "wallet", address=address)
+    spec = python_plan().model_dump() | dict(symbol="ETH", amount=25)
+    exp = work.add(uid, "experiment", spec, "s")
+    with database.connect() as db:
+        db.execute(
+            """UPDATE work_items SET state='completed',
+            result='{"result":{"fills":[{"day":1}]}}' WHERE id=%s""",
+            (exp["id"],),
+        )
+    publish = prepare(kind="publish", target=str(exp["id"]), capital=100, usd=25)
+    model(monkeypatch, publish, "Running on Testnet.")
+    reply = post(a, "chat", question="run it on Testnet", session_id="s")
+    assert reply["approval"]["kind"] == "strategy"
+    post(a, "chat/approve", run=reply["approval"]["run"], approve=True)
+    (strategy,) = [x for x in op(a)["items"] if x["kind"] == "strategy"]
+    assert strategy["state"] == "active"
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+
+    def signal(job):
+        fresh = dict(through=yesterday, last=yesterday, canEnter=True, price="2000")
+        return job["result"] | fresh, "ETH · buy", {}
+
+    monkeypatch.setattr(strategies, "evaluate", signal)
+    force_due()
+    assert worker.once() and not submitted  # Signing is off: simulated only.
+    cfg["agentKey"] = Account.create().key
+    for _ in range(2):
+        force_due()
+        assert worker.once()
+    # One order per signal; the next run waits for its receipt instead of resending.
+    (trade,) = op(a)["trades"]
+    assert trade["strategy"] == strategy["id"] and len(submitted) == 1
+    assert submitted[0]["orders"][0]["b"] is True

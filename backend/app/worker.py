@@ -3,7 +3,7 @@
 import logging
 import time
 
-from . import market_data, orders, signals, strategies, work
+from . import ideas, market_data, orders, signals, strategies, work
 from .contracts import Plan
 from .replay import replay
 from .sandbox import InvalidSignal
@@ -13,7 +13,8 @@ def once():
     job = work.claim()
     if not job:
         return False
-    experiment = job["kind"] == "experiment"
+    kind = job["kind"]
+    experiment = kind == "experiment"
     try:
         if experiment:
             plan = Plan.model_validate(job["spec"])
@@ -32,12 +33,26 @@ def once():
                 for b in bars
             ]
             work.finish(job, result, plan.name + " · completed", terminal="completed")
+        elif kind == "idea":
+            result, title, detail = ideas.run(job)
+            work.finish(job, result, title, detail, terminal="completed")
+        elif kind == "alert" and work.expired(job):
+            title = job["spec"]["symbol"] + " · tracking expired"
+            work.finish(job, job["result"], title, terminal="expired")
         else:
-            fn = strategies.evaluate if job["kind"] == "strategy" else signals.evaluate
+            fn = strategies.evaluate if kind == "strategy" else signals.evaluate
             result, title, detail = fn(job)
-            if job["kind"] == "alert" and title and job["spec"].get("side"):
+            if "expiresAt" in job["result"]:
+                # Checks return a fresh result; the tracking deadline must survive them.
+                result["expiresAt"] = job["result"]["expiresAt"]
+            terminal = None
+            if kind == "alert" and title and job["spec"].get("side"):
+                # A tracked task places its approved order once, then ends.
                 title, detail = orders.triggered(job, result, title, detail)
-            work.finish(job, result, title, detail)
+                terminal = "completed"
+            if work.finish(job, result, title, detail, terminal=terminal):
+                if kind == "strategy":
+                    orders.follow(job)
     except Exception as exc:
         missing = isinstance(exc, market_data.MissingData)
         invalid = isinstance(exc, InvalidSignal)
@@ -52,9 +67,13 @@ def once():
             if invalid
             else "Source or calculation unavailable"
         )
+        if kind == "idea":
+            reason = f"Idea check unavailable: {type(exc).__name__}"
         terminal = None
         if experiment and (invalid or job["failures"] >= 2):
             terminal = "missing" if missing else "failed"
+        elif kind == "idea" and job["failures"] >= 1:
+            terminal = "failed"
         work.finish(
             job,
             job["result"],

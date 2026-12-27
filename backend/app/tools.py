@@ -1,14 +1,18 @@
 """Allow-listed Agent tools. No FastAPI here.
 
-Reads return data to the model. Writes only create cards a human must confirm.
+Reads return data to the model. Writes create records a person confirms: a card, or a
+dialog for anything that trades.
 """
+
+import re
+import time
+from datetime import date, timedelta
 
 from . import market_data, markets, orders, signals, strategies, testnet, work
 from .context import facts
+from .contracts import TRADES
 from .database import connect
 from .errors import Conflict, NotFound, Unavailable, VenueUnsupported
-
-MAX_CLOSES = 30
 
 
 def quote(symbol):
@@ -16,19 +20,64 @@ def quote(symbol):
     return {"symbol": symbol, "price": price, "source": source}
 
 
-def daily_closes(symbol, sessions=10):
-    data = market_data.series(symbol, "yahoo", "skip")
-    bars = data.bars[-max(1, min(sessions, MAX_CLOSES)) :]
+def series_name(symbol):
+    """An identifier analyze() accepts, for example xyz:NVDA becomes xyz_NVDA."""
+    name = re.sub(r"\W", "_", symbol)
+    return name if name[0].isalpha() else "s_" + name
+
+
+def price_history(symbol, days=30, source="yahoo"):
+    """Completed daily bars over a look-back window; rows the source left empty are
+    dropped and listed, never filled in."""
+    data = market_data.series(symbol, source, "skip")
+    start = date.today() - timedelta(days=max(1, min(days, 1095)))
+    bars = [b for b in data.bars if b.day >= start][-400:]
+    if not bars:
+        raise market_data.MissingData(f"No {symbol} bars in the last {days} days")
     return {
         "symbol": symbol,
-        "source": "Yahoo Finance · completed daily bars",
+        "source": data.source + " · completed daily bars",
         "zone": data.zone,
-        "bars": [
-            {"day": b.day.isoformat(), "open": str(b.opening), "close": str(b.close)}
-            for b in bars
-        ],
-        # Rows Yahoo returned empty or inconsistent. A backtest must choose to skip.
+        "seriesName": series_name(symbol),
+        "dates": [b.day.isoformat() for b in bars],
+        "opens": [float(b.opening) for b in bars],
+        "closes": [float(b.close) for b in bars],
         "droppedRows": data.skipped[-10:],
+    }
+
+
+HISTORY = {
+    "fills": "userFillsByTime",
+    "funding_payments": "userFunding",
+    "orders": "historicalOrders",
+    "open_orders": "frontendOpenOrders",
+    "fees": "userFees",
+    "portfolio": "portfolio",
+}
+
+
+def testnet_history(owner, kind, days=7, dex=""):
+    """Read-only Testnet account history; never signs or changes anything."""
+    with connect() as db:
+        address = orders.bound(db, owner)
+    params = {"user": address}
+    if kind in ("fills", "funding_payments"):
+        params["startTime"] = int((time.time() - max(1, min(days, 90)) * 86400) * 1000)
+    if kind == "open_orders" and dex:
+        params["dex"] = dex
+    data = testnet.info(HISTORY[kind], **params)
+    if isinstance(data, list):
+        data = data[-50:]
+    return {"source": "Hyperliquid Testnet · " + kind, "kind": kind, "data": data}
+
+
+def order_status(owner, oid):
+    with connect() as db:
+        address = orders.bound(db, owner)
+    ref = int(oid) if str(oid).isdigit() else oid
+    return {
+        "source": "Hyperliquid Testnet · order status",
+        "data": testnet.info("orderStatus", user=address, oid=ref),
     }
 
 
@@ -162,7 +211,7 @@ def latest_experiment(owner, session):
 
 def dispatch(owner, a, session=None):
     k = a.kind
-    if k in {"order", "cancel"}:
+    if k in TRADES:
         return orders.prepare(owner, a, session)
     if k == "publish":
         target = a.target or latest_experiment(owner, session)
@@ -192,6 +241,7 @@ def dispatch(owner, a, session=None):
             "side",
             "usd",
             "reduce",
+            "lasts",
         },
         exclude_none=True,
     )

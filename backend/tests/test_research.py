@@ -10,9 +10,19 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from app import agent, database, signals, strategies, worker
+from app import (
+    agent,
+    database,
+    ideas,
+    reads,
+    signals,
+    sources,
+    strategies,
+    tools,
+    worker,
+)
 from app.contracts import ACTIONS, Action, Plan
-from app.errors import VenueUnsupported
+from app.errors import Invalid, VenueUnsupported
 from app.main import app
 from app.market_data import Bar, MissingData, Series
 from app.replay import decision, replay
@@ -204,17 +214,18 @@ def ask(question, history=(), **kw):
     return asyncio.run(agent.ask(question, list(history), **kw))
 
 
-def test_backtest_card_is_checked_and_created_once(monkeypatch):
-    added = []
+def test_strategy_backtest_is_checked_created_once_and_started(monkeypatch):
+    added, started = [], []
     monkeypatch.setattr(
         agent.work, "add", lambda *a: added.append(a) or {"id": "exp-1"}
     )
+    monkeypatch.setattr(agent.work, "change", lambda *a: started.append(a))
     broken = python_plan("return closes.pop()").model_dump()
     seen = use(
         monkeypatch,
-        call("propose_backtest", plan=broken),
-        call("propose_backtest", plan=python_plan().model_dump()),
-        call("propose_backtest", plan=plan().model_dump()),
+        call("propose_strategy", plan=broken),
+        call("propose_strategy", plan=python_plan().model_dump()),
+        call("propose_strategy", plan=plan().model_dump()),
         "Backtest card ready. I compared with the previous close by default.",
     )
     done = ask("Google每次下跌3%就买，回测一下", owner="u", session="s")
@@ -227,6 +238,8 @@ def test_backtest_card_is_checked_and_created_once(monkeypatch):
     )
     assert returns(seen)[-1]["error"] == "policy_blocked"
     assert done.answer.startswith("Backtest card ready")
+    # A clarified strategy runs straight away; there is no second confirmation.
+    assert started == [("u", "exp-1", "start")]
 
 
 def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
@@ -237,11 +250,12 @@ def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
 
     monkeypatch.setattr(agent.market_data, "series", series)
     monkeypatch.setattr(agent.work, "add", lambda *a: {"id": "exp-2"})
+    monkeypatch.setattr(agent.work, "change", lambda *a: None)
     eth = plan(symbol="ETH", name="ETH dip")
     seen = use(
         monkeypatch,
-        call("propose_backtest", plan=eth.model_dump()),
-        call("propose_backtest", plan=eth.model_dump() | {"missing": "skip"}),
+        call("propose_strategy", plan=eth.model_dump()),
+        call("propose_strategy", plan=eth.model_dump() | {"missing": "skip"}),
         "Yahoo had an empty row on 2026-12-26, so I skipped it. Card ready.",
     )
     done = ask("Backtest buying ETH after a 3% drop", owner="u")
@@ -251,25 +265,38 @@ def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
     assert done.plan.missing == "skip" and done.plan_id == "exp-2"
 
 
+def recent(n=200):
+    """Daily bars ending yesterday, for tools that read a look-back window."""
+    end = date.today() - timedelta(days=1)
+    return [
+        Bar(end - timedelta(days=n - 1 - i), *(Decimal(100 + i),) * 4) for i in range(n)
+    ]
+
+
 def test_model_reads_public_prices_through_tools(monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda symbol: ("3500", "fixture mid"))
-    monkeypatch.setattr(strategies.market_data, "series", feed(bars))
+    monkeypatch.setattr(tools.market_data, "series", feed(recent))
     seen = use(
         monkeypatch,
         ToolCallPart("quote", {"symbol": "ETH"}),
-        ToolCallPart("daily_closes", {"symbol": "ETH", "sessions": 99}),
-        "ETH 3500, flat versus yesterday.",
+        ToolCallPart("price_history", {"symbol": "ETH", "days": 7}),
+        call("analyze", code="round(ETH[-1] / ETH[0] - 1, 4)", series=["ETH"]),
+        call("analyze", code="1", series=["BTC"]),
+        "ETH 3500, up 2% this week.",
     )
-    done = ask("ETH 多少钱，比昨天涨了吗")
+    done = ask("ETH 多少钱，这周涨了多少")
     assert done.answer.startswith("ETH 3500")
     assert [r["source"] for r in done.reads] == [
         "fixture mid",
-        "Yahoo Finance · completed daily bars",
+        "fixture · completed daily bars",
+        "Monty sandbox",
     ]
-    # The model saw the tool results, capped at 30 sessions.
-    price, closes = returns(seen)
-    assert price["price"] == "3500" and len(closes["bars"]) == 30
-    assert closes["bars"][-1] == {"day": "2025-06-09", "open": "95", "close": "95"}
+    price, closes, change, unknown = returns(seen)
+    # Seven calendar days of bars; analyze reads them by name, not retyped numbers.
+    assert price["price"] == "3500" and len(closes["closes"]) == 7
+    assert closes["dates"][-1] == (date.today() - timedelta(days=1)).isoformat()
+    assert change["result"] == round(299 / 293 - 1, 4)
+    assert unknown["error"] == "invalid" and "BTC" in unknown["detail"]
 
 
 def test_glm_request_keeps_price_tools_callable(monkeypatch):
@@ -299,19 +326,31 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
     assert "response_format" not in body and body["tool_choice"] == "auto"
     assert {t["function"]["name"] for t in body["tools"]} == {
         "quote",
-        "daily_closes",
+        "price_history",
+        "search_symbols",
         "find_market",
         "market_snapshot",
         "candles",
         "funding_history",
         "order_book",
-        "search_symbols",
         "testnet_account",
+        "testnet_history",
+        "order_status",
         "workspace_records",
-        "analyze",
         "experiment_ledger",
+        "analyze",
+        "news",
+        "crypto_sentiment",
+        "defi_overview",
+        "treasury_yields",
+        "web_search",
+        "news_search",
+        "x_posts",
+        "search_trends",
+        "fundamentals",
         "prepare_action",
-        "propose_backtest",
+        "propose_strategy",
+        "validate_idea",
         "suggest_memory",
     }
 
@@ -324,7 +363,7 @@ def test_unavailable_price_is_reported_to_the_model(monkeypatch):
         raise VenueUnsupported("Hyperliquid Testnet lists no live market for Anthropic")
 
     monkeypatch.setattr(signals, "quote", offline)
-    monkeypatch.setattr(agent.markets, "find", unlisted)
+    monkeypatch.setattr(reads.markets, "find", unlisted)
     seen = use(
         monkeypatch,
         ToolCallPart("quote", {"symbol": "BTC"}),
@@ -337,41 +376,110 @@ def test_unavailable_price_is_reported_to_the_model(monkeypatch):
     assert [r["error"] for r in returns(seen)] == ["data_issue", "venue_unsupported"]
 
 
-def test_write_tools_only_create_cards_and_limit_trades(monkeypatch):
-    described = json.dumps(Action.model_json_schema())
-    assert all(k in described for k in ACTIONS) and "account" not in ACTIONS
-    cards = []
+class Runs:
+    """In-memory paused runs with the same once-only claim as the database."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def save(self, owner, session, question, messages, pending, carry):
+        key = f"run-{len(self.rows)}"
+        self.rows[key] = dict(
+            owner=owner,
+            session_id=session,
+            question=question,
+            messages=json.loads(messages),
+            pending=pending,
+            carry=carry,
+            state="waiting",
+        )
+        return key
+
+    def claim(self, owner, key):
+        row = self.rows[key]
+        if row["owner"] != owner or row["state"] != "waiting":
+            raise agent.approvals.Conflict("Already decided")
+        row["state"] = "resumed"
+        return row
+
+
+def trading(monkeypatch):
+    runs, sent, declined = Runs(), [], []
+    monkeypatch.setattr(agent.approvals, "save", runs.save)
+    monkeypatch.setattr(agent.approvals, "claim", runs.claim)
 
     def dispatch(owner, action, session):
         if action.kind == "task":
-            raise agent.Problem("X access is not configured")
-        card = {
-            "id": len(cards),
-            "kind": "trade" if action.kind == "order" else "alert",
-        }
-        cards.append(card)
-        return card
+            raise Invalid("X access is not configured")
+        kind = "alert" if action.kind == "alert" else "trade"
+        return {"id": f"{kind}-1", "kind": kind, "state": "review"}
 
     monkeypatch.setattr(agent.tools, "dispatch", dispatch)
+    monkeypatch.setattr(
+        agent.orders,
+        "process",
+        lambda owner, key, confirm: (
+            sent.append(key)
+            or {"state": "filled", "result": {"avgPx": "2000"}, "spec": {}}
+        ),
+    )
+    monkeypatch.setattr(agent.orders, "decline", lambda o, k: declined.append(k))
+    return runs, sent, declined
+
+
+def test_trades_pause_for_approval_and_resume_once(monkeypatch):
+    runs, sent, declined = trading(monkeypatch)
     order = dict(kind="order", symbol="ETH", side="buy", usd=100)
     seen = use(
         monkeypatch,
         call("prepare_action", action=order),
-        call("prepare_action", action=order),
-        call("prepare_action", action=dict(kind="task", query="ETH", source="X")),
-        call(
-            "prepare_action",
-            action=dict(kind="alert", symbol="BTC", threshold=1, direction="below"),
-        ),
-        "One order and one alert are ready for review.",
+        "Filled at 2000.",
     )
-    done = ask("buy ETH twice, X news, BTC alert", owner="u")
-    assert [c["kind"] for c in done.actions] == ["trade", "alert"]
-    first, second, refused, alert = returns(seen)
-    assert first["status"] == "awaiting_user_confirmation"
-    assert second["error"] == "policy_blocked"
-    assert refused["error"] == "invalid" and "No card" in refused["note"]
-    assert alert["card"]["kind"] == "alert"
+    done = ask("buy $100 of ETH on Testnet", owner="u", session="s")
+    # Nothing is sent until the person decides in the dialog.
+    assert done.answer == agent.WAITING and not sent
+    assert done.approval == {
+        "call": done.approval["call"],
+        "id": "trade-1",
+        "kind": "trade",
+        "run": "run-0",
+    }
+    resumed = asyncio.run(agent.resume("u", "run-0", True))
+    assert sent == ["trade-1"] and resumed.answer == "Filled at 2000."
+    assert returns(seen)[-1]["status"] == "filled" and not resumed.approval
+    # The paused turn already shows the card, so the resumed reply does not repeat it.
+    assert done.actions and resumed.actions == []
+    # A second decision on the same run is refused, and another account cannot decide.
+    with pytest.raises(agent.approvals.Conflict):
+        asyncio.run(agent.resume("u", "run-0", True))
+    seen = use(monkeypatch, call("prepare_action", action=order), "Not sent.")
+    run = ask("buy again", owner="u").approval["run"]
+    with pytest.raises(agent.approvals.Conflict):
+        asyncio.run(agent.resume("other", run, True))
+    declined_reply = asyncio.run(agent.resume("u", run, False))
+    assert declined == ["trade-1"] and sent == ["trade-1"]
+    assert returns(seen)[-1] == agent.DECLINED and declined_reply.answer == "Not sent."
+
+
+def test_plain_cards_need_no_dialog_and_one_approval_per_reply(monkeypatch):
+    runs, sent, _ = trading(monkeypatch)
+    described = json.dumps(Action.model_json_schema())
+    assert all(k in described for k in ACTIONS) and "account" not in ACTIONS
+    alert = dict(kind="alert", symbol="BTC", threshold=1, direction="below")
+    seen = use(
+        monkeypatch,
+        call("prepare_action", action=alert),
+        call("prepare_action", action=dict(kind="task", query="ETH", source="X")),
+        call("prepare_action", action=dict(kind="close", symbol="ETH")),
+        "Closed.",
+    )
+    done = ask("BTC alert, X news, close ETH", owner="u")
+    first, refused = returns(seen)
+    assert first["status"] == "card_ready_for_user"
+    assert refused["error"] == "invalid" and "Nothing was created" in refused["note"]
+    assert done.approval["kind"] == "trade" and len(runs.rows) == 1
+    armed = dict(alert, side="buy", usd=20, lasts="today")
+    assert agent.dangerous(Action(**armed)) and not agent.dangerous(Action(**alert))
 
 
 def test_one_reply_per_account_and_bounded_queue(monkeypatch):
@@ -460,7 +568,7 @@ def test_analysis_runs_in_monty_and_errors_go_back_to_the_model(monkeypatch):
 
 def test_tool_budget_asks_for_an_answer_and_limits_keep_cards(monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
-    monkeypatch.setattr(agent, "TOOL_BUDGET", 1)
+    monkeypatch.setattr(reads, "TOOL_BUDGET", 1)
     seen = use(
         monkeypatch,
         call("quote", symbol="ETH"),
@@ -500,6 +608,112 @@ def test_answer_cannot_claim_a_card_that_was_not_created(monkeypatch):
 
 def test_reads_stop_after_the_time_budget(monkeypatch):
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
-    monkeypatch.setattr(agent, "SOFT_SECONDS", -1)
+    monkeypatch.setattr(reads, "SOFT_SECONDS", -1)
     seen = use(monkeypatch, call("quote", symbol="ETH"), "No time for more data.")
     assert ask("ETH?").answer.startswith("No time") and returns(seen) == [agent.BUDGET]
+
+
+def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
+    added = []
+    monkeypatch.setattr(
+        agent.work, "add", lambda *a: added.append(a) or {"id": "idea-1"}
+    )
+    monkeypatch.setattr(
+        agent.work, "change", lambda owner, key, action: {"id": key, "kind": "idea"}
+    )
+    monkeypatch.setattr(agent.work, "public", lambda row: row)
+    idea = dict(
+        title="Biotech vs Nasdaq",
+        hypothesis="生物科技过去三个月跑赢纳斯达克",
+        symbols=["XBI", "^NDX"],
+        days=90,
+        method="Compare total return of XBI and ^NDX over the window",
+    )
+    seen = use(
+        monkeypatch,
+        call("validate_idea", idea=idea),
+        "已开始在后台验证，结果会发到这个对话。",
+    )
+    done = ask("生物科技会大涨吗？验证一下过去三个月", owner="u", session="s")
+    assert returns(seen)[0] == {"status": "running_in_background", "id": "idea-1"}
+    assert added[0][1:] == ("idea", idea, "s") and done.actions[0]["kind"] == "idea"
+    # The checker fetches, computes in the sandbox and returns a structured finding.
+    monkeypatch.setattr(tools.market_data, "series", feed(recent))
+    finding = {
+        "verdict": "supported",
+        "summary": "XBI 涨幅高于 ^NDX。",
+        "figures": [{"label": "XBI", "value": "+80%"}],
+        "period": "最近 90 天",
+        "caveats": [],
+    }
+    model, checked = scripted(
+        call("price_history", symbol="XBI", days=90),
+        call("analyze", code="round(XBI[-1] / XBI[0] - 1, 3)", series=["XBI"]),
+        call("final_result", **finding),
+    )
+    monkeypatch.setattr(ideas, "checker", lambda: ideas.build(model))
+    job = dict(spec=idea, owner="u", session_id="s")
+    result, title, detail = ideas.run(job)
+    assert title == "Idea · Biotech vs Nasdaq · supported" and result["reads"] == 2
+    assert result["sources"] == ["fixture · completed daily bars", "Monty sandbox"]
+    assert returns(checked)[-1]["result"] == round(299 / 210 - 1, 3)
+
+
+def test_short_strategies_profit_when_prices_fall():
+    data = bars()
+    long, short = (
+        replay(plan(side=side), data)["result"] for side in ("long", "short")
+    )
+    # Same entries and exits; a short gains exactly what the long loses.
+    assert [f["day"] for f in long["fills"]] == [f["day"] for f in short["fills"]]
+    assert long["net"] == pytest.approx(-short["net"])
+    trades = [t for c in short["candles"] for t in c["trades"]]
+    assert trades[0]["side"] == "sell" and trades[1]["side"] == "buy"
+
+
+def test_paid_searches_are_capped_and_free_quota_comes_first(monkeypatch):
+    calls = []
+
+    class Reply:
+        def __init__(self, code):
+            self.status_code, self.headers = code, {}
+
+        def json(self):
+            return {"results": [{"title": "t", "url": "u", "extra": "x"}]}
+
+    def post(url, json, headers, timeout):
+        calls.append(url)
+        assert headers["X-Treg-Route-Max-Cost"] == "0.02"
+        return Reply(429 if url.endswith(":free") else 200)
+
+    monkeypatch.setattr(sources, "treg_credentials", lambda: ("https://t", "k", None))
+    monkeypatch.setattr(sources.httpx, "post", post)
+    found = sources.web_search("Anthropic valuation")
+    assert calls == [
+        "https://t/call/treg.web.search:free",
+        "https://t/call/treg.web.search",
+    ]
+    assert found["results"] == [{"title": "t", "url": "u"}]
+    monkeypatch.setattr(sources, "treg_credentials", lambda: None)
+    seen = use(
+        monkeypatch,
+        *[call("web_search", query=str(i)) for i in range(reads.PAID_BUDGET + 1)],
+        "Done.",
+    )
+    ask("search a lot")
+    results = returns(seen)
+    assert results[0]["error"] == "unavailable" and results[-1] == reads.PAID
+
+
+def test_review_hint_only_for_cards_still_waiting_on_the_person(monkeypatch):
+    from app import research
+
+    monkeypatch.setattr(agent, "config", lambda: ("glm", True))
+    done = reads.Deps("q", "u", "s")
+    done.answer = "Started."
+    done.actions = [{"id": "1", "kind": "idea", "state": "active", "spec": {}}]
+    assert research.reply(done)["answer"] == "Started."
+    done.actions.append({"id": "2", "kind": "alert", "state": "draft", "spec": {}})
+    assert research.reply(done)["answer"].endswith(research.REVIEW)
+    done.approval = {"run": "r", "id": "2", "kind": "alert"}
+    assert research.reply(done)["answer"] == "Started."

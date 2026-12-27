@@ -53,6 +53,14 @@ def evaluate(job):
     amount = D(str(p.amount))
     notices = []
     changes = r.get("changes", [])
+    short = p.side == "short"
+    entry_side, exit_side = ("sell", "buy") if short else ("buy", "sell")
+
+    def worth(lot, price):
+        qty = D(lot["quantity"])
+        # Older lots predate shorts and carry no entry price; they are longs.
+        return qty * (2 * D(lot["price"]) - price) if short else qty * price
+
     with monty_signal(p) if p.mode == "python" else nullcontext() as custom:
         for i, b in enumerate(bars):
             day = b.day.isoformat()
@@ -64,9 +72,9 @@ def evaluate(job):
                 if lot["day"] != day:
                     lot["age"] += 1
                 if lot["age"] >= p.hold:
-                    cash += D(lot["quantity"]) * b.opening
+                    cash += worth(lot, b.opening)
                     changes.append(
-                        {"day": day, "side": "sell", "price": str(b.opening)}
+                        {"day": day, "side": exit_side, "price": str(b.opening)}
                     )
             lots = [x for x in lots if x["age"] < p.hold]
             # Only a previous completed close can cause a next-open forward fill.
@@ -76,8 +84,17 @@ def evaluate(job):
                 and cash >= amount
             ):
                 cash -= amount
-                lots.append({"quantity": str(amount / b.opening), "day": day, "age": 0})
-                changes.append({"day": day, "side": "buy", "price": str(b.opening)})
+                lots.append(
+                    {
+                        "quantity": str(amount / b.opening),
+                        "price": str(b.opening),
+                        "day": day,
+                        "age": 0,
+                    }
+                )
+                changes.append(
+                    {"day": day, "side": entry_side, "price": str(b.opening)}
+                )
             hit = decision(p, bars, i, custom)
             r["pending"] = hit and (
                 not p.crossing or not decision(p, bars, i - 1, custom)
@@ -85,21 +102,18 @@ def evaluate(job):
             r["last"] = day
             r["exitDue"] = any(x["age"] + 1 == p.hold for x in lots)
             r["canEnter"] = r["pending"] and (
-                cash
-                + sum(
-                    D(x["quantity"]) * b.close for x in lots if x["age"] + 1 == p.hold
-                )
+                cash + sum(worth(x, b.close) for x in lots if x["age"] + 1 == p.hold)
                 >= amount
             )
             if r["canEnter"]:
-                notices.append(f"{day} · buy")
+                notices.append(f"{day} · {'short' if short else 'buy'}")
             if r["exitDue"]:
                 notices.append(f"{day} · exit")
     price, source = (
         signals.quote(p.symbol) if live else (str(bars[-1].close), data.source)
     )
     qty = sum((D(x["quantity"]) for x in lots), D(0))
-    net = cash + qty * D(price) - D(str(p.capital))
+    net = cash + sum((worth(x, D(price)) for x in lots), D(0)) - D(str(p.capital))
     points = r.get("points", [])
     now = datetime.now(UTC)
     # Crypto marks refresh every 15 seconds. Keep one point per 15 minutes plus

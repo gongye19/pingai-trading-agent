@@ -9,11 +9,12 @@ from fastapi import APIRouter, HTTPException, Request
 from . import accounts, agent, database, work
 from .accounts import Owner
 from .context import assemble
-from .contracts import Chat
+from .contracts import Chat, Decision
+from .errors import Problem
 
 router = APIRouter()
 log = logging.getLogger(__name__)
-REVIEW = "Review before confirming · 请核对后确认"
+REVIEW = "Review the card before saving · 请核对卡片后保存"
 
 
 @router.get("/model")
@@ -23,38 +24,62 @@ def model():
     return {"model": name if key and database.url() else None}
 
 
-@router.post("/chat")
-async def chat(query: Chat, request: Request):
-    if not agent.config()[1]:
-        raise HTTPException(503, "GLM is not configured")
-    uid = await asyncio.to_thread(accounts.user, request)
-    context, refs, history = await asyncio.to_thread(assemble, uid, query)
+async def guarded(uid, work):
+    """One reply per account at a time; provider failures become clear HTTP errors."""
     try:
         async with agent.turn(uid):
-            done = await agent.ask(
-                query.question, history, context, owner=uid, session=query.session_id
-            )
+            return await work()
     except agent.Busy as exc:
         raise HTTPException(429, str(exc)) from None
+    except Problem:
+        raise
     except Exception as exc:
         if getattr(exc, "status_code", None) == 429:
             raise HTTPException(429, "GLM quota or rate limit") from None
         # Diagnosable without logging the question, context or credentials.
         log.warning("Chat failed: %s: %s", type(exc).__name__, str(exc)[:300])
         raise HTTPException(502, "GLM response unavailable or invalid") from None
-    # The model writes the answer; cards carry the authoritative state of each write.
-    answer = done.answer + ("\n\n" + REVIEW if done.actions or done.plan else "")
+
+
+def reply(done):
+    # The model writes the answer; cards and dialogs carry the authoritative state.
+    # Only a draft card still waits on the person; ideas and backtests already run.
+    review = not done.approval and any(a.get("state") == "draft" for a in done.actions)
     return {
-        "answer": answer,
+        "answer": done.answer + ("\n\n" + REVIEW if review else ""),
         "actions": done.actions,
-        "sources": list(dict.fromkeys(r["source"] for r in done.reads)),
-        "recall": refs,
-        "earlier": len(context.get("earlier", [])),
+        "approval": done.approval,
+        "sources": agent.source_names(done),
         "suggestion": done.suggestion,
         "plan": done.plan,
         "id": done.plan_id,
         "model": agent.config()[0],
     }
+
+
+@router.post("/chat")
+async def chat(query: Chat, request: Request):
+    if not agent.config()[1]:
+        raise HTTPException(503, "GLM is not configured")
+    uid = await asyncio.to_thread(accounts.user, request)
+    context, refs, history = await asyncio.to_thread(assemble, uid, query)
+    done = await guarded(
+        uid,
+        lambda: agent.ask(
+            query.question, history, context, owner=uid, session=query.session_id
+        ),
+    )
+    return reply(done) | {"recall": refs, "earlier": len(context.get("earlier", []))}
+
+
+@router.post("/chat/approve")
+async def approve(body: Decision, request: Request):
+    """The person's decision on a paused run; the run continues from where it was."""
+    if not agent.config()[1]:
+        raise HTTPException(503, "GLM is not configured")
+    uid = await asyncio.to_thread(accounts.user, request)
+    done = await guarded(uid, lambda: agent.resume(uid, body.run, body.approve))
+    return reply(done) | {"recall": [], "earlier": 0}
 
 
 @router.post("/runs/{key}")

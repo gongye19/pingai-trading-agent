@@ -91,10 +91,10 @@ def add(owner, kind, spec, session=None, source=None):
 
 
 def controllable(owner, key):
-    """Tasks, alerts and strategies take commands. Experiments use run controls."""
+    """Tasks, alerts and strategies take commands. Experiments and ideas do not."""
     with connect() as db:
         row = item(db, owner, key)
-    if row["kind"] == "experiment":
+    if row["kind"] in ("experiment", "idea"):
         raise Conflict("Use experiment controls")
     return row
 
@@ -125,12 +125,16 @@ def change(owner, key, action, revision=None):
             target = "active"
         elif action == "run" and state == "active" and not leased(row):
             target = "active"
+        elif action == "cancel" and state in ("draft", "active", "paused"):
+            target = "cancelled"
         else:
             raise Conflict("Invalid transition")
         result = row["result"]
         if kind == "strategy" and action in ("start", "resume"):
             result.update(pending=False, canEnter=False, exitDue=False)
             result["activeSince"] = datetime.now(UTC).isoformat()
+        if kind == "alert" and action == "start" and row["spec"].get("lasts"):
+            result["expiresAt"] = expiry(row["spec"]["lasts"]).isoformat()
         updated = db.execute(
             """UPDATE work_items SET state=%s, due=now(), lease=NULL,
             lease_until=NULL,error=NULL,failures=0,revision=revision+1,updated=now(),result=%s
@@ -139,6 +143,23 @@ def change(owner, key, action, revision=None):
         ).fetchone()
         event(db, owner, key, kind, action)
         return updated
+
+
+def expiry(lasts, now=None):
+    """When a tracked condition stops: the end of this UTC day, or a fixed span."""
+    now = now or datetime.now(UTC)
+    if lasts == "today":
+        return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+            days=1
+        )
+    return now + {"24h": timedelta(hours=24), "7d": timedelta(days=7)}.get(
+        lasts, timedelta(days=30)
+    )
+
+
+def expired(job):
+    end = job["result"].get("expiresAt")
+    return bool(end) and datetime.fromisoformat(end) <= datetime.now(UTC)
 
 
 def experiment(owner, key, action=None):
@@ -217,7 +238,7 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
                 job["kind"],
                 title,
                 detail,
-                not error and job["kind"] in {"task", "alert", "strategy"},
+                not error and job["kind"] in {"task", "alert", "strategy", "idea"},
             )
         return bool(row)
 
@@ -246,8 +267,8 @@ def session_jobs(owner, session):
     with connect() as db:
         return db.execute(
             """SELECT id::text AS target,kind,state,spec->>'symbol' AS symbol,
-        spec->>'query' AS query FROM work_items WHERE owner=%s AND session_id=%s AND
-        kind <> 'experiment' AND state IN ('active','paused') ORDER BY created DESC
-        LIMIT 12""",
+        spec->>'query' AS query FROM work_items WHERE owner=%s AND session_id=%s
+        AND kind NOT IN ('experiment','idea') AND state IN ('active','paused')
+        ORDER BY created DESC LIMIT 12""",
             (owner, session),
         ).fetchall()

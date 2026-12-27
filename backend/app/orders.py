@@ -1,4 +1,8 @@
-"""Testnet-only two-phase requests. An ambiguous response is never resubmitted."""
+"""Testnet-only two-phase requests. An ambiguous response is never resubmitted.
+
+A person approves each request in a dialog, or approved the tracked task or strategy
+that places it automatically when it fires.
+"""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
@@ -6,7 +10,7 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from . import testnet, work
+from . import markets, testnet, work
 from .contracts import Action
 from .database import connect
 from .errors import Conflict, Forbidden, Problem
@@ -54,6 +58,7 @@ def positions(db, owner, address, jobs):
     for row in rows:
         key = row["strategy_id"]
         job = indexed[key]
+        entry = 1 if job["spec"].get("side", "long") == "long" else -1
         data = balances.setdefault(
             key, dict(quantity=D(0), cash=D(0), due=D(0), busy=False)
         )
@@ -66,7 +71,8 @@ def positions(db, owner, address, jobs):
         q = D(rec["totalSz"]) * sign
         data["quantity"] += q
         data["cash"] -= q * D(rec["avgPx"])
-        if sign < 0 or row["created"] + timedelta(
+        # Exits always count; entries count once their holding period has passed.
+        if sign != entry or row["created"] + timedelta(
             days=job["spec"]["hold"]
         ) <= datetime.now(UTC):
             data["due"] += q
@@ -93,19 +99,44 @@ def check_signal(db, job, address, side, symbol):
     balance = positions(db, job["owner"], address, [job]).get(job["id"], {})
     if balance.get("busy"):
         raise Conflict("Reconcile prior orders first")
-    if side == "sell":
-        due = D(balance.get("due", "0"))
-        if due <= 0 or due > D(balance["quantity"]):
+    long = spec.get("side", "long") == "long"
+    if side != ("buy" if long else "sell"):
+        due = D(balance.get("due", "0")) * (1 if long else -1)
+        if due <= 0 or due > abs(D(balance.get("quantity", "0"))):
             raise Conflict("No verified Testnet exit due")
         return "exit:" + datetime.now(UTC).date().isoformat(), due
+    price = D(r["price"])
+    funded = (
+        D(str(spec["capital"])) + D(balance.get("cash", "0")) >= D(str(spec["amount"]))
+        if long
+        # A short's open exposure plus the next entry stays within its capital.
+        else abs(D(balance.get("quantity", "0"))) * price + D(str(spec["amount"]))
+        <= D(str(spec["capital"]))
+    )
     if (
         not r.get("canEnter")
         or r.get("last") != (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
-        or D(str(spec["capital"])) + D(balance.get("cash", "0"))
-        < D(str(spec["amount"]))
+        or not funded
     ):
         raise Conflict("No funded entry for the most recent close")
     return r["last"], None
+
+
+def draft_for(address, a, quantity=None):
+    """The exact exchange request a person reviews; the client never edits it."""
+    if a.kind == "cancel":
+        return testnet.build_cancel(address, a.oid, a.symbol)
+    if a.kind == "cancel_all":
+        return testnet.build_cancel_all(address, a.symbol)
+    if a.kind == "close":
+        return testnet.build_close(address, a.symbol)
+    if a.kind == "tpsl":
+        return testnet.build_tpsl(address, a.symbol, a.tpsl, a.trigger)
+    if a.kind == "modify":
+        return testnet.build_modify(address, a.oid, a.symbol, a.limit, a.usd)
+    if a.kind == "leverage":
+        return testnet.build_leverage(a.symbol, a.leverage, a.cross)
+    return testnet.build_order(a.symbol, a.side, a.usd, a.limit, quantity, a.reduce)
 
 
 def prepare(owner, action, session=None, trigger=None, minutes=2):
@@ -118,7 +149,7 @@ def prepare(owner, action, session=None, trigger=None, minutes=2):
                 (owner, trigger),
             ).fetchone()
         ):
-            raise Conflict("This trigger already has an order card")
+            raise Conflict("This trigger already placed an order")
     strategy = action.strategy
     quantity = None
     if strategy:
@@ -133,17 +164,11 @@ def prepare(owner, action, session=None, trigger=None, minutes=2):
             trigger, quantity = check_signal(
                 db, job, address, action.side, action.symbol
             )
-    if action.kind == "cancel":
-        draft = testnet.build_cancel(address, action.oid, action.symbol)
-    else:
-        draft = testnet.build_order(
-            action.symbol,
-            action.side,
-            action.usd,
-            action.limit,
-            quantity,
-            action.reduce,
-        )
+        # Shorts open with a sell and close with a reduce-only buy.
+        long = job["spec"].get("side", "long") == "long"
+        entry = action.side == ("buy" if long else "sell")
+        action = action.model_copy(update={"reduce": not entry})
+    draft = draft_for(address, action, quantity)
     with connect() as db:
         key = uuid4()
         if strategy:
@@ -170,7 +195,7 @@ def prepare(owner, action, session=None, trigger=None, minutes=2):
 
 
 def triggered(job, result, title, detail):
-    """A fired alert with an order attached prepares one card; a person confirms it."""
+    """A tracked task fired: place the order the person approved, once per trigger."""
     spec = job["spec"]
     action = Action(
         kind="order",
@@ -179,14 +204,67 @@ def triggered(job, result, title, detail):
         usd=spec["usd"],
         reduce=spec.get("reduce"),
     )
-    moment = result.get("day") or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
+    card = None
     try:
-        card = prepare(
-            job["owner"], action, job["session_id"], f"alert:{job['id']}:{moment}", 15
-        )
+        # One trigger per task: a retried run can never place a second order.
+        card = prepare(job["owner"], action, job["session_id"], f"alert:{job['id']}", 2)
+        done = process(job["owner"], card["id"], True)
     except Problem as exc:
-        return f"{title} · order not prepared: {exc.detail}", detail
-    return f"{title} · order card ready", detail | {"trade": str(card["id"])}
+        if card:  # Built but never sent, for example because signing is off.
+            with connect() as db:
+                db.execute(
+                    """UPDATE trade_requests SET state='rejected',updated=now(),
+                    receipt=%s WHERE id=%s AND state='review'""",
+                    (Jsonb({"reason": exc.detail}), card["id"]),
+                )
+        return f"{title} · order not placed: {exc.detail}", detail
+    reason = done["result"].get("reason")
+    state = done["state"] + (f": {reason}" if reason else "")
+    return f"{title} · Testnet order {state}", detail | {"trade": str(done["id"])}
+
+
+def follow(job):
+    """An approved Testnet strategy places the order for each new signal itself.
+
+    Pre-submission refusals (no signal, already placed, reconciling) are normal and
+    silent; anything sent to the exchange is recorded by process().
+    """
+    spec = job["spec"]
+    if job["kind"] != "strategy" or not markets.venue(spec["symbol"]):
+        return []
+    with connect() as db:
+        wallet = db.execute(
+            "SELECT address FROM testnet_accounts WHERE owner=%s", (job["owner"],)
+        ).fetchone()
+    if not wallet or not testnet.credentials(job["owner"], wallet["address"]):
+        return []
+    long = spec.get("side", "long") == "long"
+    placed = []
+    for side in ("buy", "sell") if long else ("sell", "buy"):
+        action = Action(
+            kind="order",
+            symbol=spec["symbol"],
+            side=side,
+            usd=spec["amount"],
+            strategy=job["id"],
+        )
+        try:
+            card = prepare(job["owner"], action, job["session_id"])
+        except Problem:
+            continue
+        placed.append(process(job["owner"], card["id"], True))
+    return placed
+
+
+def decline(owner, key):
+    """The person said no in the dialog: nothing was sent, and nothing will be."""
+    with connect() as db:
+        db.execute(
+            """UPDATE trade_requests SET state='rejected',updated=now(),
+            receipt=%s WHERE owner=%s AND id=%s AND state='review'""",
+            (Jsonb({"reason": "Declined in review"}), owner, key),
+        )
+        work.event(db, owner, key, "trade", "Testnet · declined")
 
 
 def public(row):

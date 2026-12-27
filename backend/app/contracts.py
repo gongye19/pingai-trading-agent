@@ -49,7 +49,9 @@ class Plan(Strict):
         max_length=500,
         description="Entry rule in the user's language. For dsl state the exact %",
     )
-    days: int = Field(ge=30, le=1095, description="Calendar days of history")
+    days: int = Field(
+        ge=7, le=1095, description="Calendar days to test: ask the user's window"
+    )
     hold: int = Field(
         ge=1, le=365, description="Trading sessions held, then sold at the open"
     )
@@ -63,6 +65,11 @@ class Plan(Strict):
         "Previous close", "5 sessions ago", "20-session high", "Session open"
     ] = "Previous close"
     direction: Literal["drops", "rises"] = "drops"
+    side: Literal["long", "short"] = Field(
+        default="long",
+        description="long buys on the signal; short sells first and buys back after "
+        "the holding sessions",
+    )
     pct: float = Field(default=3, gt=0, lt=100)
     crossing: bool = Field(default=False, description="Only the first day it triggers")
     code: str = Field(
@@ -111,11 +118,12 @@ class Need(NamedTuple):
 ACTIONS = {
     "alert": Need(
         ("symbol", "direction", "threshold"),
-        "Price alert. For a percent move from the UTC daily open set basis utc_open "
-        "and threshold to the positive percent. Never treat a percent as a dollar "
-        "level. To act when it fires, also set side and usd (reduce for exits): a "
-        "Testnet order card is then prepared for the user to confirm; the coin must "
-        "be a Hyperliquid perp.",
+        "Tracked condition. For a percent move from the UTC daily open set basis "
+        "utc_open and threshold to the positive percent. Never treat a percent as a "
+        "dollar level. To trade when it fires, set side and usd (reduce for exits): "
+        "the user approves once now and the Testnet order is placed automatically "
+        "when it fires, then the task ends. The coin must be a Hyperliquid perp. Set "
+        "lasts, for example today for 'if ETH drops 3% today'.",
     ),
     "task": Need(
         ("query", "source"),
@@ -130,20 +138,54 @@ ACTIONS = {
         "long unless reduce is false, which opens a short; buy with reduce true "
         "closes a short.",
     ),
+    "close": Need(
+        ("symbol",),
+        "Close the whole Testnet position in this coin at market with a price guard.",
+    ),
+    "tpsl": Need(
+        ("symbol", "tpsl", "trigger"),
+        "Take-profit (tp) or stop-loss (sl) for the whole Testnet position: a "
+        "reduce-only market order when the mark crosses trigger.",
+    ),
+    "modify": Need(
+        ("oid",),
+        "Change one open Testnet order: new limit and/or usd. Give symbol for "
+        "builder-dex orders.",
+    ),
     "cancel": Need(
         ("oid",),
         "Cancel one explicit Testnet order id. Give symbol for builder-dex orders.",
     ),
+    "cancel_all": Need(
+        (), "Cancel every open Testnet order, or only those in symbol if given."
+    ),
+    "leverage": Need(
+        ("symbol", "leverage"),
+        "Set Testnet leverage for a coin; cross false means isolated margin.",
+    ),
     "publish": Need(
         ("capital", "usd"),
-        "Forward-track the latest completed experiment in this conversation. "
+        "Run the latest completed strategy backtest in this conversation on Testnet: "
+        "the user approves once, then each signal places its Testnet order "
+        "automatically (simulated and labelled when the symbol is not on Testnet). "
         "Ask for both amounts if absent.",
     ),
     "pause": Need(("target",), "Pause one item listed in context.jobs."),
     "resume": Need(("target",), "Resume one item listed in context.jobs."),
     "run": Need(("target",), "Run one active item listed in context.jobs now."),
 }
-TRADES = frozenset({"order", "cancel"})
+TRADES = frozenset(
+    {"order", "close", "tpsl", "modify", "cancel", "cancel_all", "leverage"}
+)
+
+
+def dangerous(action):
+    """Trades, armed orders and Testnet strategies wait for a person in a dialog."""
+    return (
+        action.kind in TRADES
+        or action.kind == "publish"
+        or bool(action.kind == "alert" and action.side)
+    )
 
 
 class Action(Strict):
@@ -188,6 +230,13 @@ class Action(Strict):
         default=None, description="Orders only: true closes or reduces a position"
     )
     oid: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
+    tpsl: Literal["tp", "sl"] | None = None
+    trigger: float | None = Field(default=None, gt=0, le=1e9, description="USD")
+    leverage: int | None = Field(default=None, ge=1, le=50)
+    cross: bool = True
+    lasts: Literal["today", "24h", "7d", "30d"] | None = Field(
+        default=None, description="Alerts: when the tracked condition expires (UTC)"
+    )
     target: UUID | None = Field(default=None, description="Exact id from context.jobs")
     strategy: UUID | None = Field(
         default=None, description="Set by the host for strategy orders. Omit."
@@ -199,6 +248,8 @@ class Action(Strict):
             raise ValueError("Ask for missing tool parameters")
         if self.kind == "alert" and (self.side is None) != (self.usd is None):
             raise ValueError("An alert order needs both side and usd")
+        if self.kind == "modify" and self.limit is None and self.usd is None:
+            raise ValueError("Give the new limit or usd")
         if self.basis == "utc_open" and (self.kind != "alert" or self.threshold >= 100):
             raise ValueError("UTC open requires a percentage alert below 100%")
         if self.kind == "task" and self.interval < 300 and not self.dailyAt:
@@ -208,6 +259,27 @@ class Action(Strict):
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError("Use an IANA time zone") from None
         return self
+
+
+class Idea(Strict):
+    title: str = Field(min_length=1, max_length=80)
+    hypothesis: str = Field(
+        min_length=1, max_length=600, description="What to check, in the user's words"
+    )
+    symbols: list[Symbol] = Field(min_length=1, max_length=6)
+    days: int = Field(
+        ge=1, le=1095, description="Look-back window the user asked for, in days"
+    )
+    method: str = Field(
+        min_length=1,
+        max_length=600,
+        description="How to measure it: series, comparison and figures to report",
+    )
+
+
+class Decision(Strict):
+    run: UUID
+    approve: bool
 
 
 class Chat(Strict):

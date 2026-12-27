@@ -49,7 +49,7 @@ def prepare(body: Action, owner: Owner):
 class Command(Strict):
     id: UUID
     revision: int = Field(ge=1)
-    action: Literal["start", "pause", "resume", "run"]
+    action: Literal["start", "pause", "resume", "run", "cancel"]
 
 
 @router.post("/command")

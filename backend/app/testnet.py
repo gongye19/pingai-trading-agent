@@ -1,6 +1,7 @@
 """Hyperliquid Testnet perps, main and builder-deployed. No mainnet or free signing.
 
-Every order is reviewed by a person first. Spot and isolated-only markets are not built.
+A person approves every request, or approved the tracked task or strategy that placed
+it. Spot, isolated-only markets and fund transfers are not built.
 """
 
 import json
@@ -102,6 +103,29 @@ def credentials(owner, address):
     return None
 
 
+def dex_of(row):
+    return "" if row["dex"] == "main" else row["dex"]
+
+
+def rounded(px, digits, buy):
+    """Hyperliquid price precision: 5 significant figures, 6 - szDecimals places."""
+    tick = D(10) ** -max(0, min(6 - digits, 4 - px.adjusted()))
+    return px.quantize(tick, rounding=ROUND_DOWN if buy else ROUND_UP)
+
+
+def position(address, coin, dex=""):
+    state = info("clearinghouseState", user=address, **scope(dex))
+    pos = next(
+        (
+            v["position"]
+            for v in state["assetPositions"]
+            if v["position"]["coin"] == coin
+        ),
+        None,
+    )
+    return D(pos["szi"]) if pos else D(0)
+
+
 def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
     if side not in {"buy", "sell"}:
         raise Refused("Side must be buy or sell")
@@ -112,8 +136,7 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
     # Sells reduce a long unless the reviewer asked to open a short.
     reduce_only = (not buy) if reduce is None else reduce
     px = D(str(limit)) if limit else mid * (D("1.005") if buy else D("0.995"))
-    tick = D(10) ** -max(0, min(6 - digits, 4 - px.adjusted()))
-    price = px.quantize(tick, rounding=ROUND_DOWN if buy else ROUND_UP)
+    price = rounded(px, digits, buy)
     if not price.is_finite() or price <= 0 or (limit and price != px):
         raise Refused("Invalid limit price or tick size")
     quantity = (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
@@ -127,7 +150,7 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
     return dict(
         action="order",
         symbol=row["coin"],
-        dex="" if row["dex"] == "main" else row["dex"],
+        dex=dex_of(row),
         side=side,
         quantity=str(quantity),
         price=str(price),
@@ -138,7 +161,63 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
     )
 
 
-def build_cancel(address, oid, symbol=None):
+def build_close(address, symbol):
+    """The whole position at market, reduce-only, with the same 0.5% price guard."""
+    row = perp(symbol)
+    size = position(address, row["coin"], dex_of(row))
+    if not size:
+        raise Refused(f"No open Testnet position in {row['coin']}")
+    buy = size < 0
+    mid = markets.mid(row)
+    price = rounded(mid * (D("1.005") if buy else D("0.995")), row["szDecimals"], buy)
+    return dict(
+        action="order",
+        close=True,
+        symbol=row["coin"],
+        dex=dex_of(row),
+        side="buy" if buy else "sell",
+        quantity=str(abs(size)),
+        price=str(price),
+        mid=str(mid),
+        notional=str(abs(size) * price),
+        tif="Ioc",
+        reduceOnly=True,
+    )
+
+
+def build_tpsl(address, symbol, kind, trigger):
+    row = perp(symbol)
+    size = position(address, row["coin"], dex_of(row))
+    if not size:
+        raise Refused(f"No open Testnet position in {row['coin']} to protect")
+    buy = size < 0
+    mid = markets.mid(row)
+    price = rounded(D(str(trigger)), row["szDecimals"], buy)
+    # A long takes profit above the mark and stops out below it; a short is reversed.
+    above = (kind == "tp") == (size > 0)
+    if price <= mid if above else price >= mid:
+        raise Refused(
+            f"{'Take-profit' if kind == 'tp' else 'Stop-loss'} for this "
+            f"{'long' if size > 0 else 'short'} must be "
+            f"{'above' if above else 'below'} the mark {mid}"
+        )
+    return dict(
+        action="order",
+        symbol=row["coin"],
+        dex=dex_of(row),
+        side="buy" if buy else "sell",
+        quantity=str(abs(size)),
+        price=str(price),
+        mid=str(mid),
+        notional=str(abs(size) * price),
+        trigger=str(price),
+        tpsl=kind,
+        tif="Trigger",
+        reduceOnly=True,
+    )
+
+
+def open_order(address, oid, symbol=None):
     dex = symbol.split(":")[0] if symbol and ":" in symbol else ""
     order = next(
         (
@@ -150,6 +229,75 @@ def build_cancel(address, oid, symbol=None):
     )
     if not order:
         raise Refused("No matching open Testnet order")
+    return dex, order
+
+
+def build_modify(address, oid, symbol=None, limit=None, usd=None):
+    dex, order = open_order(address, oid, symbol)
+    row = perp(order["coin"])
+    digits = row["szDecimals"]
+    buy = order["side"] == "B"
+    px = D(str(limit)) if limit else D(order["limitPx"])
+    price = rounded(px, digits, buy)
+    if price != px or price <= 0:
+        raise Refused("Invalid limit price or tick size")
+    quantity = (
+        (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
+        if usd
+        else D(order["sz"])
+    )
+    notional = quantity * price
+    if not D(10) <= notional <= D(1000):
+        raise Refused("Modified order must be between 10 and 1000 USD")
+    return dict(
+        action="modify",
+        symbol=order["coin"],
+        dex=dex,
+        oid=str(oid),
+        side="buy" if buy else "sell",
+        quantity=str(quantity),
+        price=str(price),
+        mid=str(markets.mid(row)),
+        notional=str(notional),
+        tif="Gtc",
+        reduceOnly=bool(order.get("reduceOnly", False)),
+    )
+
+
+def build_cancel_all(address, symbol=None):
+    row = perp(symbol) if symbol else None
+    dex = dex_of(row) if row else ""
+    orders = [
+        dict(coin=x["coin"], oid=str(x["oid"]))
+        for x in info("openOrders", user=address, **scope(dex))
+        if not row or x["coin"] == row["coin"]
+    ][:50]
+    if not orders:
+        raise Refused("No open Testnet orders to cancel")
+    return dict(
+        action="cancel_all",
+        symbol=row["coin"] if row else "",
+        dex=dex,
+        orders=orders,
+        quantity=str(len(orders)),
+    )
+
+
+def build_leverage(symbol, leverage, cross=True):
+    row = perp(symbol)
+    if leverage > row["maxLeverage"]:
+        raise Refused(f"{row['coin']} allows at most {row['maxLeverage']}x")
+    return dict(
+        action="leverage",
+        symbol=row["coin"],
+        dex=dex_of(row),
+        leverage=leverage,
+        cross=cross,
+    )
+
+
+def build_cancel(address, oid, symbol=None):
+    dex, order = open_order(address, oid, symbol)
     return dict(
         action="cancel",
         symbol=order["coin"],
@@ -172,12 +320,17 @@ def validate(row):
         raise Refused("Testnet agent authorization missing or revoked")
     draft = row["draft"]
     dex = draft.get("dex", "")
-    if draft["action"] == "cancel":
+    action = draft["action"]
+    if action == "cancel":
         if build_cancel(address, draft["oid"], draft["symbol"]) != draft:
             raise Refused("Order changed. Review again")
-    else:
-        if D(draft["notional"]) > D(str(cfg.get("maxOrderUsd", 100))):
-            raise Refused("Above Testnet order cap")
+    elif action == "cancel_all":
+        live = {str(x["oid"]) for x in info("openOrders", user=address, **scope(dex))}
+        if not any(o["oid"] in live for o in draft["orders"]):
+            raise Refused("Those orders are no longer open")
+    elif action == "modify":
+        open_order(address, draft["oid"], draft["symbol"])
+    elif action == "order":
         state = info("clearinghouseState", user=address, **scope(dex))
         pos = next(
             (
@@ -189,9 +342,12 @@ def validate(row):
         )
         size = D(pos["szi"]) if pos else D(0)
         if draft["reduceOnly"]:
+            # Exits lower risk, so the per-order cap applies only to new exposure.
             held = size if draft["side"] == "sell" else -size
             if held < D(draft["quantity"]):
                 raise Refused("Insufficient position to reduce")
+        elif D(draft["notional"]) > D(str(cfg.get("maxOrderUsd", 100))):
+            raise Refused("Above Testnet order cap")
         elif D(state["withdrawable"]) < D(draft["notional"]):
             raise Refused(
                 "Insufficient available balance"
@@ -203,7 +359,7 @@ def validate(row):
                 )
             )
         mid = midpoint(draft["symbol"])
-        if abs(mid / D(draft["mid"]) - 1) > D("0.01"):
+        if not draft.get("trigger") and abs(mid / D(draft["mid"]) - 1) > D("0.01"):
             raise Refused("Quote changed. Review again")
     return signer
 
@@ -222,21 +378,63 @@ def submit(row):
     if expiry <= int(time.time() * 1000):
         raise Refused("Approval expired")
     client.set_expires_after(expiry)
-    if d["action"] == "cancel":
+    action = d["action"]
+    if action == "leverage":
+        response = client.update_leverage(d["leverage"], d["symbol"], d["cross"])
+        if response["status"] == "err":
+            return "rejected", {"reason": str(response["response"])[:220]}
+        return "applied", {"leverage": d["leverage"], "cross": d["cross"]}
+    if action == "cancel_all":
+        response = client.bulk_cancel(
+            [{"coin": o["coin"], "oid": int(o["oid"])} for o in d["orders"]]
+        )
+        if response["status"] == "err":
+            return "rejected", {"reason": str(response["response"])[:220]}
+        statuses = response["response"]["data"]["statuses"]
+        done = sum(1 for x in statuses if x == "success")
+        errors = [x["error"][:120] for x in statuses if isinstance(x, dict)]
+        if not done:
+            return "rejected", {"reason": "; ".join(errors)[:220] or "Not cancelled"}
+        return "cancelled", {"count": done, "errors": errors[:5]}
+    if action == "cancel":
         response = client.cancel(d["symbol"], int(d["oid"]))
+    elif action == "modify":
+        response = client.modify_order(
+            int(d["oid"]),
+            d["symbol"],
+            d["side"] == "buy",
+            float(d["quantity"]),
+            float(d["price"]),
+            {"limit": {"tif": "Gtc"}},
+            reduce_only=d["reduceOnly"],
+        )
     else:
+        kind = (
+            {
+                "trigger": {
+                    "triggerPx": float(d["trigger"]),
+                    "isMarket": True,
+                    "tpsl": d["tpsl"],
+                }
+            }
+            if d.get("trigger")
+            else {"limit": {"tif": d["tif"]}}
+        )
         response = client.order(
             d["symbol"],
             d["side"] == "buy",
             float(d["quantity"]),
             float(d["price"]),
-            {"limit": {"tif": d["tif"]}},
+            kind,
             reduce_only=d["reduceOnly"],
             cloid=Cloid("0x" + row["id"].hex),
         )
     if response["status"] == "err":
         return "rejected", {"reason": str(response["response"])[:220]}
-    result = response["response"]["data"]["statuses"][0]
+    data = response["response"].get("data")
+    if not data:  # A modify can answer with a bare acknowledgement.
+        return "resting", {"oid": d.get("oid")}
+    result = data["statuses"][0]
     if result == "success":
         return "cancelled", {"oid": d["oid"]}
     if "error" in result:
@@ -249,7 +447,30 @@ def submit(row):
 
 def reconcile(row):
     d = row["draft"]
-    oid = int(d["oid"]) if d["action"] == "cancel" else "0x" + UUID(str(row["id"])).hex
+    action = d["action"]
+    if action == "leverage":
+        data = info("activeAssetData", user=row["address"], coin=d["symbol"])
+        lev = data.get("leverage") or {}
+        if (
+            lev.get("value") == d["leverage"]
+            and (lev.get("type") == "cross") == d["cross"]
+        ):
+            return "applied", {"leverage": d["leverage"], "cross": d["cross"]}
+        return "unknown", row["receipt"]
+    if action == "cancel_all":
+        live = {
+            str(x["oid"])
+            for x in info("openOrders", user=row["address"], **scope(d.get("dex", "")))
+        }
+        if not any(o["oid"] in live for o in d["orders"]):
+            return "cancelled", {"count": len(d["orders"])}
+        return "unknown", row["receipt"]
+    if action == "cancel":
+        oid = int(d["oid"])
+    elif action == "modify":
+        oid = int(row["receipt"].get("oid") or d["oid"])
+    else:
+        oid = "0x" + UUID(str(row["id"])).hex
     result = info("orderStatus", user=row["address"], oid=oid)
     if result.get("status") != "order":
         return "unknown", row["receipt"]

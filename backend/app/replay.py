@@ -1,4 +1,8 @@
-"""One daily, long-only ledger for both experiment modes. No exchange connectivity."""
+"""One daily ledger, long or short, for both experiment modes. No exchange access.
+
+A short reserves its amount as margin at entry and returns it with the price move at
+exit, so long and short results read the same way: net change in cash.
+"""
 
 import hashlib
 import json
@@ -31,6 +35,12 @@ def decision(plan, bars, i, custom):
     return change <= -threshold if plan.direction == "drops" else change >= threshold
 
 
+def value(lot, price, short):
+    """What closing a lot at this price returns to cash."""
+    qty, entry = lot[2], lot[3]
+    return qty * (2 * entry - price) if short else qty * price
+
+
 def ledger(plan, bars, hits, days):
     start = bars[-1].day - timedelta(days=days - 1)
     cash = peak = Decimal(str(plan.capital))
@@ -43,14 +53,17 @@ def ledger(plan, bars, hits, days):
     drawdown = Decimal(0)
     skipped = 0
     pending = False
+    short = plan.side == "short"
+    entry_side, exit_side = ("sell", "buy") if short else ("buy", "sell")
     for i, b in enumerate(bars):
         if b.day < start:
             continue
         day = (b.day - start).days + 1
         trades = []
         while lots and i - lots[0][0] >= plan.hold:
-            _, entry, qty = lots.pop(0)
-            proceeds = qty * b.opening
+            lot = lots.pop(0)
+            _, entry, qty, _ = lot
+            proceeds = value(lot, b.opening, short)
             cash += proceeds
             sale = dict(
                 entryDay=entry,
@@ -59,15 +72,15 @@ def ledger(plan, bars, hits, days):
                 amount=float(proceeds),
             )
             sales.append(dict(day=day, **sale))
-            trades.append(dict(side="sell", **sale))
+            trades.append(dict(side=exit_side, **sale))
         if pending and cash >= amount:
             cash -= amount
             qty = amount / b.opening
-            lots.append((i, day, qty))
+            lots.append((i, day, qty, b.opening))
             buys.append(dict(day=day, price=float(b.opening), amount=float(amount)))
             trades.append(
                 dict(
-                    side="buy",
+                    side=entry_side,
                     entryDay=day,
                     price=float(b.opening),
                     quantity=float(qty),
@@ -77,7 +90,7 @@ def ledger(plan, bars, hits, days):
         elif pending:
             skipped += 1
         pending = hits[i] and (not plan.crossing or not hits[i - 1])
-        equity = cash + sum(q * b.close for _, _, q in lots)
+        equity = cash + sum(value(lot, b.close, short) for lot in lots)
         peak = max(peak, equity)
         drawdown = max(drawdown, (peak - equity) * 100 / peak)
         points.append(float(equity - Decimal(str(plan.capital))))
