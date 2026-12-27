@@ -1,6 +1,7 @@
 """Business notifications survive reading and have their own account-scoped window."""
 
-from uuid import UUID
+from datetime import datetime
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -16,7 +17,9 @@ def inbox(client, unread):
     data = op(client)
     rows = data["notifications"]
     ids = [row["id"] for row in rows]
-    assert ids == sorted(set(ids), reverse=True)
+    assert len(ids) == len(set(ids))
+    order = [(datetime.fromisoformat(row["created"]), row["id"]) for row in rows]
+    assert order == sorted(order, reverse=True)
     assert data["unread"] == unread
     assert sum(row["unread"] for row in rows) <= unread
     return rows
@@ -49,22 +52,49 @@ def test_price_crossings_read_and_history_are_per_owner(clients, monkeypatch):
     assert inbox(a, 0) == [e | {"unread": False} for e in (latest, first)]
 
 
-def test_overflow_and_noise_do_not_hide_historical_reports(clients):
-    a, _ = clients
+def test_overflow_and_noise_do_not_hide_historical_reports(
+    request, tmp_path, monkeypatch
+):
+    # Open a disposable schema at v005, then upgrade the populated schema in place.
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for path in (database.ROOT / "migrations").glob("00[1-5]_*.sql"):
+        (migrations / path.name).symlink_to(path)
+    migrate = database.migrate
+
+    def migrate_old():
+        with monkeypatch.context() as root:
+            root.setattr(database, "ROOT", tmp_path)
+            migrate()
+
+    with monkeypatch.context() as before:
+        before.setattr(database, "migrate", migrate_old)
+        a, _ = request.getfixturevalue("clients")
     owner = UUID(post(a, "identity")["id"])
-    task = post(a, "prepare", kind="task", query="ETH", source="Hacker News")
-    key = UUID(task["id"])
-    # Recreate the previous audit format, including an already read report.
-    report = dict(items=[], source="Hacker News", newCount=0)
+    key = uuid4()
     with database.connect() as db:
-        for n in range(102):
-            work.event(
-                db, owner, key, "task", "ETH · 0 new / 0 results", report, n != 101
-            )
-        for _ in range(100):
-            work.event(db, owner, key, "task", "run")
+        db.execute(
+            """INSERT INTO work_items(owner, id, kind, state, spec)
+            VALUES (%s,%s,'task','active','{"query":"ETH","source":"Hacker News"}')""",
+            (owner, key),
+        )
+        db.execute(
+            """INSERT INTO work_events(owner, ref, kind, title, detail, unread, created)
+            SELECT %s,%s,'task','ETH · 0 new / 0 results',
+            '{"items":[],"source":"Hacker News","newCount":0}',n<>102,
+            now() - CASE WHEN n=103 THEN interval '7 days' ELSE interval '1 day' END
+            FROM generate_series(1,103) AS n""",
+            (owner, key),
+        )
+        db.execute(
+            """INSERT INTO work_events(owner,ref,kind,title)
+            SELECT %s,%s,'task','run' FROM generate_series(1,100)""",
+            (owner, key),
+        )
+    database.migrate()
+    database.migrate()
     assert {e["title"] for e in op(a)["events"]} == {"run"}
-    rows = inbox(a, 101)
+    rows = inbox(a, 102)
     assert len(rows) == 100 and all(e["detail"]["newCount"] == 0 for e in rows)
     assert not rows[0]["unread"] and all(e["unread"] for e in rows[1:])
     post(a, "read")
