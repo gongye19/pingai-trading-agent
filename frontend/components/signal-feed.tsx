@@ -190,12 +190,15 @@ export function SignalFeed({
   asOf,
   show,
   onRead,
+  server = [],
 }: {
   jobs: Job[];
   signals: Signal[];
   asOf: number;
   show: (ref: string) => void;
   onRead: (key: string) => void;
+  // Worker deliveries from the account, shown above the local demo feed.
+  server?: { key: string; title: string; source: string; time: number; open: () => void }[];
 }) {
   const tr = useText();
   const { messages, now } = useSignalMessages(jobs, signals, asOf);
@@ -238,6 +241,20 @@ export function SignalFeed({
           else if (held === undefined) hold(Math.max(now, messages[0]?.time ?? now));
         }}
       >
+        {server.map((m) => (
+          <button className="signal-message" key={m.key} data-server={m.key} onClick={m.open}>
+            <span className="event-icon signal">
+              <Radio size={17} />
+            </span>
+            <span className="message-copy">
+              <span className="line">
+                <small>{m.source}</small>
+                <time dateTime={new Date(m.time).toISOString()}>{relative(m.time, now, tr)}</time>
+              </span>
+              <b>{m.title}</b>
+            </span>
+          </button>
+        ))}
         {visible.map((m) => (
           <button
             className="signal-message"
@@ -263,7 +280,7 @@ export function SignalFeed({
             </span>
           </button>
         ))}
-        {!messages.length && (
+        {!messages.length && !server.length && (
           <p className="empty">
             {tr("Reports and triggered alerts will appear here.", "研究报告和触发的提醒会显示在这里。")}
           </p>

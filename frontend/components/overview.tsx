@@ -10,7 +10,8 @@ import {
   FileText,
   SlidersHorizontal,
 } from "lucide-react";
-import { instrument, type Data, type Item, type Strategy, money } from "../lib/demo";
+import { instrument, type Asset, type Data, type Item, type Strategy, money } from "../lib/demo";
+import { itemName, type WorkItem } from "../lib/operations";
 import { isoTime } from "../lib/events";
 import { Coin } from "./art";
 import { Sparkline } from "./performance";
@@ -39,7 +40,17 @@ export function Status({ active }: { active: boolean }) {
   );
 }
 
-export function Strategies({ strategies, go }: { strategies: Strategy[]; go: (url: string) => void }) {
+export function Strategies({
+  strategies,
+  go,
+  server = [],
+  open,
+}: {
+  strategies: Strategy[];
+  go: (url: string) => void;
+  server?: WorkItem[];
+  open?: (item: WorkItem) => void;
+}) {
   const tr = useText();
   return (
     <div className="strategy-table">
@@ -50,6 +61,31 @@ export function Strategies({ strategies, go }: { strategies: Strategy[]; go: (ur
         <span>{tr("Net P&L")}</span>
         <span />
       </div>
+      {server.map((x) => (
+        <button className="s-row" key={x.id} data-server={x.id} onClick={() => open?.(x)}>
+          <span className="entity">
+            <Coin asset={x.spec.symbol as Asset} size={35} />
+            <span>
+              <b>{itemName(x)}</b>
+              <small>
+                {tr("Forward tracking", "前向跟踪")} · {instrument(x.spec.symbol as Asset)}
+              </small>
+            </span>
+          </span>
+          <span>
+            <Status active={x.state === "active"} />
+          </span>
+          <span>
+            <small>{tr("Server ledger", "服务端账本")}</small>
+          </span>
+          <strong
+            className={x.result.net == null ? "" : Number(x.result.net) >= 0 ? "pos" : "neg"}
+          >
+            {x.result.net == null ? "—" : money(Number(x.result.net), true)}
+          </strong>
+          <ChevronRight className="chev" />
+        </button>
+      ))}
       {strategies.map((s) => (
         <button className="s-row" key={s.id} onClick={() => go("strategy/" + s.id)}>
           <span className="entity">
@@ -75,7 +111,9 @@ export function Strategies({ strategies, go }: { strategies: Strategy[]; go: (ur
           <ChevronRight className="chev" />
         </button>
       ))}
-      {strategies.length === 0 && <p className="empty">{tr("No strategies in this view.")}</p>}
+      {strategies.length === 0 && !server.length && (
+        <p className="empty">{tr("No strategies in this view.")}</p>
+      )}
     </div>
   );
 }

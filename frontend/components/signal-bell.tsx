@@ -1,6 +1,6 @@
 import { useOps } from "./operations";
 import { research } from "../lib/research";
-import type { WorkEvent } from "../lib/operations";
+import { triggers, type WorkEvent } from "../lib/operations";
 import { Bell, CheckCheck, ChartNoAxesCombined, ClipboardCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../lib/demo";
@@ -18,10 +18,7 @@ type Props = {
 };
 export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
   const ops = useOps();
-  const alerts = ops.events.filter(
-    (e) =>
-      ["task", "alert", "strategy"].includes(e.kind) && (e.unread || e.detail.items || e.detail.price),
-  );
+  const alerts = triggers(ops.events);
   function seen(e?: WorkEvent) {
     if (ops.enabled)
       void research("read", "POST", { id: e?.id })

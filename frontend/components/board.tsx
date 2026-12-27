@@ -326,7 +326,17 @@ export function StrategyBoard({ query, data, go, commit, publish }: BoardProps) 
         </div>
         <small>
           <ShieldCheck size={15} />
-          {tr("Hyperliquid disconnected · Local records only", "Hyperliquid 未连接 · 仅本地记录")}
+          {!ops.enabled
+            ? tr("Hyperliquid disconnected · Local records only", "Hyperliquid 未连接 · 仅本地记录")
+            : ops.address
+              ? tr(
+                  "Server forward tracking · Testnet orders reviewed one by one",
+                  "服务端前向跟踪 · 测试网订单逐笔复核",
+                )
+              : tr(
+                  "Server forward tracking · Connect a Testnet address to review orders",
+                  "服务端前向跟踪 · 连接测试网地址后可复核订单",
+                )}
         </small>
       </div>
       {message && (

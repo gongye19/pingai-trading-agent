@@ -2,7 +2,7 @@
 
 import { useOps, useOperations, OpsContext, Audit, ForwardForm, ServerSignals } from "./operations";
 import { bootstrap, syncSessions, type AccountData } from "../lib/persist";
-import { serverItems, tabKind, type SignalTab } from "../lib/operations";
+import { serverItems, tabKind, triggers, type SignalTab } from "../lib/operations";
 import { IdentityContext } from "./memory";
 import {
   useCallback,
@@ -836,23 +836,25 @@ function WorkspaceView({
     open("asset");
   }
   const remote = useOps();
+  // Server cards live on the board (strategies) or the signal tabs (tasks and alerts).
+  function showServer(kind: string, ref: string) {
+    if (kind === "strategy") go("strategies");
+    else {
+      switchSignals(kind === "alert" ? "alerts" : "tasks");
+      search("");
+      go("signals");
+    }
+    setTimeout(
+      () => document.getElementById("work-" + ref)?.scrollIntoView({ block: "center" }),
+      150,
+    );
+  }
   const unreadSignals = data.events.filter((e) => !e.seen && e.id.startsWith("feed:"));
   const bell = loaded && (
     <SignalBell
       key={route + settings}
       data={data}
-      openRemote={(e) => {
-        if (e.kind === "strategy") go("strategies");
-        else {
-          switchSignals(e.kind === "alert" ? "alerts" : "tasks");
-          search("");
-          go("signals");
-        }
-        setTimeout(
-          () => document.getElementById("work-" + e.ref)?.scrollIntoView({ block: "center" }),
-          150,
-        );
-      }}
+      openRemote={(e) => showServer(e.kind, e.ref)}
       asOf={asOf}
       arrive={(entries) =>
         write((prev) => {
@@ -1029,7 +1031,14 @@ function WorkspaceView({
               <div className="dashboard home-bottom">
                 <section className="card">
                   <Heading title={tr("Strategies")} action={() => go("strategies")} />
-                  <Strategies strategies={home.strategies.slice(0, 4)} go={go} />
+                  <Strategies
+                    strategies={home.strategies.slice(0, 4)}
+                    go={go}
+                    server={serverItems(remote.items, "strategy").filter((x) =>
+                      selected.includes(marketOf(x.spec.symbol as Asset)),
+                    )}
+                    open={(x) => showServer(x.kind, x.id)}
+                  />
                 </section>
                 <SignalFeed
                   key={"feed-" + prefs.interest}
@@ -1043,6 +1052,22 @@ function WorkspaceView({
                     focusJob(ref);
                     go("signals");
                   }}
+                  server={triggers(remote.events)
+                    .slice(0, 5)
+                    .map((e) => ({
+                      key: "server-" + e.id,
+                      title: e.title,
+                      source:
+                        tr("Server", "服务端") +
+                        " · " +
+                        (e.kind === "alert"
+                          ? tr("Price alert", "价格提醒")
+                          : e.kind === "task"
+                            ? tr("Research task", "研究任务")
+                            : tr("Forward tracking", "前向跟踪")),
+                      time: Date.parse(e.created),
+                      open: () => showServer(e.kind, e.ref),
+                    }))}
                 />
               </div>
             </>
@@ -1465,6 +1490,11 @@ function WorkspaceView({
             if (type === "job") {
               focusJob(ref);
               go("signals");
+              return;
+            }
+            if (type === "server") {
+              const [, kind, key] = url.split("/");
+              showServer(kind, key);
               return;
             }
             go(url);

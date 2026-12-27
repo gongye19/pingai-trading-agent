@@ -126,3 +126,23 @@ export function serverItems(items: WorkItem[], kind: WorkItem["kind"], query = "
       i.kind === kind && i.state !== "draft" && JSON.stringify(i.spec).toLowerCase().includes(term),
   );
 }
+
+// Short display name for a server record, shared by Home, search and cards.
+export function itemName(i: WorkItem) {
+  const s = i.spec;
+  if (i.kind === "task") return (s.query ?? "") + " · " + (s.source ?? "");
+  if (i.kind === "alert")
+    return (
+      (s.symbol ?? "") +
+      (s.direction === "above" ? " ≥ " : " ≤ ") +
+      (s.basis === "utc_open" ? s.threshold + "%" : "$" + s.threshold)
+    );
+  return s.name || s.symbol || i.id;
+}
+// Worker deliveries the user can open: reports, price checks and strategy notices.
+export const triggerKinds = ["task", "alert", "strategy"];
+export function triggers(events: WorkEvent[]) {
+  return events.filter(
+    (e) => triggerKinds.includes(e.kind) && (e.unread || e.detail.items || e.detail.price),
+  );
+}

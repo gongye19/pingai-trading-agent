@@ -1,4 +1,6 @@
 import { useText, useTime } from "./language";
+import { useOps } from "./operations";
+import { itemName } from "../lib/operations";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, ChevronRight, CirclePause, Search, X } from "lucide-react";
 import {
@@ -210,9 +212,18 @@ export function Finder({
   close: () => void;
   go: (s: string) => void;
 }) {
-  const tr = useText();
+  const tr = useText(),
+    { items } = useOps();
   const [q, set] = useState("");
+  // Server records first: they are the account's real tasks, alerts and tracked strategies.
   const results = [
+    ...items
+      .filter((x) => x.state !== "draft")
+      .map((x) => [
+        itemName(x) + tr(" · Server", " · 服务端"),
+        x.kind === "strategy" ? "Strategy" : "Signal",
+        "server/" + x.kind + "/" + x.id,
+      ]),
     ...data.strategies.map((s) => [s.name, "Strategy", "strategy/" + s.id]),
     ...data.jobs.map((j) => [j.title, "Signal", "job/" + j.id]),
     ...data.trials.map((t) => [trialTitle(t), "Experiment", "experiment/" + t.id]),
