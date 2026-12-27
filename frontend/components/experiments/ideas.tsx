@@ -8,8 +8,7 @@ import { Sheet } from "../workspace/panels";
 import type { WorkItem, Finding } from "../../lib/api/operations";
 
 function IdeaRow({ item, open }: { item: WorkItem; open: () => void }) {
-  const { spec: s, result: r } = item,
-    tr = useText(),
+  const { result: r } = item,
     status = useIdeaStatus(item);
   return (
     <tr onClick={open}>
@@ -18,15 +17,13 @@ function IdeaRow({ item, open }: { item: WorkItem; open: () => void }) {
           {ideaQuestion(item) || "—"}
         </button>
       </th>
-      <td>{s.symbols?.join(" · ") || "—"}</td>
-      <td>{s.days ? s.days + tr(" days", " 天") : "—"}</td>
       <td>
         <span className="status" data-verdict={r.verdict} data-state={item.state}>
           {status}
         </span>
-      </td>
-      <td>
-        <span className="idea-summary">{r.summary || item.error || "—"}</span>
+        {(r.summary || item.error) && (
+          <span className="idea-summary">{r.summary || item.error}</span>
+        )}
       </td>
       <td>
         <CheckTime time={item.updated ?? item.created} />
@@ -71,6 +68,7 @@ export function IdeaDetail({ item, close }: { item: WorkItem; close: () => void 
           {tr("Result", "结果")} · {status}
           {s.days && " · " + s.days + tr(" days", " 天")}
         </strong>
+        {!!s.symbols?.length && <small>{s.symbols.join(" · ")}</small>}
         <FindingSummary report={r} />
         {item.state === "completed" && s.days !== 30 && r.recent && (
           <div className="idea-comparison">
@@ -128,14 +126,7 @@ export function IdeaList({ query = "", focus }: { query?: string; focus?: string
         <table className="idea-table">
           <thead>
             <tr>
-              {[
-                tr("Question", "问题"),
-                tr("Assets", "标的"),
-                tr("Window", "窗口"),
-                tr("Verdict", "结论"),
-                tr("Summary", "摘要"),
-                tr("Updated", "更新时间"),
-              ].map((label) => (
+              {[tr("Idea", "想法"), tr("Result", "结果"), tr("Time", "时间")].map((label) => (
                 <th key={label} scope="col">
                   {label}
                 </th>

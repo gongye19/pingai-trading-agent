@@ -38,7 +38,7 @@
 }
 .idea-table {
   width: 100%;
-  min-width: 825px;
+  min-width: 540px;
   text-align: left;
   font-size: 13px;
   line-height: 1.55;
@@ -56,10 +56,11 @@
   white-space: nowrap;
 }
 .idea-table thead th:first-child {
-  width: 29%;
+  width: 38%;
 }
-.idea-table thead th:nth-child(5) {
-  width: 28%;
+.idea-table thead th:last-child {
+  width: 16%;
+  min-width: 144px;
 }
 .idea-table tbody tr {
   cursor: pointer;
@@ -89,6 +90,7 @@
   overflow: hidden;
 }
 .idea-summary {
+  margin-top: 5px;
   color: #475267;
 }
 .idea-table .status {
