@@ -1,0 +1,73 @@
+.track-filters,
+.track-filter > button,
+.track-filter label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.track-filters {
+  flex-wrap: wrap;
+}
+.track-filter {
+  position: relative;
+}
+.track-filter > button {
+  border: 1px solid var(--hair);
+  border-radius: 9px;
+  background: white;
+  padding: 0 11px;
+  height: 35px;
+  color: #454f61;
+  font-weight: 520;
+}
+.track-filter > button svg,
+.track-filters [role="status"] {
+  color: var(--muted);
+}
+.track-filter > button:is(:hover, [aria-expanded="true"], [data-active="true"]) {
+  border-color: #c1d2f1;
+  color: var(--blue);
+  background: #f2f6ff;
+}
+.track-filter > button span {
+  padding-left: 8px;
+  border-left: 1px solid #ccdaef;
+  font-weight: 600;
+}
+.track-filter > div {
+  position: absolute;
+  inset: calc(100% + 6px) auto auto 0;
+  z-index: 3;
+  padding: 5px;
+  min-width: 168px;
+  width: max-content;
+  max-height: min(310px, 50vh);
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: white;
+  box-shadow: 0 8px 26px #17274f1a;
+}
+.track-filter label {
+  padding: 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.track-filter label:is(:hover, :focus-within) {
+  background: var(--faint);
+}
+.track-filter input[type="checkbox"] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--blue);
+}
+.track-filters [role="status"] {
+  margin-inline: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.track-filters .subtle {
+  font-size: 13px;
+  gap: 4px;
+}

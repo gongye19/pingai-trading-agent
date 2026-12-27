@@ -513,6 +513,7 @@ function WorkspaceView({
             <WatchList
               key={view + signals.target.revision}
               tracking={tracking}
+              clearSearch={() => search("")}
               query={query}
               ask={() => choose()}
               data={data}
