@@ -1,12 +1,59 @@
 .owner-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
-  gap: 6px;
-  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
   background: white;
   border: 1px solid var(--hair);
   border-radius: 14px;
 }
+.owner-shortcuts p {
+  flex: 1 1 300px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.owner-shortcuts details {
+  position: relative;
+}
+.owner-shortcuts summary {
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid var(--hair);
+}
+.owner-shortcuts summary::-webkit-details-marker {
+  display: none;
+}
+.owner-shortcuts summary span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+.owner-shortcuts details[open] summary svg {
+  transform: rotate(180deg);
+}
+.owner-shortcuts details > div {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 6px) 0 auto auto;
+  width: 100%;
+  padding: 5px;
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 8px 26px #17274f1a;
+}
+.owner-shortcuts details button {
+  width: 100%;
+  justify-content: flex-start;
+}
+.owner-shortcuts .owner-access {
+  color: var(--blue);
+  background: #edf3ff;
+}
+.owner-shortcuts summary,
 .owner-shortcuts button,
 .owner-tools .owner-link {
   display: flex;
@@ -15,13 +62,14 @@
   justify-content: center;
   font-size: 13px;
   font-weight: 560;
-  padding: 12px 5px;
+  padding: 9px 11px;
   border-radius: 9px;
 }
 .owner-shortcuts button svg,
 .owner-tools .owner-link {
   color: var(--blue);
 }
+.owner-shortcuts summary:hover,
 .owner-shortcuts button:hover,
 .owner-tools .owner-link {
   background: #edf3ff;
