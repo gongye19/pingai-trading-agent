@@ -39,7 +39,7 @@ import { Topbar } from "./topbar";
 import { ExperimentView } from "../experiments/experiment-view";
 import { ConfirmSheet } from "./workspace-sheets";
 import { useNoteActions, cancelTrial } from "./use-local-actions";
-import { routeView } from "../../lib/workspace/route-view";
+import { isExperimentRoute, routeView } from "../../lib/workspace/route-view";
 import { useSignalsView } from "../signals/use-signals-view";
 
 type Api = "ready" | "offline" | "unexpected";
@@ -166,7 +166,12 @@ function WorkspaceView({
   useEffect(() => search(""), [route]);
 
   // What the route points at.
-  const currentPage = nav.find(([k]) => k === (route.startsWith("notebook/") ? "notebook" : route));
+  const page = isExperimentRoute(route)
+    ? "experiments"
+    : route.startsWith("notebook/")
+      ? "notebook"
+      : route;
+  const currentPage = nav.find(([k]) => k === page);
   const {
     ref,
     trial: selectedTrial,
@@ -406,11 +411,18 @@ function WorkspaceView({
           {(view === "ideas" || view === "experiments") && (
             <section className="experiment-library">
               <header>
-                <h2>
-                  {view === "ideas"
-                    ? tr("Idea history", "想法记录")
-                    : tr("Historical simulations", "历史模拟")}
-                </h2>
+                <div className="view-tabs" role="group" aria-label={tr("Experiments")}>
+                  <button type="button" aria-pressed={view === "ideas"} onClick={() => go("ideas")}>
+                    {tr("Ideas")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={view === "experiments"}
+                    onClick={() => go("experiments")}
+                  >
+                    {tr("Strategy backtests")}
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="secondary analyze-history"
@@ -430,7 +442,7 @@ function WorkspaceView({
               {view === "ideas" ? (
                 <IdeaList key={signals.target.revision} focus={signals.target.id} query={query} />
               ) : (
-                <Experiments data={data} query={query} open={experiment} draft={draft} />
+                <Experiments data={data} query={query} open={experiment} />
               )}
             </section>
           )}

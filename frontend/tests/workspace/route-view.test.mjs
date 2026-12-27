@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routeView } from "../../lib/workspace/route-view.ts";
+import { isExperimentRoute, routeView } from "../../lib/workspace/route-view.ts";
 
 const data = {
   strategies: [{ id: "eth", symbol: "ETH" }],
@@ -29,4 +29,15 @@ test("experiments opened from the board return to the board", () => {
   assert.equal(routeView("experiment/t1/board", data, draft).returnTo, "strategies");
   assert.equal(routeView("experiment/t1/publish", data, draft).returnTo, "strategies");
   assert.equal(routeView("strategy/eth", data, draft).returnTo, "strategies");
+});
+
+test("Ideas and backtests share navigation without losing their distinct URLs", () => {
+  for (const route of ["ideas", "experiments"]) {
+    assert.equal(isExperimentRoute(route), true);
+    assert.equal(routeView(route, data, draft, "experiments").view, route);
+  }
+  assert.equal(isExperimentRoute("experiment/t1"), true);
+  assert.equal(isExperimentRoute("experiment/t1/board"), true);
+  for (const route of ["strategies", "strategy/eth", "signals", "tracking"])
+    assert.equal(isExperimentRoute(route), false);
 });

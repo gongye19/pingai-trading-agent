@@ -1,8 +1,8 @@
+import { isExperimentRoute } from "../../lib/workspace/route-view";
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { useText } from "../shared/language";
 import {
   FlaskConical,
-  Lightbulb,
   PanelLeftClose,
   PanelLeftOpen,
   Wallet,
@@ -30,8 +30,7 @@ export const nav = [
   ["ai", "AI Workspace", Sparkles],
   ["signals", "Signals", Radio],
   ["tracking", "Tracking", Crosshair],
-  ["ideas", "Ideas", Lightbulb],
-  ["experiments", "Strategy backtests", FlaskConical],
+  ["experiments", "Experiments", FlaskConical],
   ["strategies", "Strategies", ChartNoAxesCombined],
   ["accounts", "Trading accounts", Wallet],
   ["notebook", "Notebook", BookOpen],
@@ -194,7 +193,7 @@ export function SideNav({
                   }
                   onClick={() => go(key)}
                   aria-current={
-                    (route.startsWith("experiment/")
+                    (isExperimentRoute(route)
                       ? "experiments"
                       : /^(strategy|deployment)\//.test(route)
                         ? "strategies"

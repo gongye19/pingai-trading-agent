@@ -14,10 +14,9 @@
   border-bottom: 1px solid var(--hair);
   border-radius: 16px 16px 0 0;
 }
-.experiment-library > header h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+.experiment-library .view-tabs button {
+  min-width: 104px;
+  justify-content: center;
 }
 .experiment-library .lab-list {
   padding: 16px;
