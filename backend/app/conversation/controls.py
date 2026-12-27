@@ -11,8 +11,8 @@ MONITOR = re.compile(r"提醒|监控|任务|alerts?|tasks?|monitors?", re.I)
 VERBS = {
     "delete": re.compile(r"删|移除|清除|delete|remove|erase", re.I),
     "resume": re.compile(r"恢复|继续运行|resume|restart", re.I),
-    "pause": re.compile(r"暂停(?!的)|pause(?!d)", re.I),
-    "run": re.compile(r"立即运行|执行一次|run (?:it |them )?now", re.I),
+    "pause": re.compile(r"(?<!已)暂停(?!的)|pause(?!d)", re.I),
+    "run": re.compile(r"立即运行|执行一次|手动触发|立即执行|run(?!ning)", re.I),
 }
 IDS = re.compile(r"[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}", re.I)
 COUNT = re.compile(
@@ -32,8 +32,29 @@ NUMBERS.update(
     }
 )
 BLOCK = re.compile(
-    r"不要|不用|别|不想|禁止|能否|怎么|如何|如果|是否|为什么|\b(?:not|never|how|if|why|don't)\b",
+    r"[?？]|不|别|勿|保留|算了|禁止|能否|能删|怎么|如何|如果|是否|为什么|"
+    r"吗|么|问问|能不能|可否|假如|改成|改为|还是|或者|也许|"
+    r"\b(?:not|no|never|how|if|why|can|could|would|should|or|instead|keep|don['’]t)\b",
     re.I,
+)
+# After removing the operation, state, category and count, every leftover
+# target token must match a row. Unknown names cannot fall back to the count.
+WORDS = (
+    set(
+        "please help me i want to the a an my our all of these those this that and "
+        "only both current currently now for id ids with delete remove erase pause "
+        "resume restart run active running paused finished ended expired completed "
+        "cancelled failed tracking trackings signal signals alert alerts task tasks "
+        "monitor monitors items orders".split()
+    )
+    | NUMBERS.keys()
+)
+FILLER = re.compile(
+    r"请|帮我|麻烦|给我|一下|现在|目前|当前|我|把|将|这|那|只|要|"
+    r"全部|所有|都|和|与|以及|个|条|项|的|了|吧|掉|删除|删|移除|清除|"
+    r"暂停|已|恢复|继续运行|运行中|运行|活跃|执行一次|手动触发|立即执行|立即|"
+    r"跟踪单|带单|条件单|纯提醒|提醒|信号|研究任务|任务|监控|"
+    r"结束|完成|取消|过期|失效|失败|编号|标的"
 )
 ENDED = re.compile(
     r"结束|完成|取消的|过期|失效|失败|expired|finished|ended|completed|cancelled|failed",
@@ -89,14 +110,19 @@ def requested(question):
     ):
         return False
     return any(p.search(question) for p in VERBS.values()) or bool(
-        re.search(r"取消|停止|cancel|stop", question, re.I)
+        re.search(
+            r"取消(?!买单|卖单|订单)|停止|cancel(?! (?:the )?order)|stop",
+            question,
+            re.I,
+        )
     )
 
 
 def resolve(owner, text, limit):
     tracking, signals = TRACKING.search(text), SIGNALS.search(text)
     label = "Tracking" if tracking else "Signals" if signals else "Tracking / Signals"
-    op = next((k for k, p in VERBS.items() if p.search(text)), "")
+    operations = [k for k, pattern in VERBS.items() if pattern.search(text)]
+    op = operations[0] if len(operations) == 1 else ""
     ids = set(IDS.findall(text.lower()))
     ended = bool(ENDED.search(text))
     rows = work.monitor_jobs(owner, ended or bool(ids))
@@ -116,15 +142,11 @@ def resolve(owner, text, limit):
     if ids:
         jobs = [r for r in jobs if r["target"] in ids]
         valid &= len(jobs) == len(ids)
-    words = set(re.findall(r"[a-z][a-z0-9]*(?::[a-z0-9]+)?", IDS.sub("", text), re.I))
-    symbols = {s.lower() for r in rows if (s := r["symbol"])}
-    symbols |= {s.split(":")[-1] for s in symbols}
-    named = {
-        w.lower()
-        for w in words
-        if w.lower() in symbols
-        or (w.isupper() and w not in {"TRACKING", "SIGNAL", "SIGNALS", "ID", "ALL"})
-    }
+    rest = COUNT.sub(" ", IDS.sub(" ", text))
+    tokens = re.findall(
+        r"[a-z0-9]+(?::[a-z0-9]+)?|[一-鿿]+", FILLER.sub(" ", rest.lower())
+    )
+    named = set(tokens) - WORDS
     if named:
 
         def matches(row):
