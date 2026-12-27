@@ -840,6 +840,15 @@ async def ask(
     if not deps.control and deps.workspace_experiments is None:
         # Ask for every missing term before the model can propose anything.
         deps.tracking = tracking.pending(question, history)
+        if deps.tracking and public_access.research_only():
+            deps.answer = (
+                "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
+                if re.search(r"[一-鿿]", question)
+                else "This site is research only, without orders or order tracking. "
+                "I can set a price alert that only notifies you instead."
+            )
+            await public_access.unused()
+            return deps
         if deps.tracking and tracking.gaps(found := tracking.merged(deps.tracking)):
             deps.answer = tracking.clarify(question, found)
             await public_access.unused()
