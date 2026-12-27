@@ -101,3 +101,19 @@ test("the strategy trend is the forward ledger's last 30 days only", () => {
   assert.deepEqual(m.recentNet(points, now), [2, 3]);
   assert.deepEqual(m.recentNet(undefined, now), []);
 });
+
+test("two panels share a quote in flight, never a completed response or failed request", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    if (calls === 3) return new Response("{}", { status: 503 });
+    return Response.json(chart("BTC", 1));
+  });
+  const first = m.marketChart("BTC");
+  assert.equal(m.marketChart("BTC", "1D"), first);
+  await Promise.all([first, m.marketChart("BTC", "7D")]);
+  assert.equal(calls, 2);
+  await assert.rejects(m.marketChart("BTC"), /503/);
+  assert.equal((await m.marketChart("BTC")).symbol, "BTC");
+  assert.equal(calls, 4);
+});

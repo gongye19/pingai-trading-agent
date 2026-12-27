@@ -26,10 +26,17 @@ export type Chart = {
 export const WATCH_LIMIT = 12;
 const TICKER = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/;
 
+// Both Overview panels ask for the same public 1D series. Share only the
+// in-flight request, so retries and refreshes always fetch a fresh response.
+const pending = new Map<string, Promise<Chart>>();
+
 export function marketChart(symbol: string, range: ChartRange = "1D") {
-  return research<Chart>(
-    "market/chart?symbol=" + encodeURIComponent(symbol) + "&range=" + encodeURIComponent(range),
-  );
+  const path = "market/chart?symbol=" + encodeURIComponent(symbol) + "&range=" + range;
+  const active = pending.get(path);
+  if (active) return active;
+  const request = research<Chart>(path).finally(() => pending.delete(path));
+  pending.set(path, request);
+  return request;
 }
 
 export function ticker(raw: string) {
