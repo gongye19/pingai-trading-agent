@@ -4,28 +4,15 @@ import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } f
 import { ResearchPlan } from "./research-plan";
 import type { Approval } from "../lib/research";
 import { ApprovalCard } from "./approval-dialog";
-import {
-  ArrowUp,
-  ArrowUpRight,
-  Bookmark,
-  BookOpen,
-  ChartNoAxesCombined,
-  PanelLeft,
-  Plus,
-  Search,
-  SquarePen,
-  X,
-  FlaskConical,
-  Radio,
-} from "lucide-react";
-import type { Data, Note } from "../lib/demo";
-import { approvalState, preview, type Session, type Scope, type Turn } from "../lib/sessions";
+import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
+import type { Data } from "../lib/demo";
+import { approvalState, preview, type Session, type Turn } from "../lib/sessions";
 import { Answer, Steps } from "./answer";
 import { Mark } from "./art";
 import { workspacePage } from "../lib/commands";
 import { nav } from "./navigation";
 import { SessionList } from "./session-list";
-import { Sheet } from "./panels";
+import { ChatComposer } from "./chat-composer";
 import { useText, useTime } from "./language";
 import { receiptState } from "../lib/execution";
 import { MemoryReceipt } from "./memory-receipt";
@@ -44,6 +31,7 @@ export function Assistant({
   go,
   linked,
   taskUpdate,
+  openServer,
   model,
   decide,
 }: {
@@ -51,13 +39,14 @@ export function Assistant({
   decide: (index: number, approval: Approval, approve: boolean) => void;
   go: (path: string) => void;
   taskUpdate?: string;
+  openServer: (kind: string, id: string) => void;
   linked?: import("react").ReactNode;
   session?: Session;
   sessions: Session[];
   running: Set<string>;
   choose: (id?: string) => void;
   edit: (target: Session, patch?: { title: string } | { pinned: boolean }) => void;
-  send: (q: string, scope?: Scope) => void;
+  send: (q: string) => void;
   note: (q: string) => void;
   notes: Data["notes"];
   openNote: (id: string) => void;
@@ -67,22 +56,14 @@ export function Assistant({
     { trades, items, offline, refresh } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
-  const [mode, setMode] = useState<"notes">(),
-    [expanded, expand] = useState(() => !narrow());
-  const [filter, search] = useState(""),
-    [drafts, setDrafts] = useState<Record<string, string>>({}),
-    [reference, attach] = useState<Note>();
-  const draftKey = session?.id ?? "new";
-  const draft = drafts[draftKey] ?? "";
-  const type = (value: string) => setDrafts((old) => ({ ...old, [draftKey]: value }));
-  const attached = session ? undefined : reference;
+  const [expanded, expand] = useState(() => !narrow());
   const turns = session?.turns ?? [],
     scroll = useRef<HTMLDivElement>(null),
     follow = useRef(true),
     sent = useRef(false),
     lastTop = useRef(0),
     input = useRef<HTMLTextAreaElement>(null);
-  const workspace = !attached && (!session || session.scope.entry === "workspace");
+  const workspace = !session || session.scope.entry === "workspace";
   const busy = turns.some((t) => t.pending) || (workspace && model === undefined);
   const from = session?.scope.entry === "notebook" ? session.scope.note : undefined;
   const source = notes.find((n) => n.id === from);
@@ -92,19 +73,14 @@ export function Assistant({
     const revision = tools.find((link) => link.id === approval.id)?.revision;
     return approvalState(approval, offline ? [] : [...trades, ...items], revision);
   }
-  function close() {
-    setMode(undefined);
-    search("");
-  }
   function start(id?: string) {
-    close();
     if (narrow()) expand(false);
     choose(id);
     input.current?.focus();
   }
-  function ask(question: string, scope?: Scope) {
+  function ask(question: string) {
     sent.current = true;
-    send(question, scope);
+    send(question);
   }
   function followEnd() {
     const el = scroll.current;
@@ -130,24 +106,6 @@ export function Assistant({
     }
     followEnd();
   }, [turns.length, busy, taskUpdate]);
-  const prompts = [
-    [
-      ChartNoAxesCombined,
-      tr("Portfolio review", "复盘组合"),
-      tr("How is my portfolio doing?", "我的组合盈亏如何？"),
-    ],
-    [
-      Radio,
-      tr("Track a topic", "跟踪话题"),
-      tr("Summarize NVDA trends on X every morning.", "每天早上整理 X 上关于 NVDA 的热点。"),
-    ],
-    [
-      FlaskConical,
-      tr("Test an idea", "验证想法"),
-      tr("Buy $100 of GOOGL when it drops 3%", "谷歌下跌 3% 时买入 100 美元"),
-    ],
-  ] as const;
-  const matches = (text: string) => text.toLowerCase().includes(filter.trim().toLowerCase());
   return (
     <div className={"chat-layout" + (expanded ? "" : " sessions-hidden")}>
       {expanded && (
@@ -183,41 +141,6 @@ export function Assistant({
             </button>
           )}
         </div>
-        {mode === "notes" && (
-          <Sheet center title={tr("Choose a note", "选择笔记")} close={close}>
-            <div className="sheet-body">
-              <label className="chat-search">
-                <Search size={17} />
-                <input
-                  autoFocus
-                  aria-label={tr("Search", "搜索")}
-                  placeholder={tr("Search", "搜索")}
-                  value={filter}
-                  onChange={(e) => search(e.target.value)}
-                />
-              </label>
-              <div className="chat-options">
-                {notes
-                  .filter((n) => n.text.trim() && matches((n.title ?? "") + " " + n.text))
-                  .map((n) => (
-                    <button
-                      key={n.id}
-                      className="chat-row"
-                      onClick={() => {
-                        attach(n);
-                        close();
-                        input.current?.focus();
-                      }}
-                    >
-                      <BookOpen size={16} />
-                      <span>{n.title || n.text}</span>
-                    </button>
-                  ))}
-              </div>
-              <p className="no-chats">{tr("Nothing here yet", "暂无记录")}</p>
-            </div>
-          </Sheet>
-        )}
         <div
           className="chat-scroll"
           ref={scroll}
@@ -248,6 +171,7 @@ export function Assistant({
                     question,
                     answer,
                     steps,
+                    durationMs,
                     proposal,
                     tool,
                     tools = tool ? [tool] : [],
@@ -270,10 +194,10 @@ export function Assistant({
                       <Mark size={25} />
                       <div>
                         {pending && live ? (
-                          <PendingAnswer live={live} fallback={answer} />
+                          <PendingAnswer live={live} />
                         ) : (
                           <>
-                            <Steps steps={steps} />
+                            <Steps steps={steps} durationMs={durationMs} />
                             {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
                           </>
                         )}
@@ -332,7 +256,14 @@ export function Assistant({
                           // Older drafts must not expose manual start or direct trade buttons here.
                           if (items.some((item) => item.id === link.id && item.state === "draft"))
                             return null;
-                          return <ChatOperation key={link.id} link={link} inDialog />;
+                          return (
+                            <ChatOperation
+                              key={link.id}
+                              link={link}
+                              openServer={openServer}
+                              inDialog
+                            />
+                          );
                         })}
                         {approval && (
                           <ReviewAction
@@ -365,87 +296,14 @@ export function Assistant({
             </div>
           )}
         </div>
-        <div className="write-area">
-          {!session && !draft && !attached && (
-            <div className="prompt-list">
-              {prompts.map(([Icon, label, value]) => (
-                <button
-                  key={label}
-                  onClick={() => {
-                    type(value);
-                    input.current?.focus();
-                  }}
-                >
-                  <Icon />
-                  <span>{value}</span>
-                  <ArrowUpRight size={14} />
-                </button>
-              ))}
-            </div>
-          )}
-          <form
-            className="chat-box"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = draft.trim();
-              if (!text || busy) return;
-              ask(
-                text,
-                attached
-                  ? { entry: "notebook", note: attached.id, excerpt: attached.text }
-                  : undefined,
-              );
-              type("");
-              if (!session) attach(undefined);
-            }}
-          >
-            {attached && (
-              <button className="attached" type="button" onClick={() => attach(undefined)}>
-                <BookOpen size={14} />
-                <span>{attached.title || attached.text}</span>
-                <X size={14} />
-              </button>
-            )}
-            <textarea
-              ref={input}
-              value={draft}
-              maxLength={1500}
-              aria-label={tr("Ask PingAI")}
-              placeholder={
-                session
-                  ? tr("Ask a follow-up…", "继续追问…")
-                  : tr(
-                      "Ask about the markets or describe an idea…",
-                      "询问行情，或写下一个投资想法…",
-                    )
-              }
-              rows={2}
-              onChange={(e) => type(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-            />
-            <div className="chat-foot">
-              {!session && (
-                <button type="button" className="attach-note" onClick={() => setMode("notes")}>
-                  <Plus size={16} />
-                  {tr("Add note", "引用笔记")}
-                </button>
-              )}
-              {workspace && model === null && <small>{tr("Agent offline", "Agent 离线")}</small>}
-              <button
-                className="chat-send"
-                disabled={!draft.trim() || busy}
-                aria-label={tr("Send idea")}
-              >
-                <ArrowUp size={19} />
-              </button>
-            </div>
-          </form>
-        </div>
+        <ChatComposer
+          ref={input}
+          notes={notes}
+          sessionId={session?.id}
+          offline={workspace && model === null}
+          busy={busy}
+          send={ask}
+        />
       </section>
     </div>
   );
@@ -463,19 +321,13 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
   );
 }
 
-function PendingAnswer({
-  live,
-  fallback,
-}: {
-  live: NonNullable<Turn[typeof preview]>;
-  fallback: string;
-}) {
+function PendingAnswer({ live }: { live: NonNullable<Turn[typeof preview]> }) {
   const steps = useSyncExternalStore(live.subscribe, live.steps, live.steps);
   const text = useSyncExternalStore(live.subscribe, live.read, live.read);
   return (
     <div className="pending-answer" aria-busy="true">
-      <Steps steps={steps} pending />
-      <Answer text={text || (steps.length ? "" : fallback)} />
+      <Steps steps={steps} live={live} />
+      {text && <Answer text={text} />}
     </div>
   );
 }

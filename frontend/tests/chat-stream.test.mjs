@@ -140,3 +140,24 @@ test("progress events expose only recognized step names and states, never provid
   assert.equal(live.read(), "answer");
   assert.deepEqual(live.steps(), [{ stage: "market", status: "done" }]);
 });
+
+test("compact result controls only offer the requested action on its current record", async () => {
+  const { chatCommand } = await import("../lib/sessions.ts");
+  for (const kind of ["task", "strategy", "alert"]) {
+    for (const operation of ["run", "resume", "pause"]) {
+      const action = { kind, id: "one", revision: 3, operation };
+      const item = { ...action, state: operation === "resume" ? "paused" : "active" };
+      assert.equal(chatCommand(action, item), operation);
+      for (const patch of [
+        { revision: 4 },
+        { state: "cancelled" },
+        { state: "draft" },
+        { id: "another" },
+        { kind: "idea" },
+      ])
+        assert.equal(chatCommand(action, { ...item, ...patch }), undefined);
+      assert.equal(chatCommand({ ...action, operation: "start" }, item), undefined);
+      assert.equal(chatCommand({ ...action, operation: undefined }, item), undefined);
+    }
+  }
+});
