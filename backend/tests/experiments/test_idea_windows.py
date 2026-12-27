@@ -129,3 +129,27 @@ def test_unrelated_calculation_cannot_claim_to_use_window_prices():
     ctx = SimpleNamespace(deps=reads.Deps("q", window=90, series={"XBI": [100, 110]}))
     result = asyncio.run(reads.analyze(ctx, "42", series=["XBI"]))
     assert "error" in result
+
+
+@pytest.mark.parametrize(
+    "question,days,quote,allowed",
+    [
+        ("验证XBI过去90天的涨幅，改成14天", 90, "过去90天", False),
+        ("验证XBI过去90天的涨幅，改成14天", 14, "14天", True),
+        ("改为近两周", 90, "过去90天", False),
+        ("改为近两周", 90, "两周", False),
+        ("改为近两周", 14, "两周", True),
+        ("先别用默认，等我确认", 30, "默认", False),
+        ("不要用默认的30天，改为过去两周", 14, "两周", True),
+        ("等我确认", 90, "过去90天", False),
+        ("Don't use the default yet", 30, "default", False),
+        ("Use 90 days, change it to 2 weeks", 90, "90 days", False),
+        ("Use 90 days, change it to 2 weeks", 14, "2 weeks", True),
+        ("把 90 天改成 7 天", 90, "", False),
+        ("比较XBI近30天还是90天好？", 30, "近30天", False),
+        ("先不验证", 30, "先不验证", False),
+    ],
+)
+def test_replacement_and_withdrawal_override_the_tool(question, days, quote, allowed):
+    deps = reads.Deps(question, prior_questions=("验证过去90天",))
+    assert agent.chosen_window(deps, days, quote) is allowed
