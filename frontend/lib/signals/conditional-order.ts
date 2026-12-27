@@ -1,4 +1,4 @@
-import type { WorkItem } from "../api/operations";
+import type { WorkItem, WorkEvent, Trade } from "../api/operations";
 
 type Spec = WorkItem["spec"];
 type Translate = (en: string, zh: string) => string;
@@ -57,4 +57,32 @@ export function triggerNotice(s: Spec, tr: Translate) {
         "One signed market order attempt on trigger. No further approval.",
         "触发时尝试一次签名市价下单，无需再次批准。",
       );
+}
+
+// Historical fills belong to the receipt (totalSz), never to the requested quantity.
+// Earlier events can omit the size. Only the same request's immutable draft can supply it.
+export function eventOrderSize(event: WorkEvent, tr: Translate, trades: Trade[] = []) {
+  if (event.kind !== "trade" && event.kind !== "alert") return "";
+  const d = event.detail;
+  const draft =
+    event.kind === "trade"
+      ? trades.find(
+          (t) =>
+            t.id === event.ref &&
+            t.spec.action === "order" &&
+            (d.quantity == null || t.spec.quantity === d.quantity) &&
+            (!d.symbol || t.spec.symbol === d.symbol),
+        )?.spec
+      : undefined;
+  const quantity = d.quantity ?? draft?.quantity;
+  if (quantity == null) return "";
+  const margin = d.leverage == null && d.cross == null ? draft : d;
+  return [
+    tr("Order size ", "委托数量 ") + quantity,
+    margin?.leverage &&
+      typeof margin.cross === "boolean" &&
+      margin.leverage + "× " + (margin.cross ? tr("Cross", "全仓") : tr("Isolated", "逐仓")),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

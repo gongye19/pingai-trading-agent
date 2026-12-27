@@ -709,7 +709,7 @@ export function ChatOperation({
           tradeSymbol(s),
           tradeLabel(s, tr),
           s.action === "twap" && s.minutes && s.minutes + tr(" min", " 分钟"),
-          s.notional && "≈ $" + s.notional,
+          tradeSize(s),
         ]
           .filter(Boolean)
           .join(" · ")}
