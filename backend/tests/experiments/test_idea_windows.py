@@ -214,3 +214,45 @@ def test_unrelated_calculation_cannot_claim_to_use_window_prices():
 def test_replacement_and_withdrawal_override_the_tool(question, days, quote, allowed):
     deps = reads.Deps(question, prior_questions=("验证过去90天",))
     assert agent.chosen_window(deps, days, quote) is allowed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "只是举例，过去30天，暂时不启动。",
+        "上次用了30天，这次区间还没确定。",
+        "过去30天，暂时不启动。",
+        "上次用了30天，这次还没选时间。",
+        "举例用过去30天。",
+        "上次用过30天。",
+        "验证30天，等我确认。",
+        "30天只是示例",
+        "上次用了30天，这次还没决定",
+        "30天只是例子，稍后再定",
+        "30 days for example.",
+        "Last time we used 30 days.",
+        "Use 30 days as an example, do not start.",
+        "30 days, postpone the run.",
+        "We used a 30-day window previously.",
+        "30 days, I haven't picked a window yet.",
+        "30 days, not now.",
+        "30 days, the window is undecided.",
+    ],
+)
+def test_referenced_or_deferred_window_is_not_consent(text):
+    assert not agent.chosen_window(reads.Deps(text), 30, "")
+    assert not agent.chosen_window(
+        reads.Deps(text), 30, "30天" if "天" in text else "30 days"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "上次用了30天，这次明确选45天",
+        "Previously we used 30 days. This time use 45 days.",
+    ],
+)
+def test_explicit_replacement_after_reference(text):
+    assert agent.chosen_window(reads.Deps(text), 45, "")
+    assert not agent.chosen_window(reads.Deps(text), 30, "")

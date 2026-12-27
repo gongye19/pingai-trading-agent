@@ -199,3 +199,25 @@ def test_empty_review_does_not_grant_other_tools(clients, monkeypatch):
         assert "workspace_experiments" in reply["sources"]
         assert not reply["actions"] and not reply["approval"]
         assert not op(a)["items"] and not op(a)["events"]
+
+
+def test_explicit_session_limits_also_block_workspace_tools(clients, monkeypatch):
+    a, _ = clients
+    owner = UUID(post(a, "identity")["id"])
+    with connect() as db:
+        key = store(
+            db, owner, "idea", {"days": 45, "symbols": ["BTC"]}, {"verdict": "mixed"}
+        )
+    for question in (
+        "不用分析已有实验，只解释什么是回测。",
+        "请不要跨会话分析已有实验，只看本会话。",
+        "只分析本会话，不用看历史实验。",
+        "Review existing experiments in this chat only.",
+    ):
+        seen = model(monkeypatch, call("workspace_records"), "OK")
+        post(a, "chat", session_id="analysis", question=question)
+        assert key not in str(seen)
+        assert (
+            not {"workspace_experiments", "experiment_ledger", "workspace_records"}
+            & seen.offered[0]
+        )

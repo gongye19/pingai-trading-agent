@@ -5,6 +5,27 @@ import re
 CORRECTION = re.compile(
     r"改成|改为|换成|换为|更正为|\b(?:change|switch)(?: it)? to\b", re.I
 )
+# A cited interval is not permission to run. Apply this also to a suggested
+# interval in a prior reply so an example cannot become a confirmed choice.
+REFERENCE = re.compile(
+    r"举例|例子|示例|比如|例如|比方|假设用|假如用|仅供参考|"
+    r"上次|上回|上一次|上轮|上一轮|之前用|以前用|先前用|曾经用|原来用|"
+    r"\b(?:examples?|e\.g\.|for instance|illustration|hypothetical|"
+    r"last time|previously|used to|used (?:the |a )?(?:last |past )?\d+|"
+    r"(?:last|prior|previous|earlier) (?:run|test|backtest|window|experiment))\b",
+    re.I,
+)
+DEFER = re.compile(
+    r"(?:还|暂时|尚)?(?:没(?:有)?|未)(?:想好|决定|选|定|确定|确认|敲定)|"
+    r"(?:不|别|勿|无需)(?:要|用|必|想)?(?:再|现在|立即|马上|先)?"
+    r"(?:启动|开始|运行|执行|建任务|开跑|提交|回测|验证|跑|做)|"
+    r"推迟|延后|暂不|以后再|之后再|待定|待确认|待选|等(?:我|待)|先等等|先不|"
+    r"\b(?:undecided|unconfirmed|unsure|pending|tbd|later|defer|postpone|"
+    r"not (?:yet|now|chosen|decided|confirmed|selected|sure|ready|settled)|"
+    r"(?:haven|hasn|isn|wasn)['’]t|no (?:window|period|decision)|"
+    r"hold off|wait|pause|don['’]t (?:start|run)|do not (?:start|run))\b",
+    re.I,
+)
 WAIT = re.compile(
     r"等我|等一下|稍后|暂停|暂缓|取消验证|先(?:确认|讨论|澄清|问)|"
     r"怎么定义|如何定义|合适吗|可以吗|好吗|是否合适|建议用|推荐用|"
@@ -105,7 +126,20 @@ def chosen_window(deps, days: int, quote: str) -> bool:
         re.I,
     ):
         return False
+    if DEFER.search(deps.question):
+        return False
     question = CORRECTION.split(deps.question)[-1].strip()
+    if REFERENCE.search(question):
+        # An explicit new selection can supersede a prior example in the same turn.
+        current = re.split(
+            r"(?:这次|本次|现在)(?:明确)?(?:选择?|用|按)|"
+            r"\b(?:this time|now)[, ]+(?:use|choose|select)\b",
+            question,
+            flags=re.I,
+        )
+        if len(current) != 2 or REFERENCE.search(current[-1]):
+            return False
+        question = current[-1].strip()
     if not question or WAIT.search(question):
         return False
     source = question
@@ -116,6 +150,7 @@ def chosen_window(deps, days: int, quote: str) -> bool:
         sentences = re.split(r"[。！？!?\n]|\.\s+", source)
         if (
             source.lstrip().startswith("{")
+            or REFERENCE.search(source)
             or not any(OFFER.search(s) and intervals(s) == {days} for s in sentences)
             or re.search(r"不(?:建议|推荐)|\b(?:not|don't)\b", source, re.I)
         ):

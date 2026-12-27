@@ -447,6 +447,10 @@ def build(model, model_settings=None):
             return await asyncio.to_thread(execute, deps.owner, meta)
         if explaining(ctx.deps.question):
             return read_only
+        if controls.replace_order_with_notice(deps.question):
+            if action.kind != "alert":
+                return read_only
+            action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
         if action.kind in ("alert", "task") and declined_watch(deps.question):
             return {
                 "error": "policy_blocked",
@@ -790,6 +794,7 @@ async def ask(
     deps = Deps(question, owner, session)
     if history and not (context or {}).get("skipWindowOffer"):
         deps.window_offer = history[-1][1]
+    deps.local_only = bool((context or {}).get("localOnly"))
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
         deps.reads.append(deps.workspace_experiments)

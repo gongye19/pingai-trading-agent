@@ -55,6 +55,7 @@ class Deps:
     answer: str = ""
     approval: dict | None = None
     reviewed_id: str | None = None
+    local_only: bool = False
     workspace_experiments: dict | None = None
     control: controls.Request | None = None
     decisions: list[dict] | None = None
@@ -366,6 +367,12 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
     if spent(ctx.deps):
+        return False
+    if ctx.deps.local_only and tool.name in {
+        "workspace_records",
+        "experiment_ledger",
+        "workspace_experiments",
+    }:
         return False
     if ctx.deps.workspace_experiments is not None:
         return tool.name in {"workspace_experiments", "analyze"}

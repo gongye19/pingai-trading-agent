@@ -172,3 +172,30 @@ def test_count_cannot_override_unknown_symbols_negation_or_questions(
         assert len(reply["actions"]) == (2 if expected else 0), question
         assert "已删除" not in reply["answer"] and not reply["approval"]
     assert len(op(a)["items"]) == 2 and not signed_exchange[-1]
+
+
+def test_replacing_pending_buy_only_allows_notification(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    q = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
+    model(monkeypatch, prepare(kind="cancel_all"), "OK")
+    reply = post(a, "chat", question=q, session_id="s")
+    assert not reply["actions"] and not reply["approval"] and not op(a)["trades"]
+    model(
+        monkeypatch,
+        prepare(
+            kind="alert",
+            symbol="ETH",
+            threshold=1900,
+            direction="below",
+            side="buy",
+            usd=20,
+            lasts="24h",
+        ),
+        "OK",
+    )
+    reply = post(a, "chat", question=q, session_id="s")
+    (alert,) = reply["actions"]
+    assert alert["state"] == "active" and not alert["spec"].get("side")
+    assert not reply["approval"] and not signed_exchange[-1]
