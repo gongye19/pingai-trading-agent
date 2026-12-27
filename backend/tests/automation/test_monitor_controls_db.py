@@ -1,0 +1,144 @@
+"""Monitor controls are proposals. Only a current command can retire a job."""
+
+import json
+
+import pytest
+
+from app import worker
+from app.automation import signals, work
+from app.conversation import agent, streaming
+from app.execution import testnet
+from tests.support.streaming import streamed, tool
+from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
+
+
+def start(client, symbol="ETH", tracking=True):
+    extra = dict(side="buy", usd=20, lasts="24h") if tracking else {}
+    return command(
+        client,
+        post(
+            client,
+            "prepare",
+            kind="alert",
+            symbol=symbol,
+            threshold=100,
+            direction="above",
+            **extra,
+        ),
+    )
+
+
+def test_tracking_stream_only_offers_complete_set(
+    clients, signed_exchange, monkeypatch
+):
+    a, b = clients
+    signal = start(a, tracking=False)
+    pair = [command(a, start(a, s), "pause") for s in ("BTC", "ETH")]
+    calls = [prepare(kind="delete", target=r["id"]) for r in pair]
+    monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
+    for steps, size in [
+        (calls, 2),
+        (calls[:1], 0),
+        (calls + [prepare(kind="delete", target=signal["id"])], 0),
+    ]:
+        streamed(
+            monkeypatch, *([tool(s.tool_name, **s.args)] for s in steps), ["已删除。"]
+        )
+        response = a.post(
+            P + "chat",
+            json={"question": "帮我把目前两个tracking删了", "session_id": "new"},
+            headers={"accept": streaming.MEDIA},
+        )
+        assert "已删除" not in response.text
+        reply = json.loads(response.text.splitlines()[-1])["reply"]
+        assert len(reply["actions"]) == size
+        assert ("逐条确认" if size else "请明确") in reply["answer"]
+    assert len(op(a)["items"]) == 3 and not op(a)["trades"]
+    card = post(a, "prepare", kind="delete", target=pair[0]["id"])
+    assert card["operation"] == "delete"
+    assert (
+        b.post(P + "prepare", json=dict(kind="delete", target=card["id"])).status_code
+        == 404
+    )
+    assert command(a, card, "delete")["state"] == "deleted"
+    assert (
+        a.post(P + "prepare", json=dict(kind="resume", target=card["id"])).status_code
+        == 409
+    )
+
+
+@pytest.mark.parametrize("verb", ["pause", "resume", "delete"])
+def test_signal_and_tracking_never_interchange(
+    clients, signed_exchange, monkeypatch, verb
+):
+    a, _ = clients
+    rows = [start(a), start(a, tracking=False)]
+    if verb == "resume":
+        rows = [command(a, r, "pause") for r in rows]
+    for category, wrong in zip(("Signal", "Tracking"), rows, strict=True):
+        model(monkeypatch, prepare(kind=verb, target=wrong["id"]), "Done.")
+        reply = post(a, "chat", question=f"{verb} my ETH {category}", session_id="new")
+        assert not reply["actions"] and "Please specify" in reply["answer"]
+
+
+def test_deleted_during_preflight_never_sent(clients, signed_exchange, monkeypatch):
+    a, _ = clients
+    row = start(a)
+    original = testnet._checked_client
+
+    def retire(order):
+        client = original(order)
+        command(a, row, "delete")
+        return client
+
+    monkeypatch.setattr(testnet, "_checked_client", retire)
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("2000", "fixture"))
+    wait_for_job(worker.once)
+    assert not op(a)["items"] and not signed_exchange[-1]
+    assert op(a)["trades"][0]["state"] == "rejected"
+    assert not work.claim()
+
+
+def test_delete_completed_preserves_receipt_and_audit(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    start(a)
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("2000", "fixture"))
+    wait_for_job(worker.once)
+    before = op(a)
+    row = before["items"][0]
+    assert row["state"] == "completed" and before["trades"]
+    command(a, row, "delete")
+    after = op(a)
+    assert not after["items"] and after["trades"] == before["trades"]
+    assert after["events"][0]["title"] == "delete"
+    assert after["notifications"] == before["notifications"]
+    assert len(signed_exchange[-1]) == 1
+
+
+def test_task_lease_revoked_and_stale_review_rejected(clients):
+    a, _ = clients
+    draft = post(
+        a, "prepare", kind="task", query="news", source="Hacker News", interval=300
+    )
+    active = command(a, draft)
+    old = post(a, "prepare", kind="delete", target=active["id"])
+    current = command(a, active, "run")
+    lease = wait_for_job(work.claim)
+    assert (
+        a.post(
+            P + "command",
+            json=dict(action="delete", id=old["id"], revision=old["revision"]),
+        ).status_code
+        == 409
+    )
+    deleted = command(a, current, "delete")
+    assert not work.finish(lease, {}, "late") and not op(a)["items"]
+    assert (
+        a.post(
+            P + "command",
+            json=dict(action="delete", id=deleted["id"], revision=deleted["revision"]),
+        ).status_code
+        == 409
+    )

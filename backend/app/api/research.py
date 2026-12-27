@@ -10,7 +10,14 @@ from app import accounts, database, public_access
 from app.accounts import Owner
 from app.automation import work
 from app.contracts import Chat, Decision, StopChat
-from app.conversation import agent, approvals, chat_turns, explanations, streaming
+from app.conversation import (
+    agent,
+    approvals,
+    chat_turns,
+    controls,
+    explanations,
+    streaming,
+)
 from app.conversation.context import assemble
 from app.errors import Problem
 
@@ -92,7 +99,11 @@ async def chat(query: Chat, request: Request):
             uid, query, lambda: guarded(uid, lambda: respond(events), query.session_id)
         )
 
-    return streaming.ndjson(run) if streaming.wanted(request) else await run()
+    return (
+        streaming.ndjson(run, stream_text=not controls.requested(query.question))
+        if streaming.wanted(request)
+        else await run()
+    )
 
 
 @router.post("/chat/stop")

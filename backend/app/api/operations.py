@@ -95,7 +95,7 @@ def replay_alert(body: AlertReplayRequest, owner: Owner) -> alert_replay.Replay:
 class Command(Strict):
     id: UUID
     revision: int = Field(ge=1)
-    action: Literal["start", "pause", "resume", "run", "cancel"]
+    action: Literal["start", "pause", "resume", "run", "cancel", "delete"]
 
 
 @router.post("/command")

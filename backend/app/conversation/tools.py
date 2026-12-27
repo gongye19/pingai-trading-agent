@@ -139,6 +139,7 @@ def records(owner):
             dict(
                 id=x["id"],
                 kind=x["kind"],
+                category=work.category(x["kind"], x["spec"]),
                 state=x["state"],
                 error=x["error"],
                 spec={
@@ -197,8 +198,11 @@ def dispatch(owner, a, session=None, background=False):
                 owner, target, a.capital, a.usd, session, account, a.executionMode
             )
         )
-    if k in {"pause", "resume", "run"}:
-        return work.public(work.controllable(owner, a.target)) | {"operation": k}
+    if k in {"pause", "resume", "run", "delete"}:
+        row = work.controllable(owner, a.target)
+        if k == "delete":
+            work.check_delete(row)
+        return work.public(row) | {"operation": k}
     if a.basis == "utc_open" and not markets.venue(a.symbol):
         raise VenueUnsupported("UTC-open alerts need an exact Hyperliquid coin")
     if k == "alert" and a.side:

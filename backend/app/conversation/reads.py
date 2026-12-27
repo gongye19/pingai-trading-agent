@@ -15,7 +15,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from app.automation import sources
 from app.contracts import Plan, Suggestion, Symbol
-from app.conversation import tools
+from app.conversation import controls, tools
 from app.errors import Problem
 from app.experiments import sandbox
 from app.market import market_data, markets
@@ -55,6 +55,7 @@ class Deps:
     answer: str = ""
     approval: dict | None = None
     reviewed_id: str | None = None
+    control: controls.Request | None = None
     decisions: list[dict] | None = None
     access: str | None = None
     calls: int = 0
@@ -238,6 +239,11 @@ async def order_status(ctx: RunContext[Deps], oid: str) -> dict:
 async def workspace_records(ctx: RunContext[Deps]) -> dict:
     """This account's tracked tasks, research tasks, strategies and idea checks
     with ids, states and results, recent Testnet requests and notifications."""
+    if ctx.deps.control:
+        return {
+            "source": "PingAI workspace",
+            "items": [dict(r, id=r["target"]) for r in ctx.deps.control.jobs[:12]],
+        }
     if ctx.deps.decisions is not None:
         # Restrict implicit follow-ups to the same snapshot as the visible references.
         rows = ctx.deps.decisions
