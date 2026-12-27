@@ -4,7 +4,7 @@
 
 ## Contra 浅色工作台
 
-**2026-12-27 · 用户确认采用 Contra 浅色方向，不采用深色主题。** 下表区分参考证据与 PingAI 在 `958de10`、`8ef0fb7` 的实现。参考示例的尺寸与状态不直接充当本项目的验收结果。
+**2026-12-27 · 用户确认采用 Contra 浅色方向，不采用深色主题。** 下表记录参考来源和 `629a23e` 的基线样式。本轮沿用其画布、面板、选中态和交互反馈，品牌使用 PingAI 原创标志。参考示例的尺寸与状态不直接充当本项目的验收结果。
 
 | 依据 | 已知范围 | PingAI 对应实现 |
 | --- | --- | --- |
@@ -14,31 +14,32 @@
 
 ## 从入口到结果
 
-下面按[15 项需求](../development/delivery-scope.md#ai-入口如何联通)的序号定位代码。00 已在 Chrome 联调，具体覆盖范围见[联调记录](../development/todo.md#联调覆盖)。
+序号对应[工作区验收标准](../development/delivery-scope.md#ai-入口如何联通)。组件链接用于定位基线代码，下表标注本轮变化，完成情况以[待办](../development/todo.md#工作区优化)为准。
 
 | 需求 | 用户路径与组件 | 状态与边界 |
 | --- | --- | --- |
-| 1、5、6 | [Workspace](../../frontend/components/workspace.tsx) → AI Workspace → [SessionList 与 SessionResize](../../frontend/components/session-list.tsx) | 悬浮助手已移除。Sessions 与主导航独立。默认 258px，下限 205px，上限取 460px 和容器宽度 44% 中较小者。拖动或左右键调节，方向键步长 16px，Home / End 到两端，双击复位。宽度存本机。工作区宽度不超过 775px 时列表和对话择一显示 |
-| 2、3 | [Assistant](../../frontend/components/assistant.tsx) → [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 发送后等待，NDJSON 的 `delta` 只预览，`done` 才写入完整回复。也接受 JSON。断流时提示先核对活动。手动重试须核对是否复用运行中实验。模型关闭时只提示离线或提供页面入口，不伪造执行结果 |
+| 1、5、6 | [Workspace](../../frontend/components/workspace.tsx) → [Sessions](../../frontend/components/session-list.tsx) → [对话区](../../frontend/components/assistant.tsx) | 基线默认会话栏 258px。目标为会话栏更窄、正文更宽。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
+| 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。目标为 Markdown 正文与可核实的实际步骤。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
 | 2 | [Agent](../../backend/app/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
-| 7、8 | Signals 的定时研究和 Tracking 的价格条件共用 [WatchList](../../frontend/components/watch-list.tsx) → [WorkCard](../../frontend/components/operations.tsx) | 全部、运行中、已暂停、已结束可筛选。分开显示加载、无记录、无匹配、工作区离线和同步中断。同步中断可重试。主列表直接展示，往期报告保留展开入口，UTC 条件可看历史模拟 |
-| 9 | Experiments → [IdeaList](../../frontend/components/operations.tsx) 或 [Experiments](../../frontend/components/experiments.tsx) → Strategies 的 [StrategyBoard](../../frontend/components/board.tsx) | 想法实验与策略实验切换时清空搜索。看板只留模拟盘、本地预览和废弃列。发布仍需复核，本地预览不能送单 |
-| 10、13 | 设置 → [偏好与 Connections](../../frontend/components/profile.tsx) → [TradingAccounts](../../frontend/components/accounts.tsx) → [TestnetPanel](../../frontend/components/testnet.tsx) | 设置仅两项。复用同账号的 Testnet 连接，区分未连接、只读和签名状态。账户页有加载、无记录、断线和同步失败提示。失败时已有值可能过期，不能用样例补齐 |
+| 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 保留研究任务与报告。Tracking 从卡片改为条件表格。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
+| 9 | [想法实验](../../frontend/components/operations.tsx) / [策略实验](../../frontend/components/experiments.tsx) → [看板](../../frontend/components/board.tsx) | 移除实验状态过滤。目标列为 Experiments、Testnet 模拟盘、Archived。独立运行概览不占看板列。复核与执行模式见[发布说明](../modules/strategies/README.md#三列看板) |
+| 10、13 | [偏好与 Connections](../../frontend/components/profile.tsx) → [TradingAccounts](../../frontend/components/accounts.tsx) → [TestnetPanel](../../frontend/components/testnet.tsx) | 去掉 Local account 区块。区分未连接、只读、签名可用、空记录、断线与地址不一致。账户与权限仍由服务端核验 |
 | 11 | [Notebook](../../frontend/components/notebook.tsx) 中栏 Chat ↔ Sessions | 左侧保留来源，选择历史会话返回对应对话。Notebook 独立保存会话与勾选来源，不使用工作区拖宽控件 |
 | 12、14 | [Activity](../../frontend/components/activity.tsx) 时间线与 [SignalBell](../../frontend/components/signal-bell.tsx) 通知 | 活动合并非样例本地事件与服务端记录，可按 AI、本人、系统筛选。[通知列表](../../frontend/lib/signal-inbox.ts)合并服务端事件与用户本地投递，过滤内置样例，按时间倒序排列。列表限高可滚动，单条或全部已读保留记录，写入失败提示重试 |
 | 15 | [工作台样式](../../frontend/app/workbench.css) → 导航、内容区、消息和弹层 | 默认侧栏宽度与主区边距过渡 220ms，面板进入 210ms。系统开启减少动态效果时，工作台内关闭动画、过渡和平滑滚动 |
 
 ## 交互验收
 
-00 已完成临时端口浏览器联调。以下步骤用于复验，逐项证据见[联调覆盖](../development/todo.md#联调覆盖)。[缺陷 #12、#13、#14](../development/todo.md#缺陷与复测)均已通过隔离复测。
+**本轮待验证。** 保持 Contra 浅色，使用固定数据和临时端口，在相同视口、缩放、语言和导航状态下对比 `629a23e` 与候选。沿用上一轮桌面 1400px、英文 375px、中文 390px，交接截图注明版本与状态，遮去账户、个人信息和私有输入。真实环境由 00 单独核验。
 
-1. **布局**　用宽桌面和窄窗口分别核对底色、选中行、文字对比与细边界。连续折叠主导航、拖动 Sessions、用方向键和 Home / End 调整宽度，刷新核对后双击复位。核对宽度边界、图标提示、长标题、输入区和焦点。打开减少动态效果后重复切页。
-2. **对话**　固定响应分段到达，中途切换会话、断线、刷新。在实验启动后、收到 `done` 前断流再重试，核对任务 ID 和数量。分别验证明确长期偏好、拒绝保存和否定提醒。用旧版本撤回记忆，再从另一账号读取，检查冲突与隔离。
-3. **授权**　用替身依次覆盖拒绝、批准、过期、同会话追问失效、重复点击、断线无法核实。检查旧卡不可执行、已启动任务继续、已提交订单不被撤销。核对[完整交易证据要求](../development/delivery-scope.md#3-聊天到-testnet-成交回显)。
-4. **业务页**　用空、单条、多条及失败数据逐页复验。核对筛选结果、来源实验、Notebook 会话、账户与连接状态。用 40 条通知检查滚动，打开来源、全部已读再刷新，核对已读项仍在且未读数同步。验收真实通知须排除样例、串号和重复计数。
+1. **对话布局与[标志](../../frontend/components/art.tsx)**　截取空会话、长对话和收起导航的画面。清除测试中保存的栏宽再比较默认布局，确认正文实际变宽，Sessions 变窄。移除 Hello 类欢迎标题、模型底注、View context。检查原创标志在展开和收起状态下的辨识度。拖动、键盘调宽、刷新、窄屏切换和减少动画时输入与审批仍可用。
+2. **Markdown 与步骤**　分段返回标题、列表、表格、代码块和链接，检查未闭合标记、长行、刷新及断流。禁用可执行内容。用工具或任务事件逐条核对动作、时间、结果和错误。无事件不编造过程，不显示模型推理、隐藏提示词、密钥或原始工具参数。移除查看入口后，追问仍能引用当时的数据与业务回执。
+3. **实验与策略**　检查新工作区、含旧样例的测试缓存与仅有真实记录的工作区。切换实验类型，核对无状态过滤或预置草稿。截取三列、独立概览、拖动后待复核、取消、成功及冲突状态。核对仅模拟与 Testnet 的文字标识，不能仅靠颜色区分。按[拖动发布流程](../modules/strategies/README.md#从拖动到持续监控)复验。
+4. **Tracking**　对照普通提醒与带单条件，检查表头、金额与百分比单位、数值对齐、时区、空值及长标的。窄屏仍可读到条件和行操作。验证暂停、恢复、到期、失败重试与历史模拟，不把触发写成成交。
+5. **账户与通知**　确认设置只保留 Connections 与偏好，已有连接可复用。用两个隔离账号验证切换、断线、地址不符及空态。刷新后检查首页、活动与铃铛不再含样例，长列表仍可滚动并保留已读记录。
 
-角色分工、检查结果与未验项见[验收进度](../development/todo.md#工作区优化)。以下保留早期参考来源，旧原型的浮窗、设置、布局及审批方式已由本页上方的候选说明取代。
+[上一轮联调与复测](../development/todo.md#联调覆盖)仅作回归依据。以下保留早期参考来源，旧原型的浮窗、设置、布局及审批方式已由本页上方的候选说明取代。
 
 ## 桌面 Web 参考补充 · 2026-12-26
 
