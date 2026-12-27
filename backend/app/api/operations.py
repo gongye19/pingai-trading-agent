@@ -4,14 +4,14 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import Field, ValidationError
+from pydantic import Field, SecretStr, ValidationError
 
 from app.accounts import Owner
 from app.automation import alert_replay, work
 from app.contracts import Action, Strict
 from app.conversation import tools
 from app.errors import Invalid, Problem, Unavailable
-from app.execution import orders
+from app.execution import agents, orders
 
 router = APIRouter()
 
@@ -29,6 +29,35 @@ class Wallet(Strict):
 def bind(body: Wallet, owner: Owner):
     orders.bind(owner, body.address)
     return {"ok": True}
+
+
+class AgentAddress(Strict):
+    address: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+
+
+class SignedAgent(Strict):
+    id: UUID
+    signature: SecretStr
+
+
+@router.get("/wallet/agent")
+def agent_status(owner: Owner) -> agents.Status:
+    return agents.inspect(owner)
+
+
+@router.post("/wallet/agent/prepare")
+def prepare_agent(body: AgentAddress, owner: Owner) -> agents.Prepared:
+    return agents.prepare(owner, body.address)
+
+
+@router.post("/wallet/agent/confirm")
+def confirm_agent(body: SignedAgent, owner: Owner) -> agents.Status:
+    return agents.confirm(owner, body.id, body.signature.get_secret_value())
+
+
+@router.post("/wallet/agent/disable")
+def disable_agent(body: Strict, owner: Owner) -> agents.Status:
+    return agents.disable(owner)
 
 
 @router.get("/account")
