@@ -14,6 +14,7 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import lru_cache
+from types import SimpleNamespace
 from typing import Annotated
 
 from dotenv import dotenv_values
@@ -32,10 +33,14 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
     ModelMessagesTypeAdapter,
     ModelResponse,
     TextPart,
     ThinkingPart,
+    ToolCallPart,
+    ToolReturnPart,
 )
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
@@ -825,6 +830,58 @@ def source_names(deps):
     return list(dict.fromkeys(r["source"] for r in deps.reads if "source" in r))
 
 
+def source_tool(label):
+    """The read tool a prefetched source stands for, so its progress step looks like
+    the same read made by the model. Queries and subjects are never arguments."""
+    if label.endswith("headlines"):
+        return "news", {}
+    if label == "Yahoo Finance search":
+        return "search_symbols", {}
+    if label.startswith("Yahoo Finance · ^"):
+        return "price_history", {"symbol": label.rsplit(" ", 1)[-1]}
+    if "Treasury" in label:
+        return "treasury_yields", {}
+    if "Fear & Greed" in label:
+        return "crypto_sentiment", {"days": 30}
+    return None
+
+
+async def prefetch(found, question, deps, events=None):
+    """Evidence before the model. A streaming client sees each source as a step that
+    starts and then is done or failed, through the same handler as tool calls."""
+    if events is None:
+        return await asyncio.to_thread(evidence.gather, found, question)
+    loop, queue = asyncio.get_running_loop(), asyncio.Queue()
+
+    def report(n, label, result):  # Called from the source threads.
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, (n, label, result))
+        except RuntimeError:
+            pass  # A source that outlived its time limit and the turn.
+
+    async def steps():
+        started = {}
+        while (got := await queue.get()) is not None:
+            n, label, result = got
+            if not (tool := source_tool(label)):
+                continue
+            if result is None and n not in started:
+                started[n] = tool[0]
+                call = ToolCallPart(tool[0], tool[1], f"research-{n}")
+                yield FunctionToolCallEvent(call)
+            elif result is not None and started.pop(n, None):
+                yield FunctionToolResultEvent(
+                    ToolReturnPart(tool[0], result, f"research-{n}")
+                )
+
+    shown = asyncio.create_task(events(SimpleNamespace(deps=deps), steps()))
+    try:
+        return await asyncio.to_thread(evidence.gather, found, question, report)
+    finally:
+        queue.put_nowait(None)
+        await shown
+
+
 async def ask(
     question, history, context=None, owner=None, session=None, events=None
 ) -> Deps:
@@ -859,7 +916,7 @@ async def ask(
     if not deps.control and deps.workspace_experiments is None and not deps.tracking:
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
-            deps.research = await asyncio.to_thread(evidence.gather, found, question)
+            deps.research = await prefetch(found, question, deps, events)
             deps.reads.extend(i for i in deps.research["items"] if "error" not in i)
             context = (context or {}) | {"research": deps.research}
     prompt = json.dumps(

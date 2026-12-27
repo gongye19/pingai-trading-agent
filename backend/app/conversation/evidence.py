@@ -207,19 +207,30 @@ def plain(value):
     return value
 
 
-def gather(found, question):
-    """Each source runs once in parallel; failures and timeouts become error items."""
+def gather(found, question, progress=None):
+    """Each source runs once in parallel; failures and timeouts become error items.
+    `progress(n, label, result)` sees source n start (result None) and finish."""
     kind, name = found
     now = datetime.now(UTC)
     tasks = jobs(kind, name, question, now)
     items = []
     pool = ThreadPoolExecutor(max_workers=len(tasks))
+    progress = progress or (lambda *args: None)
+
+    def finished(n, label, future):
+        failed = future.cancelled() or future.exception()
+        progress(n, label, {"error": "unavailable"} if failed else future.result())
+
     try:
         futures = [(label, pool.submit(fn)) for label, fn in tasks]
+        for n, (label, future) in enumerate(futures):
+            progress(n, label, None)
+            future.add_done_callback(lambda f, n=n, label=label: finished(n, label, f))
         wait([f for _, f in futures], timeout=SECONDS)
-        for label, future in futures:
+        for n, (label, future) in enumerate(futures):
             if not future.done():
                 items.append({"source": label, "error": "timeout"})
+                progress(n, label, items[-1])
                 continue
             try:
                 data = future.result()
