@@ -212,7 +212,9 @@ export function SignalFeed({
       <div className="line section-title">
         <h2>
           {tr("Signals")}
-          <small>{tr("Demo feed", "示例消息")}</small>
+          <small>
+            {server.length ? tr("Server + demo", "服务端 + 示例") : tr("Demo feed", "示例消息")}
+          </small>
         </h2>
         <button className="subtle" onClick={() => show("")}>
           {tr("Manage", "管理")} <ArrowRight />
