@@ -109,6 +109,15 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 3. `POST /confirm {id,signature}` 由服务端重建消息、校验主账户签名和操作条件，先持久化 `submitting` 再发送一次。跨用户 ID 返回 404，已替换、过期、重复或换绑后再绑回原地址均拒绝。签名不匹配不得提交。
 4. `GET /controls` 返回当前地址及最近一次已进入提交阶段的记录 `latest`，无记录为 `null`。区分 `accepted`、`rejected` 与 `unknown`。已接受仍需刷新账户核实。`submitting` 或 `unknown` 阻止同一工作区、同一地址再次准备，去官方测试网核实，禁止重签重发。
 
+## 高级自动任务
+
+**后端候选 `280315d`，迁移 008 依赖 007。** 独立于账户本人签名、聊天即时订单和持续策略发布。只允许精确匹配的受支持 Testnet 永续。本人一次批准限定预算、次数和期限的计划，Worker 在批准范围内逐笔生成 IOC 子单。轮询可能漏过瞬时行情，不保证触发或成交。
+
+1. `POST /api/v1/advanced/preview` 提交 `address`、`agentId`（手动签名为 `null`）、类型、期限、交易腿和该类型参数。预览保存 `review`，不送单，5 分钟有效。相同绑定、签名与参数复用未过期计划，每个工作区最多 10 个待批或运行中计划。
+2. 核对账户、方向、标的、只减仓、次数、期限和 `budgetUsd`。每笔预算 11–100 美元，计划总额最多 1,000 美元，新增敞口仍受账户上限约束。`POST /api/v1/advanced/confirm {id,revision}` 只批准当前版本，批准后有效 5–1440 分钟。跨用户、旧版本、换绑、撤权或签名人变化不得继续使用旧审批。
+3. `GET /api/v1/advanced/list` 返回本人最多 100 条计划。核对 `completed/total`、`tradeIds`、到期时间、跟踪基准 `anchor` 和停止原因。`POST /api/v1/advanced/cancel {id,revision}` 仅取消有效的 `review` 或 `active`。`executing` 中的子单须查回执，不能承诺撤回。
+4. 只有子单 `filled` 才增加完成数并继续，全部成交才为 `completed`。部分成交、拒单、未知或检查异常转 `stopped`，保留已成交敞口。执行中断后到期回收只停止后续动作，原单继续对账。验证并发领取、崩溃、撤权、过期、取消竞态均不重发。同一计划不能自动补腿或反向平仓。
+
 ## Testnet 能力与验收对照
 
 **基线 `07ee7d6`。** 对照仓库中的 [Hyperliquid 参考](../reference/README.md)、[动作契约](../../backend/app/contracts.py)和[执行适配器](../../backend/app/execution/testnet.py)。参考只说明接口形式，不能证明测试网开放、当前账户有权限或 PingAI 已接入。表中最后一列均为本轮待验项目，使用隔离工作区、合成账户与固定替身。
@@ -116,18 +125,18 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 | 能力与本地参考 | 现状与候选限制 | 验收输入与预期 |
 | --- | --- | --- |
 | [现货](../reference/hyperliquid/api/info-endpoint/spot.md) | 可搜索和查行情。[送单预检](../../backend/tests/market/test_markets.py)拒绝现货和仅逐仓市场 | 同名现货与永续分别查价。现货买卖若接入，核对交易对、余额、精度及成交资产。缺映射时不改下永续 |
-| [资金操作](../reference/hyperliquid/api/exchange-endpoint.md#send-asset) | [007 候选](#本人签名的账户操作)仅同账户站内划转，出入金只到官方测试网 | 对照同账户现货与永续划转、外部转账及提现，逐项显示方向、资产、数量和权限。缺少目标或签名权限时零提交 |
+| [资金操作](../reference/hyperliquid/api/exchange-endpoint.md#send-asset) | [007 候选](#本人签名的账户操作)仅同账户站内划转，出入金只到官方测试网 | 核对正反方向、精度和余额，外部目标拒绝，出入金入口不得触发应用签名 |
 | [Vault](../reference/hyperliquid/api/info-endpoint.md#retrieve-details-for-a-vault) | 007 只读本人权益与指定金库详情 | 区分查询份额、存取和代表金库交易。用无权限及不可取回样本验证拒绝，不借用个人订单授权 |
-| [跟单](../reference/hyperliquid/api/info-endpoint.md#retrieve-a-users-fills) | 持续运行本人策略不提供复制他人交易的能力 | 指定来源账户、跟单比例、上限与停止条件。重复成交、迟到成交与停止后事件不得重复或越权送单 |
+| [跟单](../reference/hyperliquid/api/info-endpoint.md#retrieve-a-users-fills) | [008 候选](#高级自动任务) `copy` 按固定金额跟随其他公开地址的同标的、同方向新开仓，1–10 次 | 仅取批准后且最近 60 秒内的成交，按来源订单号去重。过滤平仓、清算和反向成交。无比例复制，不能补追旧单 |
 | [质押](../reference/hyperliquid/api/exchange-endpoint.md#deposit-into-staking) | 007 支持委托与解委托，不含质押存取 | 分别验证读取、变更及等待期，核对验证人、数量和可用余额，申请中不得回显为已到账 |
 | [API Wallet 管理](#浏览器钱包授权) | 支持本人专用代理的准备、确认、查询、取消与停用。无任意代理管理，停用后仍需官网核实撤权 | 跨用户、过期、重放、换代理按[授权用例](../development/delivery-scope.md#公网访客与钱包)验收，不能恢复旧许可 |
 | [TWAP](../reference/hyperliquid/api/exchange-endpoint.md#place-a-twap-order) | 未接入分时下单与撤销 | 核对总量、时长、方向、`twapId` 和分片成交。中途撤销只停剩余量，超时先查状态 |
-| 冰山单 | 本地参考未见专用指令，基线亦无分批补单 | 输入总量与展示量，检查部分成交、剩余量和中止。不能把全部数量挂成普通限价单 |
+| 冰山单 | 008 `iceberg` 以固定限价分 2–10 片 IOC，间隔 10–3600 秒，无持续挂单 | 计划时长须覆盖分片间隔。中间价越过限价时等待，部分成交停止，不能一次挂出全部数量 |
 | [Post-only](../reference/hyperliquid/api/exchange-endpoint.md#place-an-order) | 已有 GTC、IOC，未接入 ALO | 选择只挂单，分别返回挂单和立即可成交的拒绝结果。不得降级为 GTC 或 IOC |
-| [跟踪止损](../reference/hyperliquid/api/exchange-endpoint.md#place-a-trailing-stop-order) | 已有固定止盈止损，未接入 `trailingStop` | 给定激活价和回撤比例或价差，回放有利移动、反转与重复触价。核对方向与只减仓，不改成固定止损 |
+| [跟踪止损](../reference/hyperliquid/api/exchange-endpoint.md#place-a-trailing-stop-order) | 008 `trailing` 从批准时的中间价跟踪有利方向极值，回撤 0.1%–50%，仅减仓。由 Worker 轮询实现 | 测多仓高点回落、空仓低点反弹和持仓变化。不得反向开仓或当作交易所原生 `trailingStop` |
 | [组合保证金](../reference/hyperliquid/api/exchange-endpoint.md#set-user-abstraction) | 007 支持读取和本人签名切换模式，与调整合约杠杆分开 | 区分读取和切换模式，按[余额口径](../reference/hyperliquid/api/info-endpoint/spot.md#retrieve-a-users-token-balances)核对。未知模式不推算可用额度，不改变账户模式 |
-| [多腿订单](../reference/hyperliquid/api/exchange-endpoint.md#place-an-order) | 没有多腿统一复核或原子成交保证 | 两腿分别列明方向、数量、价格与联动条件。一腿成交、一腿拒绝时逐腿显示实际敞口，不擅自补单 |
-| 复杂触发 | 已有单一价格、UTC 开盘条件和固定止盈止损，未提供任意多条件组合 | 用「两条件同时满足且限今日」核对基准、时区、触发次数、失效和缺行情。不得丢弃一项条件执行 |
+| [多腿订单](../reference/hyperliquid/api/exchange-endpoint.md#place-an-order) | 008 `multi_leg` 顺序执行 2–5 腿，无原子成交保证 | 任一腿未完全成交时停止后续腿，按实际回执展示敞口，不擅自补单 |
+| 复杂触发 | 008 `conditional` 在同轮轮询中要求 2–5 个价格条件全部成立，触发单腿一次 | 同一 DEX 复用一份中间价快照。测试等于阈值、分两轮满足和缺行情。不同轮次不得拼接，缺行情停止 |
 
 **判定规则。** 未接入的请求应说明限制，不创建可执行的替代订单。已接入的写操作核对本人授权、批准范围、重复请求、撤权和结果未知时的对账。禁止 Mainnet、真实资金或重要账户变更。资金、权限和模式变更只用替身验收，不授权实际签名或广播。
 
