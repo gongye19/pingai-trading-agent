@@ -1,3 +1,4 @@
+import { closingPnL, tradeCounts } from "../lib/trade-series";
 import { Progress } from "./run-tools";
 import { TradeChart } from "./trade-chart";
 import { dataName } from "../lib/research";
@@ -21,6 +22,7 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
   const tr = useText();
   const when = useTime();
   const run = t.state === "Completed" ? t.result : undefined;
+  const counts = run && tradeCounts(run, t.remote?.plan.side === "short");
   return (
     <button className="card lab-row" data-experiment={t.id} onClick={() => open(t)}>
       <span className="line">
@@ -56,10 +58,10 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
           <small>{tr(t.outcome || t.state)}</small>
         )}
       </span>
-      {run && (
+      {run && counts && (
         <span className="line lab-foot">
           <small>
-            {run.fills.length} {tr(run.fills.length === 1 ? "buy" : "buys", "次买入")}
+            {tr("Buy", "买入")} {counts.buys} · {tr("Sell", "卖出")} {counts.sells}
           </small>
           <small>
             {tr("Max drawdown")} {run.drawdown.toFixed(2)}%
@@ -113,6 +115,16 @@ export function TrialReport({ t }: { t: Trial }) {
   const [short, set] = useState(false);
   const window = short ? 30 : t.window;
   const { run, candles } = trialTape(t, short);
+  const pnl = closingPnL(run.points, candles);
+  const { buys, sells } = tradeCounts(run, t.remote?.plan.side === "short");
+  const metrics = [
+    [tr("Net P&L", "净盈亏"), money(run.net, true), run.net < 0 ? "neg" : "pos"],
+    [tr("Return", "收益率"), t.capital > 0 ? ((run.net / t.capital) * 100).toFixed(2) + "%" : "—"],
+    [tr("Max drawdown", "最大回撤"), run.drawdown.toFixed(2) + "%"],
+    [tr("B · Buys", "B · 买入"), buys, "pos"],
+    [tr("S · Sells", "S · 卖出"), sells, "neg"],
+    [tr("Open lots", "未平仓"), run.open],
+  ] as const;
   return (
     <div className="trial-report">
       <div className="line">
@@ -132,51 +144,49 @@ export function TrialReport({ t }: { t: Trial }) {
           </div>
         )}
       </div>
-      <div className="results">
-        <b className={run.net < 0 ? "neg" : "pos"}>{money(run.net, true)}</b>
-        <span>
-          {((run.net / t.capital) * 100).toFixed(2)}
-          {tr("% return")}
-        </span>
-      </div>
-      <div className="report-charts">
-        {run.points?.length > 1 ? (
-          <Plot
-            key={window}
-            points={run.points}
-            period="30D"
-            asOf={0}
-            compact
-            chartLabel={tr("Backtest P&L", "回测盈亏")}
-            sampleDays={window}
-            dates={
-              candles.length && candles.every((c) => c.date)
-                ? candles.map((c) => c.date!)
-                : undefined
-            }
-          />
-        ) : (
-          <small>{tr("No P&L history saved", "未保存盈亏曲线")}</small>
-        )}
+      <table className="report-metrics" aria-label={tr("Backtest results", "回测结果")}>
+        <tbody>
+          {metrics.map(([label, value, tone]) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              <td className={tone}>{value}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="report-charts" key={window + ":" + candles.length}>
+        {!pnl &&
+          (run.points?.length > 1 && run.points.every(Number.isFinite) ? (
+            <>
+              {candles.length > 0 && (
+                <small role="status">
+                  {tr(
+                    "The series have different lengths. Daily P&L cannot be matched.",
+                    "数据长度不一致，无法逐日对应盈亏。",
+                  )}
+                </small>
+              )}
+              <Plot
+                points={run.points}
+                period="30D"
+                asOf={0}
+                compact
+                chartLabel={tr("Backtest P&L", "回测盈亏")}
+                sampleDays={run.points.length - 1}
+              />
+            </>
+          ) : (
+            <small>{tr("No P&L history saved", "未保存盈亏曲线")}</small>
+          ))}
         {candles.length ? (
-          <TradeChart key={t.id + window} symbol={t.remote!.plan.symbol} candles={candles} />
+          <TradeChart
+            symbol={t.remote?.plan.symbol ?? t.rule?.symbol ?? ""}
+            candles={candles}
+            pnl={pnl}
+          />
         ) : (
           <small>{tr("No candles saved", "未保存蜡烛图数据")}</small>
         )}
-      </div>
-      <div className="stats">
-        <div>
-          <small>{tr("Buys")}</small>
-          <b>{run.fills.length}</b>
-        </div>
-        <div>
-          <small>{tr("Max drawdown")}</small>
-          <b>{run.drawdown.toFixed(2)}%</b>
-        </div>
-        <div>
-          <small>{tr("Open lots")}</small>
-          <b>{run.open}</b>
-        </div>
       </div>
       {run.fills.length === 0 && (
         <p className="hint">
