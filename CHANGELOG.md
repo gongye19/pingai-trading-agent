@@ -4,6 +4,10 @@
 
 ## 2026-12-27
 
+### 拒绝设为长期偏好时不写入记忆 (#13)
+
+QA 实测原句“这次报告先讲风险，不要设为长期偏好。”。798852b 已经不会写入，但只是因为句中有“这次”。去掉“这次”或换成英文“don't make it a long-term preference”后，否定本身不会被识别，仍会保存。现在同一分句内的“不要/别/不需要… 长期/偏好/默认/习惯”，以及英文否定词后四个词以内出现的 preference、default、long-term、permanent，都视为拒绝。同时新增“这份/这篇”和“in/for this report/answer/analysis”作为仅限本次的说法。否定只在同一分句内生效，“我不要杠杆，这是我的长期偏好。”仍会保存。新增离线回归 6 项，数据库回归增加原句及去掉“这次”的版本，覆盖模型误选 suggest_memory(kind=preference, body=先讲风险) 的情况。make check、make smoke 和 make db-test 通过，后端离线 114 项、数据库 63 项、前端 76 项。限制同 #7：仍是规则匹配，宁可漏存。
+
 ### 重试回答不再重复启动想法验证 (#12)
 
 QA 在 9b823f2 复现：validate_idea 落库后、done 之前断流，点 Retry 后同一会话出现两个相同的运行中想法。原因是每次调用都直接新建并启动。现在由 `work.start_idea` 在单个事务里按“账户 + 会话”加 advisory 锁，若已有相同内容（忽略只作标签的 title）且仍处于 active 的想法，就返回该想法，工具结果为 `already_running`、同一 id；否则新建并直接置为 active。完成、失败或取消后可以重跑，其他会话、其他内容和其他账户互不影响。启动事件由 "Review requested" + "start" 合并为 "start"。交易权限、审批流程和其他任务类型均未改动。新增 3 项数据库回归，覆盖重试、改标题、合法重跑、跨会话、跨账户和 4 线程并发启动；在旧代码上重试用例失败（新建了第二个 id），修复后通过。离线想法测试的替身改为 `start_idea`，此前若不改会连到本地开发库。make check、make smoke 和 make db-test 通过，后端离线 108 项、数据库 63 项、前端 76 项。限制：只识别完全相同的 symbols、days、hypothesis 和 method，模型重试时若改写了这些字段，仍会视为新的验证。

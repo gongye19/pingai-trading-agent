@@ -188,18 +188,23 @@ def store_entry(item, owner, deduplicate=False):
 NOT_DURABLE = re.compile(
     "|".join(
         (
-            # Declined: "don't keep this", "never remember", "不需要记住".
+            # Declined: "don't keep this", "never remember", "不需要记住", and
+            # "不要设为长期偏好" or "don't make it a default" in the same clause.
             r"(?:不要|别|不用|无需|不必|不想|不需要|没必要|勿|不准|不许|禁止).{0,8}"
             r"(?:记|存|保留)|忘掉|忘记|不保存",
-            r"(?:\b(?:never|not|stop|without|no\s+need\s+to)|n[’'`]t)\b(?:\s+\w+){0,3}?"
+            r"(?:不要|别|不用|无需|不必|不想|不需要|没必要|勿|不准|不许|禁止)"
+            r"[^，。,.;；!！\n]{0,8}(?:长期|偏好|默认|习惯)",
+            r"(?:\b(?:never|not|stop|without|no\s+need\s+to)|n[’'`]t)\b(?:\s+\w+){0,4}?"
             r"\s+(?:remember|sav(?:e|ing)|stor(?:e|ing)|memori[sz]|record|keep\s+"
-            r"(?:this|that|it))|\bforget\b|\bremind\s+me\b|\bremember\s+to\b",
+            r"(?:this|that|it)|preference|default|long[- ]term|permanent)|\bforget\b|"
+            r"\bremind\s+me\b|\bremember\s+to\b",
             # Limited to now: this time, today, this conversation or this order.
             r"本次|这次|此次|这一次|这回|本轮|这轮|仅此一次|一次性|(?<!从)今天|今日|今晚|"
-            r"暂时|临时|眼下|这会儿|这个对话|本对话|这笔|这单",
+            r"暂时|临时|眼下|这会儿|这个对话|本对话|这笔|这单|这份|这篇",
             r"\b(?:just|only)\s+(?:for\s+)?(?:today|now|once|this)\b|\bfor\s+(?:today|"
             r"now|tonight|the\s+(?:moment|time\s+being))\b|\b(?:in|for)\s+this\s+"
-            r"(?:chat|session|conversation|reply|question|trade|order|one)\b|"
+            r"(?:chat|session|conversation|reply|question|trade|order|one|report|"
+            r"answer|analysis)\b|"
             r"\btoday\s+only\b|\b(?:this|that)\s+(?:time|once)\b|\bone[- ]off\b|"
             r"\btemporar(?:y|ily)\b|\bright\s+now\b|\btonight\b",
             # Not a statement of preference: a question, a recollection, a hypothesis.
