@@ -48,7 +48,6 @@ export function AlertEditor({
   const question = alertQuestion(form, values, tr);
   const paired = changesMargin(form, values);
   const complete =
-    unit &&
     values.size &&
     (unit !== "contracts" || values.perContract) &&
     (reduce || !paired || (values.margin && values.leverage));
@@ -89,9 +88,6 @@ export function AlertEditor({
         <label>
           {tr("Size unit", "委托单位")}
           <select {...field("unit")}>
-            <option value="" disabled>
-              {tr("Choose a unit", "选择单位")}
-            </option>
             <option value="quantity">
               {tr("Base quantity", "基础资产数量")} · {base}
             </option>
@@ -104,14 +100,8 @@ export function AlertEditor({
             ? tr("Notional (USD)", "名义金额（美元）")
             : unit === "contracts"
               ? tr("Contract count", "合约张数")
-              : tr("Quantity", "数量") + (unit ? " · " + base : "")}
-          <input
-            {...field("size")}
-            inputMode="decimal"
-            disabled={!unit}
-            maxLength={21}
-            autoComplete="off"
-          />
+              : tr("Quantity", "数量") + " · " + base}
+          <input {...field("size")} inputMode="decimal" maxLength={21} autoComplete="off" />
         </label>
         {unit === "contracts" && (
           <>

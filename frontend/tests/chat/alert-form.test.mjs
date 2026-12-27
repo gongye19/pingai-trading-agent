@@ -104,3 +104,14 @@ test("leaving both margin fields empty preserves existing settings for USD and b
   assert.equal(alertQuestion(f, { ...keep, leverage: "2" }, en), undefined);
   assert.equal(alertQuestion({ ...f, cross: false }, keep, en), undefined);
 });
+
+test("default to an empty base quantity while preserving explicit size and unit", () => {
+  const blank = initialInputs(f);
+  assert.equal(blank.unit, "quantity");
+  assert.equal(blank.size, "");
+  assert.equal(alertQuestion(f, blank, en), undefined);
+  assert.equal(initialInputs({ ...f, quantity: "0.0100" }).size, "0.0100");
+  const amount = initialInputs({ ...f, usd: 25 });
+  assert.equal(amount.unit, "usd");
+  assert.equal(amount.size, "25");
+});
