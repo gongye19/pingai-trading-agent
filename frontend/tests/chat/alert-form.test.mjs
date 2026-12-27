@@ -89,3 +89,18 @@ test("amount, editable schedule and margin mode stay independent of quoted price
   );
   assert.equal(alertQuestion(closing, values, zh), undefined);
 });
+
+test("leaving both margin fields empty preserves existing settings for USD and base orders", () => {
+  const keep = { ...initialInputs(f), unit: "quantity", size: "0.25" };
+  assert.match(
+    alertQuestion(f, keep, en),
+    /buy quantity 0.25 NVDA, keep current leverage and margin mode/,
+  );
+  assert.match(
+    alertQuestion(f, { ...keep, unit: "usd", size: "50" }, zh),
+    /名义金额 50 美元，沿用当前杠杆和保证金模式/,
+  );
+  assert.equal(alertQuestion(f, { ...keep, margin: "cross" }, zh), undefined);
+  assert.equal(alertQuestion(f, { ...keep, leverage: "2" }, en), undefined);
+  assert.equal(alertQuestion({ ...f, cross: false }, keep, en), undefined);
+});
