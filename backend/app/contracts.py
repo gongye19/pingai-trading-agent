@@ -216,9 +216,11 @@ _CONDITIONAL = re.compile(
 
 
 _INSPECT = re.compile(
-    r"看下|看一下|查看|查询|查一下|查下|只看|不操作|有没|是否|吗[？?。！!]*$|"
+    r"看下|看一下|查看|查|只看|不操作|有没|是否|吗[？?。！!]*$|"
+    r"撤销|撤掉|撤单|取消|交易记录|交易历史|建议|应不应该|该不该|适合|"
     r"\b(?:show|list|check|inspect|status|history|look up|do i have|what|did|is my|"
-    r"are my|was my|were my|have i|any open)\b",
+    r"are my|was my|were my|have i|any open|should|recommend|advice|"
+    r"cancel|revoke|withdraw)\b",
     re.I,
 )
 
