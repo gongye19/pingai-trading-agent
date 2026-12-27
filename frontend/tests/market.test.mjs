@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { test } from "node:test";
+register(
+  "data:text/javascript," +
+    encodeURIComponent(
+      'export function resolve(s, c, next) { return next(s.startsWith(".") && !s.endsWith(".ts") ? s + ".ts" : s, c); }',
+    ),
+  import.meta.url,
+);
+const m = await import("../lib/market.ts");
+
+const chart = (symbol, changePct, extra = {}) => ({
+  symbol,
+  name: symbol,
+  market: "stocks",
+  range: "1D",
+  interval: "5m",
+  currency: "USD",
+  source: "Yahoo Finance",
+  asOf: "2026-12-24T21:00:00Z",
+  price: "100",
+  previousClose: "99",
+  change: "1",
+  changePct,
+  open: "99",
+  high: "101",
+  low: "98",
+  points: [
+    { t: "2026-12-24T14:30:00Z", price: "99.5" },
+    { t: "2026-12-24T21:00:00Z", price: "100" },
+  ],
+  dropped: 0,
+  ...extra,
+});
+
+test("the watchlist keeps valid, unique tickers in order and caps its size", () => {
+  assert.deepEqual(m.watchlist([" nvda", "NVDA", "btc", "xyz:NVDA", "", 7, "^ndx", "brk-b"]), [
+    "NVDA",
+    "BTC",
+    "^NDX",
+    "BRK-B",
+  ]);
+  assert.deepEqual(m.watchlist("NVDA"), []);
+  assert.equal(m.watchlist(Array.from({ length: 20 }, (_, i) => "T" + i)).length, m.WATCH_LIMIT);
+  assert.deepEqual(m.toggleWatch(["NVDA"], "AAPL"), ["NVDA", "AAPL"]);
+  assert.deepEqual(m.toggleWatch(["NVDA", "AAPL"], "NVDA"), ["AAPL"]);
+  assert.equal(m.ticker("xyz:NVDA"), null);
+});
+
+test("own records fill the list only until the person saves one, even an empty one", () => {
+  const own = ["ETH", undefined, "XBI", "eth", "xyz:NVDA"];
+  assert.deepEqual(m.shownWatchlist(undefined, own), ["ETH", "XBI"]);
+  assert.deepEqual(m.shownWatchlist([], own), []);
+  assert.deepEqual(m.shownWatchlist(["NVDA"], own), ["NVDA"]);
+});
+
+test("moves rank by size in either direction and format without inventing values", () => {
+  const ranked = m.movers([chart("A", 0.5), chart("B", -2.1), chart("C", 1.2), chart("D", 0.1)]);
+  assert.deepEqual(
+    ranked.map((c) => c.symbol),
+    ["B", "C", "A"],
+  );
+  assert.equal(m.percent(2.84), "+2.84%");
+  assert.equal(m.percent(-0.5), "−0.50%");
+  assert.equal(m.percent(0), "0.00%");
+  assert.equal(m.usd("184.6200"), "$184.62");
+  assert.equal(m.usd("-5.1", true), "−$5.10");
+  assert.equal(m.usd("5.1", true), "+$5.10");
+  assert.equal(m.usd("0.012345"), "$0.0123");
+  assert.equal(m.usd("not a number"), "—");
+});
+
+test("axis labels follow each point's own time", () => {
+  const day = m.stamps(chart("A", 1), "en-US");
+  assert.equal(day.length, 2);
+  const five = m.stamps(chart("A", 1, { range: "5Y" }), "en-US");
+  assert.match(five[0], /2026/);
+});
+
+test("the strategy trend is the forward ledger's last 30 days only", () => {
+  const now = Date.parse("2026-12-27T00:00:00Z");
+  const points = [
+    ["2026-11-01T00:00:00Z", 1],
+    ["2026-12-01T00:00:00Z", 2],
+    ["2026-12-20T00:00:00Z", Number.NaN],
+    ["2026-12-26T00:00:00Z", 3],
+  ];
+  assert.deepEqual(m.recentNet(points, now), [2, 3]);
+  assert.deepEqual(m.recentNet(undefined, now), []);
+});

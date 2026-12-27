@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import accounts, memory, operations, research
+from . import accounts, memory, operations, quotes, research
 from .errors import Problem
 
 app = FastAPI(title="PingAI", version="0.1.0")
@@ -39,6 +39,6 @@ def local(request: Request):
 
 # Every workspace route resolves its account on the server and accepts local calls only.
 workspace = APIRouter(prefix="/api/v1", dependencies=[Depends(local)])
-for module in (accounts, memory, operations, research):
+for module in (accounts, memory, operations, quotes, research):
     workspace.include_router(module.router)
 app.include_router(workspace)

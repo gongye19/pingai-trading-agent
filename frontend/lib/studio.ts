@@ -75,6 +75,8 @@ export type Paper = Strategy & { archived?: boolean; trialId?: string; capital?:
 export type Studio = Omit<Data, "strategies"> & {
   paperOrders?: import("./accounts").Order[];
   watchSymbol?: Asset;
+  // Tickers the person follows on Overview. Old example lists stay in `watch`, hidden.
+  watchlist?: string[];
   notebookChats?: import("./notebook").NotebookChats;
   sessions?: import("./sessions").Session[];
   activeSession?: string;
