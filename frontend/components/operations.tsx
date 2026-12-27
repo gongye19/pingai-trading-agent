@@ -359,7 +359,7 @@ export function WorkCard({
       {strategy ? (
         <>
           <small>
-            {executionNotice(s.executionMode, tr)} · {s.symbol}
+            {executionNotice(s.executionMode, tr, s.account)} · {s.symbol}
           </small>
           <div>
             {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
@@ -729,7 +729,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       {preview ? (
         <>
           <div role="status" tabIndex={-1} ref={review}>
-            <b>{executionNotice(preview.spec.executionMode, tr)}</b>
+            <b>{executionNotice(preview.spec.executionMode, tr, preview.spec.account)}</b>
             <p>
               {preview.spec.symbol} · {preview.spec.condition} · {preview.spec.hold}{" "}
               {tr("sessions", "交易日")}

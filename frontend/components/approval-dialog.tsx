@@ -154,7 +154,7 @@ function WorkLines({ item }: { item: WorkItem }) {
           ${s.amount} {tr("per order", "每笔")} · ${s.capital} {tr("in total", "总额")}
         </dd>
         <dt>{tr("Execution mode", "执行模式")}</dt>
-        <dd>{executionNotice(s.executionMode, tr)}</dd>
+        <dd>{executionNotice(s.executionMode, tr, s.account)}</dd>
       </dl>
     );
   return (
