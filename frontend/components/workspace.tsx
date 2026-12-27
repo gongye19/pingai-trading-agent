@@ -19,7 +19,7 @@ import {
   browserDeliveries,
   markSignalsRead,
   signalTarget,
-  userSignal,
+  localPreviews,
 } from "../lib/signal-inbox";
 import { TradingAccounts } from "./accounts";
 import { WatchList } from "./watch-list";
@@ -312,10 +312,8 @@ function WorkspaceView({
   }
 
   const tracking = view === "tracking";
-  const localTasks = data.jobs.some(
-    (j) => userSignal(j.id) || j.id === signals.target.id || j.version > 1,
-  );
-  const localPrices = data.signals.some((j) => userSignal(j.id) || j.id === signals.target.id);
+  const previews =
+    view === "signals" || tracking ? localPreviews(data, signals.target.id) : undefined;
   const unreadSignals = browserDeliveries(data.events).filter((e) => !e.seen);
   const bell = loaded && (
     <SignalBell
@@ -365,7 +363,10 @@ function WorkspaceView({
         settings={settings}
         back={back}
         route={route}
-        go={go}
+        go={(page) => {
+          if (signals.target.id) focusJob("");
+          go(page);
+        }}
         prefs={prefs}
         change={savePreferences}
         unread={unreadSignals.length + remote.unread}
@@ -549,7 +550,7 @@ function WorkspaceView({
               ask={() => choose()}
             />
           )}
-          {(view === "signals" ? localTasks : tracking && localPrices) && (
+          {previews && (tracking ? previews.signals : previews.jobs).length > 0 && (
             <section className="local-preview">
               <h2>{tr("Browser previews · Sample data", "浏览器预览 · 示例数据")}</h2>
               <Signals
@@ -566,7 +567,7 @@ function WorkspaceView({
                 focus={settings ? "" : signals.target.id}
                 focusRun={signals.target.run}
                 market={market}
-                data={data}
+                data={{ ...data, ...previews }}
                 start={startJob}
                 commit={save}
                 experiment={(idea, job, source) =>

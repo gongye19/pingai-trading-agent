@@ -1,6 +1,6 @@
 import type { WorkEvent } from "./operations";
 import type { Item, Signal } from "./demo";
-import type { Job } from "./studio";
+import type { Job, Studio } from "./studio";
 
 export function triggered(signal: Signal, change: number) {
   return (
@@ -45,6 +45,14 @@ const builtInSignals = new Set([
 ]);
 export function userSignal(ref: string | undefined) {
   return !!ref && !ref.startsWith("sample-") && !builtInSignals.has(ref);
+}
+
+// Opening one example from a link must not reveal the rest of the sample workspace.
+export function localPreviews(data: Pick<Studio, "jobs" | "signals">, focus: string) {
+  return {
+    signals: data.signals.filter((s) => userSignal(s.id) || s.id === focus),
+    jobs: data.jobs.filter((j) => userSignal(j.id) || j.id === focus || j.version > 1),
+  };
 }
 
 export function browserDeliveries(events: Item[]) {

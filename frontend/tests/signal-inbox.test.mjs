@@ -79,3 +79,33 @@ test("seeded schedules, price examples and unrelated activity never populate the
   assert.deepEqual(notifications([], old), []);
   assert.deepEqual(browserDeliveries(old), []);
 });
+
+test("Tracking hides the actual seeded prices, even alongside a user alert or a deep link", async () => {
+  const { stockExample } = await import("../lib/stocks.ts");
+  const { cryptoExample } = await import("../lib/demo.ts");
+  const { localPreviews } = await import("../lib/signal-inbox.ts");
+  const signals = [...stockExample.signals, ...cryptoExample.signals];
+  const data = { signals, jobs: [] };
+  assert.deepEqual(localPreviews(data, "").signals, []);
+  const mine = { ...signals[0], id: "my-alert", active: false };
+  const mixed = { ...data, signals: [...signals, mine] };
+  assert.deepEqual(localPreviews(mixed, "").signals, [mine]);
+  for (const price of signals) {
+    assert.deepEqual(localPreviews(mixed, price.id).signals, [price, mine]);
+    assert.deepEqual(localPreviews(data, price.id).signals, [price]);
+  }
+  assert.deepEqual(localPreviews(mixed, "").signals, [mine]);
+  assert.equal(mixed.signals.length, signals.length + 1);
+});
+
+test("Signals keeps edited schedules and only reveals the example explicitly opened", async () => {
+  const { localPreviews } = await import("../lib/signal-inbox.ts");
+  const jobs = [
+    { id: "trends", version: 1 },
+    { id: "briefing", version: 1 },
+    { id: "crypto-trends", version: 2 },
+    { id: "mine", version: 1 },
+  ];
+  assert.deepEqual(localPreviews({ jobs, signals: [] }, "").jobs, jobs.slice(2));
+  assert.deepEqual(localPreviews({ jobs, signals: [] }, "briefing").jobs, jobs.slice(1));
+});

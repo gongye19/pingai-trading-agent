@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { id, label, makeRule, marketOf, type Asset, type Rule } from "../lib/demo";
 import type { Job } from "../lib/studio";
 import type { Save } from "./use-local-actions";
@@ -24,6 +24,10 @@ export function useSignalsView({
     id: "",
     revision: 0,
   });
+  useEffect(() => {
+    if (view !== "tracking" && view !== "signals")
+      setTarget((prev) => (prev.id ? { id: "", revision: prev.revision } : prev));
+  }, [view]);
   const [job, setJob] = useState<Job>();
   const [draft, setDraft] = useState<Rule>(makeRule("NVDA"));
   function focus(key: string, run?: number) {

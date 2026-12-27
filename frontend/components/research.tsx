@@ -179,9 +179,10 @@ export function Signals({
   );
   const job = tasks.find((j) => j.id === selected) ?? tasks[0] ?? data.jobs[0];
   const report = job?.reports[index] ?? job?.reports[0];
+  // The list is filtered for display. Preserve hidden records on every write.
   function update(next: Job, title: string) {
     commit(
-      { jobs: data.jobs.map((j) => (j.id === next.id ? next : j)) },
+      (prev) => ({ jobs: prev.jobs.map((j) => (j.id === next.id ? next : j)) }),
       "signal",
       title,
       next.title + " · Local preview",
@@ -201,7 +202,9 @@ export function Signals({
   }
   function toggle(s: Signal) {
     commit(
-      { signals: data.signals.map((t) => (t.id === s.id ? { ...s, active: !s.active } : t)) },
+      (prev) => ({
+        signals: prev.signals.map((t) => (t.id === s.id ? { ...t, active: !t.active } : t)),
+      }),
       "signal",
       s.active ? "Signal paused" : "Signal resumed",
       label(s) + " · No strategy changes.",
