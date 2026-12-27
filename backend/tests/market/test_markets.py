@@ -180,3 +180,17 @@ def test_independent_public_reads_overlap(venue, monkeypatch):
     assert markets.market("ETH")["markPx"] == "100"
     assert markets.find("NVDA")["matches"][0]["coin"] == "xyz:NVDA"
     assert len(venue) == 6
+
+
+def test_perp_ticker_does_not_hide_usdc_pair(venue, monkeypatch):
+    monkeypatch.setitem(
+        SPOT, "tokens", SPOT["tokens"] + [dict(name="ETH", index=3455, szDecimals=4)]
+    )
+    monkeypatch.setitem(
+        SPOT,
+        "universe",
+        SPOT["universe"] + [dict(name="@99", index=99, tokens=[3455, 0])],
+    )
+    assert {r["coin"] for r in markets.find("ETH")["matches"]} == {"@99", "ETH"}
+    (pair,) = markets.find("ETH/USDC")["matches"]
+    assert pair["coin"] == "@99" and pair["baseToken"] == 3455 and pair["index"] == 99

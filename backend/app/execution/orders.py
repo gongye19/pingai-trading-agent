@@ -196,8 +196,10 @@ def check_signal(db, job, address, side, symbol, agent_id):
 
 def draft_for(address, a, quantity=None):
     """The exact exchange request a person reviews; the client never edits it."""
+    if a.kind == "twap_cancel":
+        return testnet.build_twap_cancel(a.symbol, a.market, a.twapId)
     if a.kind == "cancel":
-        return testnet.build_cancel(address, a.oid, a.symbol)
+        return testnet.build_cancel(address, a.oid, a.symbol, a.market)
     if a.kind == "cancel_all":
         return testnet.build_cancel_all(address, a.symbol)
     if a.kind == "close":
@@ -208,7 +210,41 @@ def draft_for(address, a, quantity=None):
         return testnet.build_modify(address, a.oid, a.symbol, a.limit, a.usd)
     if a.kind == "leverage":
         return testnet.build_leverage(a.symbol, a.leverage, a.cross)
-    return testnet.build_order(a.symbol, a.side, a.usd, a.limit, quantity, a.reduce)
+    if a.kind not in ("order", "twap"):
+        raise testnet.Refused("Unsupported Testnet action")
+    return testnet.build_order(
+        a.symbol,
+        a.side,
+        a.usd,
+        a.limit,
+        quantity,
+        a.reduce,
+        market=a.market,
+        post_only=a.postOnly,
+        minutes=a.minutes,
+        randomize=bool(a.randomize),
+    )
+
+
+def active_twap(db, owner, address, d):
+    """Lock the original so two separate cancellation reviews cannot both submit."""
+    rows = db.execute(
+        """SELECT id FROM trade_requests WHERE owner=%s AND address=%s
+        AND state='twap_active' AND draft->>'action'='twap'
+        AND draft->>'symbol'=%s AND draft->>'market'=%s AND draft->>'asset'=%s
+        AND receipt->>'twapId'=%s FOR UPDATE""",
+        (owner, address, d["symbol"], d["market"], str(d["asset"]), d["twapId"]),
+    ).fetchall()
+    if len(rows) != 1:
+        raise Conflict("No matching active workspace TWAP")
+    if db.execute(
+        """SELECT 1 FROM trade_requests WHERE owner=%s AND address=%s
+        AND draft->>'action'='twap_cancel' AND draft->>'twapId'=%s
+        AND state IN ('submitting','unknown','cancelled')""",
+        (owner, address, d["twapId"]),
+    ).fetchone():
+        raise Conflict("TWAP cancellation already submitted")
+    return rows[0]["id"]
 
 
 def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
@@ -255,6 +291,8 @@ def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
         raise
     with connect() as db:
         key = uuid4()
+        if action.kind == "twap_cancel":
+            active_twap(db, owner, address, draft)
         if strategy:
             # Expired reviews and refused requests sent nothing, so the same
             # signal may be reviewed again. Anything submitted keeps its trigger.
@@ -402,6 +440,7 @@ def public(row):
 
 
 def process(owner, key, confirm, *, alert=None, recover=False):
+    parent = None
     with connect() as db:
         row = work.require(
             db.execute(
@@ -439,6 +478,8 @@ def process(owner, key, confirm, *, alert=None, recover=False):
             if not cfg:
                 raise SigningRequired()
             reviewed_agent(d, testnet.agent_id(cfg))
+            if d["action"] == "twap_cancel":
+                parent = active_twap(db, owner, row["address"], d)
             db.execute(
                 "UPDATE trade_requests SET "
                 "state='submitting',updated=now() WHERE id=%s",
@@ -461,6 +502,8 @@ def process(owner, key, confirm, *, alert=None, recover=False):
     except testnet.Refused as exc:
         status, receipt = "rejected", {"reason": str(exc)}
     except Exception:
+        if not confirm and row["state"] == "twap_active":
+            return public(row)
         status, receipt = "unknown", row["receipt"]
     with connect() as db:
         current = db.execute(
@@ -489,6 +532,12 @@ def process(owner, key, confirm, *, alert=None, recover=False):
             "state=%s,receipt=%s,updated=now() WHERE id=%s RETURNING *",
             (status, Jsonb(receipt), key),
         ).fetchone()
+        if parent and status == "cancelled":
+            db.execute(
+                """UPDATE trade_requests SET state='cancelled',updated=now()
+                WHERE id=%s AND owner=%s AND state='twap_active'""",
+                (parent, owner),
+            )
         # Adding individual fills to an already confirmed execution is not a
         # second execution. Keep the receipt but do not duplicate the activity.
         if status != "filled" or current["state"] != "filled":
@@ -507,7 +556,10 @@ def due_reconciliation():
             SELECT id FROM trade_requests
             WHERE (state IN ('submitting','unknown','resting',
                               'partial','open','triggered')
+                 OR (state='twap_active' AND now()<created+
+                     make_interval(mins => (draft->>'minutes')::int+10))
                  OR (state='filled' AND NOT receipt ? 'fills'))
+            AND NOT (state='unknown' AND draft->>'action' IN ('twap','twap_cancel'))
             AND EXISTS (SELECT 1 FROM testnet_accounts a WHERE
                  a.owner=trade_requests.owner AND a.address=trade_requests.address)
             AND updated < now() - CASE
@@ -557,6 +609,13 @@ def receipts(owner, session, key=None):
                     k: d[k]
                     for k in (
                         "action",
+                        "market",
+                        "asset",
+                        "minutes",
+                        "randomize",
+                        "twapId",
+                        "base",
+                        "quote",
                         "symbol",
                         "side",
                         "notional",
@@ -571,7 +630,7 @@ def receipts(owner, session, key=None):
                 },
                 receipt={
                     k: r[k]
-                    for k in ("oid", "totalSz", "avgPx", "reason", "count")
+                    for k in ("oid", "twapId", "totalSz", "avgPx", "reason", "count")
                     if k in r
                 },
                 strategy=str(row["strategy_id"]) if row["strategy_id"] else None,

@@ -1,7 +1,7 @@
-"""Hyperliquid Testnet perps, main and builder-deployed. No mainnet or free signing.
+"""Hyperliquid Testnet perps and USDC spot. No mainnet or free signing.
 
 A person approves every request, or approved the tracked task or strategy that placed
-it. Spot, isolated-only markets and fund transfers are not built.
+it. No isolated-only markets or fund transfers.
 """
 
 import time
@@ -15,8 +15,9 @@ from hyperliquid.utils.constants import TESTNET_API_URL
 from hyperliquid.utils.types import Cloid
 
 from app.contracts import reduce_only as should_reduce
-from app.errors import Invalid, NotBuilt
-from app.execution import agent_approval, agent_keys
+from app.errors import NotBuilt
+from app.execution import agent_approval, agent_keys, native
+from app.execution.native import Refused as Refused
 from app.market import hyperliquid, markets
 
 D = Decimal
@@ -26,15 +27,11 @@ D = Decimal
 MIN_ORDER_USD, MAX_ORDER_USD = 10, 1000
 
 
-class Refused(Invalid):
-    """An actionable check failed before submission."""
-
-
 def perp(symbol):
     """The live perp for an exact coin; venue gaps and product gaps stay distinct."""
     row = markets.lookup(symbol)
     if row["kind"] != "perp":
-        raise NotBuilt("Spot orders are not implemented yet")
+        raise NotBuilt("Spot coin requires an explicit spot order")
     if row["isolatedOnly"]:
         raise NotBuilt(f"{row['coin']} is isolated-margin only, not implemented yet")
     return row
@@ -87,9 +84,9 @@ def dex_of(row):
     return "" if row["dex"] == "main" else row["dex"]
 
 
-def rounded(px, digits, buy):
-    """Hyperliquid price precision: 5 significant figures, 6 - szDecimals places."""
-    tick = D(10) ** -max(0, min(6 - digits, 4 - px.adjusted()))
+def rounded(px, digits, buy, spot=False):
+    """Price precision: 5 significant figures, 6 (spot 8) less size decimals."""
+    tick = D(10) ** -max(0, min((8 if spot else 6) - digits, 4 - px.adjusted()))
     return px.quantize(tick, rounding=ROUND_DOWN if buy else ROUND_UP)
 
 
@@ -106,16 +103,35 @@ def position(address, coin, dex=""):
     return D(pos["szi"]) if pos else D(0)
 
 
-def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
+def build_order(
+    symbol,
+    side,
+    usd,
+    limit=None,
+    exit_quantity=None,
+    reduce=None,
+    *,
+    market="perp",
+    post_only=False,
+    minutes=None,
+    randomize=False,
+):
     if side not in {"buy", "sell"}:
         raise Refused("Side must be buy or sell")
-    row = perp(symbol)
+    spot = market == "spot"
+    if (
+        (post_only and not limit)
+        or (minutes and limit)
+        or (spot and (reduce is not None or exit_quantity is not None))
+    ):
+        raise Refused("Incompatible Testnet order flags")
+    row = native.spot(symbol) if spot else perp(symbol)
     mid = markets.mid(row)
     digits = row["szDecimals"]
     buy = side == "buy"
-    reduce_only = should_reduce(side, reduce)
+    reduce_only = not spot and should_reduce(side, reduce)
     px = D(str(limit)) if limit else mid * (D("1.005") if buy else D("0.995"))
-    price = rounded(px, digits, buy)
+    price = mid if minutes else rounded(px, digits, buy, spot)
     if not price.is_finite() or price <= 0 or (limit and price != px):
         raise Refused("Invalid limit price or tick size")
     quantity = (D(str(usd)) / price).quantize(D(10) ** -digits, rounding=ROUND_DOWN)
@@ -134,17 +150,25 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
             f"Rounded order is {notional:.2f} USD, above the {MAX_ORDER_USD} USD "
             "Testnet maximum. Use a smaller amount."
         )
+    market_info = native.identity(row) if spot or minutes else {"market": "perp"}
+    execution = (
+        dict(minutes=minutes, randomize=randomize)
+        if minutes
+        else dict(
+            price=str(price), tif="Alo" if post_only else "Gtc" if limit else "Ioc"
+        )
+    )
     return dict(
-        action="order",
+        action="twap" if minutes else "order",
         symbol=row["coin"],
         dex=dex_of(row),
         side=side,
         quantity=str(quantity),
-        price=str(price),
         mid=str(mid),
         notional=str(notional),
-        tif="Gtc" if limit else "Ioc",
         reduceOnly=reduce_only,
+        **market_info,
+        **execution,
     )
 
 
@@ -214,7 +238,7 @@ def open_order(address, oid, symbol=None):
         ),
         None,
     )
-    if not order:
+    if not order or (symbol and order["coin"] != symbol):
         raise Refused("No matching open Testnet order")
     return dex, order
 
@@ -261,7 +285,7 @@ def build_cancel_all(address, symbol=None):
     orders = [
         dict(coin=x["coin"], oid=str(x["oid"]))
         for x in hyperliquid.info("openOrders", user=address, **scope(dex))
-        if not row or x["coin"] == row["coin"]
+        if (not row or x["coin"] == row["coin"]) and not is_spot_name(x["coin"])
     ][:50]
     if not orders:
         raise Refused("No open Testnet orders to cancel")
@@ -287,12 +311,33 @@ def build_leverage(symbol, leverage, cross=True):
     )
 
 
-def build_cancel(address, oid, symbol=None):
+def is_spot_name(coin):
+    return coin.startswith("@") or "/" in coin
+
+
+def build_twap_cancel(symbol, market, twap_id):
+    row = native.spot(symbol) if market == "spot" else perp(symbol)
+    return dict(
+        action="twap_cancel",
+        symbol=row["coin"],
+        dex=dex_of(row),
+        twapId=twap_id,
+        **native.identity(row),
+    )
+
+
+def build_cancel(address, oid, symbol=None, market="perp"):
     dex, order = open_order(address, oid, symbol)
+    if is_spot_name(order["coin"]) != (market == "spot"):
+        raise Refused("Order market does not match")
+    identity = (
+        native.identity(native.spot(symbol)) if market == "spot" else {"market": "perp"}
+    )
     return dict(
         action="cancel",
         symbol=order["coin"],
-        dex=dex,
+        dex="spot" if market == "spot" else dex,
+        **identity,
         oid=str(oid),
         quantity=order["sz"],
         price=order["limitPx"],
@@ -346,7 +391,12 @@ def validate(row):
     dex = draft.get("dex", "")
     action = draft["action"]
     if action == "cancel":
-        if build_cancel(address, draft["oid"], draft["symbol"]) != draft:
+        live = build_cancel(
+            address, draft["oid"], draft["symbol"], draft.get("market", "perp")
+        )
+        if "market" not in draft:
+            live.pop("market")
+        if live != draft:
             raise Refused("Order changed. Review again")
     elif action == "cancel_all":
         live = {
@@ -365,7 +415,31 @@ def validate(row):
             or live["limitPx"] != draft.get("originalPrice")
         ):
             raise Refused("Order changed. Review again")
-    if action in ("order", "modify"):
+    if (
+        action == "twap_cancel"
+        and build_twap_cancel(draft["symbol"], draft["market"], draft["twapId"])
+        != draft
+    ):
+        raise Refused("TWAP market changed. Review again")
+    if action in ("order", "modify", "twap"):
+        spot = draft.get("market") == "spot"
+        mid = (
+            markets.mid(native.spot(draft["symbol"]))
+            if spot
+            else midpoint(draft["symbol"])
+        )
+        if not draft.get("trigger") and abs(mid / D(draft["mid"]) - 1) > D("0.01"):
+            raise Refused("Quote changed. Review again")
+        risk = D(draft["notional"])
+        if action == "twap":
+            risk = max(risk, mid * D(draft["quantity"]))
+            if risk > MAX_ORDER_USD:
+                raise Refused("Above Testnet TWAP cap")
+        if not draft["reduceOnly"] and risk > D(str(cfg.get("maxOrderUsd", 100))):
+            raise Refused("Above Testnet order cap")
+        if spot:
+            native.check_balance(address, draft, risk)
+            return signer
         state = hyperliquid.info("clearinghouseState", user=address, **scope(dex))
         pos = next(
             (
@@ -381,9 +455,7 @@ def validate(row):
             held = size if draft["side"] == "sell" else -size
             if held < D(draft["quantity"]):
                 raise Refused("Insufficient position to reduce")
-        elif D(draft["notional"]) > D(str(cfg.get("maxOrderUsd", 100))):
-            raise Refused("Above Testnet order cap")
-        elif D(state["withdrawable"]) < D(draft["notional"]):
+        elif D(state["withdrawable"]) < risk:
             raise Refused(
                 "Insufficient available balance"
                 + (
@@ -393,28 +465,43 @@ def validate(row):
                     else ""
                 )
             )
-        mid = midpoint(draft["symbol"])
-        if not draft.get("trigger") and abs(mid / D(draft["mid"]) - 1) > D("0.01"):
-            raise Refused("Quote changed. Review again")
     return signer
 
 
 def _checked_client(row):
     signer = validate(row)
     d = row["draft"]
+    spot = d.get("market") == "spot"
+    meta = markets.call("spotMeta") if spot else {"universe": [], "tokens": []}
+    if spot:
+        current = native.identity(native.spot(d["symbol"], meta))
+        if any(d.get(k) != v for k, v in current.items()):
+            raise Refused("Spot market changed. Review again")
     client = Exchange(
         signer,
         TESTNET_API_URL,
         account_address=row["address"],
-        perp_dexs=["", d["dex"]] if d.get("dex") else None,
+        spot_meta=meta,
+        perp_dexs=["", d["dex"]] if d.get("dex") and not spot else None,
         timeout=8,
     )
+    if "asset" in d:
+        asset = client.info.name_to_asset(d["symbol"])
+        if (
+            asset != d["asset"]
+            or client.info.asset_to_sz_decimals[asset] != d["szDecimals"]
+        ):
+            raise Refused("Testnet market changed. Review again")
     expiry = int(row["expires"].timestamp() * 1000)
     if expiry <= int(time.time() * 1000):
         raise Refused("Approval expired")
     # The binding or signer can change while fetching venue metadata and risk data.
     current = credentials(row["owner"], row["address"])
-    if not current or Account.from_key(current["agentKey"]).address != signer.address:
+    if (
+        not current
+        or agent_id(current) != d.get("agentId")
+        or Account.from_key(current["agentKey"]).address != signer.address
+    ):
         raise Refused("Testnet signing changed during preflight")
     client.set_expires_after(expiry)
     return client
@@ -431,6 +518,8 @@ def submit(row):
         raise Refused("Testnet preflight unavailable. Request not sent.") from None
     d = row["draft"]
     action = d["action"]
+    if action in ("twap", "twap_cancel"):
+        return native.submit_twap(client, d)
     if action == "leverage":
         response = client.update_leverage(d["leverage"], d["symbol"], d["cross"])
         if response["status"] == "err":
@@ -523,6 +612,8 @@ def submit(row):
 def reconcile(row):
     d = row["draft"]
     action = d["action"]
+    if action in ("twap", "twap_cancel"):
+        return native.reconcile_twap(row)
     if action == "leverage":
         data = hyperliquid.info(
             "activeAssetData", user=row["address"], coin=d["symbol"]

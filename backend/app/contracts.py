@@ -3,7 +3,14 @@ from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 # Any ticker: a Yahoo symbol (NVDA, XBI, ^NDX, BTC-USD) or an exact Hyperliquid coin
 # (ETH, xyz:NVDA). Tradability and data availability are checked when used.
@@ -133,7 +140,9 @@ ACTIONS = {
     ),
     "order": Need(
         ("symbol", "side", "usd"),
-        "Only an explicit immediate Testnet perp order on an exact coin from "
+        "Explicit immediate Testnet order. For USDC spot use market=spot "
+        "and exact coin (@index or PURR/USDC), omit reduce. For post-only set "
+        "postOnly=true and limit. For perps use exact coin from "
         "find_market (main or builder dex, such as xyz:NVDA). Never guess the amount, "
         "side, coin or limit. Omit limit for IOC with a price guard. sell reduces a "
         "long unless reduce is false, which opens a short; buy with reduce true "
@@ -155,10 +164,22 @@ ACTIONS = {
     ),
     "cancel": Need(
         ("oid",),
-        "Cancel one explicit Testnet order id. Give symbol for builder-dex orders.",
+        "Cancel one explicit Testnet order id. For spot also give market=spot "
+        "and exact coin. Give symbol for builder-dex orders.",
+    ),
+    "twap": Need(
+        ("symbol", "side", "usd", "minutes"),
+        "Native Testnet TWAP, 5 to 1440 minutes. No limit. Set randomize if "
+        "requested. For USDC spot set market=spot. Perp reduction "
+        "rules as for order.",
+    ),
+    "twap_cancel": Need(
+        ("symbol", "twapId"),
+        "Cancel an accepted workspace TWAP by exact coin, market and twapId (not oid).",
     ),
     "cancel_all": Need(
-        (), "Cancel every open Testnet order, or only those in symbol if given."
+        (),
+        "Cancel open Testnet perp orders on one dex, or only those in symbol if given.",
     ),
     "leverage": Need(
         ("symbol", "leverage"),
@@ -176,7 +197,17 @@ ACTIONS = {
     "run": Need(("target",), "Run one active item listed in context.jobs now."),
 }
 TRADES = frozenset(
-    {"order", "close", "tpsl", "modify", "cancel", "cancel_all", "leverage"}
+    {
+        "order",
+        "close",
+        "tpsl",
+        "modify",
+        "cancel",
+        "cancel_all",
+        "leverage",
+        "twap",
+        "twap_cancel",
+    }
 )
 
 
@@ -256,7 +287,14 @@ class Action(Strict):
             for k, n in ACTIONS.items()
         )
     )
-    symbol: Symbol | None = Field(
+    market: Literal["perp", "spot"] = "perp"
+    postOnly: StrictBool = False
+    minutes: int | None = Field(default=None, ge=5, le=1440, strict=True)
+    randomize: StrictBool | None = None
+    twapId: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,19}$")
+    symbol: (
+        Symbol | Annotated[str, StringConstraints(pattern=r"^@[0-9]{1,5}$")] | None
+    ) = Field(
         default=None,
         description="Exact Hyperliquid coin from find_market for orders and live "
         "alerts (ETH, xyz:NVDA); otherwise a Yahoo ticker",
@@ -309,6 +347,53 @@ class Action(Strict):
 
     @model_validator(mode="after")
     def required_fields(self):
+        if self.market == "spot":
+            if (
+                self.kind not in ("order", "cancel", "twap", "twap_cancel")
+                or not self.symbol
+                or self.strategy
+                or self.reduce is not None
+                or self.leverage is not None
+            ):
+                raise ValueError(
+                    "Spot needs a pair and no leverage, strategy or reduce flag"
+                )
+        elif self.symbol and self.symbol.startswith("@"):
+            raise ValueError("Use market=spot for a spot pair")
+        if self.postOnly and (
+            self.kind != "order" or self.limit is None or self.strategy
+        ):
+            raise ValueError("Post-only requires an explicit limit order")
+        if self.kind != "twap" and (
+            self.minutes is not None or self.randomize is not None
+        ):
+            raise ValueError("Only TWAP accepts duration or randomization")
+        if self.twapId is not None and (
+            self.kind != "twap_cancel" or int(self.twapId) >= 2**64
+        ):
+            raise ValueError("Invalid TWAP cancellation id")
+        if (
+            self.kind in ("twap", "twap_cancel")
+            or self.market == "spot"
+            or self.postOnly
+        ):
+            extra = [
+                self.leverage,
+                self.trigger,
+                self.tpsl,
+                self.strategy,
+                self.direction,
+                self.threshold,
+                self.lasts,
+            ]
+            if self.kind != "order":
+                extra.append(self.limit)
+            if self.kind != "cancel":
+                extra.append(self.oid)
+            if self.kind in ("cancel", "twap_cancel"):
+                extra.extend([self.side, self.usd, self.reduce])
+            if any(x is not None for x in extra) or not self.cross:
+                raise ValueError("Incompatible trading instructions")
         if self.executionMode is not None and self.kind != "publish":
             raise ValueError("Only publication accepts an execution mode")
         if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
