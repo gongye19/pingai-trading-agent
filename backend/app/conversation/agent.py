@@ -54,7 +54,7 @@ from app.contracts import (
 )
 from app.conversation import approvals, chat_turns, controls, reads, tools, trade_intent
 from app.conversation.explanations import explaining
-from app.conversation.idea_window import chosen_window
+from app.conversation.idea_window import chosen_window, original_question
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
@@ -126,11 +126,13 @@ Account questions (positions, orders, fills, funding paid, fees, order status) a
 reads: testnet_account, testnet_history, order_status.
 3. Idea to check against history ("how did X do", "does Y usually follow Z", "what if I
 had bought"): use the user's chosen look-back (1 to 1095 calendar days). Distinguish
-look-back from holding period or cadence. If unclear, ask one short question offering
-the last 30 days as the default: "想验证多长时间？默认近 30 天，也可以指定其他时长。"
-Wait for their choice before calling validate_idea. Accept the default if they agree
-or explicitly delegate the choice. If they already gave a period, use it directly
-(e.g. 3 months ≈ 90 days). Keep the hypothesis and method from the same conversation
+look-back from holding periods, indicator inputs and cadence. For both validate_idea
+and propose_strategy always get a single explicit look-back first. When absent
+recommend one appropriate duration and ask for confirmation. Never start on an
+assumption, a delegation or a default. A brief confirmation is valid only for
+one duration explicitly offered in the immediately preceding reply. Copy the
+exact choice into window_quote. A week is 7 days, a month 30, a year 365.
+Keep the hypothesis and method from the same conversation
 when they reply with just a duration. Run only the selected window, no automatic
 comparison. Call validate_idea once per requested check. It runs in the background
 and posts the result to this conversation, so never invent its findings. context.results
@@ -146,7 +148,8 @@ with side, usd and lasts. The user approves once; when it fires the Testnet orde
 placed automatically and the task ends.
 5. Strategy (a repeatable rule to run with money): clarify every condition first:
 symbol, entry rule, long or short, holding sessions, capital, amount per trade and the
-backtest window. Then propose_strategy, which runs the backtest card in Experiments.
+user-selected backtest window (7–1095 days). Then
+propose_strategy, which runs the backtest card in Experiments.
 When a completed backtest should go live, prepare_action kind publish runs it on
 Testnet only if the reviewed executionMode is testnet and signing is enabled.
 For executionMode simulation, say "simulation only", never imply a Testnet fill.
@@ -475,13 +478,26 @@ def build(model, model_settings=None):
         deps.approval = {"id": str(card["id"]), "kind": card["kind"]}
         raise ApprovalRequired(metadata=deps.approval)
 
+    def need_window(deps):
+        deps.needs_window = True
+        return {
+            "error": "clarification_required",
+            "detail": "Nothing started. Ask the user to choose a single look-back "
+            "or confirm a specific suggested duration.",
+        }
+
     @agent.tool(retries=2)
-    async def propose_strategy(ctx: RunContext[Deps], plan: Plan) -> dict:
+    async def propose_strategy(
+        ctx: RunContext[Deps], plan: Plan, window_quote: str = ""
+    ) -> dict:
         """Create one strategy backtest in Experiments and start it. Only after every
-        condition is clear. Results arrive on the card, so never report them now."""
+        condition and the user-selected look-back are clear. Copy the selection
+        into window_quote. Results arrive on the card, so never report them now."""
         deps = ctx.deps
         if deps.control or explaining(ctx.deps.question):
             return read_only
+        if not chosen_window(deps, plan.days, window_quote):
+            return need_window(deps)
         if deps.plan:
             return {"error": "policy_blocked", "detail": "One strategy per reply"}
         try:
@@ -520,21 +536,21 @@ def build(model, model_settings=None):
         five fields: title (short string), hypothesis (claim), symbols (array of
         ticker strings), days (integer 1–1095) and method (how to calculate the
         requested metric, in words). Put window_quote outside idea, copying the
-        user's exact phrase choosing the look-back or accepting the default.
+        user's exact phrase choosing the look-back or confirming a specific offer.
         Without a choice ask first, don't guess."""
         deps = ctx.deps
         if deps.control or explaining(ctx.deps.question):
             return read_only
         if not chosen_window(deps, idea.days, window_quote):
-            return {
-                "error": "clarification_required",
-                "detail": "No check started. Use the user's exact period or ask "
-                "what period to check, offering the last 30 days as the default.",
-            }
+            return need_window(deps)
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
             return {"error": "policy_blocked", "detail": "Three idea checks per reply"}
         row, started = await chat_turns.write(
-            work.start_idea, deps.owner, idea.model_dump(), deps.session
+            work.start_idea,
+            deps.owner,
+            idea.model_dump(),
+            deps.session,
+            original_question(deps),
         )
         if all(str(a.get("id")) != str(row["id"]) for a in deps.actions):
             deps.actions.append(work.public(row))
@@ -572,6 +588,14 @@ def build(model, model_settings=None):
         d = ctx.deps
         if d.control:
             return answer
+        if d.needs_window and not (d.actions or d.plan):
+            if re.search(r"[?？]", answer) and not CLAIM.search(answer):
+                return answer.strip()[:6000]
+            return (
+                "尚未开始。请确认要验证多长的历史区间？"
+                if re.search(r"[一-鿿]", d.question)
+                else "Nothing started. What look-back period should I use?"
+            )
         if CLAIM.search(answer) and not (
             d.actions or d.plan or d.suggestion or d.approval
         ):
@@ -743,6 +767,8 @@ async def ask(
 ) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created records."""
     deps = Deps(question, owner, session)
+    if history and not (context or {}).get("skipWindowOffer"):
+        deps.window_offer = history[-1][1]
     if owner and controls.requested(question):
         deps.control = await asyncio.to_thread(
             controls.resolve, owner, question, MAX_CARDS

@@ -126,7 +126,8 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     a, b = clients
     model(monkeypatch, backtest(), "Backtest card ready")
     monkeypatch.setattr(market_data, "series", feed(bars))
-    key = post(a, "chat", question="experiment", session_id="one")["id"]
+    question = "Backtest the strategy over the last 45 days"
+    key = post(a, "chat", question=question, session_id="one")["id"]
     path = "runs/" + key
     publish = dict(kind="publish", target=key, capital=1500, usd=100)
     assert a.post(P + "prepare", json=publish).status_code == 409
@@ -138,7 +139,7 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     # The next turn's history is rebuilt on the server with the stored ledger figures.
     plan = python_plan().model_dump()
     turn = dict(
-        question="experiment",
+        question=question,
         answer="review",
         model="test",
         proposal=dict(id=key, plan=plan),
@@ -185,7 +186,7 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
         strategies.evaluate(item | dict(result=result))[0]["changes"]
         == result["changes"]
     )
-    key = post(a, "chat", question="another")["id"]
+    key = post(a, "chat", question="another 45-day backtest")["id"]
     post(a, "runs/" + key)
     job = wait_for_job(work.claim)
     assert a.delete(P + "runs/" + key).json()["status"] == "Cancelled"
@@ -448,7 +449,7 @@ def test_worker_failures_recover_and_stop(clients, monkeypatch):
     model(monkeypatch, backtest(), "Backtest card ready")
     # Pass the chat preflight offline. Only the subsequent worker reads fail.
     monkeypatch.setattr(market_data, "series", feed(bars))
-    key = post(a, "chat", question="experiment")["id"]
+    key = post(a, "chat", question="Backtest the strategy over the last 45 days")["id"]
     path = "runs/" + key
     post(a, path)
 
