@@ -6,7 +6,7 @@ const pages = {
   experiments: /^(experiments?|实验|实验室)$/i,
   strategies: /^(strategies|策略|策略看板)$/i,
   notebook: /^(notebook|笔记本|笔记)$/i,
-  activity: /^(activity|notifications?|动态|通知|操作记录|活动记录|活动)$/i,
+  notifications: /^(notifications?|通知)$/i,
 };
 export type Page = keyof typeof pages;
 // A workspace chat can suggest an internal destination, never execute a page command.

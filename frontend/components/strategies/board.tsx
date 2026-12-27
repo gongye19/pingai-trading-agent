@@ -131,17 +131,21 @@ function StrategyTicket({
 }
 
 export function StrategyBoard({
+  focus,
   trials,
   query,
   go,
 }: {
+  focus?: string;
   trials: Trial[];
   query: string;
   go: (path: string) => void;
 }) {
   const tr = useText(),
     ops = useOps();
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string | undefined>(
+    focus?.replace(/^work-/, "") || undefined,
+  );
   const [dragging, drag] = useState<string>();
   const [over, hover] = useState(false);
   const { experiments, current, archived } = strategyBoard(trials, ops.items, query);

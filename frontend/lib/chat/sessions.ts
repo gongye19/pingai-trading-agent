@@ -181,12 +181,12 @@ export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
     !turn.approval &&
     !partial &&
     [400, 401, 403, 404, 413, 422, 429].includes(status);
-  let answer = "Reply interrupted. The request may still complete. Check Activity for the result.";
+  let answer = "Reply interrupted. The request may still complete. Check notifications and related records.";
   if (status === 409)
     answer =
-      "This request may already have been handled or expired. Check Activity for the result.";
+      "This request may already have been handled or expired. Check notifications and related records.";
   else if (turn.decision)
-    answer = "The review result is unknown. Check Activity before making another request.";
+    answer = "The review result is unknown. Check notifications and related records before making another request.";
   else if (retryable) {
     if (status === 429) answer = "The service is busy or out of quota. Try again later.";
     else if (status === 401) answer = "Session expired. Reload to sign in again.";
@@ -199,6 +199,8 @@ export function restoreChatTurn(turn: Turn): Turn {
   // Older snapshots used this placeholder for a request interrupted by a reload.
   if (turn.pending || (turn.error && turn.answer === "Request interrupted. Please try again."))
     return failedChatTurn(turn);
+  if (turn.error && turn.answer?.includes("Check Activity"))
+    return {...turn,answer:turn.answer.replace("Check Activity for the result.", "Check notifications and related records.").replace("Check Activity before", "Check notifications and related records before")};
   return turn;
 }
 

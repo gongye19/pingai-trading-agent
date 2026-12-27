@@ -7,10 +7,10 @@ import { useOps, verdicts, workStates } from "../operations/operations";
 import { Sheet } from "../workspace/panels";
 import type { WorkItem, Finding } from "../../lib/api/operations";
 
-function IdeaCard({ item }: { item: WorkItem }) {
+function IdeaCard({ item, focused }: { item: WorkItem; focused: boolean }) {
   const tr = useText(),
     { spec: s, result: r } = item;
-  const [open, show] = useState(false);
+  const [open, show] = useState(focused);
   const status = useIdeaStatus(item);
   return (
     <>
@@ -105,7 +105,7 @@ function FindingSummary({ report }: { report: Finding }) {
   );
 }
 
-export function IdeaList({ query = "" }: { query?: string }) {
+export function IdeaList({ query = "", focus }: { query?: string; focus?: string }) {
   const { items, enabled } = useOps(),
     tr = useText();
   const ideas = items.filter(
@@ -120,7 +120,7 @@ export function IdeaList({ query = "" }: { query?: string }) {
       {ideas.length ? (
         <div className="experiment-cards">
           {ideas.map((i) => (
-            <IdeaCard item={i} key={i.id} />
+            <IdeaCard focused={focus === "work-" + i.id} item={i} key={i.id} />
           ))}
         </div>
       ) : (

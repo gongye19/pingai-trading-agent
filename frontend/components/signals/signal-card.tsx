@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
 import { ExternalLink, Pause, Play, RefreshCw, X } from "lucide-react";
@@ -7,7 +7,7 @@ import { useText } from "../shared/language";
 import { useAction, useOps } from "../operations/operations";
 import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
 
-function ReportLinks({ links }: { links: LinkItem[] }) {
+export function ReportLinks({ links }: { links: LinkItem[] }) {
   const tr = useText();
   if (!links.length) return <small>{tr("No results", "暂无结果")}</small>;
   return (
@@ -29,6 +29,7 @@ export function SignalCard({
   start,
   created,
   expires,
+  ongoing,
   source,
   open,
 }: {
@@ -39,6 +40,7 @@ export function SignalCard({
   start?: string;
   created?: string;
   expires?: string;
+  ongoing?: boolean;
   source?: string;
   open: () => void;
 }) {
@@ -67,7 +69,7 @@ export function SignalCard({
         </span>
         <span>
           <small>{tr("Expires", "到期时间")}</small>
-          <CheckTime time={expires} />
+          {ongoing && !expires ? tr("No expiry", "长期") : <CheckTime time={expires} />}
         </span>
       </span>
     </button>
@@ -113,19 +115,38 @@ export function ServerSignal({ item, open }: { item: WorkItem; open: () => void 
       start={signalStart(item, events)}
       created={item.created}
       expires={item.result.expiresAt}
+      ongoing={item.kind === "task"}
     />
   );
 }
 
-export function SignalDetails({ item, close }: { item: WorkItem; close: () => void }) {
+export function SignalDetails({
+  item,
+  close,
+  highlight,
+}: {
+  item: WorkItem;
+  close: () => void;
+  highlight?: number;
+}) {
   const tr = useText();
-  const { events, offline } = useOps();
+  const { events, notifications, offline } = useOps();
   const { act, busy, error } = useAction();
   const { spec, result, state, id } = item;
   const active = state === "active";
   const price = item.kind === "alert";
-  const history = events.filter((e) => e.kind === item.kind && e.ref === id);
+  const history = [
+    ...new Map(
+      [...notifications, ...events]
+        .filter((e) => e.kind === item.kind && e.ref === id)
+        .map((e) => [e.id, e]),
+    ).values(),
+  ].sort((a, b) => b.id - a.id);
   const start = signalStart(item, history);
+  const selected = useRef<HTMLElement>(null);
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: "nearest" });
+  }, [highlight]);
   const reports = history.filter((e) => e.detail.items);
   // The latest report is also stored on the task, even after it leaves the event feed.
   const latest = price ? undefined : (result.items ?? reports[0]?.detail.items);
@@ -148,7 +169,11 @@ export function SignalDetails({ item, close }: { item: WorkItem; close: () => vo
           </span>
           <span>
             <small>{tr("Expires", "到期时间")}</small>
-            <CheckTime time={result.expiresAt} />
+            {item.kind === "task" && !result.expiresAt ? (
+              tr("No expiry", "长期")
+            ) : (
+              <CheckTime time={result.expiresAt} />
+            )}
           </span>
         </div>
         {active && (
@@ -205,14 +230,21 @@ export function SignalDetails({ item, close }: { item: WorkItem; close: () => vo
             </div>
             {result.source && <small>{result.source}</small>}
             {history.map((e) => (
-              <div key={e.id}>
+              <section
+                key={e.id}
+                ref={e.id === highlight ? selected : undefined}
+                data-selected={e.id === highlight}
+              >
                 <CheckTime time={e.created} /> · {tr(e.title)}
-              </div>
+              </section>
             ))}
           </>
         ) : latest ? (
           <>
-            <section>
+            <section
+              ref={reports[0]?.id === highlight && highlight != null ? selected : undefined}
+              data-selected={highlight != null && reports[0]?.id === highlight}
+            >
               <small>
                 {tr("Latest", "最新")} {reports[0] && <CheckTime time={reports[0].created} />}{" "}
                 {result.newCount != null && " · " + result.newCount + tr(" new", " 条新增")}
@@ -220,7 +252,11 @@ export function SignalDetails({ item, close }: { item: WorkItem; close: () => vo
               <ReportLinks links={latest} />
             </section>
             {reports.slice(1).map((e) => (
-              <section key={e.id}>
+              <section
+                key={e.id}
+                ref={e.id === highlight ? selected : undefined}
+                data-selected={e.id === highlight}
+              >
                 <small>
                   <CheckTime time={e.created} />
                 </small>

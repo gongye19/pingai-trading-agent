@@ -203,8 +203,8 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       );
     } catch {
       answer = tr(
-        "Stop not confirmed. Check Activity for any actions.",
-        "未能确认停止，请在活动记录中核对操作。",
+        "Stop not confirmed. Check notifications and related records.",
+        "未能确认停止，请核对通知和相关记录。",
       );
     }
     requests.finish(sessionId, id);
@@ -232,8 +232,8 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
           pending: undefined,
           error: true,
           answer: tr(
-            "Stop not confirmed. Your follow-up wasn't sent. Check Activity.",
-            "未能确认停止，补充问题未发送。请核对活动记录。",
+            "Stop not confirmed. Your follow-up wasn't sent. Check notifications and related records.",
+            "未能确认停止，补充问题未发送。请核对通知和相关记录。",
           ),
         });
         void refresh();

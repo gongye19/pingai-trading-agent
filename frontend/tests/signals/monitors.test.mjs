@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  signalLabel,
+  signalStart,
+  notificationKind,
   monitorPage,
   monitorTarget,
   monitorGroups,
@@ -75,16 +78,14 @@ test("sidebar splits known unread events, overview keeps delivered signals after
     detail: { price: "123" },
   }));
   events.push({ ...events[0], unread: false, detail: {} });
-  assert.deepEqual(monitorUnread(items, events, 1), { signals: 3, tracking: 1 });
+  assert.deepEqual(monitorUnread(items, events), { signals: 2, tracking: 1 });
   assert.deepEqual(
     signalUpdates(items, events).map((e) => e.ref),
-    ["nvda", "old", "report"],
+    ["report", "old", "nvda", "report"],
   );
   assert.equal(events.length, 10);
   assert.equal(events[0].ref, "report");
 });
-
-import { signalLabel, signalStart } from "../../lib/signals/monitors.ts";
 
 test("qualified tickers stay distinct and the original code is retained", () => {
   for (const market of ["xyz", "abc"]) {
@@ -121,4 +122,29 @@ test("the server's first start survives a truncated audit and subsequent transit
   const item = { ...task, startedAt, created: "2026-11-30T20:00:00Z", result: {} };
   assert.equal(signalStart(item, []), startedAt);
   assert.equal(signalStart({ ...item, startedAt: null }, []), undefined);
+});
+
+test("notification sources remain distinct and conditional receipts count toward Tracking", () => {
+  const receipt = {
+    kind: "trade",
+    ref: "order-id",
+    detail: { alert: "buy", status: "partial" },
+    unread: true,
+  };
+  assert.equal(notificationKind(items, receipt), "conditional");
+  assert.equal(notificationKind(items, { ...receipt, detail: { strategy: "s" } }), "automatic");
+  assert.equal(notificationKind(items, { ...receipt, detail: {} }), "direct");
+  assert.equal(
+    notificationKind(items, {
+      ...receipt,
+      kind: "strategy",
+      detail: { executionMode: "simulation" },
+    }),
+    "simulation",
+  );
+  assert.deepEqual(monitorUnread(items, [receipt, { ...receipt, unread: false }]), {
+    tracking: 1,
+    signals: 0,
+  });
+  assert.deepEqual(signalUpdates(items, [receipt]), []);
 });

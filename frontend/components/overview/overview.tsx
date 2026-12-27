@@ -178,7 +178,7 @@ export function Events({
           </button>
         );
       })}
-      {!events.length && <p className="empty">{tr("No activity yet.")}</p>}
+      {!events.length && <p className="empty">{tr("No records yet.", "暂无记录。")}</p>}
     </div>
   );
 }

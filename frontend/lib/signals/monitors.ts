@@ -43,25 +43,40 @@ export function monitorGroups(items: WorkItem[], page: MonitorPage, query: strin
   return { all: [...active, ...paused, ...ended], active, paused, ended };
 }
 
-// Only count events we can link to a published record. The bell still includes all events.
-export function monitorUnread(items: WorkItem[], events: WorkEvent[], local = 0) {
-  const counts = { signals: local, tracking: 0 };
-  for (const e of events) {
+// notifications is a server-ordered result feed. events is the independent audit log.
+export function notificationKind(items: WorkItem[], event: WorkEvent) {
+  const d = event.detail;
+  switch (event.kind) {
+    case "trade":
+      return d.alert ? "conditional" : d.strategy ? "automatic" : "direct";
+    case "strategy":
+      return d.executionMode === "simulation" ? "simulation" : "strategy";
+    case "alert":
+      return monitorTarget(items, "alert", event.ref) === "tracking" ? "tracking" : "signal";
+    case "task":
+      return "report";
+    case "idea":
+      return "idea";
+    case "experiment":
+      return "backtest";
+    default:
+      return "other";
+  }
+}
+
+export function monitorUnread(items: WorkItem[], notifications: WorkEvent[]) {
+  const counts = { signals: 0, tracking: 0 };
+  for (const e of notifications) {
     if (!e.unread) continue;
-    const page = monitorTarget(items, e.kind, e.ref);
+    const page =
+      e.kind === "trade" && e.detail.alert ? "tracking" : monitorTarget(items, e.kind, e.ref);
     if (page) counts[page]++;
   }
   return counts;
 }
 
-export function signalUpdates(items: WorkItem[], events: WorkEvent[]) {
-  return events
-    .filter(
-      (e) =>
-        (e.unread || e.detail.items || e.detail.price != null) &&
-        monitorTarget(items, e.kind, e.ref) === "signals",
-    )
-    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+export function signalUpdates(items: WorkItem[], notifications: WorkEvent[]) {
+  return notifications.filter((e) => monitorTarget(items, e.kind, e.ref) === "signals");
 }
 
 // Only shorten a qualified Testnet market in a display label, never an order or a lookup key.
