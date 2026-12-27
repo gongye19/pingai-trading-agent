@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import accounts, public_access
-from app.api import operations, research
+from app.api import account_controls, operations, research
 from app.errors import Forbidden, Problem
 from app.knowledge import embeddings, memory
 from app.market import quotes
@@ -78,7 +78,12 @@ def unavailable(request: Request, exc: psycopg.Error):
 def group(path, method):
     if path in {"identity", "register", "login"}:
         return "identity"
-    if path in {"wallet/agent/prepare", "wallet/agent/confirm"}:
+    if path in {
+        "wallet/agent/prepare",
+        "wallet/agent/confirm",
+        "account/prepare",
+        "account/confirm",
+    }:
         return "authorize"
     if path in {"chat", "chat/approve"}:
         return "turn"
@@ -148,6 +153,6 @@ class PublicGuard:
 
 app.add_middleware(PublicGuard)
 workspace = APIRouter(prefix="/api/v1", dependencies=[Depends(local)])
-for module in (accounts, memory, operations, quotes, research):
+for module in (accounts, memory, operations, quotes, research, account_controls):
     workspace.include_router(module.router)
 app.include_router(workspace)
