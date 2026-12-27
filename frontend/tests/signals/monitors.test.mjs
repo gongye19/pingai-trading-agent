@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   signalLabel,
+  signalMove,
+  monitorContent,
+  monitorName,
   signalStart,
   notificationKind,
   monitorPage,
@@ -147,4 +150,36 @@ test("notification sources remain distinct and conditional receipts count toward
     signals: 0,
   });
   assert.deepEqual(signalUpdates(items, [receipt]), []);
+});
+
+test("only the same live signal revision can move between Running and Paused", () => {
+  const start = { ...alert, revision: 3 };
+  assert.equal(signalMove(start, { ...start }, "paused"), "pause");
+  assert.equal(signalMove(task, task, "active"), "resume");
+  for (const current of [
+    undefined,
+    { ...start, revision: 4 },
+    { ...start, state: "paused" },
+    expired,
+    order,
+    task,
+  ])
+    assert.equal(signalMove(start, current, "paused"), undefined);
+  assert.equal(signalMove(start, start, "active"), undefined);
+  assert.equal(signalMove(order, order, "paused"), undefined);
+  assert.equal(signalMove(expired, expired, "active"), undefined);
+});
+const en = (a) => a,
+  zh = (_, b) => b;
+test("signal names are compact and full query, ticker and trigger are available in Content", () => {
+  const long = { ...task, spec: { query: "Quarterly earnings ".repeat(5) + "NVDA" } };
+  assert.ok(monitorName(long, en).length <= 36);
+  assert.ok(monitorContent(long, en).includes(long.spec.query));
+  const market = { ...alert, spec: { ...alert.spec, symbol: "xyz:NVDA" } };
+  assert.equal(monitorName(market, en), "NVDA ↓ 5% vs UTC open");
+  assert.match(monitorContent(market, zh), /xyz:NVDA 较 UTC 开盘价下跌至少 5% 时提醒/);
+  assert.match(
+    monitorContent({ ...market, spec: { ...market.spec, basis: "price", direction: "above" } }, en),
+    /xyz:NVDA is at or above \$5/,
+  );
 });

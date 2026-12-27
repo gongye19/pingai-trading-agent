@@ -7,7 +7,8 @@ import { Crosshair, Radio, ArrowUpRight } from "lucide-react";
 import { monitorGroups } from "../../lib/signals/monitors";
 import type { Studio } from "../../lib/local/studio";
 import { Sheet } from "../workspace/panels";
-import { ServerSignal, SignalCard, SignalDetails } from "./signal-card";
+import { SignalBoard } from "./signal-board";
+import { SignalCard, SignalDetails } from "./signal-card";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 
@@ -29,9 +30,8 @@ export function WatchList({
   ask: () => void;
 }) {
   const tr = useText(),
-    { items, enabled, offline, loading, refresh } = useOps();
+    { items, enabled, offline, loading, refresh, researchOnly } = useOps();
   const groups = monitorGroups(items, tracking ? "tracking" : "signals", query);
-  const [filter, setFilter] = useState<keyof typeof groups>("all");
   const [fields, setFields] = useState(noFilters);
   const filtered = !!query.trim() || Object.values(fields).some((values) => values.length > 0);
   const rows = tracking ? filterTracking(groups.all, fields) : [];
@@ -63,8 +63,6 @@ export function WatchList({
     select("");
     setHighlight(undefined);
   };
-  const count = (key: keyof typeof groups) =>
-    groups[key].length + (key === "all" || key === "ended" ? archive.length : 0);
   useEffect(() => {
     if (!focus || loading) return;
     const frame = requestAnimationFrame(() => {
@@ -75,6 +73,7 @@ export function WatchList({
     });
     return () => cancelAnimationFrame(frame);
   }, [focus, loading, tracking]);
+  if (tracking && researchOnly) return null;
   const Icon = tracking ? Crosshair : Radio;
   return (
     <section className="monitor">
@@ -93,21 +92,12 @@ export function WatchList({
             }}
           />
         ) : (
-          <div className="view-tabs" role="group" aria-label={tr("Status", "状态")}>
-            {(
-              [
-                ["all", tr("All", "全部")],
-                ["active", tr("Running", "运行中")],
-                ["paused", tr("Paused", "已暂停")],
-                ["ended", tr("Ended", "已结束")],
-              ] as const
-            ).map(([key, label]) => (
-              <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                {label}
-                <span>{count(key)}</span>
-              </button>
-            ))}
-          </div>
+          <small>
+            {tr(
+              "Drag a signal to pause or resume it, or open it for more options.",
+              "拖动信号可暂停或恢复，点击可查看详情。",
+            )}
+          </small>
         )}
         <button className="secondary" onClick={ask}>
           {tr("Ask PingAI", "询问 PingAI")} <ArrowUpRight size={15} />
@@ -123,19 +113,13 @@ export function WatchList({
       )}
       {loading ? (
         <p role="status">{tr("Loading…", "正在加载…")}</p>
-      ) : (tracking ? rows.length : count(filter)) ? (
+      ) : (tracking ? rows.length : groups.all.length + archive.length) ? (
         tracking ? (
           <TrackingTable records={rows} open={(item) => select("work-" + item.id)} />
         ) : (
           <>
-            {!!groups[filter].length && (
-              <div className="watch-grid" key={filter}>
-                {groups[filter].map((item) => (
-                  <ServerSignal key={item.id} item={item} open={() => select("work-" + item.id)} />
-                ))}
-              </div>
-            )}
-            {archive.length > 0 && (filter === "all" || filter === "ended") && (
+            <SignalBoard groups={groups} open={(item) => select("work-" + item.id)} />
+            {archive.length > 0 && (
               <section className="stack">
                 <h2>{tr("Browser archive · inactive", "浏览器存档 · 未运行")}</h2>
                 <div className="watch-grid">
@@ -162,13 +146,13 @@ export function WatchList({
             <h2>
               {!enabled
                 ? tr("Workspace offline", "工作区离线")
-                : filtered || filter !== "all"
+                : filtered
                   ? tr("No matches", "没有匹配的记录")
                   : tracking
                     ? tr("No conditional orders", "暂无条件订单")
                     : tr("No signals yet", "暂无信号")}
             </h2>
-            {!tracking && !query && filter === "all" && (
+            {!tracking && !query && (
               <p>
                 {tr(
                   "Ask PingAI for a price alert or scheduled briefing.",
@@ -185,9 +169,9 @@ export function WatchList({
       {local && (
         <Sheet title={tr("Browser archive", "浏览器存档")} close={close}>
           <div className="sheet-body stack signal-reports">
-            <Field label={tr("Monitor", "监控内容")}>{local.title}</Field>
+            <Field label={tr("Signal name", "信号名称")}>{local.title}</Field>
             <Field label={tr("Frequency", "频率")}>{local.frequency || "—"}</Field>
-            {local.detail && <Field label={tr("Details", "详情")}>{local.detail}</Field>}
+            {local.detail && <Field label={tr("Content", "内容")}>{local.detail}</Field>}
             {local.reports.map((report, i) => (
               <section key={i}>
                 <small>{report.stamp}</small>
