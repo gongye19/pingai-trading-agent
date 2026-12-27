@@ -70,7 +70,6 @@ test("TWAP acceptance and cancellation are not fills, timeouts never ask for a r
   assert.equal(receiptState(active.state, en), "TWAP accepted");
   assert.match(tradeReceipt(active, en), /900719925474099312.*No confirmed fills/);
   assert.equal(canCheckReceipt(active), true);
-  assert.equal(canCheckReceipt({ ...active, state: "unknown" }), false);
   const partial = { ...active, result: { twapId, totalSz: "0.100", avgPx: "0.03456" } };
   assert.match(tradeReceipt(partial, en), /Filled size 0.100 @ 0.03456/);
   assert.match(tradeReceipt({ ...partial, state: "cancelled" }, zh), /已成交数量 0.100/);
@@ -101,4 +100,21 @@ test("IOC terms explain the displayed price bound without assuming a market orde
   );
   assert.match(tradeTerms(child, zh), /IOC.*所示保护价或更优价格.*立即.*未成交部分自动取消/);
   for (const tr of [en, zh]) assert.doesNotMatch(tradeTerms(child, tr), /market|市价|0\.5%/i);
+});
+
+test("only a known TWAP receipt can reconcile missing slices after timeout", () => {
+  const spec = twap;
+  const result = { twapId: "900719925474099312", totalSz: "0.1", reason: "Timed out" };
+  const timedOut = { state: "unknown", spec, result };
+  assert.equal(canCheckReceipt(timedOut), true);
+  assert.match(tradeReceipt(timedOut, en), /Do not resubmit.*Filled size 0.1.*Timed out/);
+  for (const twapId of [undefined, null, "", "0", "invalid", 81])
+    assert.equal(canCheckReceipt({ ...timedOut, result: { twapId } }), false);
+  for (const state of ["cancelled", "filled", "rejected", "review"])
+    assert.equal(canCheckReceipt({ ...timedOut, state }), false);
+  assert.equal(canCheckReceipt({ ...timedOut, spec: { action: "twap_cancel" } }), false);
+  assert.equal(
+    canCheckReceipt({ ...timedOut, spec: { ...spec, twapId: "81" }, result: {} }),
+    false,
+  );
 });
