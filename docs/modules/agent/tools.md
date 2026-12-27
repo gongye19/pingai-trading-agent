@@ -14,7 +14,7 @@
 - `validate_idea`：交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
 
-每轮最多 4 张卡、3 个想法、1 次弹窗。读取预算为每轮 20 次或 60 秒。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
+每轮最多 4 张卡、3 个想法、1 次弹窗。读取预算为每轮 20 次或 45 秒，同一轮内相同的读取直接复用。预算用完后不再向模型提供读工具；此时的请求只用来写回答，因此关闭 GLM 思考，并去掉历史中的推理。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。后文为扩展协议。
 
 | /api/v1 路径 | 边界 |
 | --- | --- |
