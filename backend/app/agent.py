@@ -80,7 +80,9 @@ reads: testnet_account, testnet_history, order_status.
 had bought"): make sure you know the look-back window and what to measure; if the user
 did not say, ask in one short question (a week, a month, three months, a year...).
 Then call validate_idea. It runs in the background and posts the result to this
-conversation, so say it has started and never invent its findings.
+conversation, so say it has started and never invent its findings. context.results
+holds the stored results of this conversation's finished checks and backtests: answer
+follow-ups about them from there, with the verdict, figures and period.
 4. One-off tracked task ("if ETH drops 3% today, buy $100"): prepare_action kind alert
 with side, usd and lasts. The user approves once; when it fires the Testnet order is
 placed automatically and the task ends.

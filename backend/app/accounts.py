@@ -135,6 +135,15 @@ def logout(request: Request, response: Response, owner: Owner):
     return {"ok": True}
 
 
+# Results the app posts into a conversation carry their record id under one of these
+# keys and an empty question. Their text comes from the browser; nobody typed it.
+RECEIPTS = ("ideaResult", "trialResult")
+
+
+def receipt(turn):
+    return any(turn.get(k) for k in RECEIPTS)
+
+
 class Snapshot(Strict):
     version: int = Field(ge=0)
     sessions: list[dict]
@@ -167,6 +176,12 @@ class Snapshot(Strict):
                     raise ValueError("Invalid memory references")
                 if turn.get("proposal") and not isinstance(turn["proposal"], dict):
                     raise ValueError("Invalid proposal")
+                if any(
+                    k in turn
+                    and not (isinstance(turn[k], str) and 0 < len(turn[k]) <= 100)
+                    for k in RECEIPTS
+                ):
+                    raise ValueError("Invalid result receipt")
         if any(not t.get("remote") for t in self.trials):
             raise ValueError("Only historical experiments can sync")
         return self
@@ -216,6 +231,6 @@ def conversation(owner, session_id):
     return [
         t
         for t in row["s"]["turns"]
-        if t.get("model")
+        if (t.get("model") or receipt(t))
         and not any(t.get(k) for k in ("error", "pending", "tool", "tools", "toolRead"))
     ]

@@ -3,9 +3,9 @@
 import json
 
 from . import explanations
-from .accounts import conversation
+from .accounts import conversation, receipt
 from .memory import active_versions, recall, terms
-from .work import experiments, session_jobs
+from .work import experiments, findings, session_jobs
 
 RECENT = 6
 
@@ -39,6 +39,49 @@ def summarize(turn, runs):
     )[:2400]
 
 
+def finding(row):
+    """A finished idea check or backtest as the server stored it, for follow-ups."""
+    r = row["result"] or {}
+    out = {"kind": row["kind"], "id": str(row["id"]), "state": row["state"]}
+    if row["error"]:
+        out["error"] = row["error"][:300]
+    spec = row["spec"]
+    if row["kind"] == "experiment":
+        keep = ("name", "symbol", "side", "condition", "days", "hold", "capital")
+        out["kind"] = "backtest"
+        out["plan"] = {k: spec[k] for k in keep if k in spec}
+        if r.get("net") is not None and r.get("fills") is not None:
+            out["summary"] = {
+                "buys": r["fills"],
+                "exits": r["exits"],
+                "netUSD": f"{r['net']:.2f}",
+                "returnPct": f"{r['net'] * 100 / spec['capital']:.2f}%",
+                "maxDrawdownPct": f"{r['drawdown']:.2f}%",
+            }
+        return out
+
+    def brief(report, size):
+        figures = [f"{f['label']}: {f['value']}" for f in report.get("figures", [])]
+        return {
+            "verdict": report.get("verdict"),
+            "summary": str(report.get("summary", ""))[:size],
+            "figures": figures[:6],
+            "period": report.get("period"),
+        }
+
+    out |= {k: spec.get(k) for k in ("title", "days")}
+    out["hypothesis"] = str(spec.get("hypothesis", ""))[:300]
+    if r.get("verdict"):
+        out |= brief(r, 600)
+        out["caveats"] = [str(c)[:160] for c in r.get("caveats", [])[:4]]
+        out["sources"] = r.get("sources", [])[:5]
+    if isinstance(r.get("recent"), dict) and spec.get("days") != 30:
+        out["last30Days"] = brief(r["recent"], 300)
+    elif r.get("recentError"):
+        out["last30Days"] = {"error": str(r["recentError"])[:200]}
+    return out
+
+
 def assemble(owner, query):
     """Return model context, memory references and history from server records."""
     memories = recall(owner, query.question, True)
@@ -55,6 +98,13 @@ def assemble(owner, query):
     if jobs:
         context["jobs"] = jobs
     turns = conversation(owner, query.session_id)
+    # Result receipts are not questions the person asked; their text is the
+    # browser's. Follow-ups read the stored results instead.
+    trials = [t["trialResult"] for t in turns if t.get("trialResult")]
+    results = findings(owner, query.session_id, trials)
+    if results:
+        context["results"] = [finding(r) for r in results]
+    turns = [t for t in turns if not receipt(t)]
     if not turns:
         return context, refs, []
     valid = active_versions(owner)

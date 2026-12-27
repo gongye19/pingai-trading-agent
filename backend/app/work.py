@@ -356,14 +356,19 @@ def finish(job, result, title=None, detail=None, error=None, terminal=None):
         return bool(row)
 
 
-def experiments(owner, keys):
-    """This owner's experiments by id. Ids come from synced chat, so parse them."""
+def uuids(keys):
     ids = []
     for key in keys:
         try:
             ids.append(UUID(str(key)))
         except ValueError:
             continue
+    return ids
+
+
+def experiments(owner, keys):
+    """This owner's experiments by id. Ids come from synced chat, so parse them."""
+    ids = uuids(keys)
     if not ids:
         return {}
     with connect() as db:
@@ -373,6 +378,26 @@ def experiments(owner, keys):
             (owner, ids),
         ).fetchall()
     return {str(r["id"]): r for r in rows}
+
+
+def findings(owner, session, trials, limit=4):
+    """Finished idea checks of this conversation and the backtests it reported, newest
+    first, without bars or fills. Backtest ids come from synced chat, so only this
+    conversation's own backtests match."""
+    with connect() as db:
+        return db.execute(
+            """SELECT id,kind,state,spec,error,CASE kind WHEN 'idea'
+              THEN result-'reads' ELSE jsonb_build_object('exits', run->'exits',
+                'net', run->'net', 'drawdown', run->'drawdown', 'fills',
+                CASE jsonb_typeof(run->'fills')
+                WHEN 'array' THEN jsonb_array_length(run->'fills') END) END AS result
+            FROM work_items, LATERAL (SELECT result->'result' AS run) r
+            WHERE owner=%s AND session_id=%s
+            AND state IN ('completed','failed','missing')
+            AND (kind='idea' OR (kind='experiment' AND id=ANY(%s)))
+            ORDER BY updated DESC LIMIT %s""",
+            (owner, session, uuids(trials), limit),
+        ).fetchall()
 
 
 def session_jobs(owner, session):
