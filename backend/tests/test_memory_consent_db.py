@@ -18,12 +18,19 @@ def test_chat_memory_needs_a_durable_unconditioned_preference(clients, monkeypat
     a, b = clients
     suggestion = dict(kind="preference", body="用美元计价")
 
-    def save(client, question):
-        model(monkeypatch, call("suggest_memory", suggestion=suggestion), "好的。")
+    def save(client, question, body=suggestion):
+        model(monkeypatch, call("suggest_memory", suggestion=body), "好的。")
         return post(client, "chat", session_id="m", question=question)["memorySaved"]
 
     for question in QUESTIONS:
         assert save(a, question) is None, question
+    # #13: the model picks suggest_memory, but the person declined it.
+    risks = dict(kind="preference", body="先讲风险")
+    for question in (
+        "这次报告先讲风险，不要设为长期偏好。",
+        "报告先讲风险，不要设为长期偏好。",
+    ):
+        assert save(a, question, risks) is None, question
     assert post(a, "memories/search", query="") == []
     saved = save(a, "From now on I prefer 用美元计价")
     assert saved["body"] == "用美元计价" and saved["kind"] == "preference"

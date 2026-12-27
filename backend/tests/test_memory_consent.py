@@ -19,6 +19,8 @@ KEPT = [
     ("Remember that I usually trade ETH and BTC.", "I usually trade ETH and BTC"),
     # Saying "never" about trading is a preference, not a refusal to remember it.
     ("Never use market orders for me, remember that.", "Never use market orders"),
+    # A "不要" in another clause does not decline the memory.
+    ("我不要杠杆，这是我的长期偏好。", "我不要杠杆"),
 ]
 REFUSED = {
     # Limited to this time, today or this conversation.
@@ -28,6 +30,15 @@ REFUSED = {
     "today-en": ("only for today I prefer limit orders", "I prefer limit orders"),
     "this-trade": ("For this trade I always prefer IOC orders", "I always prefer IOC"),
     "for-now": ("I prefer cash for now, remember", "I prefer cash"),
+    "this-report-en": ("I prefer risks first in this report", "risks first"),
+    # #13: declining the long-term preference itself, with or without "这次".
+    "qa-13": ("这次报告先讲风险，不要设为长期偏好。", "先讲风险"),
+    "not-long-term-zh": ("报告先讲风险，不要设为长期偏好。", "先讲风险"),
+    "not-my-preference-zh": ("报告先讲风险，别把它当成我的偏好。", "先讲风险"),
+    "not-long-term-en": (
+        "Lead with risks, but don't make it a long-term preference.",
+        "Lead with risks",
+    ),
     # Declined outright.
     "never-remember": ("never remember that I prefer BTC", "I prefer BTC"),
     "dont-save": ("Please don't save this: I always prefer BTC", "I always prefer BTC"),
