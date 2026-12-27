@@ -118,6 +118,20 @@ DURATION = re.compile(
     r"(分钟|分鐘|小时|小時|minutes?|mins?|hours?|hrs?|[hm]\b)",
     re.I,
 )
+HALF_HOUR = re.compile(
+    r"(?:(\d+|[一二两三四五六七八九十]+)\s*[个個]?\s*)?半\s*[个個]?\s*小[时時]|"
+    r"\b(?:half(?:[ -]an)?|1/2)[ -]?(?:hours?|hrs?|h)\b",
+    re.I,
+)
+RANDOM = r"(?:随[机機]|隨機|random(?:ly|i[sz](?:ed?|ation|ing))?)"
+FIXED = re.compile(
+    rf"(?:不(?:要|用|需要|许)?|别|勿|禁止|无需|取消|关闭|禁用|非|"
+    rf"\b(?:no|non|not|without|never|don't|don’t|disable|avoid)\b)"
+    rf"[\s-]*(?:使用|开启|启用|用|use|enable|any)?\s*{RANDOM}|"
+    rf"{RANDOM}\s*(?:关闭|禁用|关|[:=]?\s*(?:false|off|no)\b)|"
+    r"固定间隔|均匀执行|\b(?:fixed|regular|even) intervals\b",
+    re.I,
+)
 NEGATIVE = re.compile(
     r"(?:不要|不用|不许|别|勿|不使用|禁止|无需|不想|不需要|"
     r"do not|don't|never|without|no\b)\s*(?:再|用|使用|use\s+)?\s*"
@@ -154,6 +168,22 @@ def money_conflict(question: str, action: Action) -> bool:
     )
 
 
+def twap_conflict(question: str, action: Action) -> bool:
+    def half_hour(match):
+        whole = duration_minutes(match[1], "hours") if match[1] else 0
+        return f"{whole + 30} minutes"
+
+    duration = HALF_HOUR.sub(half_hour, question)
+    if any(
+        duration_minutes(n, u) != action.minutes for n, u in DURATION.findall(duration)
+    ):
+        return True
+    # Consume negative phrases first so "do not randomize" cannot count as opt-in.
+    remaining, fixed = FIXED.subn(" ", question)
+    randomized = re.search(RANDOM, remaining, re.I)
+    return bool((fixed and action.randomize) or (randomized and not action.randomize))
+
+
 def conflict(question: str, action: Action) -> bool:
     if NEGATIVE.search(question):
         return True
@@ -163,9 +193,7 @@ def conflict(question: str, action: Action) -> bool:
         return bool(ids and set(ids) != {action.twapId or action.oid})
     if action.kind not in ("order", "twap"):
         return False
-    if action.kind == "twap" and any(
-        duration_minutes(n, u) != action.minutes for n, u in DURATION.findall(question)
-    ):
+    if action.kind == "twap" and twap_conflict(question, action):
         return True
     if action.side == "sell" and re.search(
         r"买|做多|开多|平空|\bbuy\b", question, re.I
