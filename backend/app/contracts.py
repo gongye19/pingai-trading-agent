@@ -215,10 +215,19 @@ _CONDITIONAL = re.compile(
 )
 
 
+_INSPECT = re.compile(
+    r"看下|看一下|查看|查询|查一下|查下|只看|不操作|有没|是否|吗[？?。！!]*$|"
+    r"\b(?:show|list|check|inspect|status|history|look up|do i have|what|did|is my|"
+    r"are my|was my|were my|have i|any open)\b",
+    re.I,
+)
+
+
 def direct_order_requested(question: str) -> bool:
     """A direct order or close cannot stand in for a trigger or a notification."""
     return bool(
         _ORDER.search(question)
+        and not _INSPECT.search(question)
         and not _NEGATED_ORDER.search(question)
         and not _CONDITIONAL.search(question)
     )
