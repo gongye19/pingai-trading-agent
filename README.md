@@ -14,7 +14,7 @@
 
 **不要在聊天或网页中发送任何密钥、私钥或助记词。** 候选允许访客自助授权，签名前核对 Testnet、主账户和代理地址。已有本机手动签名时不能叠加自助代理。授权不等于批准订单。结果未知时不要再次签名。可刷新状态，或确认停用以销毁服务端代理密钥，再到 [Testnet 官方页面](https://app.hyperliquid-testnet.xyz/API)核实并按需撤权。
 
-**[Testnet 能力与验收对照](docs/modules/execution.md#testnet-能力与验收对照)**　当前下单限支持的永续合约。可查现货行情，尚不能下现货单。[账户候选](docs/modules/execution.md#本人签名的账户操作)仅由本人签署 Testnet 站内划转、委托或解委托及账户模式变更。金库只读，出入金只到官方测试网。禁止 Mainnet 和真实重要账户变更。
+**[Testnet 能力与验收对照](docs/modules/execution.md#testnet-能力与验收对照)**　`07ee7d6` 仅支持部分永续合约交易。`40ed17b` [聊天原生交易候选](docs/modules/execution.md#原生交易复核与回执)增加 USDC 现货、只挂单和 TWAP。TWAP 已受理不代表已成交。账户操作和高级计划请手动进入 Trading Account。[账户候选](docs/modules/execution.md#本人签名的账户操作)仅由本人签署 Testnet 站内划转、委托或解委托及账户模式变更。金库只读，出入金只到官方测试网。禁止 Mainnet 和真实重要账户变更。
 
 **[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。策略看板默认选本地模拟，启用签名后可主动切换到 Testnet。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
