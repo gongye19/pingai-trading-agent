@@ -105,13 +105,13 @@ export function guestCookie(raw: string, secure: boolean) {
 // Check bytes while reading. Neither a missing length nor a compressed input
 // can opt a public request into unbounded buffering.
 export async function boundedBody(req: Request, path: string) {
-  const limit = path === "sessions" ? 16 * 1024 * 1024 : 64 * 1024;
+  const limit = path === "sessions" ? 16 * 1024 * 1024 : path === "chat" ? 256 * 1024 : 64 * 1024;
   const length = req.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) return null;
   const reader = req.body?.getReader();
   if (!reader) return undefined;
   let total = 0;
-  const chunks: Uint8Array[] = [];
+  let result = new Uint8Array(0);
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -121,16 +121,15 @@ export async function boundedBody(req: Request, path: string) {
         void reader.cancel().catch(() => {});
         return null;
       }
-      chunks.push(value);
+      if (total > result.length) {
+        const grown = new Uint8Array(Math.min(limit, Math.max(4096, total, result.length * 2)));
+        grown.set(result);
+        result = grown;
+      }
+      result.set(value, total - value.length);
     }
   } finally {
     reader.releaseLock();
   }
-  const result = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    result.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return result;
+  return result.subarray(0, total);
 }
