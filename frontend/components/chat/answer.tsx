@@ -1,6 +1,7 @@
 import { useEffect, useState, useDeferredValue, useMemo, type ReactNode } from "react";
 import { marked, type MarkedToken, type Token, type Tokens } from "marked";
-import type { Progress, StageProgress, StepProgress, createPreview } from "../../lib/chat/sessions";
+import type { Progress, StepProgress, createPreview } from "../../lib/chat/sessions";
+import { receiptState } from "../../lib/accounts/execution";
 import { useText } from "../shared/language";
 
 // Use the lexer only. Do not load images, parse HTML or spread token attributes into the DOM.
@@ -202,7 +203,7 @@ export function stepLabel(step: StepProgress, tr: (en: string, zh: string) => st
   const [en, zh, withEn, withZh] = actionText[step.action];
   return step.symbol && withEn && withZh
     ? tr(withEn, withZh).replace("{s}", step.symbol)
-    : tr(en, zh);
+    : [tr(en, zh), step.symbol].filter(Boolean).join(" · ");
 }
 
 type Live = ReturnType<typeof createPreview>;
@@ -228,6 +229,40 @@ function Elapsed({ live }: { live: Live }) {
   return <Duration ms={ms} />;
 }
 
+function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
+  const d = step.detail;
+  if (!d) return "";
+  const facts = [];
+  if (d.interval) facts.push(d.interval);
+  if (d.bars != null) facts.push(tr(d.bars + " bars requested", "请求 " + d.bars + " 根"));
+  if (d.days != null) facts.push(tr(d.days + " days", d.days + " 天"));
+  if (d.hours != null) facts.push(tr(d.hours + " h", d.hours + " 小时"));
+  if (d.depth != null) facts.push(tr("Depth ", "深度 ") + d.depth);
+  if (d.side) facts.push(d.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出"));
+  if (d.usd) facts.push("$" + d.usd);
+  if (d.quantity) facts.push(tr("Qty ", "数量 ") + d.quantity);
+  if (d.positions != null) facts.push(tr("Positions ", "持仓 ") + d.positions);
+  if (d.orders != null) facts.push(tr("Open orders ", "挂单 ") + d.orders);
+  if (d.minutes != null) facts.push(tr(d.minutes + " min", d.minutes + " 分钟"));
+  if (d.intervalSeconds != null)
+    facts.push(tr("Every " + d.intervalSeconds + " s", "每 " + d.intervalSeconds + " 秒"));
+  if (d.threshold && d.direction) {
+    const above = d.direction === "above";
+    facts.push(
+      d.basis === "utc_open"
+        ? tr("From UTC open ", "较 UTC 开盘 ") + (above ? "≥ +" : "≤ −") + d.threshold + "%"
+        : (above ? "≥ " : "≤ ") + d.threshold,
+    );
+  }
+  if (d.count != null) facts.push(tr("Returned ", "返回 ") + d.count);
+  if (d.matches) facts.push(d.matches.join(", "));
+  if (d.price) facts.push(tr("Price ", "价格 ") + d.price);
+  if (d.bid) facts.push(tr("Bid ", "买一 ") + d.bid);
+  if (d.ask) facts.push(tr("Ask ", "卖一 ") + d.ask);
+  if (d.state) facts.push(receiptState(d.state, tr));
+  return facts.join(" · ");
+}
+
 export function Steps({
   steps = [],
   live,
@@ -237,155 +272,74 @@ export function Steps({
   live?: Live;
   durationMs?: number;
 }) {
-  const calls = steps.filter((s): s is StepProgress => "step" in s);
-  if (calls.length) return <CallSteps calls={calls} live={live} durationMs={durationMs} />;
-  return (
-    <StageSteps
-      steps={steps.filter((s): s is StageProgress => "stage" in s)}
-      live={live}
-      durationMs={durationMs}
-    />
-  );
-}
-
-function Timing({ live, durationMs }: { live?: Live; durationMs?: number }) {
-  return live ? <Elapsed live={live} /> : durationMs != null ? <Duration ms={durationMs} /> : null;
-}
-
-// Each call by what it did, with its own state. Identical calls are counted once.
-function CallSteps({
-  calls,
-  live,
-  durationMs,
-}: {
-  calls: StepProgress[];
-  live?: Live;
-  durationMs?: number;
-}) {
   const tr = useText();
-  // Open while the reply streams, closed once it is saved; the person can toggle it.
-  const [open, setOpen] = useState(Boolean(live));
-  const active = live ? calls.findLast((s) => s.status === "start") : undefined;
-  const failed = calls.filter((s) => s.status === "failed").length;
-  const rows = new Map<string, { step: StepProgress; label: string; n: number }>();
-  for (const step of calls) {
-    const label = stepLabel(step, tr),
-      key = label + "\u0000" + step.status;
-    const row = rows.get(key);
-    if (row) row.n += 1;
-    else rows.set(key, { step, label, n: 1 });
-  }
-  const state = (s: StepProgress) =>
-    s.status === "done"
-      ? tr("done", "完成")
-      : s.status === "failed"
-        ? tr("failed", "失败")
-        : live
-          ? tr("in progress", "进行中")
-          : tr("not finished", "未完成");
-  // Between the last call and the first words of the answer, the latest call and
-  // its state stay in the title instead of a generic "Responding".
-  const latest = live?.latest() ?? calls[calls.length - 1];
-  const title = active
-    ? stepLabel(active, tr)
-    : live
-      ? stepLabel(latest, tr) + " · " + state(latest)
-      : calls.length === 1
-        ? stepLabel(calls[0], tr)
-        : tr(calls.length + " steps", calls.length + " 项步骤");
-  const cls = "answer-steps call-steps" + (live ? " pending-steps" : "");
-  const line = (
+  // The server also emits legacy stage events covering the same work.
+  const calls = steps.filter((s) => "step" in s);
+  const rows = calls.length ? calls : steps;
+  if (!live && !rows.length && durationMs == null) return null;
+  const failed = rows.filter((s) => s.status === "failed").length;
+  const heading = (
     <>
-      <i aria-hidden="true" />
-      <span aria-live={live ? "polite" : undefined}>{title}</span>
-      {!live && failed > 0 && (
+      <span>
+        {rows.length
+          ? tr(rows.length === 1 ? "1 step" : rows.length + " steps", rows.length + " 个步骤")
+          : live
+            ? tr("Responding", "正在回复")
+            : tr("Response time", "回复用时")}
+      </span>
+      {failed > 0 && (
         <span className="steps-failed">{tr(failed + " failed", failed + " 项失败")}</span>
       )}
-      <Timing live={live} durationMs={durationMs} />
+      {live ? <Elapsed live={live} /> : durationMs != null && <Duration ms={durationMs} />}
     </>
   );
-  if (!live && calls.length === 1 && calls[0].status === "done")
-    return <div className={cls}>{line}</div>;
-  return (
-    <details className={cls} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>
-        {line}
-        <span className="step-chevron" aria-hidden="true">
-          ›
-        </span>
-      </summary>
-      <ol>
-        {[...rows.values()].map(({ step, label, n }) => (
+  const list = rows.length > 0 && (
+    <ol>
+      {rows.map((s, i) => {
+        const active = live && s.status === "start";
+        const facts = "step" in s && stepFacts(s, tr);
+        return (
           <li
-            key={label + step.status}
-            className={"step-" + (live || step.status !== "start" ? step.status : "open")}
+            key={"step" in s ? s.step : "stage-" + i}
+            className={"step-" + (s.status === "start" && !active ? "open" : s.status)}
           >
             <b aria-hidden="true" />
-            {label}
-            {n > 1 && " ×" + n}
-            <span className="step-state">{state(step)}</span>
+            <div>
+              <span className="step-name">
+                {"step" in s ? stepLabel(s, tr) : tr(labels[s.stage][0], labels[s.stage][1])}
+              </span>
+              {facts && <span className="step-detail">{facts}</span>}
+            </div>
+            <span className="step-state">
+              {active
+                ? tr("In progress", "进行中")
+                : s.status === "done"
+                  ? tr("Finished", "已结束")
+                  : s.status === "failed"
+                    ? tr("Failed", "失败")
+                    : tr("Unfinished", "未完成")}
+            </span>
           </li>
-        ))}
-      </ol>
-    </details>
+        );
+      })}
+    </ol>
   );
-}
-
-// Servers before 2026-12-27 and older saved turns name only the kind of work.
-function StageSteps({
-  steps,
-  live,
-  durationMs,
-}: {
-  steps: StageProgress[];
-  live?: Live;
-  durationMs?: number;
-}) {
-  const tr = useText();
-  const counts = new Map<StageProgress["stage"], number>();
-  for (const { stage } of steps)
-    if (Object.hasOwn(labels, stage)) counts.set(stage, (counts.get(stage) ?? 0) + 1);
-  if (!live && !counts.size && durationMs == null) return null;
-  const active = steps.findLast((s) => s.status === "start" && counts.has(s.stage));
-  const label = (stage: StageProgress["stage"]) => {
-    const [en, zh] = labels[stage];
-    return tr(en, zh);
-  };
-  const title = live
-    ? active
-      ? label(active.stage)
-      : tr("Responding", "正在回复")
-    : counts.size === 1
-      ? label([...counts.keys()][0])
-      : counts.size
-        ? tr(counts.size + " steps", counts.size + " 项步骤")
-        : tr("Response time", "回复用时");
-  const line = (
-    <>
-      <i aria-hidden="true" />
-      <span aria-live={live ? "polite" : undefined}>{title}</span>
-      <Timing live={live} durationMs={durationMs} />
-    </>
-  );
-  const cls = "answer-steps" + (live ? " pending-steps" : "");
-  if (!counts.size || (counts.size === 1 && !live && steps.length === 1))
-    return <div className={cls}>{line}</div>;
+  if (live || !rows.length)
+    return (
+      <div className={"answer-steps call-steps" + (live ? " pending-steps" : "")}>
+        <div className="step-heading">{heading}</div>
+        {list}
+      </div>
+    );
   return (
-    <details className={cls}>
+    <details className="answer-steps call-steps">
       <summary>
-        {line}
+        {heading}
         <span className="step-chevron" aria-hidden="true">
           ›
         </span>
       </summary>
-      <ol>
-        {[...counts].map(([stage, n]) => (
-          <li key={stage}>
-            {label(stage)}
-            {n > 1 && " ×" + n}
-          </li>
-        ))}
-      </ol>
+      {list}
     </details>
   );
 }

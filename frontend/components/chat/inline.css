@@ -149,39 +149,39 @@
 .chat-room .prompt-list button svg:first-child {
   color: var(--blue);
 }
+.chat-room.in-thread .chat-scroll {
+  container-type: size;
+  overflow-anchor: none;
+}
 .chat-room .thread-content {
-  padding-block: 6px 18px;
+  padding-block: 6px clamp(64px, 12cqh, 104px);
+}
+/* Keep room for the first reply even at the tail of a long thread. */
+.thread-content > article:last-child[data-pending="true"] {
+  display: flow-root;
+  min-height: min(56cqh, 450px);
 }
 .chat-room .reply .answer-steps {
   display: block;
   margin-bottom: 6px;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.65;
 }
-.chat-room .reply :is(div.answer-steps, .answer-steps summary) {
+.answer-steps :is(.step-heading, summary) {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   width: fit-content;
-  gap: 8px;
-  line-height: 22px;
+  gap: 2px 10px;
+  line-height: 24px;
 }
 .answer-steps summary {
   list-style: none;
   cursor: pointer;
 }
-.answer-steps i {
-  width: 6px;
-  height: 6px;
-  border-radius: 100%;
-  background: #a8b2c3;
-}
-.pending-steps i {
-  background: var(--blue);
-  box-shadow: 0 0 0 3px var(--selected);
-}
 .process-time {
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
 }
 .step-chevron {
   font-size: 16px;
@@ -190,33 +190,48 @@
   transform: rotate(90deg);
 }
 .answer-steps ol {
-  margin: 3px 0 8px 3px;
-  padding-left: 13px;
+  margin: 3px 0 10px;
+  padding: 0;
   list-style: none;
-  border-left: 1px solid var(--hair);
 }
-/* One row per tool call: a state dot, what it did, then the state in words. */
 .call-steps li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  line-height: 22px;
+  display: grid;
+  grid-template-columns: 6px minmax(0, auto) max-content;
+  justify-content: start;
+  gap: 9px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
 }
-.call-steps li b {
-  flex: none;
+.call-steps li b,
+.pending-steps .step-heading:only-child::before {
+  content: "";
   width: 6px;
   height: 6px;
-  border-radius: 100%;
+  margin-top: 7px;
+  border-radius: 50%;
   background: #a8b2c3;
 }
-.call-steps li.step-start b {
+.call-steps li.step-start b,
+.pending-steps .step-heading:only-child::before {
   background: var(--blue);
   box-shadow: 0 0 0 3px var(--selected);
 }
-.call-steps li.step-done b {
-  background: var(--green);
+.pending-steps .step-heading:only-child::before {
+  margin-top: 0;
 }
-.call-steps li.step-failed,
+.step-detail {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.step-name {
+  color: #45536b;
+  font-weight: 500;
+}
+.step-start .step-name,
+.step-start .step-state {
+  color: var(--blue);
+}
+.call-steps .step-failed .step-state,
 .call-steps .steps-failed {
   color: var(--red);
 }
@@ -225,7 +240,49 @@
 }
 .step-state {
   font-size: 11px;
-  color: var(--muted);
+  line-height: 20px;
+}
+@keyframes step-pulse {
+  50% {
+    box-shadow: 0 0 0 5px #386fe71a;
+    transform: scale(1.18);
+  }
+}
+@keyframes step-glide {
+  from {
+    background-position: 100% center;
+  }
+  to {
+    background-position: 0 center;
+  }
+}
+@keyframes chat-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step-start b,
+  .pending-steps .step-heading:only-child::before {
+    animation: step-pulse 1.65s ease-in-out infinite;
+  }
+  @media (forced-colors: none) {
+    .step-start .step-name,
+    .pending-steps .step-heading:only-child span:first-child {
+      background: linear-gradient(105deg, #3659ac 40%, #80a6ec 50%, #3659ac 60%) 100% center / 260%
+        100%;
+      background-clip: text;
+      color: transparent;
+      animation: step-glide 2.4s linear infinite;
+    }
+  }
+  .new-chat :is(.chat-welcome, .prompt-list),
+  .thread-content > article:last-child :is(.question, .reply),
+  .pending-answer .answer,
+  .pending-steps li {
+    animation: chat-arrive 0.24s var(--ease);
+  }
 }
 .chat-room .reply .chat-record {
   display: grid;
@@ -241,7 +298,9 @@
   font-size: 14px;
   line-height: 1.45;
   overflow-wrap: anywhere;
-  transition: background-color .15s, border-color .15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
 }
 .chat-room .reply .chat-record:is(:hover, :focus-visible) {
   border-color: #acbfe4;
@@ -266,10 +325,12 @@
   background: currentColor;
   border-radius: 50%;
 }
-.chat-record:is([data-state="active"], [data-state="supported"], [data-state="filled"]) .record-status {
+.chat-record:is([data-state="active"], [data-state="supported"], [data-state="filled"])
+  .record-status {
   color: #087852;
 }
-.chat-record:is([data-state="failed"], [data-state="rejected"], [data-state="refuted"]) .record-status {
+.chat-record:is([data-state="failed"], [data-state="rejected"], [data-state="refuted"])
+  .record-status {
   color: #b33840;
 }
 .chat-record > strong,

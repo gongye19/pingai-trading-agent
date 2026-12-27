@@ -81,8 +81,96 @@ export type StepProgress = {
   action: (typeof actions)[number];
   status: "start" | "done" | "failed";
   symbol?: string;
+  detail?: StepDetail;
 };
 export type Progress = StageProgress | StepProgress;
+const counts = [
+  "days",
+  "hours",
+  "depth",
+  "count",
+  "bars",
+  "positions",
+  "orders",
+  "intervalSeconds",
+  "minutes",
+] as const;
+const amounts = ["price", "bid", "ask", "usd", "quantity", "threshold"] as const;
+type StepDetail = {
+  interval?: string;
+  direction?: "above" | "below";
+  basis?: "price" | "utc_open";
+  matches?: string[];
+  side?: "buy" | "sell";
+  state?: string;
+} & Partial<Record<(typeof counts)[number], number>> &
+  Partial<Record<(typeof amounts)[number], string>>;
+
+const ticker = (s: unknown): s is string =>
+  typeof s === "string" &&
+  !/^(0x|\d+$)/i.test(s) &&
+  /^(?:@[0-9]{1,6}|(?:[a-z][a-z0-9]{0,5}:)?\^?k?[A-Z0-9][A-Z0-9.=_-]{0,11}(?:\/[A-Z0-9]{1,8})?)$/.test(s);
+
+function stepDetail(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const input = value as Record<string, unknown>;
+  const out: StepDetail = {};
+  for (const key of counts) {
+    const n = input[key];
+    if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000) out[key] = n;
+  }
+  for (const key of amounts) {
+    const n = input[key];
+    if (typeof n === "string" && /^(?:0|[1-9]\d{0,10})(?:\.\d{1,12})?$/.test(n)) out[key] = n;
+  }
+  const { interval, matches, side, state, direction, basis } = input;
+  if (direction === "above" || direction === "below") out.direction = direction;
+  if (basis === "price" || basis === "utc_open") out.basis = basis;
+  if (typeof interval === "string" && /^(1m|5m|15m|1h|4h|1d|1w)$/.test(interval)) out.interval = interval;
+  if (Array.isArray(matches)) {
+    const safe = matches.filter(ticker).slice(0, 3);
+    if (safe.length) out.matches = safe;
+  }
+  if (side === "buy" || side === "sell") out.side = side;
+  if (
+    typeof state === "string" &&
+    /^(review|submitting|submitted|unknown|resting|open|partial|filled|cancel_incomplete|cancelled|canceled|rejected|expired|applied|twap_active|unknownOid|paused|triggered|active|running_in_background|already_running|backtest_running_in_experiments)$/.test(
+      state,
+    )
+  )
+    out.state = state;
+  return Object.keys(out).length ? out : undefined;
+}
+
+// Use the same allowlist for the stream and saved history. Never carry raw tool payloads.
+export function progressStep(value: unknown): Progress | undefined {
+  if (!value || typeof value !== "object") return;
+  const { stage, step, action, status, symbol, detail } = value as Record<string, unknown>;
+  if ("step" in value) {
+    if (
+      typeof step !== "number" ||
+      !Number.isSafeInteger(step) ||
+      step <= 0 ||
+      !actions.includes(action as never) ||
+      (status !== "start" && status !== "done" && status !== "failed")
+    )
+      return;
+    const symbols = typeof symbol === "string" ? symbol.split(" · ") : [];
+    const safe = stepDetail(detail);
+    return {
+      step,
+      action: action as StepProgress["action"],
+      status,
+      ...(symbols.length && symbols.length <= 3 && symbols.every(ticker)
+        ? { symbol: symbols.join(" · ") }
+        : {}),
+      ...(safe ? { detail: safe } : {}),
+    };
+  }
+  if (stages.includes(stage as never) && (status === "start" || status === "done"))
+    return { stage: stage as StageProgress["stage"], status };
+}
+
 export function createPreview() {
   const start = performance.now();
   let steps: Progress[] = [];
@@ -96,11 +184,12 @@ export function createPreview() {
     latest: () => latest,
     progress(event: Progress) {
       if ("step" in event) {
-        const known = steps.some((s) => "step" in s && s.step === event.step);
-        steps = known
-          ? steps.map((s) => ("step" in s && s.step === event.step ? { ...s, ...event } : s))
-          : [...steps, event];
-        latest = steps.find((s): s is StepProgress => "step" in s && s.step === event.step);
+        const known = steps.find((s): s is StepProgress => "step" in s && s.step === event.step);
+        if (known && (known.action !== event.action || known.status !== "start")) return;
+        const merged = { ...known, ...event };
+        if (known?.detail && event.detail) merged.detail = { ...known.detail, ...event.detail };
+        steps = known ? steps.map((s) => (s === known ? merged : s)) : [...steps, merged];
+        latest = merged;
       } else {
         const index = steps.findIndex(
           (s) => "stage" in s && s.stage === event.stage && s.status === "start",
@@ -196,6 +285,10 @@ export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
 }
 
 export function restoreChatTurn(turn: Turn): Turn {
+  if (turn.steps !== undefined) {
+    const steps = Array.isArray(turn.steps) ? turn.steps.map(progressStep).filter(s => !!s) : [];
+    turn = { ...turn, steps };
+  }
   // Older snapshots used this placeholder for a request interrupted by a reload.
   if (turn.pending || (turn.error && turn.answer === "Request interrupted. Please try again."))
     return failedChatTurn(turn);

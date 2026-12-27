@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { test } from "node:test";
-import { createPreview, preview, finishTurn } from "../../lib/chat/sessions.ts";
+import { createPreview, preview, finishTurn, restoreChatTurn } from "../../lib/chat/sessions.ts";
 
 register(
   "data:text/javascript," +
@@ -279,4 +279,75 @@ test("guidance sends only earlier questions as context and uses a separate reque
       },
     ],
   ]);
+});
+
+test("parallel calls merge only by step, retain precise fields and filter reloaded history", async (t) => {
+  const live = createPreview();
+  const candle = { type: "progress", action: "read_candles", symbol: "@107" };
+  const data = [
+    { ...candle, step: 2, status: "start", detail: { interval: "1h", bars: 24, query: "private" } },
+    { ...candle, step: 1, status: "start", detail: { interval: "5m", bars: 20 } },
+    {
+      ...candle,
+      step: 1,
+      status: "done",
+      detail: { count: 0, price: "private", matches: ["xyz:NVDA", "PURR/USDC", "private text", "private", "0x1234", "123"] },
+    },
+    {
+      ...candle,
+      step: 2,
+      status: "done",
+      detail: { count: 23, price: "201.500", address: "private" },
+    },
+    { ...candle, step: 1, status: "start" },
+    { ...candle, step: 3, status: "failed", detail: { error: "private" } },
+    { type: "done", reply },
+  ]
+    .map((x) => JSON.stringify(x))
+    .join("\n");
+  t.mock.method(globalThis, "fetch", async () => new Response(data, { headers }));
+  await askModel(session, "q", live.append, live.progress);
+  const rows = live.steps();
+  assert.deepEqual(
+    rows.map((x) => [x.step, x.status, x.symbol, x.detail]),
+    [
+      [2, "done", "@107", { interval: "1h", bars: 24, count: 23, price: "201.500" }],
+      [
+        1,
+        "done",
+        "@107",
+        { interval: "5m", bars: 20, count: 0, matches: ["xyz:NVDA", "PURR/USDC"] },
+      ],
+      [3, "failed", "@107", undefined],
+    ],
+  );
+  const turn = JSON.parse(JSON.stringify({ steps: rows }));
+  turn.steps[0].detail.query = "private";
+  turn.steps[1].detail.state = "private";
+  turn.steps.push(null, { action: "private", step: 4, status: "done" });
+  assert.deepEqual(restoreChatTurn(turn).steps, rows);
+});
+
+test("account counts, monitors, TWAP and background task progress use structured values", () => {
+  const detail = {
+    positions: 0,
+    orders: 2,
+    minutes: 10,
+    intervalSeconds: 300,
+    basis: "utc_open",
+    direction: "below",
+    threshold: "5.1",
+    state: "running_in_background",
+  };
+  const step = { step: 1, action: "start_alert", status: "done" };
+  const saved = restoreChatTurn({
+    steps: [
+      {
+        ...step,
+        symbol: "0x" + "1".repeat(40),
+        detail: { ...detail, side: "private", count: -1, ask: "1e2", interval: "private" },
+      },
+    ],
+  });
+  assert.deepEqual(saved.steps, [{ ...step, detail }]);
 });
