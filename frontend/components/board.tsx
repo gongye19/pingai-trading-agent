@@ -1,20 +1,23 @@
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, GripVertical, Radio } from "lucide-react";
+import { Archive, ArrowUpRight, FlaskConical, GripVertical, Layers, Radio } from "lucide-react";
 import { ForwardForm, WorkCard, useOps } from "./operations";
 import { Sheet } from "./panels";
 import { useText } from "./language";
-import { money } from "../lib/demo";
+import { Coin } from "./art";
+import { TicketValue } from "./trend";
 import { reviewBlock, strategyBoard } from "../lib/strategy-board";
 import type { Trial } from "../lib/studio";
 import type { WorkItem } from "../lib/operations";
 import "./strategy-board.css";
 
 function Lane({
+  icon,
   title,
   count,
   empty,
   children,
 }: {
+  icon: ReactNode;
   title: string;
   count: number;
   empty: string;
@@ -23,6 +26,7 @@ function Lane({
   return (
     <>
       <h2>
+        {icon}
         {title}
         <span>{count}</span>
       </h2>
@@ -96,6 +100,7 @@ export function StrategyBoard({
     items.map((item) => (
       <WorkCard
         key={item.id}
+        compact
         item={item}
         go={
           trials.some((t) => t.id === item.source_id)
@@ -125,6 +130,7 @@ export function StrategyBoard({
           <div className="strategy-columns">
             <section className="strategy-lane">
               <Lane
+                icon={<FlaskConical size={16} />}
                 title={tr("Experiments", "实验")}
                 count={experiments.length}
                 empty={
@@ -151,19 +157,23 @@ export function StrategyBoard({
                       hover(false);
                     }}
                   >
-                    <strong>
+                    <div className="ticket-asset">
+                      <Coin asset={t.remote!.plan.symbol} size={26} />
+                      {t.remote!.plan.symbol}
                       <GripVertical size={16} />
-                      {t.remote!.plan.name}
-                    </strong>
-                    <small>
-                      {t.remote!.plan.symbol} · {t.window} {tr("days", "天")} ·{" "}
-                      {t.result!.fills.length} {tr("fills", "次成交")}
-                    </small>
-                    <div>
-                      {tr("Backtest P&L", "回测盈亏")}{" "}
-                      <b className={t.result!.net < 0 ? "neg" : "pos"}>
-                        {money(t.result!.net, true)}
-                      </b>
+                    </div>
+                    <strong className="ticket-name">{t.remote!.plan.name}</strong>
+                    <TicketValue
+                      label={tr("Backtest P&L", "回测盈亏")}
+                      net={t.result!.net}
+                      points={t.result!.points}
+                    />
+                    <div className="ticket-meta">
+                      <span>{tr("Completed", "已完成")}</span>
+                      <small>
+                        {t.window} {tr("days", "天")} · {t.result!.fills.length}{" "}
+                        {tr(t.result!.fills.length === 1 ? "buy" : "buys", "次买入")}
+                      </small>
                     </div>
                     <div className="actions start">
                       <button
@@ -206,6 +216,7 @@ export function StrategyBoard({
               }}
             >
               <Lane
+                icon={<Layers size={16} />}
                 title={tr("Testnet & simulations", "Testnet 模拟盘")}
                 count={current.length}
                 empty={
@@ -233,6 +244,7 @@ export function StrategyBoard({
             </section>
             <section className="strategy-lane">
               <Lane
+                icon={<Archive size={16} />}
                 title={tr("Archived", "已归档")}
                 count={archived.length}
                 empty={query ? noMatch : tr("No archived strategies", "暂无归档策略")}

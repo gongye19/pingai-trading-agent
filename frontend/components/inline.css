@@ -19,7 +19,7 @@
   max-width: 26vw;
 }
 .reply [role="alert"] {
-  color: var(--rust);
+  color: #ac432d;
 }
 .chat-layout .chat-room {
   font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -90,9 +90,29 @@
   padding: 1px 5px;
   border-radius: 6px;
 }
+.note-picker label:is(.chat-search, .chat-row) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.note-picker .chat-search {
+  padding: 8px 10px;
+  margin: 0;
+}
+.note-picker .chat-search:focus-within {
+  outline: 2px solid var(--blue);
+}
 .note-picker .chat-row {
+  padding: 9px 10px;
   cursor: pointer;
-  overflow-wrap: anywhere;
+}
+.note-picker .chat-row span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .note-picker .chat-row:has(:checked) {
   background: var(--selected);
@@ -101,12 +121,16 @@
   width: 16px;
   height: 16px;
   accent-color: var(--blue);
+  flex: none;
+  margin: 0;
 }
 .note-picker .chat-row small {
   flex: none;
 }
 .note-picker .chat-search input {
   min-width: 0;
+  padding: 0;
+  outline: none;
 }
 .chat-room .prompt-list button svg:first-child {
   color: var(--blue);

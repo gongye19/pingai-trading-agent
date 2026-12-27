@@ -78,7 +78,7 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
                         )
                       }
                     />
-                    <span>{title(n)}</span>
+                    <span title={title(n)}>{title(n)}</span>
                     <small>{n.kind ? kind[n.kind] : tr("Note", "笔记")}</small>
                   </label>
                 ))}

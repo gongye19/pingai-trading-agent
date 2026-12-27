@@ -1,10 +1,11 @@
 "use client";
+import { IdeaList } from "./ideas";
 
 import { publishedStrategy } from "../lib/strategy-board";
 
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import { useOps, useOperations, OpsContext, IdeaList } from "./operations";
+import { useOps, useOperations, OpsContext } from "./operations";
 import { bootstrap, type AccountData } from "../lib/persist";
 import { IdentityContext } from "./memory";
 import { marketOf, type Market, type Item, type Note } from "../lib/demo";
@@ -396,7 +397,13 @@ function WorkspaceView({
             </>
           )}
           {view === "experiment" && loaded && (
-            <ExperimentView trial={selectedTrial} data={data} stop={stopRun} openChat={choose} />
+            <ExperimentView
+              trial={selectedTrial}
+              data={data}
+              stop={stopRun}
+              openChat={choose}
+              board={() => go("strategies")}
+            />
           )}
           {view === "missing" && loaded && (
             <p className="empty">{tr("Strategy unavailable", "找不到这个策略")}</p>

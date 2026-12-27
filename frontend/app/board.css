@@ -89,7 +89,7 @@
   justify-content: space-between;
   align-items: center;
   margin: 0 0 16px;
-  background: #fff3e9;
+  background: var(--selected);
 }
 .board-feedback button {
   font-weight: 600;
@@ -120,7 +120,7 @@
   --stage: #8255bd;
 }
 .lane[data-lane="paper"] {
-  --stage: #b96624;
+  --stage: var(--blue);
 }
 .lane[data-lane="live"] {
   --stage: #00815a;
@@ -162,8 +162,8 @@
   font-size: 11px;
 }
 .board .lane.is-over {
-  background: #fff4e9;
-  border-color: #ee9059;
+  background: var(--selected);
+  border-color: var(--blue);
 }
 .ticket {
   position: relative;
@@ -426,4 +426,86 @@
 }
 .lab-row .lab-foot small {
   font-size: 11.5px;
+}
+.lab-list h2.section-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.lab-row .entity {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lab-row .status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lab-row .status[data-state="Completed" i] {
+  background: #eaf8f2;
+  color: #167457;
+}
+.lab-row :is([data-state="Running"], [data-state="active"]) {
+  background: var(--selected);
+  color: var(--blue);
+}
+.lab-row > small {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.idea-card .lab-foot {
+  margin-top: auto;
+}
+.idea-result, .saved-experiment {
+  overflow-wrap: anywhere;
+}
+.saved-experiment > .line,
+.trial-report > .line {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.report-charts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 18px;
+}
+.report-charts .plot.compact {
+  height: 235px;
+}
+.report-charts .trade-chart {
+  min-width: 0;
+  margin: 0;
+}
+@container workspace (min-width: 990px) {
+  .report-charts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 30px;
+  }
+  .report-charts .trade-chart {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .report-charts .plot.compact {
+    height: 310px;
+  }
+}
+@container workspace (max-width: 510px) {
+  .report-charts .tape text:not(.trade-letter) {
+    font-size: 17px;
+  }
+  .report-charts .tape .trade-letter {
+    font-size: 14px;
+  }
+  .report-charts .tape [data-side] circle:last-of-type {
+    r: 10px;
+  }
+  .report-charts .compact .dates span:nth-child(4) {
+    display: none;
+  }
 }

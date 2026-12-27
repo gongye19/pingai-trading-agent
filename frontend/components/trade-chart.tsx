@@ -225,26 +225,6 @@ export function TradeChart({ candles, symbol }: { candles: Candle[]; symbol: str
           </button>
         </div>
       </div>
-      <details className="evidence">
-        <summary>
-          {tr("Simulated trade log ·")} {entries.length}
-        </summary>
-        <div className="ledger">
-          {entries.map(({ trade, index }) => (
-            <button
-              type="button"
-              key={index + trade.side}
-              onClick={() => jump(index)}
-              className="line"
-              aria-pressed={index === pinned}
-            >
-              <span>{candles[index].date ?? "D" + candles[index].day}</span>
-              <span className={trade.side === "buy" ? "pos" : "neg"}>{details(trade)}</span>
-            </button>
-          ))}
-          {!entries.length && <small>{tr("No fills")}</small>}
-        </div>
-      </details>
     </section>
   );
 }

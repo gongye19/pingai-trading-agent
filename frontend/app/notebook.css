@@ -12,9 +12,9 @@
   display: grid;
   place-items: center;
   pointer-events: none;
-  background: #fff8efeb;
+  background: #f3f6fceb;
   color: var(--rust);
-  border: 2px dashed #e9ad87;
+  border: 2px dashed #96aed8;
   font-size: 50px;
   border-radius: 16px;
 }
@@ -156,8 +156,8 @@
   background: #f3f3f1;
 }
 .book-item[aria-current="page"] {
-  background: #fff0e5;
-  color: #a63d0a;
+  background: var(--selected);
+  color: var(--blue);
 }
 .book-item[aria-current="page"] svg {
   color: var(--rust);
@@ -272,12 +272,12 @@
 .reading {
   padding: 16px;
   border-radius: 13px;
-  background: linear-gradient(137deg, #fff5ec, #faf8f4 80%);
+  background: linear-gradient(137deg, var(--selected), #f6f7fa 80%);
   color: #45413f;
 }
 .reading .group-name {
   margin: 16px 0 5px;
-  color: #97634a;
+  color: var(--blue);
 }
 .reading .group-name:first-child {
   margin-top: 0;
@@ -298,8 +298,8 @@
   font-weight: 560;
   letter-spacing: 0.01em;
   background: #ffffffb0;
-  border: 1px solid #ecdccf;
-  color: #935030;
+  border: 1px solid var(--hair);
+  color: var(--blue);
   padding: 2px 7px;
   border-radius: 6px;
   overflow-wrap: anywhere;
@@ -543,7 +543,7 @@
   background: none;
 }
 .book-talk form:focus-within {
-  border-color: #edb391;
+  border-color: var(--blue);
 }
 .book-talk form button {
   border-radius: 50%;
@@ -570,8 +570,8 @@ dialog.center:has(.import-form) {
 }
 .import-form .studio-tabs button[aria-pressed="true"] {
   color: var(--rust);
-  background: #fff5ec;
-  border-color: #facfb3;
+  background: var(--selected);
+  border-color: #cfdaed;
   box-shadow: none;
 }
 .discover-source {

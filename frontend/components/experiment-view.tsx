@@ -1,7 +1,6 @@
-import { ForwardForm } from "./operations";
+import { eligibleExperiment } from "../lib/strategy-board";
 import { TrialReport } from "./experiments";
 import { Progress } from "./run-tools";
-import { ResearchPlan } from "./research-plan";
 import { useText } from "./language";
 import { trialTitle, type Studio, type Trial } from "../lib/studio";
 
@@ -10,10 +9,12 @@ export function ExperimentView({
   data,
   stop,
   openChat,
+  board,
 }: {
   trial?: Trial;
   data: Studio;
   stop: (t: Trial) => void;
+  board: () => void;
   openChat: (sessionId?: string) => void;
 }) {
   const tr = useText();
@@ -39,24 +40,31 @@ export function ExperimentView({
       </section>
     );
   return (
-    <section className="stack">
+    <section className="stack saved-experiment">
       <div className="line">
-        <h2>{tr(trial.state)}</h2>
-        {sourceChat(trial) && (
-          <button className="secondary" onClick={() => openChat(trial.sessionId)}>
-            {tr("Source chat", "来源对话")}
-          </button>
-        )}
+        <div>
+          <h2>{trial.remote.plan.name}</h2>
+          <small>
+            {trial.remote.plan.symbol} · {tr(trial.state)} · {trial.window} {tr("days", "天")}
+          </small>
+        </div>
+        <div className="actions">
+          {eligibleExperiment(trial) && (
+            <button className="secondary" onClick={board}>
+              {tr("Strategy board", "策略看板")}
+            </button>
+          )}
+          {sourceChat(trial) && (
+            <button className="secondary" onClick={() => openChat(trial.sessionId)}>
+              {tr("Source chat", "来源对话")}
+            </button>
+          )}
+        </div>
       </div>
-      <ResearchPlan proposal={trial.remote} />
-      <ForwardForm key={trial.id} trial={trial} />
-      {trial.outcome && <p>{tr(trial.outcome)}</p>}
+      {!trial.result && trial.outcome && <p>{tr(trial.outcome)}</p>}
       {trial.result && (
         <div className="card padded">
           <TrialReport key={trial.id} t={trial} />
-          <small title={trial.snapshot}>
-            {tr("Data snapshot", "数据快照")} · {trial.snapshot?.slice(0, 12)}
-          </small>
         </div>
       )}
     </section>

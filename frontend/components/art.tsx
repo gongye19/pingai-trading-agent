@@ -159,8 +159,8 @@ export function Landscape() {
     <svg className="landscape" viewBox="0 0 360 119" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="sky" x2=".7" y2="1">
-          <stop stopColor="#fffcf6" />
-          <stop offset="1" stopColor="#ffdfbb" />
+          <stop stopColor="#f8faff" />
+          <stop offset="1" stopColor="#dbe6fa" />
         </linearGradient>
         <linearGradient id="veil" x2="0" y2="1">
           <stop stopColor="#fff" stopOpacity="0" offset=".5" />
@@ -171,7 +171,7 @@ export function Landscape() {
         </filter>
       </defs>
       <path fill="url(#sky)" d="M0 0H360V119H0Z" />
-      <circle cx="268" cy="43" r="21" fill="#ff7844" />
+      <circle cx="268" cy="43" r="21" fill="#7597d7" />
       {mountains.map((heights, k) => {
         const path = Array.from({ length: 361 }, (_, i) => {
           const t = i / 18,
@@ -188,7 +188,7 @@ export function Landscape() {
           <path
             key={k}
             d={path + "L360 120H0Z"}
-            fill={["#ffcca6", "#f9b687", "#fba779", "#ed8757", "#d66136"][k]}
+            fill={["#d7e1f3", "#bbcce5", "#9db5db", "#7695c2", "#496994"][k]}
           />
         );
       })}
@@ -198,7 +198,7 @@ export function Landscape() {
         opacity=".21"
         style={{ mixBlendMode: "multiply" }}
       />
-      <g stroke="#865337" strokeWidth=".95" fill="none" strokeLinecap="round">
+      <g stroke="#2f4567" strokeWidth=".95" fill="none" strokeLinecap="round">
         <path d="M194 33q3-1 5 2 1-3 5-4M211 24q2-.4 3.6 1.6 1.5-2.5 4-2.5M220 36q2-1 3.5 1 1-2 3-2" />
       </g>
       <path fill="url(#veil)" d="M-1 0H361V121H-1Z" />
