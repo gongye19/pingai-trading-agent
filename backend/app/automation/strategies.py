@@ -47,6 +47,7 @@ def prepare(owner, key, capital, amount, session=None, account=None, mode=None):
             )
         # None: previewed without a bound account, so it only observes.
         spec["account"] = account and account.lower()
+        spec.update(testnet.review_authority(owner, account))
     return work.add(owner, "strategy", spec, session or row["session_id"], key)
 
 
@@ -54,6 +55,7 @@ def evaluate(job):
     spec = job["spec"].copy()
     mode = spec.pop("executionMode", None)
     spec.pop("account", None)  # Checked when an order is prepared, not here.
+    spec.pop("agentId", None)
     p = Plan.model_validate(spec)
     # A failed run keeps the stored ledger. Never age lots or log fills in place.
     r = deepcopy(job["result"])

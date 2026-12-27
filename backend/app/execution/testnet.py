@@ -300,8 +300,17 @@ def build_cancel(address, oid, symbol=None):
     )
 
 
-def signing_allowed(owner, address):
-    cfg = credentials(owner, address)
+def agent_id(cfg) -> str | None:
+    """Missing IDs belong to the original local manual signing path only."""
+    return str(cfg["managed"]) if cfg and cfg.get("managed") else None
+
+
+def review_authority(owner, address) -> dict[str, str]:
+    current = agent_id(credentials(owner, address)) if address else None
+    return {"agentId": current} if current else {}
+
+
+def signing_allowed(cfg, address):
     if not cfg:
         return False
     if not cfg.get("managed"):
@@ -320,6 +329,10 @@ def validate(row):
     cfg = credentials(row["owner"], address)
     if not cfg:
         raise Refused("Testnet signing is disabled")
+    draft = row["draft"].copy()
+    # Keep review metadata out of venue order comparisons (including cancels).
+    if draft.pop("agentId", None) != agent_id(cfg):
+        raise Refused("Testnet agent changed. Review again.")
     signer = Account.from_key(cfg["agentKey"])
     if cfg.get("managed"):
         valid = managed_authorized(cfg, address, signer)
@@ -330,7 +343,6 @@ def validate(row):
         )
     if not valid:
         raise Refused("Testnet agent authorization missing or revoked")
-    draft = row["draft"]
     dex = draft.get("dex", "")
     action = draft["action"]
     if action == "cancel":

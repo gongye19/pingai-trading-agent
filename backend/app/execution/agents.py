@@ -21,6 +21,7 @@ class Prepared(Strict):
 
 
 class Status(Strict):
+    id: UUID | None
     available: bool
     manual: bool
     state: Literal["disabled", "pending", "unknown", "active", "revoked"]
@@ -99,6 +100,7 @@ def status(owner, address, row):
         state = "unknown"
         configured = False
     return Status(
+        id=row and row["id"],
         available=configured,
         manual=manual,
         state=state,
@@ -142,11 +144,13 @@ def inspect(owner):
         return status(owner, address, row)
 
 
-def disable(owner):
+def disable(owner, challenge: UUID):
     """Erase the local key. The Testnet grant must be revoked on the official site."""
     with connect() as db:
         address, row = binding(db, owner)
-        if row:
+        if not row or row["id"] != challenge:
+            raise Conflict("Testnet agent changed. Refresh before disabling.")
+        if row["state"] != "disabled":
             forget(db, row)
         return status(owner, address, row)
 

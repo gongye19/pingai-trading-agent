@@ -115,3 +115,34 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
         assert card["spec"]["basis"] == "utc_open"
         assert not {"account", "side", "usd", "reduce"}.intersection(card["spec"])
     assert not op(a)["trades"]
+
+
+def test_concurrent_bind_does_not_report_another_address_as_connected(
+    clients, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from psycopg import Connection
+
+    a, _ = clients
+    both_unbound = Barrier(2)
+    execute = Connection.execute
+
+    def synchronize(db, query, *args, **kwargs):
+        if str(query).startswith("INSERT INTO testnet_accounts"):
+            both_unbound.wait(timeout=5)
+        return execute(db, query, *args, **kwargs)
+
+    monkeypatch.setattr(Connection, "execute", synchronize)
+    addresses = ["0x" + digit * 40 for digit in "12"]
+
+    def bind(address):
+        return a.post(P + "wallet", json={"address": address}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = dict(zip(addresses, pool.map(bind, addresses), strict=True))
+    snapshot = op(a)
+    assert responses.pop(snapshot["address"]) == 200
+    assert list(responses.values()) == [409]
+    assert len([e for e in snapshot["events"] if e["kind"] == "account"]) == 1

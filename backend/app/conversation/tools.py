@@ -224,6 +224,7 @@ def dispatch(owner, a, session=None, background=False):
     )
     if k == "alert" and a.side:
         spec["account"] = orders.address(owner)
+        spec.update(testnet.review_authority(owner, spec["account"]))
     if background and not a.side and k in {"task", "alert"}:
         return work.public(work.start_observation(owner, k, spec, session))
     return work.public(work.add(owner, k, spec, session))

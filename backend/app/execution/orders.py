@@ -43,10 +43,18 @@ def reviewed_account(spec, current):
         raise Conflict("The Testnet account changed after this review. Review again.")
 
 
-def require_signing(owner, account):
+def reviewed_agent(spec, current: str | None):
+    if spec.get("agentId") != current:
+        raise Conflict("The Testnet agent changed after this review. Review again.")
+
+
+def require_signing(owner, account, review=None):
     if not account:
         raise AddressRequired()
-    if not testnet.signing_allowed(owner, account):
+    cfg = testnet.credentials(owner, account)
+    if cfg and review is not None:
+        reviewed_agent(review, testnet.agent_id(cfg))
+    if not testnet.signing_allowed(cfg, account):
         raise SigningRequired()
 
 
@@ -57,13 +65,13 @@ def check_activation(owner, row):
         current = address(owner)
         reviewed_account(spec, current)
         if spec.get("account"):  # Legacy unbound observations can never submit.
-            require_signing(owner, current)
+            require_signing(owner, current, spec)
     elif row["kind"] == "alert" and spec.get("side"):
         if "account" not in spec:
             raise Conflict("Legacy order alert. Create and review a new alert.")
         current = address(owner)
         reviewed_account(spec, current)
-        require_signing(owner, current)
+        require_signing(owner, current, spec)
 
 
 def bind(owner, address):
@@ -77,11 +85,16 @@ def bind(owner, address):
             (owner, address and address.lower()),
         )
         if address:
-            db.execute(
+            # A competing bind can insert after the DELETE. Only an identical
+            # address is a successful retry; never overwrite the winner.
+            saved = db.execute(
                 "INSERT INTO testnet_accounts(owner,address) VALUES(%s,%s) "
-                "ON CONFLICT(owner) DO NOTHING",
+                "ON CONFLICT(owner) DO UPDATE SET address=EXCLUDED.address "
+                "WHERE testnet_accounts.address=EXCLUDED.address RETURNING address",
                 (owner, address.lower()),
-            )
+            ).fetchone()
+            if not saved:
+                raise Conflict("Testnet account changed. Refresh before connecting.")
         work.event(
             db,
             owner,
@@ -139,11 +152,12 @@ def positions(db, owner, address, jobs):
     return balances
 
 
-def check_signal(db, job, address, side, symbol):
+def check_signal(db, job, address, side, symbol, agent_id):
     spec = job["spec"]
     if spec.get("executionMode") == "simulation":
         raise Conflict("Simulation only. No exchange orders are allowed.")
     reviewed_account(spec, address)
+    reviewed_agent(spec, agent_id)
     r = job["result"]
     if (
         job["kind"] != "strategy"
@@ -197,9 +211,10 @@ def draft_for(address, a, quantity=None):
     return testnet.build_order(a.symbol, a.side, a.usd, a.limit, quantity, a.reduce)
 
 
-def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
+def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
     """A reviewable Testnet request. `retry=False` (automatic strategy orders) keeps
     a refused signal refused, so a deterministic refusal is not resent every run."""
+    trigger = f"alert:{alert['id']}" if alert else None
     with connect() as db:
         address = bound(db, owner)
         if (
@@ -210,6 +225,9 @@ def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
             ).fetchone()
         ):
             raise Conflict("This trigger already placed an order")
+    authority = testnet.review_authority(owner, address)
+    if alert:
+        reviewed_agent(alert["spec"], authority.get("agentId"))
     strategy = action.strategy
     quantity = None
     if strategy:
@@ -222,14 +240,14 @@ def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
             ):
                 raise Conflict("Use the published order configuration")
             trigger, quantity = check_signal(
-                db, job, address, action.side, action.symbol
+                db, job, address, action.side, action.symbol, authority.get("agentId")
             )
         # Shorts open with a sell and close with a reduce-only buy.
         long = job["spec"].get("side", "long") == "long"
         entry = action.side == ("buy" if long else "sell")
         action = action.model_copy(update={"reduce": not entry})
     try:
-        draft = draft_for(address, action, quantity)
+        draft = draft_for(address, action, quantity) | authority
     except testnet.Refused as exc:
         # Market data outages are not refusals: the next run simply tries again.
         if strategy and not retry:
@@ -287,7 +305,7 @@ def triggered(job, result, title, detail):
     card = None
     try:
         # One trigger per task: a retried run can never place a second order.
-        card = prepare(job["owner"], action, job["session_id"], f"alert:{job['id']}", 2)
+        card = prepare(job["owner"], action, job["session_id"], job)
         done = process(job["owner"], card["id"], True, alert=job)
     except Problem as exc:
         if card:  # Built but never sent, for example because signing is off.
@@ -325,11 +343,10 @@ def follow(job):
         wallet = db.execute(
             "SELECT address FROM testnet_accounts WHERE owner=%s", (job["owner"],)
         ).fetchone()
-    if (
-        not wallet
-        or spec.get("account") != wallet["address"]
-        or not testnet.credentials(job["owner"], wallet["address"])
-    ):
+    if not wallet or spec.get("account") != wallet["address"]:
+        return []
+    cfg = testnet.credentials(job["owner"], wallet["address"])
+    if not cfg or spec.get("agentId") != testnet.agent_id(cfg):
         return []
     long = spec.get("side", "long") == "long"
     placed = []
@@ -400,10 +417,12 @@ def process(owner, key, confirm, *, alert=None, recover=False):
                 return public(row)
             if row["expired"]:
                 raise Conflict("Review expired. Request a new order.")
+            d = row["draft"]
             if (row["trigger_id"] or "").startswith("alert:"):
                 if not alert or row["trigger_id"] != f"alert:{alert['id']}":
                     raise Conflict("Tracking authorization no longer valid")
                 current = work.current_alert(db, alert)
+                reviewed_agent(current["spec"], d.get("agentId"))
                 if (
                     work.expired(current)
                     or current["spec"].get("account") != row["address"]
@@ -411,14 +430,15 @@ def process(owner, key, confirm, *, alert=None, recover=False):
                     raise Conflict("Tracking authorization no longer valid")
             if row["strategy_id"]:
                 job = work.item(db, owner, row["strategy_id"], True)
-                d = row["draft"]
                 trigger, qty = check_signal(
-                    db, job, row["address"], d["side"], d["symbol"]
+                    db, job, row["address"], d["side"], d["symbol"], d.get("agentId")
                 )
                 if trigger != row["trigger_id"] or (qty and qty != D(d["quantity"])):
                     raise Conflict("Strategy signal no longer active")
-            if not testnet.credentials(owner, row["address"]):
+            cfg = testnet.credentials(owner, row["address"])
+            if not cfg:
                 raise SigningRequired()
+            reviewed_agent(d, testnet.agent_id(cfg))
             db.execute(
                 "UPDATE trade_requests SET "
                 "state='submitting',updated=now() WHERE id=%s",
@@ -565,8 +585,10 @@ def overview(db, owner, items):
         "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
     ).fetchone()
     balances = positions(db, owner, wallet and wallet["address"], items)
+    cfg = wallet and testnet.credentials(owner, wallet["address"])
     return balances, dict(
         trades=[public(t) for t in trades],
         address=wallet and wallet["address"],
-        signing=bool(wallet and testnet.credentials(owner, wallet["address"])),
+        signing=bool(cfg),
+        agentId=testnet.agent_id(cfg),
     )
