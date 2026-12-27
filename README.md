@@ -85,8 +85,8 @@ make db
 
 ### 页面与记录
 
-- **[桌面改版待验收](docs/development/delivery-scope.md#实验与策略管理)**　Ideas 将独立列出问题、结论和时间，Experiments 只看策略回测。实验 AI 入口预填新对话，发送后结合本人历史分析。策略移动前先对话复核，确认后才启动。运行中的 Testnet 盈亏与已有模拟记录分开。
-- **[任务删除待验收](docs/development/delivery-scope.md#任务删除)**　从 Signals 或 Tracking 详情删除，或在聊天中核对目标和数量后确认。删除任务不撤销已送订单。
+- **[桌面改版待验收](docs/development/delivery-scope.md#实验与策略管理)**　Ideas 将独立列出问题、结论和时间，Experiments 只看策略回测。实验 AI 入口预填新对话，发送后结合本人历史分析。移动策略时先向只读顾问核对条件，会使用 AI 额度。核对通过后仍需手动准备并确认发布。运行中的 Testnet 盈亏与已有模拟记录分开。
+- **[任务删除待验收](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
 - [本机已验收 `07ee7d6`](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。
 
