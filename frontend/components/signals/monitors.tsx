@@ -12,12 +12,14 @@ export function WatchList({
   tracking,
   data,
   focus,
+  eventId,
   query,
   ask,
 }: {
   tracking: boolean;
   data: Pick<Studio, "signals" | "jobs">;
   focus: string;
+  eventId?: number;
   query: string;
   ask: () => void;
 }) {
@@ -48,7 +50,11 @@ export function WatchList({
   const [selected, select] = useState(tracking ? "" : focus);
   const remote = groups.all.find((item) => "work-" + item.id === selected);
   const local = archive.find((item) => "legacy-" + item.id === selected);
-  const close = () => select("");
+  const [highlight, setHighlight] = useState(eventId);
+  const close = () => {
+    select("");
+    setHighlight(undefined);
+  };
   const count = (key: keyof typeof groups) =>
     groups[key].length + (key === "all" || key === "ended" ? archive.length : 0);
   useEffect(() => {
@@ -151,7 +157,7 @@ export function WatchList({
           </div>
         )
       )}
-      {remote && <SignalDetails item={remote} close={close} />}
+      {remote && <SignalDetails highlight={highlight} item={remote} close={close} />}
       {local && (
         <Sheet title={tr("Browser archive", "浏览器存档")} close={close}>
           <div className="sheet-body stack signal-reports">

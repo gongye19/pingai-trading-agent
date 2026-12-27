@@ -311,3 +311,8 @@
     margin-top: 2px;
   }
 }
+.signal-reports [data-selected="true"] {
+  background: var(--selected);
+  border-radius: 8px;
+  padding: 10px;
+}

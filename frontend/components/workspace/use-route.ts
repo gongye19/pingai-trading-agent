@@ -8,11 +8,16 @@ export function useRoute(openSearch: () => void, closeMenu: () => void) {
   const [settings, setSettings] = useState<SettingsTab>();
   useEffect(() => {
     const sync = () => {
-      const path = parseRoute(location.hash);
+      let path = parseRoute(location.hash);
+      if (path.split("/")[0] === "activity") {
+        history.replaceState(history.state, "", "#overview");
+        path = "overview";
+      }
       const tab = settingsTab(path);
       setSettings(tab);
       if (!tab) setRoute(path);
-      else if (typeof history.state?.settingsFrom === "string") setRoute(history.state.settingsFrom);
+      else if (typeof history.state?.settingsFrom === "string")
+        setRoute(history.state.settingsFrom);
     };
     sync();
     window.addEventListener("hashchange", sync);

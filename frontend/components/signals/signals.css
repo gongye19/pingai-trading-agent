@@ -182,3 +182,18 @@
 .alert-list {
   overflow: hidden;
 }
+.delivery .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.signal-pop .delivery small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.signal-pop > .line {
+  flex-wrap: wrap;
+  gap: 8px;
+}

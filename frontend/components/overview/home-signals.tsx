@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { delivery } from "../signals/notification";
 import { Sheet } from "../workspace/panels";
 import { ArrowRight, Newspaper, Radio } from "lucide-react";
 import { signalUpdates } from "../../lib/signals/monitors";
@@ -13,14 +14,11 @@ export function HomeSignals({ open }: { open: (event: WorkEvent, item?: WorkItem
     ops = useOps();
   const [all, showAll] = useState(false);
   const now = Date.now();
-  const kinds: Record<string, string> = {
-    alert: tr("Price alert", "价格提醒"),
-    task: tr("Research report", "研究报告"),
-  };
-  const messages = signalUpdates(ops.items, ops.events);
+  const messages = signalUpdates(ops.items, ops.notifications);
   const rows = (items: WorkEvent[]) =>
     items.map((e) => {
-      const item = ops.items.find((i) => i.id === e.ref);
+      const item = ops.items.find((i) => i.id === e.ref && i.kind === e.kind);
+      const { label, title } = delivery(e, ops.items, tr);
       const Icon = e.kind === "task" ? Newspaper : Radio;
       return (
         <button
@@ -40,10 +38,10 @@ export function HomeSignals({ open }: { open: (event: WorkEvent, item?: WorkItem
           )}
           <span className="message-copy">
             <span className="line">
-              <small>{kinds[e.kind] ?? e.kind}</small>
+              <small>{label}</small>
               <time dateTime={e.created}>{ago(e.created, now, tr)}</time>
             </span>
-            <b title={e.title}>{e.title}</b>
+            <b title={e.title}>{title}</b>
           </span>
         </button>
       );

@@ -41,7 +41,14 @@ import {
 import type { Trial } from "../../lib/local/studio";
 import { useText } from "../shared/language";
 
-const empty: Ops = { items: [], trades: [], events: [], unread: 0, signing: false };
+const empty: Ops = {
+  items: [],
+  trades: [],
+  events: [],
+  notifications: [],
+  unread: 0,
+  signing: false,
+};
 export function useOperations(enabled: boolean, owner?: string) {
   const [data, set] = useState(empty),
     [loading, load] = useState(enabled),
@@ -71,7 +78,11 @@ export function useOperations(enabled: boolean, owner?: string) {
         try {
           const next = await research<Ops>("operations");
           if (binding.current !== before) continue;
-          set(next);
+          set({
+            ...next,
+            notifications: next.notifications ?? [],
+            unread: next.notifications ? next.unread : 0,
+          });
           fail(false);
         } catch (error) {
           if (lostBinding(error)) forgetAccount();

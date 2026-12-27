@@ -5,12 +5,12 @@ import { failedChatTurn, restoreChatTurn } from "../../lib/chat/sessions.ts";
 const turn = { question: "Track ETH", answer: "Thinking…", evidence: "", pending: "request" };
 const reload = (value) => restoreChatTurn(JSON.parse(JSON.stringify(value)));
 
-test("unknown chat outcomes point to activity across reloads", () => {
+test("unknown chat outcomes point to notifications across reloads", () => {
   for (const status of [0, 408, 409, 500, 502, 503, 504]) {
     const result = failedChatTurn(turn, status);
     assert.equal(result.retryable, false);
     assert.equal(result.pending, undefined);
-    assert.match(result.answer, /Activity/);
+    assert.match(result.answer, /notifications/);
     assert.equal(reload(result).retryable, false);
   }
   assert.equal(failedChatTurn(turn, 429, true).retryable, false);
@@ -33,4 +33,14 @@ test("only clearly refused ordinary messages allow a manual retry", () => {
     assert.equal(failedChatTurn({ ...turn, decision: "unconfirmed" }, status).retryable, false);
     assert.equal(failedChatTurn({ ...turn, approval: { run: "a" } }, status).retryable, false);
   }
+});
+
+test("legacy interruption prompts use the current inbox", () => {
+  const old = {
+    ...turn,
+    pending: undefined,
+    error: true,
+    answer: "Reply interrupted. The request may still complete. Check Activity for the result.",
+  };
+  assert.match(reload(old).answer, /notifications/);
 });

@@ -1,7 +1,6 @@
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { useText } from "../shared/language";
 import {
-  Activity,
   FlaskConical,
   PanelLeftClose,
   PanelLeftOpen,
@@ -34,7 +33,6 @@ export const nav = [
   ["strategies", "Strategies", ChartNoAxesCombined],
   ["accounts", "Trading accounts", Wallet],
   ["notebook", "Notebook", BookOpen],
-  ["activity", "Activity", Activity],
 ] as const;
 
 export function Avatar({ prefs }: { prefs: Preferences }) {

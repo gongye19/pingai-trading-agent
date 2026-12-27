@@ -1,12 +1,12 @@
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { monitorPage } from "../../lib/signals/monitors";
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
-import { useText, useTime } from "../shared/language";
+import { useText } from "../shared/language";
 import { useOps } from "../operations/operations";
 import { itemName } from "../../lib/api/operations";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Search, X } from "lucide-react";
-import { label, type Item } from "../../lib/local/demo";
+import { label } from "../../lib/local/demo";
 import { trialTitle, type Studio } from "../../lib/local/studio";
 
 export function Sheet({
@@ -94,7 +94,6 @@ export function Finder({
       "Note",
       "notebook/" + n.id,
     ]),
-    ...data.events.map((e) => [e.title, "Activity", "activity"]),
   ].filter(([text, type]) =>
     (text + " " + type + " " + tr(type) + " " + tr(text))
       .toLowerCase()
@@ -122,7 +121,7 @@ export function Finder({
         <div className="search-results">
           {results.map(([text, type, url], i) => (
             <button key={i} onClick={() => go(url)}>
-              <span>{type === "Activity" || type === "Signals" ? tr(text) : text}</span>
+              <span>{type === "Signals" ? tr(text) : text}</span>
               <small>
                 {tr(type)}
                 {type === "Note" && <NotebookBadge />}
@@ -132,22 +131,6 @@ export function Finder({
           ))}
           {!results.length && <p>{tr("No matches. Try a different name or asset.")}</p>}
         </div>
-      </div>
-    </Sheet>
-  );
-}
-
-export function EventDetail({ event, close }: { event: Item; close: () => void }) {
-  const tr = useText(),
-    time = useTime();
-  return (
-    <Sheet title={event.title} close={close}>
-      <div className="sheet-body stack">
-        <div className="line">
-          <span className="tag">{tr("Local record", "本地记录")}</span>
-          <small>{time(event.time)}</small>
-        </div>
-        <p className="explain">{tr(event.detail)}</p>
       </div>
     </Sheet>
   );

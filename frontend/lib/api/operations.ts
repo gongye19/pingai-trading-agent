@@ -1,6 +1,11 @@
 import { research } from "./research";
 export type LinkItem = { title: string; url: string; date: string };
 type Detail = {
+  symbol?: string;
+  status?: string;
+  strategy?: string;
+  alert?: string;
+  executionMode?: "simulation" | "testnet";
   items?: LinkItem[];
   price?: string;
   source?: string;
@@ -113,6 +118,7 @@ export type Ops = {
   items: WorkItem[];
   trades: Trade[];
   events: WorkEvent[];
+  notifications: WorkEvent[];
   unread: number;
   address?: string;
   signing: boolean;

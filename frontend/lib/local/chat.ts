@@ -65,7 +65,7 @@ export function respond(
         " " +
         pnl +
         "\n" +
-        (event ? tr(event.detail) : tr("No activity for this strategy yet.")),
+        (event ? tr(event.detail) : tr("No events for this strategy yet.")),
       tr(label(strategy)),
     );
   }

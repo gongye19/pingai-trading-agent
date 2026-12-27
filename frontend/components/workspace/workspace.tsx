@@ -19,10 +19,10 @@ import { SideNav, nav } from "./navigation";
 import { HomeOverview } from "../overview/home";
 import { SignalBell } from "../signals/signal-bell";
 import { monitorUnread } from "../../lib/signals/monitors";
-import { browserDeliveries, markSignalsRead, signalTarget } from "../../lib/signals/signal-inbox";
+import type { WorkEvent } from "../../lib/api/operations";
+import { NotificationDetail } from "../signals/notification";
 import { TradingAccounts } from "../accounts/accounts";
 import { WatchList } from "../signals/monitors";
-import { Activity } from "./activity";
 import { localEvent } from "../../lib/workspace/events";
 import { useResearch } from "../chat/use-research";
 import { reportIdeas, reportTrials } from "../../lib/chat/sessions";
@@ -30,7 +30,7 @@ import { Assistant } from "../chat/assistant";
 import { StrategyBoard } from "../strategies/board";
 import { Experiments } from "../experiments/experiments";
 import { newTrial, trialTitle, type Trial, type Studio } from "../../lib/local/studio";
-import { EventDetail, Finder } from "./panels";
+import { Finder } from "./panels";
 import { useStudio } from "./use-studio";
 import { useRoute } from "./use-route";
 import { useChat } from "../chat/use-chat";
@@ -147,11 +147,13 @@ function WorkspaceView({
     // Retry deferred deliveries when the pending chat turn resolves or history is restored.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, remote.items, data.sessions, data.trials, write]);
-  const [event, setEvent] = useState<Item>();
+  const [event, setEvent] = useState<WorkEvent>();
+  const [inbox, showInbox] = useState(false);
   const [note, setNote] = useState<Note>();
   const [notice, notify] = useState("");
   useEffect(() => {
     open("");
+    showInbox(false);
     menu(false);
     window.scrollTo(0, 0);
   }, [route, settings]);
@@ -174,10 +176,10 @@ function WorkspaceView({
   const close = () => open("");
   const signals = useSignalsView({ go, search, view, items: remote.items });
   const { focus: focusJob } = signals;
-  function showServer(kind: string, ref: string) {
+  function showServer(kind: string, ref: string, eventId?: number) {
+    signals.showServer(kind, ref, eventId);
     if (kind === "idea" || kind === "experiment")
       setExperimentTab(kind === "idea" ? "ideas" : "strategies");
-    signals.showServer(kind, ref);
   }
   const chat = useChat({ data, log, ai, view, go, choose });
   const { session, sessions, linkedTrials } = chat;
@@ -205,7 +207,11 @@ function WorkspaceView({
   function go(to: string) {
     close();
     menu(false);
-    if (to === "experiments" && view === "experiment") setExperimentTab("strategies");
+    if (to === "notifications") {
+      showInbox(true);
+      void remote.refresh();
+      return;
+    }
     const next = "#" + to;
     if (location.hash !== next) location.hash = next;
     else window.scrollTo(0, 0);
@@ -236,7 +242,6 @@ function WorkspaceView({
       const patch = typeof values === "function" ? values(prev) : values;
       const linked = (patch.strategies ?? prev.strategies).find((s) => s.id === strategy);
       const market = scope ?? (linked ? marketOf(linked.symbol) : undefined);
-      // SignalBell is the only path that turns new reports into unread notifications.
       const entry = localEvent({ title, kind, detail, strategy, market, actor: "user" });
       return { ...prev, ...patch, events: [entry, ...prev.events] };
     });
@@ -265,11 +270,6 @@ function WorkspaceView({
     write((prev) => ({ ...prev, activeSession }));
     go("ai");
   }
-  function details(e: Item) {
-    setEvent(e);
-    open("event");
-  }
-
   // Account experiments.
   function experiment(t: Trial) {
     if (t.state === "Completed")
@@ -289,39 +289,29 @@ function WorkspaceView({
     } else go(path);
   }
   const tracking = view === "tracking";
-  const unreadSignals = browserDeliveries(data.events).filter((e) => !e.seen);
+  function openNotification(e: WorkEvent) {
+    if (e.kind === "experiment" && data.trials.some((t) => t.id === e.ref)) {
+      go("experiment/" + e.ref);
+      return;
+    }
+    const record = remote.items.find((item) => item.kind === e.kind && item.id === e.ref);
+    if (
+      record &&
+      (record.kind === "strategy" ? publishedStrategy(record) : record.state !== "draft") &&
+      e.detail.executionMode !== "simulation"
+    ) {
+      showServer(e.kind, e.ref, e.id);
+      return;
+    }
+    setEvent(e);
+    open("notification");
+  }
   const bell = loaded && (
     <SignalBell
       key={route + settings}
-      data={data}
-      openRemote={(e) => {
-        if (e.kind === "experiment" && data.trials.some((t) => t.id === e.ref))
-          go("experiment/" + e.ref);
-        else if (
-          remote.items.some(
-            (i) =>
-              i.id === e.ref &&
-              (i.kind === "strategy" ? publishedStrategy(i) : i.state !== "draft"),
-          )
-        )
-          showServer(e.kind, e.ref);
-        else {
-          focusJob("");
-          go("activity");
-          setTimeout(() => document.getElementById("event-" + e.id)?.focus(), 150);
-        }
-      }}
-      read={(item) => {
-        write((prev) => ({ ...prev, events: markSignalsRead(prev.events, item?.id) }));
-        if (!item) return;
-        const target = signalTarget(item, data.jobs, data.signals);
-        if (!target) {
-          details(item);
-          return;
-        }
-        focusJob(target.id, target.run);
-        go("signals");
-      }}
+      open={inbox}
+      toggle={showInbox}
+      openRemote={openNotification}
     />
   );
   return (
@@ -343,7 +333,7 @@ function WorkspaceView({
         }}
         prefs={prefs}
         change={savePreferences}
-        unread={monitorUnread(remote.items, remote.events, unreadSignals.length)}
+        unread={monitorUnread(remote.items, remote.notifications)}
         mobile={mobile}
         hide={() => menu(false)}
       />
@@ -363,7 +353,10 @@ function WorkspaceView({
           back={view === "experiment" ? returnTo : undefined}
           query={query}
           search={search}
-          go={go}
+          go={(to) => {
+            if (to === "experiments" && view === "experiment") setExperimentTab("strategies");
+            go(to);
+          }}
           openMenu={() => menu(true)}
           bell={!settings && bell}
         />
@@ -394,6 +387,7 @@ function WorkspaceView({
             <StrategyBoard
               query={query}
               key={signals.target.revision}
+              focus={signals.target.id}
               trials={data.trials}
               go={go}
             />
@@ -408,6 +402,7 @@ function WorkspaceView({
                       key={key}
                       aria-pressed={key === experimentTab}
                       onClick={() => {
+                        if (signals.target.id) focusJob("");
                         setExperimentTab(key);
                         search("");
                       }}
@@ -424,7 +419,7 @@ function WorkspaceView({
                 </div>
               </header>
               {experimentTab === "ideas" ? (
-                <IdeaList query={query} />
+                <IdeaList key={signals.target.revision} focus={signals.target.id} query={query} />
               ) : (
                 <Experiments data={data} query={query} open={experiment} />
               )}
@@ -498,17 +493,10 @@ function WorkspaceView({
               ask={() => choose()}
               data={data}
               focus={signals.target.id}
+              eventId={signals.target.eventId}
             />
           )}
           {view === "accounts" && <TradingAccounts settings={() => account("connections")} />}
-          {view === "activity" && (
-            <Activity
-              key={signals.target.revision}
-              data={data}
-              select={details}
-              open={showServer}
-            />
-          )}
           {view === "notebook" && (
             <Notebook
               data={data}
@@ -551,7 +539,9 @@ function WorkspaceView({
           }}
         />
       )}
-      {modal === "event" && event && <EventDetail event={event} close={close} />}
+      {modal === "notification" && event && (
+        <NotificationDetail event={event} close={close} open={showServer} />
+      )}
       {modal === "delete" && note && (
         <ConfirmSheet
           title={tr("Delete this note?")}

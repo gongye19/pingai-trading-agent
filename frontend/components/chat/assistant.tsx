@@ -61,7 +61,7 @@ export function Assistant({
 }) {
   const tr = useText(),
     time = useTime(),
-    { trades, items, offline, refresh } = useOps();
+    { trades, items, offline } = useOps();
   // On a narrow workspace the session list replaces the thread instead of squeezing it.
   const narrow = () => !window.matchMedia("(min-width: 776px)").matches;
   const [expanded, expand] = useState(() => !narrow());
@@ -274,14 +274,8 @@ export function Assistant({
                                 </button>
                               )
                             ) : (
-                              <button
-                                className="subtle"
-                                onClick={() => {
-                                  go("activity");
-                                  void refresh();
-                                }}
-                              >
-                                {tr("View activity", "查看活动记录")} <ArrowUpRight size={15} />
+                              <button className="subtle" onClick={() => go("notifications")}>
+                                {tr("View notifications", "查看通知")} <ArrowUpRight size={15} />
                               </button>
                             ))}
                           {tools.map((link) => {
@@ -369,7 +363,9 @@ function PageLink({ text, go }: { text: string; go: (path: string) => void }) {
   if (!path) return null;
   return (
     <button className="secondary" onClick={() => go(path)}>
-      {tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
+      {path === "notifications"
+        ? tr("Notifications", "通知")
+        : tr(nav.find(([key]) => key === path)?.[1] ?? "Experiments")}
       {path === "notebook" && <NotebookBadge />}
       <ArrowUpRight size={15} />
     </button>
