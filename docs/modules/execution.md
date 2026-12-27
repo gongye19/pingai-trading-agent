@@ -4,7 +4,7 @@
 
 ## 交易账户
 
-基线的 Trading Account 与 Connections 复用本人已有的 Hyperliquid Testnet 账户。只读连接不提供签名权限。未连接、无记录、地址不一致和读取失败分别提示，不能用样例或模拟成交补空。移除 Local account 不改变服务端身份和资源归属。[3100 实际连接核验](../development/todo.md#3100-真实数据验收)由 00 负责，尚待记录。
+基线的 Trading Account 与 Connections 复用本人已有的 Hyperliquid Testnet 账户。只读连接不提供签名权限。未连接、无记录、地址不一致和读取失败分别提示，不能用样例或模拟成交补空。移除 Local account 不改变服务端身份和资源归属。00 已完成[3100 账户、代理授权与签名核验](../development/todo.md#3100-真实数据验收)，本次无新增订单。
 
 回测与仅模拟的前向账本均独立于交易所账户。下表列出 Testnet 字段口径，实际值以账户和成交回执为准。
 
