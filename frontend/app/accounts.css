@@ -288,6 +288,7 @@
 .access-guide h3 { margin: 0 0 22px; font-size: 18px; }
 .access-guide > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px; }
 .access-guide > div > div { display: grid; align-content: start; gap: 10px; font-size: 14px; }
+.access-guide footer a { text-decoration: none; color: inherit; }
 .access-guide svg { color: #345ebb; }
 .access-guide p, .signing-guide ol { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
 .access-guide footer { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--hair); }

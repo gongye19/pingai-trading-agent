@@ -93,14 +93,14 @@ export function Watchlist({
   const { data, loading, retry } = useCharts(symbol ? [symbol] : [], range);
   const state = symbol ? data[symbol] : undefined;
   const chart = state?.chart;
-  const editor = editing && (
-    <WatchEditor symbols={symbols} save={save} close={() => edit(false)} />
-  );
+  const editor = editing && <WatchEditor symbols={symbols} save={save} close={() => edit(false)} />;
   if (initializing)
     return (
       <section className="card performance quotes" aria-busy="true">
         <h2>{tr("Watchlist")}</h2>
-        <p className="empty" role="status">{tr("Loading prices…", "正在加载行情…")}</p>
+        <p className="empty" role="status">
+          {tr("Loading prices…", "正在加载行情…")}
+        </p>
       </section>
     );
   if (!symbol)
@@ -108,7 +108,9 @@ export function Watchlist({
       <section className="card performance quotes">
         <h2>{tr("Watchlist")}</h2>
         <div className="empty stack">
-          <p>{tr("Follow assets to see their prices here.", "添加想关注的标的，在这里查看行情。")}</p>
+          <p>
+            {tr("Follow assets to see their prices here.", "添加想关注的标的，在这里查看行情。")}
+          </p>
           <button className="secondary" data-edit-watch onClick={() => edit(true)}>
             <Plus />
             {tr("Add an asset")}
@@ -310,7 +312,7 @@ function WatchEditor({
         .filter(Boolean)
         .join(" · "),
     })),
-    ...(yahoo
+    ...(yahoo && !searching
       ? [{ id: yahoo, label: yahoo, detail: tr("Check on Yahoo Finance", "向 Yahoo Finance 核对") }]
       : []),
   ];
@@ -355,6 +357,7 @@ function WatchEditor({
   }
 
   function keys(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return;
     const n = options.length;
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && open) {
       e.preventDefault();
@@ -362,7 +365,8 @@ function WatchEditor({
       setActive(shown < 0 ? (step > 0 ? 0 : n - 1) : (shown + step + n) % n);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (open && !busy) void pick(options[Math.max(shown, 0)]);
+      // Never fall back to Yahoo on an early Enter or a failed Testnet lookup.
+      if (open && !busy && (shown >= 0 || current?.markets)) void pick(options[Math.max(shown, 0)]);
     } else if (e.key === "Escape" && value) {
       // Clear the search first; a second Escape closes the sheet.
       e.preventDefault();
@@ -441,7 +445,14 @@ function WatchEditor({
         <div className="watch-search-state">
           <small role="status">{status()}</small>
           {q && valid && current && !current.markets && (
-            <button className="subtle" onClick={() => retry((n) => n + 1)}>
+            <button
+              className="subtle"
+              onClick={() => {
+                setFound({ q: "" });
+                setActive(-1);
+                retry((n) => n + 1);
+              }}
+            >
               {tr("Retry", "重试")}
             </button>
           )}
