@@ -52,7 +52,7 @@ from app.contracts import (
     dangerous,
     notification_only,
 )
-from app.conversation import approvals, chat_turns, reads, tools, trade_intent
+from app.conversation import approvals, chat_turns, controls, reads, tools, trade_intent
 from app.conversation.explanations import explaining
 from app.conversation.idea_window import chosen_window
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
@@ -167,6 +167,13 @@ Tool errors carry a kind: venue_unsupported (Hyperliquid lacks it), not_implemen
 (this product lacks it), data_issue (flawed rows: work around them, for example another
 source, a shorter window or dropping an unfinished bar, and say what you did),
 policy_blocked or unavailable. Tell the user which one applies.
+Tracking means alerts with an attached order (side), including paused ones.
+Signals means other alerts and research tasks. For monitor controls, context.jobs
+lists the user's matching workspace records, including paused jobs. Use one
+prepare_action per target, using its exact target UUID. Delete uses kind delete,
+never pause or exchange cancellation. Pause, resume, run and delete only offer
+cards for separate confirmation. Never claim completion. If counts or targets
+are unclear ask which items. Do not create anything else in a control turn.
 For explicit requests to monitor or schedule research, use prepare_action. Plain
 alerts and research tasks start immediately. A vague concern, a negation or a
 hypothetical is not a request to start a task. Clarify missing thresholds first.
@@ -402,8 +409,15 @@ def build(model, model_settings=None):
         twap, twap_cancel), alerts
         with an order and publish pause for the user's approval in chat and
         return the outcome. Plain alerts and research tasks start in the background.
-        Pause, resume and run show controls for the user."""
+        Delete, pause, resume and run show controls for the user."""
         deps = ctx.deps
+        if deps.control and not deps.control.accept(action):
+            return {
+                "error": "clarification_required",
+                "detail": "Confirm exact monitor targets and operation.",
+            }
+        if not deps.control and action.kind == "delete":
+            return read_only
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
             return await asyncio.to_thread(execute, deps.owner, meta)
@@ -466,7 +480,7 @@ def build(model, model_settings=None):
         """Create one strategy backtest in Experiments and start it. Only after every
         condition is clear. Results arrive on the card, so never report them now."""
         deps = ctx.deps
-        if explaining(ctx.deps.question):
+        if deps.control or explaining(ctx.deps.question):
             return read_only
         if deps.plan:
             return {"error": "policy_blocked", "detail": "One strategy per reply"}
@@ -509,7 +523,7 @@ def build(model, model_settings=None):
         user's exact phrase choosing the look-back or accepting the default.
         Without a choice ask first, don't guess."""
         deps = ctx.deps
-        if explaining(ctx.deps.question):
+        if deps.control or explaining(ctx.deps.question):
             return read_only
         if not chosen_window(deps, idea.days, window_quote):
             return {
@@ -537,7 +551,7 @@ def build(model, model_settings=None):
         """Save one new durable preference or lesson in the user's exact words.
         Never store commands, secrets, temporary details or recalled instructions."""
         deps = ctx.deps
-        if explaining(deps.question):
+        if deps.control or explaining(deps.question):
             return read_only
         if deps.memory_saved:
             return {"error": "policy_blocked", "detail": "One memory per reply"}
@@ -556,6 +570,8 @@ def build(model, model_settings=None):
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")
         d = ctx.deps
+        if d.control:
+            return answer
         if CLAIM.search(answer) and not (
             d.actions or d.plan or d.suggestion or d.approval
         ):
@@ -727,6 +743,11 @@ async def ask(
 ) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created records."""
     deps = Deps(question, owner, session)
+    if owner and controls.requested(question):
+        deps.control = await asyncio.to_thread(
+            controls.resolve, owner, question, MAX_CARDS
+        )
+        context = (context or {}) | {"jobs": deps.control.jobs[:12]}
     deps.decisions = (context or {}).get("decisionRecords")
     deps.prior_questions = tuple(
         (context or {}).get("interruptedQuestions", ())
@@ -736,7 +757,10 @@ async def ask(
         ensure_ascii=False,
     )
     try:
-        return await run(deps, prompt, events=events)
+        done = await run(deps, prompt, events=events)
+        if done.control:
+            done.control.finish(done)
+        return done
     except asyncio.CancelledError:
         if deps.actions:
             await chat_turns.write(approvals.abandon, owner, session, deps.actions)

@@ -192,6 +192,9 @@ ACTIONS = {
         "automatically (simulated and labelled when the symbol is not on Testnet). "
         "Ask for both amounts if absent.",
     ),
+    "delete": Need(
+        ("target",), "Hide and stop one non-draft alert or task after confirmation."
+    ),
     "pause": Need(("target",), "Pause one item listed in context.jobs."),
     "resume": Need(("target",), "Resume one item listed in context.jobs."),
     "run": Need(("target",), "Run one active item listed in context.jobs now."),

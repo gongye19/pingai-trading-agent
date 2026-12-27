@@ -221,9 +221,16 @@ def controllable(owner, key):
     """Tasks, alerts and strategies take commands. Experiments and ideas do not."""
     with connect() as db:
         row = item(db, owner, key)
+    if row["state"] == "deleted":
+        raise Conflict("Already deleted")
     if row["kind"] in ("experiment", "idea"):
         raise Conflict("Use experiment controls")
     return row
+
+
+def check_delete(row):
+    if row["kind"] not in ("alert", "task") or row["state"] in ("draft", "deleted"):
+        raise Conflict("Only saved alerts and tasks can be deleted")
 
 
 def leased(row):
@@ -237,7 +244,10 @@ def change(owner, key, action, revision=None):
         kind, state = row["kind"], row["state"]
         if revision is not None and row["revision"] != revision:
             raise Conflict("Refresh before confirming")
-        if kind == "experiment":
+        if action == "delete":
+            check_delete(row)
+            target = "deleted"
+        elif kind == "experiment":
             if action == "start" and state == "draft":
                 target = "active"
             elif action == "cancel" and state in ("draft", "active"):
@@ -484,12 +494,37 @@ def findings(owner, session, keys):
         ).fetchall()
 
 
+def category(kind, spec):
+    if kind == "alert" and spec.get("side"):
+        return "tracking"
+    return "signal" if kind in ("task", "alert") else kind
+
+
+def monitor_jobs(owner, ended=False):
+    """Count against the workspace, never just the first page of chat context."""
+    with connect() as db:
+        rows = db.execute(
+            """SELECT id::text AS target,kind,state,revision,spec->>'symbol' AS symbol,
+                spec->>'side' AS side,spec->>'direction' AS direction,
+                spec->>'threshold' AS threshold
+               FROM work_items WHERE owner=%s AND kind IN ('alert','task')
+               AND state NOT IN ('draft','deleted')
+               AND (%s OR state IN ('active','paused'))
+               ORDER BY created DESC LIMIT 201""",
+            (owner, ended),
+        ).fetchall()
+    return [r | {"category": category(r["kind"], r)} for r in rows]
+
+
 def session_jobs(owner, session):
     # Do not include account snapshots, research results or trading credentials.
     with connect() as db:
         return db.execute(
             """SELECT id::text AS target,kind,state,spec->>'symbol' AS symbol,
-        spec->>'query' AS query FROM work_items WHERE owner=%s AND session_id=%s
+        spec->>'query' AS query, CASE WHEN kind='alert' AND spec->>'side' IS NOT NULL
+        THEN 'tracking' WHEN kind IN ('task','alert') THEN 'signal' ELSE kind
+        END AS category
+        FROM work_items WHERE owner=%s AND session_id=%s
         AND kind NOT IN ('experiment','idea') AND state IN ('active','paused')
         ORDER BY created DESC LIMIT 12""",
             (owner, session),
@@ -545,7 +580,7 @@ def decisions(owner, session, key=None):
                 ORDER BY e.id DESC LIMIT 1) AS event
             FROM work_items w WHERE owner=%s AND session_id IS NOT DISTINCT FROM %s
             AND (%s::uuid IS NULL OR id=%s)
-            AND kind IN ('alert','strategy','experiment','idea')
+            AND state<>'deleted' AND kind IN ('alert','strategy','experiment','idea')
             ORDER BY updated DESC LIMIT 6""",
             (owner, session, key, key),
         ).fetchall()
@@ -585,7 +620,7 @@ def overview(db, owner):
                 WHERE e.owner=w.owner AND e.ref=w.id AND e.kind=w.kind
                   AND e.title IN ('start','Started from chat')
                 ORDER BY e.id LIMIT 1) END AS "startedAt"
-           FROM work_items w WHERE owner=%s AND kind<>'experiment'
+           FROM work_items w WHERE owner=%s AND kind<>'experiment' AND state<>'deleted'
            ORDER BY created DESC LIMIT 200""",
         (owner,),
     ).fetchall()

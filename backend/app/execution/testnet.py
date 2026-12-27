@@ -6,6 +6,7 @@ it. No isolated-only markets or fund transfers.
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from uuid import UUID
 
@@ -507,7 +508,7 @@ def _checked_client(row):
     return client
 
 
-def submit(row):
+def submit(row, *, guard=None):
     # Before any signed operation, failure is definitive. Once a write starts,
     # transport failures must bubble up for reconciliation, never a blind retry.
     try:
@@ -516,6 +517,11 @@ def submit(row):
         raise
     except Exception:
         raise Refused("Testnet preflight unavailable. Request not sent.") from None
+    with guard or nullcontext():
+        return _send(client, row)
+
+
+def _send(client, row):
     d = row["draft"]
     action = d["action"]
     if action in ("twap", "twap_cancel"):

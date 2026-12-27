@@ -201,7 +201,7 @@ def described(call, approved):
             key = ("start" if approved else "prepare") + "_order_alert"
         elif kind in ("alert", "task"):
             key = "start_" + kind
-        elif kind in ("pause", "resume", "run"):
+        elif kind in ("pause", "resume", "run", "delete"):
             key = "control_task"
         else:
             return None
@@ -392,7 +392,7 @@ def error(exc):
     return {"type": "error", "status": 500, "detail": "Internal Server Error"}
 
 
-def ndjson(work, approved=False):
+def ndjson(work, approved=False, *, stream_text=True):
     """Stream one chat turn. `work(events)` runs it and returns the reply.
     `approved` marks a stream that continues a run the person just approved."""
     queue = asyncio.Queue()
@@ -408,7 +408,11 @@ def ndjson(work, approved=False):
             )
             steps = Steps(lambda line: put({"type": "progress"} | line), approved)
             text = text_parts(lambda t: put({"type": "delta", "text": t}))
-            reply = jsonable_encoder(await work(relay(text, progress, steps)))
+            # Control wording is only authoritative after validating the entire set.
+            handler = (
+                relay(text, progress, steps) if stream_text else relay(progress, steps)
+            )
+            reply = jsonable_encoder(await work(handler))
             progress.finish()
             steps.finish(reply)
             put({"type": "done", "reply": reply})

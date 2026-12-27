@@ -4,6 +4,7 @@ A person approves each request in a dialog, or approved the tracked task or stra
 that places it automatically when it fires.
 """
 
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from uuid import uuid4
@@ -298,6 +299,8 @@ def prepare(owner, action, session=None, alert=None, minutes=2, retry=True):
         raise
     with connect() as db:
         key = uuid4()
+        if alert:
+            work.current_alert(db, alert)
         if action.kind == "twap_cancel":
             active_twap(db, owner, address, draft)
         if strategy:
@@ -446,6 +449,17 @@ def public(row):
     )
 
 
+@contextmanager
+def live_tracking(job):
+    # Serialize the final send with pause/delete even if preflight took a long time.
+    with connect() as db:
+        try:
+            work.current_alert(db, job)
+        except Conflict as exc:
+            raise testnet.Refused(exc.detail) from exc
+        yield
+
+
 def process(owner, key, confirm, *, alert=None, recover=False):
     parent = None
     with connect() as db:
@@ -507,7 +521,10 @@ def process(owner, key, confirm, *, alert=None, recover=False):
         ):
             return public(row)
     try:
-        status, receipt = testnet.submit(row) if confirm else testnet.reconcile(row)
+        if confirm and alert:
+            status, receipt = testnet.submit(row, guard=live_tracking(alert))
+        else:
+            status, receipt = testnet.submit(row) if confirm else testnet.reconcile(row)
     except testnet.Refused as exc:
         status, receipt = "rejected", {"reason": str(exc)}
     except Exception:
