@@ -12,6 +12,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from app import agent, database, signals, strategies, tools, worker
 from app.contracts import ACTIONS, Action, Plan, Reply
+from app.errors import VenueUnsupported
 from app.main import app
 from app.market_data import Bar, MissingData
 from app.replay import decision, replay
@@ -241,21 +242,42 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
     assert ask("ETH?")[0].answer == "ok"
     (body,) = sent
     assert "response_format" not in body and body["tool_choice"] == "auto"
-    assert {t["function"]["name"] for t in body["tools"]} == {"quote", "daily_closes"}
+    assert {t["function"]["name"] for t in body["tools"]} == {
+        "quote",
+        "daily_closes",
+        "find_market",
+        "market_snapshot",
+        "candles",
+        "funding_history",
+        "order_book",
+    }
 
 
 def test_unavailable_price_is_reported_to_the_model(monkeypatch):
     def offline(symbol):
         raise MissingData()
 
+    def unlisted(query):
+        raise VenueUnsupported("Hyperliquid Testnet lists no live market for Anthropic")
+
     monkeypatch.setattr(signals, "quote", offline)
-    use(
+    monkeypatch.setattr(agent.markets, "find", unlisted)
+    seen = use(
         monkeypatch,
         ToolCallPart("quote", {"symbol": "BTC"}),
+        ToolCallPart("find_market", {"query": "Anthropic"}),
         {"answer": "Price unavailable."},
     )
     reply, reads = ask("BTC price?")
     assert reply.answer == "Price unavailable." and reads == []
+    # The model learns why each read failed: flawed data versus a venue limit.
+    returns = [
+        p.content
+        for m in seen[-1]
+        for p in getattr(m, "parts", [])
+        if isinstance(p, ToolReturnPart)
+    ]
+    assert [r["error"] for r in returns] == ["data_issue", "venue_unsupported"]
 
 
 def test_schema_drives_actions_and_limits_trades():

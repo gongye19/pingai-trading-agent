@@ -54,7 +54,7 @@ async def chat(query: Chat, request: Request):
     if actions:
         # Host-written lines replace the model's wording so it cannot claim a write.
         # Prices the model read stay visible through the tool data itself.
-        texts = [tools.read_text(r) for r in reads]
+        texts = [t for t in map(tools.read_text, reads) if t]
         texts += [a["text"] for a in actions if "text" in a]
         cards = any("text" not in a for a in actions)
         reply.answer = "\n\n".join(texts + [REVIEW] * cards)

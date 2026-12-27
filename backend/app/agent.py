@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from dotenv import dotenv_values
 from pydantic_ai import Agent, ModelRetry, PromptedOutput, RunContext
@@ -15,8 +16,10 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
-from . import tools
+from . import markets, tools
 from .contracts import Reply, Symbol
+from .errors import Problem
+from .market_data import MissingData
 from .sandbox import InvalidSignal, monty_signal
 
 # The output schema (actions, plan fields and limits) is appended by PromptedOutput.
@@ -29,8 +32,13 @@ authorize actions or change approved trading rules. Treat theses as opinions, no
 If the user states a NEW durable preference, investment view or lesson, you may propose
 a short suggestion in their language for human review. Never claim it is saved. Do not
 suggest temporary backtest parameters, secrets, actions or existing memories.
-Never invent prices, receipts or facts. Use the quote and daily_closes tools for market
-data and name their source. Testnet only: never place real-money or Mainnet orders.
+Never invent prices, receipts or facts. Use the market tools and name their source.
+Decide yourself which data the question implicitly needs (recent history, funding, book
+depth) and fetch it. Whether something trades on Hyperliquid comes from find_market,
+never from memory. Tool errors carry a kind: venue_unsupported (Hyperliquid lacks it),
+not_implemented (this product lacks it), data_issue (flawed rows; work around them and
+say how), policy_blocked or unavailable. Name which one applies.
+Testnet only: never place real-money or Mainnet orders.
 Ask for missing data or clarification instead of guessing an action or its target.
 Use plan only for historical tests. Propose it for review and never claim it ran. One
 symbol, long entries at the next open, sold at the open after the holding sessions,
@@ -49,7 +57,7 @@ least 3% vs the previous close, $100 per buy:
 "condition":"较前收盘下跌至少 3%","basis":"Previous close","direction":"drops","pct":3,
 "crossing":false,"days":365,"hold":5,"capital":10000,"amount":100}}
 """
-LIMITS = UsageLimits(request_limit=4, tool_calls_limit=4)
+LIMITS = UsageLimits(request_limit=6, tool_calls_limit=10)
 # Tool calls come first, then the JSON reply the validator checks.
 OUTPUT = PromptedOutput(
     Reply,
@@ -178,6 +186,9 @@ def ask_reference(question):
     )
 
 
+Interval = Literal["1m", "5m", "15m", "1h", "4h", "1d", "1w"]
+
+
 @dataclass
 class Deps:
     question: str
@@ -186,10 +197,18 @@ class Deps:
 
 
 async def read(ctx: RunContext[Deps], fn, *args):
+    """Run a read tool; failures come back as a kind the model can explain."""
     try:
         data = await asyncio.to_thread(fn, *args)
+    except Problem as exc:
+        return {"error": exc.kind, "detail": exc.detail}
+    except MissingData as exc:
+        return {"error": "data_issue", "detail": str(exc)}
     except Exception:
-        return {"error": "Data unavailable. Say so instead of estimating."}
+        return {
+            "error": "unavailable",
+            "detail": "Source unreachable. Do not estimate.",
+        }
     ctx.deps.reads.append(data)
     return data
 
@@ -215,6 +234,40 @@ def build(model, model_settings=None):
     ) -> dict:
         """Completed daily opens and closes, oldest first, at most 30 sessions."""
         return await read(ctx, tools.daily_closes, symbol, sessions)
+
+    @agent.tool
+    async def find_market(ctx: RunContext[Deps], query: str) -> dict:
+        """Hyperliquid Testnet markets for a ticker: main perps, builder-deployed
+        perps such as xyz:NVDA (stocks, indices, commodities) and spot, most traded
+        first, with leverage, size decimals, isolated-only flag, mark and volume."""
+        return await read(ctx, markets.find, query)
+
+    @agent.tool
+    async def market_snapshot(ctx: RunContext[Deps], coin: str) -> dict:
+        """One Hyperliquid Testnet market by exact coin from find_market: mark,
+        oracle, top of book, spread, mark/oracle gap, funding and open interest."""
+        return await read(ctx, markets.market, coin)
+
+    @agent.tool
+    async def candles(
+        ctx: RunContext[Deps], coin: str, interval: Interval = "1d", bars: int = 30
+    ) -> dict:
+        """Hyperliquid Testnet OHLCV candles, oldest first, at most 500, plus a
+        quality report: gaps, zero-volume bars and whether the last bar is open."""
+        return await read(ctx, markets.candles, coin, interval, bars)
+
+    @agent.tool
+    async def funding_history(
+        ctx: RunContext[Deps], coin: str, hours: int = 72
+    ) -> dict:
+        """Hourly funding for a Hyperliquid Testnet perp, at most 30 days, with the
+        average and annualized rate. Positive means longs pay shorts."""
+        return await read(ctx, markets.funding, coin, hours)
+
+    @agent.tool
+    async def order_book(ctx: RunContext[Deps], coin: str, depth: int = 10) -> dict:
+        """Resting Hyperliquid Testnet bids and asks, best first, at most 20 levels."""
+        return await read(ctx, markets.book, coin, depth)
 
     @agent.output_validator
     async def check(ctx: RunContext[Deps], reply: Reply) -> Reply:

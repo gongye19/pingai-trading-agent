@@ -4,6 +4,13 @@
 
 ## 2026-12-27
 
+### Agent 可查询 Hyperliquid Testnet 全部市场与行情
+
+- 为了不再用固定标的表判断能否交易，新增 `markets.py`。它用 3 个请求缓存 Testnet 主永续、299 个第三方部署（HIP-3）永续和现货的市场目录。模型可调用 `find_market`、`market_snapshot`、`candles`、`funding_history` 和 `order_book`。实测 Testnet 上有 `xyz:NVDA`、`xyz:TSLA`、`xyz:XYZ100` 等股票和指数永续，所以「NVDA 不能交易」属于我们没实现，不是平台限制。
+- 工具错误带分类：`venue_unsupported`（Hyperliquid 没有）、`not_implemented`（我们没做）、`data_issue`（数据有缺陷）、`policy_blocked`、`unavailable`，模型据此说明原因，不再只得到「Data unavailable」。K 线返回缺口、零成交和未收盘标记，不再一出问题就失败。
+- 6 项离线市场测试覆盖跨 dex 排名、退市、价差与预言机偏离、缺口、资金费率和 429 限流。后端 41 项通过。GLM-5.4 实测：问 NVDA 能否交易，模型调用 `find_market` 并给出 `xyz:NVDA` 20x；问「现在做多 ETH 是否不妥」，模型自行读取盘口、资金费率和日线/4 小时线，用英文作答，耗时 62 秒。
+- 剩余限制：下单和回测仍用旧的 12 个标的白名单，HIP-3 市场尚不能下单。回复仍为固定 JSON 意图格式。较长的工具链接近 95 秒超时。
+
 ### 重构：公开行情交给模型工具，历史由服务端重建，前端按职责拆分
 
 - 为让模型先查数据再回答，公开报价和日线收盘改为模型可调用的工具，结果回传给模型。账户和列表仍由宿主渲染。查明 Pydantic AI 会自动附加 `response_format: json_object`，GLM 因此不再调用工具，现通过模型配置关闭。一次回复可含最多 3 个意图、至多 1 笔 Testnet 订单。回复中有待确认卡片时，保留价格行，不再只显示「请核对后确认」。

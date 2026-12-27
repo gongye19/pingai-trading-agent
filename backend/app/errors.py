@@ -1,8 +1,14 @@
-"""Business outcomes a caller can act on. Only main.py maps them to HTTP."""
+"""Business outcomes a caller can act on. Only main.py maps them to HTTP.
+
+`kind` tells the model why something failed so it can explain or work around it:
+the venue lacks it, we have not built it, the data is flawed, policy blocks it, or
+a source is temporarily unreachable.
+"""
 
 
 class Problem(Exception):
     status = 400
+    kind = "invalid"
 
     def __init__(self, detail: str = ""):
         super().__init__(detail)
@@ -11,14 +17,17 @@ class Problem(Exception):
 
 class NotFound(Problem):
     status = 404
+    kind = "not_found"
 
 
 class Forbidden(Problem):
     status = 403
+    kind = "policy_blocked"
 
 
 class Conflict(Problem):
     status = 409
+    kind = "conflict"
 
 
 class Invalid(Problem):
@@ -27,3 +36,22 @@ class Invalid(Problem):
 
 class Unavailable(Problem):
     status = 503
+    kind = "unavailable"
+
+
+class VenueUnsupported(Invalid):
+    """Hyperliquid itself does not offer this market, size or order type."""
+
+    kind = "venue_unsupported"
+
+
+class NotBuilt(Invalid):
+    """The venue may support it, but this product has not implemented it yet."""
+
+    kind = "not_implemented"
+
+
+class DataIssue(Unavailable):
+    """A source answered, but rows are missing, stale or inconsistent."""
+
+    kind = "data_issue"
