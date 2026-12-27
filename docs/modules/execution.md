@@ -97,25 +97,27 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 
 - **现货与只挂单**　现货须为在列的 USDC 交易对，使用目录精确代码（如 `@<交易对索引>` 或 `PURR/USDC`），复核交易对、资产编号和精度，买入检查可用 USDC，卖出检查可用基础币。现货仅支持普通下单、单笔撤单和原生 TWAP 下单及撤销。不接受杠杆、只减仓或策略参数。现货和永续只挂单均须明确限价和 `postOnly=true`，以 `Alo` 提交，不能改用 GTC 或 IOC。
 - **TWAP 受理**　`twap` 固定数量与 5–1440 分钟时长，核对是否随机分片。按中间价估算金额，不接受限价，不保证成交价。`twap_active` 和 `twapId` 只证明请求已受理。按该编号取切片成交，以 `tid` 去重，显示累计实成数量及加权均价。部分成交仍保留 `twap_active`，足量才记 `filled`。
-- **撤销与未知结果**　`twap_cancel` 只接受本工作区同账户、同市场、同资产的已受理 TWAP，使用 `twapId`，不能用普通订单号 `oid` 代替。已成交部分不撤回。自动回查窗口为创建时间起算的委托时长加 10 分钟。窗口结束仍缺完成证据时保留最近核实状态，标明待核实。有 `twapId` 时手动查询原委托，不按时间推断完成，不重新下单。提交或撤销结果未知时禁止按普通订单查找或重发。
+- **撤销与未知结果**　`twap_cancel` 只接受本工作区同账户、同市场、同资产的已受理 TWAP，使用 `twapId`，不能用普通订单号 `oid` 代替。已成交部分不撤回。自动回查窗口为创建时间起算的委托时长加 10 分钟。窗口结束仍缺完成证据时保留最近核实状态，标明待核实。仅 `twap_active` 且有 `twapId` 的原委托可手动查回执。超时不推断完成，不重发。提交或撤销结果未知时禁止按普通订单查找或重发。
 
 ## 本人签名的账户操作
 
-**后端 `935b082`、页面 `51c7022`，迁移 007。** Trading Account 内的账户变更仅限已绑定的主账户本人用浏览器钱包签署，固定 `hyperliquidChain=Testnet`、`chainId=421614`（`0x66eee`）。聊天、API Wallet、Worker 和已有订单审批均不能代签。出入金只引导到 [Hyperliquid 官方测试网](https://app.hyperliquid-testnet.xyz/)，不在应用内提交充值、提现、外部转账或金库存取。
+**后端 `935b082`、页面 `51c7022`，迁移 007。** Trading Account 内的账户变更仅限已绑定的主账户本人用浏览器钱包签署，固定 `hyperliquidChain=Testnet`、`chainId=421614`（`0x66eee`）。聊天、API Wallet、Worker 和已有订单审批均不能代签。`4ef09ee` 单独扩展同址模拟提现和质押余额存取，沿用 007。充值和金库存取仅引导至 [Hyperliquid 官方测试网](https://app.hyperliquid-testnet.xyz/)，禁止转至其他地址。
 
 | 入口 | 可复核内容与拒绝条件 |
 | --- | --- |
 | 站内划转 | 同一主账户现货与永续之间的 USDC，`toSpot` 或 `toPerp`。金额用正数字符串，最多 6 位小数。核对来源侧可用额，拒绝余额不足及自定义目标 |
-| 质押委托 | `delegate` 或 `undelegate`，数量最多 8 位小数。委托须为可用验证人且未委托余额足够，解委托须有足额已解锁委托。不包含质押存入或提取 |
+| 同址模拟提现 | `withdraw` 由服务端构造 `withdraw3`，目标固定为当前绑定的本人地址。USDC 金额须大于 1，最多 6 位小数。永续可提余额须覆盖金额并额外预留 1 USDC，预留额不代表实际手续费 |
+| 质押余额 | `stake`（`cDeposit`）从可用现货转入质押，`unstake`（`cWithdraw`）从未委托余额[排队七天转回现货](../reference/hyperliquid/api/exchange-endpoint.md#withdraw-from-staking)。HYPE 数量须为正，最多 8 位小数 |
+| 质押委托 | `delegate` 或 `undelegate`，数量最多 8 位小数。委托须为可用验证人且未委托余额足够，解委托须有足额已解锁委托。解委托后回到未委托余额，转回现货须另行签名 |
 | 账户模式 | `mode` 仅允许 `portfolioMargin`、`unifiedAccount`、`disabled`。拒绝重复设置当前模式，不能据此承诺组合保证金风控已接入 |
 | 金库 | `vaults` 只读本人地址的权益，`vault` 核对指定地址、名称、锁定及开放状态。地址不符拒绝，不能代金库操作 |
 
 以下接口以 `/api/v1/account` 为前缀。用固定替身按顺序验收。
 
-1. `POST /inspect {address,section,vault?}` 按需读取 `transfer`、`staking`、`mode`、`vaults` 或 `vault`。只有单个金库详情传 `vault`。切换绑定后丢弃迟到结果。
+1. `POST /inspect {address,section,vault?}` 按需读取 `transfer`、`withdraw`、`funding`、`staking`、`mode`、`vaults` 或 `vault`。`withdraw` 返回永续可提额 `perp`，`funding` 返回可用现货 `spot`（Testnet HYPE 编号 1105，扣除冻结量）及未委托余额 `available`。只有单个金库详情传 `vault`。切换绑定后丢弃迟到结果。
 2. `POST /prepare {address,intent}` 返回 `id,address,nonce,expiresAt,intent`，两分钟有效。新复核取代本人旧待签请求。钱包逐项核对网络、账户和动作后签署，禁止提交私钥或自定义签名内容。
-3. `POST /confirm {id,signature}` 由服务端重建消息、校验主账户签名和操作条件，先持久化 `submitting` 再发送一次。跨用户 ID 返回 404，已替换、过期、重复或换绑后再绑回原地址均拒绝。签名不匹配不得提交。
-4. `GET /controls` 返回当前地址及最近一次已进入提交阶段的记录 `latest`，无记录为 `null`。区分 `accepted`、`rejected` 与 `unknown`。已接受仍需刷新账户核实。`submitting` 或 `unknown` 阻止同一工作区、同一地址再次准备，去官方测试网核实，禁止重签重发。
+3. `POST /confirm {id,signature}` 由服务端重建消息、校验主账户签名和操作条件。提现和质押存取在准备及确认时均检查余额。校验通过后先持久化 `submitting` 再发送一次。跨用户 ID 返回 404，已替换、过期、重复或换绑后再绑回原地址均拒绝。签名不匹配不得提交。
+4. `GET /controls` 返回当前地址及最近一次已进入提交阶段的记录 `latest`，无记录为 `null`。区分 `accepted`、`rejected` 与 `unknown`。`accepted` 只表示已受理，到账须刷新账户核实。`submitting` 或 `unknown` 阻止同一工作区、同一地址再次准备，去官方测试网核实，禁止重签重发。
 
 ## 高级自动任务
 
@@ -128,15 +130,15 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
 
 ## Testnet 能力与验收对照
 
-**本机基线 `07ee7d6`，以下含 `159ee3f` 账户与计划、`40ed17b` 原生交易候选。** 对照仓库中的 [Hyperliquid 参考](../reference/README.md)、[动作契约](../../backend/app/contracts.py)和[执行适配器](../../backend/app/execution/testnet.py)。参考只说明接口形式，不能证明测试网开放、当前账户有权限或 PingAI 已接入。末列列出验收用例，实际覆盖以[分版本证据](../development/todo.md#工作区优化)为准。
+**本机基线 `07ee7d6`，以下含 `159ee3f` 账户与计划、`40ed17b` 原生交易和 `4ef09ee` 账户扩展候选。** 对照仓库中的 [Hyperliquid 参考](../reference/README.md)、[动作契约](../../backend/app/contracts.py)和[执行适配器](../../backend/app/execution/testnet.py)。参考只说明接口形式，不能证明测试网开放、当前账户有权限或 PingAI 已接入。末列列出验收用例，实际覆盖以[分版本证据](../development/todo.md#工作区优化)为准。
 
 | 能力与本地参考 | 现状与候选限制 | 验收输入与预期 |
 | --- | --- | --- |
 | [现货](../reference/hyperliquid/api/info-endpoint/spot.md) | [原生候选](#原生交易复核与回执)限 USDC 交易对，支持买卖和单笔撤单 | 用同名现货与永续核对精确资产、可用余额及撤单目标。缺映射或签名前余额不足不提交 |
-| [资金操作](../reference/hyperliquid/api/exchange-endpoint.md#send-asset) | [007 候选](#本人签名的账户操作)仅同账户站内划转，出入金只到官方测试网 | 核对正反方向、精度和余额，外部目标拒绝，出入金入口不得触发应用签名 |
+| [资金操作](../reference/hyperliquid/api/exchange-endpoint.md#send-asset) | [007 候选](#本人签名的账户操作)支持同账户站内划转，`4ef09ee` 增加[同址模拟提现](../reference/hyperliquid/api/exchange-endpoint.md#initiate-a-withdrawal-request) | 核对方向、目标地址、精度、可提额及预留，拒绝其他地址，充值入口不发起签名 |
 | [Vault](../reference/hyperliquid/api/info-endpoint.md#retrieve-details-for-a-vault) | 007 只读本人权益与指定金库详情 | 区分查询份额、存取和代表金库交易。用无权限及不可取回样本验证拒绝，不借用个人订单授权 |
 | [跟单](../reference/hyperliquid/api/info-endpoint.md#retrieve-a-users-fills) | [008 候选](#高级自动任务) `copy` 按固定金额跟随其他公开地址的同标的、同方向新开仓，1–10 次 | 仅取批准后且最近 60 秒内的成交，按来源订单号去重。过滤平仓、清算和反向成交。无比例复制，不能补追旧单 |
-| [质押](../reference/hyperliquid/api/exchange-endpoint.md#deposit-into-staking) | 007 支持委托与解委托，不含质押存取 | 分别验证读取、变更及等待期，核对验证人、数量和可用余额，申请中不得回显为已到账 |
+| [质押](../reference/hyperliquid/api/exchange-endpoint.md#deposit-into-staking) | 007 支持委托与解委托，`4ef09ee` 增加现货与质押余额间的存取 | 分别验证读取、变更及等待期，核对验证人、数量和可用余额，申请中不得回显为已到账 |
 | [API Wallet 管理](#浏览器钱包授权) | 支持本人专用代理的准备、确认、查询、取消与停用。无任意代理管理，停用后仍需官网核实撤权 | 跨用户、过期、重放、换代理按[授权用例](../development/delivery-scope.md#公网访客与钱包)验收，不能恢复旧许可 |
 | [TWAP](../reference/hyperliquid/api/exchange-endpoint.md#place-a-twap-order) | 原生现货或永续分时下单和撤销，区别于 008 冰山计划 | 核对数量、时长、随机设置、`twapId` 与切片成交。受理不计成交，未知不重发 |
 | 冰山单 | 008 `iceberg` 以固定限价分 2–10 片 IOC，间隔 10–3600 秒，无持续挂单 | 计划时长须覆盖分片间隔。中间价越过限价时等待，部分成交停止，不能一次挂出全部数量 |
