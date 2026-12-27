@@ -2,6 +2,24 @@
 
 [文档首页](../README.md) · [交付目标](delivery-scope.md) · [任务验收摘要](../reference/brief.md) · [明确暂缓](../design/deferred.md) · [变更记录](../../CHANGELOG.md)
 
+## 原始任务书核对
+
+2026-12-27 逐页核对本地两页 PDF，截止时间为 **12 月 29 日 23:00（香港时间）**。项目尚未满足全部交付条件。原文保留在本机，见[任务摘要](../reference/brief.md)。
+
+| 任务书项目 | 已有证据 | 仍缺什么 |
+| --- | --- | --- |
+| 观点转成可选、可改、可跟踪的计划 | [对话与实验测试](../../backend/tests/experiments/test_research.py)覆盖研究、澄清、实验和受控操作。修改条件后可重新回测，发布要明确确认 | 对估值、行业和市场担忧三个开放式示例，逐一核对真实模型是否说明代理标的、期限和风险，不替用户选择交易 |
+| 明确的 ETH 当日跌 3% 买入 100 美元 | [提醒与带单对照](../../backend/tests/execution/test_wallet_access_db.py)覆盖纯提醒、带单审批和授权限制。[一次性任务](../../backend/tests/automation/test_operations_db.py)有过期、撤销和重复触发测试 | 用可控行情覆盖触发边界。审批前确认日界线、价格口径和检查频率，轮询可能漏掉两次检查之间的瞬时触价 |
+| 每个想法近 30 天表现 | [想法窗口测试](../../backend/tests/experiments/test_idea_windows.py)、策略对照和 UTC 触价回放均已实现 | 仍可能缺历史、计算超时或超预算，已有报告缺对照。无法交易的公司不能用未经用户同意的代理收益补齐。尚不能保证每条想法都有有效结果 |
+| 解释为什么建议或执行 | [记录追问](../../backend/tests/conversation/test_explanations_db.py)按会话取任务、决策与交易证据 | 真实模型逐条对照当时价格、规则、拒单原因和成交，尤其要区分获批、挂单与成交 |
+| 多用户各自恢复 | [账户与版本冲突](../../backend/tests/api/test_workspace_db.py)、[重登和回执](../../backend/tests/execution/test_chat_trade_db.py)隔离测试通过 | 公开环境的多浏览器重登仍待演练 |
+| Testnet 聊天到成交回显，缺合约明确模拟 | [历史脚本成交](../modules/execution.md#测试网验收记录)与[聊天替身验证](../../backend/tests/execution/test_chat_trade_db.py)分开完成。[模拟模式](../../backend/tests/automation/test_execution_mode_db.py)不会因目录更新转为送单 | 仍需授权后从同一真实对话批准一次，核对订单号、逐笔成交、账户与应用显示。不得以脚本或模拟成交代替 |
+| 设计和可用性 | 已核对桌面、窄屏、键盘与断线，见[交互验收](../design/ui-references.md) | 新用户首次使用和公开演示仍待核对 |
+| Git 与 README | 保留真实历史。从干净本地克隆通过安装、检查、构建与冒烟测试，隔离库单独验证迁移和数据库行为 | 未在全新机器重新下载和初始化 Docker、E5，也未核验外部评审者的仓库权限 |
+| 在线交互链接、经脱敏的原始 AI 日志、一页取舍说明 | [部署准备](railway.md)和[决策记录](../design/decisions.md)已有材料 | 三项均未验收。本机网址不能充当在线演示，摘要不能替代原始会话 |
+
+**订单追踪**　[执行说明](../modules/execution.md#本机实现与验证范围)列出审批、预检、对账时限与边界。[异常回归](../../backend/tests/execution/test_order_tracking_db.py)覆盖迟到成交、超量回执、跨日挂单、改单复核、撤单竞态和重复成交活动。交易所返回不确定时请在 Trading Account 核对回执和成交，同一请求不会自动再发，另起一笔新请求仍可能产生重复敞口。
+
 ## 工作区优化
 
 **2026-12-27 · 工作区更新（#30–33）**　基线 `f9a37b6`。核对[会话并发、停止、补充引导与钱包权限](delivery-scope.md#从请求到回执)，以及[右侧留白和 Testnet 自选搜索](../design/ui-references.md#交互验收)。按[行情契约](../modules/sources/README.md#当前接入与费用)区分 Testnet 与 Yahoo。隔离浏览器通过真实 Testnet 公开接口搜索 NVDA，选择 `xyz:NVDA`，在 1400、375 和 320 像素下核对图表和刷新保留。#33 由 04 按[问法对照](delivery-scope.md#从对话到交易账户)独立复验任务归属、整卡跳转与审批边界。会话、钱包及交易动作使用脚本模型和交易所替身。未调用付费服务，未发实际订单。
@@ -79,7 +97,7 @@
 | [#4 模拟标识](delivery-scope.md#4-无精确合约时的模拟标识) | [执行模式](../modules/strategies/README.md)在复核时冻结，无精确可执行合约的模拟实例不会因目录更新自动送单 | 联调各入口和刷新后的标识，区分无合约、目录故障和未授权 |
 | [#5 旧审批失效](../modules/execution.md#本机实现与验证范围) | 同会话新消息含追问使待批直接订单、带单条件和策略发布审批失效。替身验证旧审批返回 409、零送单 | 无会话 ID 的请求无法根据后续对话撤回审批。已送单需要另行撤单 |
 
-[共用检查](delivery-scope.md#共用检查与交付)另含双账号恢复和交付物核验。已有[账号与记忆测试](../../backend/tests/api/test_workspace_db.py)，仍需双账号重登与故障恢复联调。[线上部署](railway.md)与全新克隆交付仍待验收。
+[共用检查](delivery-scope.md#共用检查与交付)另含双账号恢复和交付物核验。已有[账号与记忆测试](../../backend/tests/api/test_workspace_db.py)，仍需双账号重登与故障恢复联调。[线上部署](railway.md)与新机器完整初始化仍待验收。
 
 ## 已修复的回归问题
 
