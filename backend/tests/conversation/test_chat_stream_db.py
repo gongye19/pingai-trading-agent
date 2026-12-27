@@ -47,14 +47,16 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
         ["Filled ", "on Testnet."],
     )
     *events, done = stream(a, "chat", question="Buy $20 of ETH", session_id="s")
-    # Preparing the dialog shows as review; its arguments never stream.
+    # The request and the rounded review have separate, typed fields.
     assert events == [
         {"type": "delta", "text": "I'll buy "},
         {"type": "delta", "text": "$20 of ETH."},
         REVIEW | {"status": "start"},
-        step(1, "prepare_trade", "start") | {"symbol": "ETH"},
+        step(1, "prepare_trade", "start")
+        | {"symbol": "ETH", "detail": {"side": "buy", "usd": "20"}},
         REVIEW | {"status": "done"},
-        step(1, "prepare_trade", "done"),
+        step(1, "prepare_trade", "done")
+        | {"detail": {"state": "review", "quantity": "0.0099", "price": "2010.0"}},
     ]
     reply = done["reply"]
     assert done["type"] == "done" and set(reply) == REPLY
@@ -70,9 +72,11 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     assert events == [
         REVIEW | {"status": "start"},
         # Only the approved call is shown as sending the order.
-        step(1, "send_trade", "start") | {"symbol": "ETH"},
+        step(1, "send_trade", "start")
+        | {"symbol": "ETH", "detail": {"side": "buy", "usd": "20"}},
         REVIEW | {"status": "done"},
-        step(1, "send_trade", "done"),
+        step(1, "send_trade", "done")
+        | {"detail": {"state": "filled", "quantity": "0.0099", "price": "1999"}},
         {"type": "delta", "text": "Filled "},
         {"type": "delta", "text": "on Testnet."},
     ]
@@ -119,7 +123,60 @@ def test_notification_progress_and_persisted_action_agree(
             expected,
             expected,
         ]
+        start = next(x for x in lines if "step" in x)
+        assert start["symbol"] == "ETH"
+        assert start["detail"]["direction"] == "below"
+        assert start["detail"]["threshold"] == "5"
+        assert start["detail"]["basis"] == "utc_open"
         assert bool(lines[-1]["reply"]["approval"]) == (
             expected == "prepare_order_alert"
         )
         assert not signed_exchange[-1]
+
+
+def test_account_news_and_market_use_tool_shapes(clients, signed_exchange, monkeypatch):
+    from app.automation import signals
+    from app.conversation import tools
+    from app.market import markets
+
+    a, _ = clients
+    monkeypatch.setattr(agent, "config", lambda: ("test", "fixture", ""))
+    private = "unpublished"
+    monkeypatch.setattr(
+        tools,
+        "account",
+        lambda owner: dict(
+            address=private,
+            network="testnet",
+            equity="0",
+            margin="0",
+            available="0",
+            positions=[private] * 21,
+            orders=[],
+            fills=[private],
+        ),
+    )
+    monkeypatch.setattr(signals, "headlines", lambda q, s: [private] * 3)
+    monkeypatch.setattr(markets, "contexts", lambda dex: {"ETH": {"markPx": "123"}})
+    monkeypatch.setattr(
+        markets, "call", lambda *a, **kw: {"levels": [[{"px": "122"}], [{"px": "124"}]]}
+    )
+    streamed(
+        monkeypatch,
+        [tool("testnet_account")],
+        [tool("news", query=private)],
+        [tool("market_snapshot", coin="ETH")],
+        ["OK."],
+    )
+    lines = stream(a, "chat", question="Check ETH", session_id="s")
+    results = {
+        x["action"]: x.get("detail")
+        for x in lines
+        if "step" in x and x["status"] == "done"
+    }
+    assert results == {
+        "read_testnet_account": {"positions": 21, "orders": 0},
+        "read_news": {"count": 3},
+        "read_market": {"price": "123", "bid": "122", "ask": "124"},
+    }
+    assert private not in str(lines[:-1])

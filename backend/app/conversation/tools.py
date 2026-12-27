@@ -111,6 +111,8 @@ def account_view(owner):
     data = account(owner)
     return {k: data[k] for k in ("address", "network", "equity", "margin")} | dict(
         available=data["available"],
+        positionCount=len(data["positions"]),
+        orderCount=len(data["orders"]),
         positions=data["positions"][:20],
         orders=data["orders"][:20],
         fills=data["fills"][:20],
