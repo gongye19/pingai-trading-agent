@@ -243,24 +243,43 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
         threshold=1900,
         lasts="today",
     )
-    seen = model(monkeypatch, alert, alert, "activated")
+    seen = model(monkeypatch, alert, alert, "last credit")
+
+    def model_usage():
+        with database.connect() as db:
+            rows = db.execute(
+                "SELECT used FROM public_usage WHERE bucket LIKE 'glm:%'"
+            ).fetchall()
+        return [row["used"] for row in rows]
 
     def create(session):
         reply = post(
             web, "chat", question="今天跌到1900买入20美元ETH", session_id=session
         )
-        return dict(run=reply["approval"]["run"], approve=True)
+        approval = reply["approval"]
+        return approval["id"], dict(run=approval["run"], approve=True)
 
-    expired = create("one")
-    valid = create("two")
+    _, expired = create("one")
+    target, valid = create("two")
     with database.connect() as db:
         db.execute(
             "UPDATE agent_runs SET expires=now()-interval '1 minute' WHERE id=%s",
             (expired["run"],),
         )
     monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "3")
+    assert len(seen) == 2 and model_usage() == [2, 2, 2]
     assert web.post(P + "chat/approve", json=expired).status_code == 409
-    assert post(web, "chat/approve", **valid)["answer"] == "activated"
+    assert model_usage() == [2, 2, 2]
+    result = post(web, "chat/approve", **valid)
+    assert "已启动一次性监控" in result["answer"]
+    assert not result["approval"] and not result["actions"]
     assert web.post(P + "chat/approve", json=valid).status_code == 409
+    state = op(web)
+    assert [i["id"] for i in state["items"] if i["state"] == "active"] == [target]
+    assert not state["trades"] and not submitted
+    assert len(seen) == 2 and model_usage() == [2, 2, 2]
+    # Only the next model request should spend the remaining daily unit.
+    assert post(web, "chat", question="next")["answer"] == "last credit"
+    assert model_usage() == [3, 3, 3]
     assert web.post(P + "chat", json=dict(question="extra")).status_code == 429
     assert len(seen) == 3 and not submitted
