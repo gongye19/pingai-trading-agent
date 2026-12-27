@@ -102,3 +102,39 @@ test("a first sync error keeps only this binding's requests, while lost identity
   assert.deepEqual(accountRequests(trades, reader.address, expired.unverified), []);
   assert.deepEqual(accountRequests(trades, "0xcc"), []);
 });
+
+test("disconnected polling cannot hide a late revocation from an account subscriber", async () => {
+  const trades = [{ address: "0xaa", id: "request" }];
+  for (const result of [401, 403, 409, "mismatch", 503]) {
+    const reader = accountSnapshot("first", "0xaa");
+    const saved = { ...balance("0xaa"), orders: [{ oid: 7 }] };
+    await reader.refresh(async () => saved);
+    let rendered = reader.current();
+    const unsubscribe = reader.subscribe(() => {
+      rendered = reader.current();
+    });
+    const gate = Promise.withResolvers();
+    const pending = reader.refresh(async () => {
+      await gate.promise;
+      return result === "mismatch" ? balance("0xbb") : fail(result);
+    });
+    // /operations fails while /account is pending. The polling effect has
+    // stopped, so only the mounted view's subscription can clear the screen.
+    await fail(503).catch(() => {});
+    assert.equal(rendered.data, saved);
+    gate.resolve();
+    await pending;
+    const visible = accountRequests(trades, reader.address, rendered.unverified);
+    if (result === 503) {
+      assert.deepEqual(rendered, { data: saved, failed: true });
+      assert.equal(visible.length, 1);
+    } else {
+      assert.deepEqual(rendered, { unverified: true });
+      assert.deepEqual(visible, []);
+    }
+    unsubscribe();
+    const last = rendered;
+    await reader.refresh(async () => saved);
+    assert.equal(rendered, last);
+  }
+});

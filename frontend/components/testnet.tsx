@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck, Eye } from "lucide-react";
 import { research } from "../lib/research";
 import { accountRequests, displayAmount, type AccountReader } from "../lib/account-snapshot";
@@ -31,7 +31,9 @@ export function AccountSkeleton() {
 
 function useBalance(reader: AccountReader) {
   const { offline, refresh } = useOps();
-  const [snapshot, set] = useState(reader.current);
+  // Connectivity controls polling only. An in-flight read can still revoke the
+  // binding after the operations poll goes offline.
+  const snapshot = useSyncExternalStore(reader.subscribe, reader.current, reader.current);
   const [loading, load] = useState(true);
   const [counter, reload] = useState(0);
   useEffect(() => {
@@ -42,7 +44,6 @@ function useBalance(reader: AccountReader) {
       load(true);
       const next = await reader.refresh(() => research<Balance>("account"));
       if (disposed) return;
-      set(next);
       load(false);
       if (next.unverified) void refresh();
       timer = setTimeout(update, 30000);
