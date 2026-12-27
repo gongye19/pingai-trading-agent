@@ -1,7 +1,7 @@
 import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { accountSnapshot, lostBinding } from "../../lib/accounts/account-snapshot";
-import { monitorPage } from "../../lib/signals/monitors";
+import { monitorPage, signalLabel } from "../../lib/signals/monitors";
 import {
   reviewBlock,
   publicationRefusal,
@@ -625,11 +625,19 @@ export function ChatOperation({
   const title =
     itemName(item) +
     (kind === "alert" && s.basis === "utc_open" ? tr(" vs UTC open", " · 较 UTC 开盘") : "");
+  const label = signalLabel(item, title);
   return (
-    <RecordCard kind={category} title={title} status={status} state={item.state} open={open}>
+    <RecordCard kind={category} title={label.title} status={status} state={item.state} open={open}>
+      {label.market && (
+        <span title={label.symbol}>
+          {label.market}
+          {category === "tracking" || item.error ? " · " : ""}
+        </span>
+      )}
       {category === "tracking" ? (
         <>
-          Testnet · {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
+          {!label.market && "Testnet · "}
+          {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
           {s.reduce && tr("· Reduce only", "· 仅减仓")}
         </>
       ) : kind === "strategy" ? (

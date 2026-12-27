@@ -1,3 +1,4 @@
+import { NotebookBadge } from "../knowledge/notebook-badge";
 import { monitorPage } from "../../lib/signals/monitors";
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
 import { useText, useTime } from "../shared/language";
@@ -122,7 +123,10 @@ export function Finder({
           {results.map(([text, type, url], i) => (
             <button key={i} onClick={() => go(url)}>
               <span>{type === "Activity" || type === "Signals" ? tr(text) : text}</span>
-              <small>{tr(type)}</small>
+              <small>
+                {tr(type)}
+                {type === "Note" && <NotebookBadge />}
+              </small>
               <ChevronRight />
             </button>
           ))}

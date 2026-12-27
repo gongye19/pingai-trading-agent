@@ -1,3 +1,4 @@
+import { NotebookBadge } from "../knowledge/notebook-badge";
 import { createPortal } from "react-dom";
 import { useState, type RefObject } from "react";
 import {
@@ -45,12 +46,17 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
         onClick={() => toggle(true)}
       >
         <BookOpen size={15} />
-        {tr("Notebook", "Notebook 知识库")}
+        {tr("Notebook", "知识库")}
+        <NotebookBadge />
         {count > 0 && <b>{count}</b>}
       </button>
       {open &&
         createPortal(
-          <Sheet center title={tr("Notebook", "Notebook 知识库")} close={close}>
+          <Sheet
+            center
+            title={tr("Notebook · In development", "Notebook 知识库 · 开发中")}
+            close={close}
+          >
             <div className="sheet-body stack note-picker">
               <small>
                 {tr(

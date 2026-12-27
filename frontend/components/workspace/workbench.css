@@ -726,3 +726,25 @@ main .content {
   color: var(--muted);
   margin-bottom: 8px;
 }
+
+.notebook-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-start: 5px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #eef2f8;
+  color: #4b5e7a;
+  font-size: 10px;
+  font-weight: 520;
+  line-height: 1.35;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+.sidebar .nav-label:has(.notebook-badge) {
+  white-space: normal;
+  text-align: left;
+}
+.chat-room .attach-note .notebook-badge {
+  margin-inline-start: 0;
+}

@@ -22,13 +22,10 @@
   font-size: 12px;
 }
 .tracking-table thead th:nth-child(1) {
-  width: 25%;
+  width: 36%;
 }
 .tracking-table thead th:nth-child(2) {
-  width: 12%;
-}
-.tracking-table thead th:last-child {
-  width: 220px;
+  width: 16%;
 }
 .tracking-table tbody tr > * {
   border-top: 1px solid var(--hair);
@@ -197,9 +194,7 @@
     padding-right: 96px;
     overflow-wrap: anywhere;
   }
-  .tracking-table tbody td:last-child:has(.track-actions:empty):not(:has([role="alert"])) {
-    display: none;
-  }
+
   .tracking-table tbody td:first-of-type:not([colspan]) {
     grid-area: 1 / 2;
     justify-self: end;
@@ -211,7 +206,7 @@
     display: block;
     margin: 0 0 3px;
   }
-  .tracking-table tbody td:last-child {
+  .tracking-table tbody td[colspan] {
     grid-column: 1/-1;
     border-top: 1px solid var(--hair);
     padding-top: 10px;
@@ -226,9 +221,11 @@
 }
 .monitor .watch-grid .signal-card {
   padding: 15px 18px;
+  width: 100%;
+  text-align: left;
   gap: 9px;
 }
-.monitor .watch-grid .signal-card > header.line {
+.monitor .watch-grid .signal-card > .line:first-child {
   padding-bottom: 10px;
   align-items: center;
 }
@@ -236,14 +233,25 @@
   font-size: 13px;
   gap: 4px 12px;
 }
-.signal-card .signal-open {
-  color: var(--blue);
-  margin-left: auto;
+.signal-period {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-.signal-card .signal-open span {
-  border-radius: 6px;
-  padding: 1px 5px;
-  background: var(--selected);
+.signal-period small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.signal-schedule > span:first-child {
+  font-size: 12px;
+  color: var(--muted);
+}
+.signal-reports .actions {
+  flex-wrap: wrap;
 }
 .signal-reports {
   font-size: 14px;
@@ -273,14 +281,6 @@
   margin-top: 4px;
   gap: 2px;
 }
-.monitor .watch-grid .signal-card > .actions {
-  margin: 1px 0 0;
-}
-.signal-card .actions button {
-  min-height: 33px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
 @container workspace (max-width: 540px) {
   .monitor .view-tabs {
     width: 100%;
@@ -304,22 +304,10 @@
   .monitor .watch-grid .signal-card {
     padding: 14px;
   }
-  .signal-card .actions button {
-    min-height: 36px;
-  }
 }
 @container workspace (max-width: 360px) {
   .track-basis {
     display: block;
     margin-top: 2px;
-  }
-  .signal-card .actions.start {
-    gap: 4px;
-  }
-  .signal-card .actions button {
-    padding-inline: 5px;
-  }
-  .signal-card .actions button svg {
-    display: none;
   }
 }

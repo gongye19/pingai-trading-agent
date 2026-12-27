@@ -83,3 +83,42 @@ test("sidebar splits known unread events, overview keeps delivered signals after
   assert.equal(events.length, 10);
   assert.equal(events[0].ref, "report");
 });
+
+import { signalLabel, signalStart } from "../../lib/signals/monitors.ts";
+
+test("qualified tickers stay distinct and the original code is retained", () => {
+  for (const market of ["xyz", "abc"]) {
+    const symbol = market + ":NVDA";
+    const item = { ...alert, spec: { ...alert.spec, symbol } };
+    assert.deepEqual(signalLabel(item, symbol + " ≤ $200"), {
+      title: "NVDA ≤ $200",
+      market: market + " · Testnet",
+      symbol,
+    });
+    assert.equal(item.spec.symbol, symbol);
+  }
+  assert.deepEqual(signalLabel(alert, "NVDA ≤ $200"), { title: "NVDA ≤ $200" });
+  assert.deepEqual(signalLabel(task, "xyz:NVDA news"), { title: "xyz:NVDA news" });
+});
+
+test("a start requires recorded evidence, never due, update, resume or another item's timestamp", () => {
+  const created = "2026-11-25T12:00:00Z";
+  const item = { ...alert, result: {}, due: created, updated: created };
+  const start = { kind: "alert", ref: item.id, title: "Started from chat", created };
+  assert.equal(
+    signalStart(item, [
+      { ...start, ref: "other" },
+      { ...start, title: "resume" },
+    ]),
+    undefined,
+  );
+  assert.equal(signalStart(item, [start]), created);
+  assert.equal(signalStart({ ...item, result: { activeSince: created } }, []), created);
+});
+
+test("the server's first start survives a truncated audit and subsequent transitions", () => {
+  const startedAt = "2026-12-01T00:00:00+08:00";
+  const item = { ...task, startedAt, created: "2026-11-30T20:00:00Z", result: {} };
+  assert.equal(signalStart(item, []), startedAt);
+  assert.equal(signalStart({ ...item, startedAt: null }, []), undefined);
+});

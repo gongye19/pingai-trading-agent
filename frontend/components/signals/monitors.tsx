@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Crosshair, Radio, ArrowUpRight } from "lucide-react";
 import { monitorGroups } from "../../lib/signals/monitors";
 import type { Studio } from "../../lib/local/studio";
-import { SignalCard } from "./signal-card";
+import { Sheet } from "../workspace/panels";
+import { ServerSignal, SignalCard, SignalDetails } from "./signal-card";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 
@@ -31,11 +32,23 @@ export function WatchList({
           id: s.id,
           title: s.symbol + " " + (s.direction === "rises" ? "↑" : "↓") + s.pct + "%",
           detail: "",
+          frequency: "",
+          reports: [],
         })),
-        ...data.jobs.map((j) => ({ id: j.id, title: j.title, detail: j.prompt })),
+        ...data.jobs.map((j) => ({
+          id: j.id,
+          title: j.title,
+          detail: j.prompt,
+          frequency: [tr(j.frequency), j.time, j.zone].filter(Boolean).join(" "),
+          reports: j.reports,
+        })),
       ].filter((r) =>
         [r.title, r.detail].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
       );
+  const [selected, select] = useState(tracking ? "" : focus);
+  const remote = groups.all.find((item) => "work-" + item.id === selected);
+  const local = archive.find((item) => "legacy-" + item.id === selected);
+  const close = () => select("");
   const count = (key: keyof typeof groups) =>
     groups[key].length + (key === "all" || key === "ended" ? archive.length : 0);
   useEffect(() => {
@@ -43,12 +56,12 @@ export function WatchList({
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById(focus);
       if (!target) return;
-      target.setAttribute("tabindex", "-1");
-      target.focus({ preventScroll: true });
+      if (tracking) target.setAttribute("tabindex", "-1");
+      if (!document.querySelector("dialog[open]")) target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [focus, loading]);
+  }, [focus, loading, tracking]);
   const Icon = tracking ? Crosshair : Radio;
   return (
     <section className="monitor">
@@ -84,25 +97,32 @@ export function WatchList({
         <p role="status">{tr("Loading…", "正在加载…")}</p>
       ) : count(filter) ? (
         tracking ? (
-          <TrackingTable records={groups[filter]} />
+          <TrackingTable records={groups[filter]} focus={focus} />
         ) : (
           <>
             {!!groups[filter].length && (
               <div className="watch-grid" key={filter}>
                 {groups[filter].map((item) => (
-                  <SignalCard key={item.id} item={item} />
+                  <ServerSignal key={item.id} item={item} open={() => select("work-" + item.id)} />
                 ))}
               </div>
             )}
             {archive.length > 0 && (filter === "all" || filter === "ended") && (
               <section className="stack">
                 <h2>{tr("Browser archive · inactive", "浏览器存档 · 未运行")}</h2>
-                {archive.map((r) => (
-                  <div className="card padded" key={r.id} id={"legacy-" + r.id}>
-                    <b>{r.title}</b>
-                    {r.detail && <p>{r.detail}</p>}
-                  </div>
-                ))}
+                <div className="watch-grid">
+                  {archive.map((r) => (
+                    <SignalCard
+                      key={r.id}
+                      id={"legacy-" + r.id}
+                      title={r.title}
+                      source={tr("Browser archive", "浏览器存档")}
+                      state="inactive"
+                      frequency={r.frequency}
+                      open={() => select("legacy-" + r.id)}
+                    />
+                  ))}
+                </div>
               </section>
             )}
           </>
@@ -130,6 +150,26 @@ export function WatchList({
             )}
           </div>
         )
+      )}
+      {remote && <SignalDetails item={remote} close={close} />}
+      {local && (
+        <Sheet title={tr("Browser archive", "浏览器存档")} close={close}>
+          <div className="sheet-body stack signal-reports">
+            <h3>{local.title}</h3>
+            <p>{local.detail}</p>
+            {local.reports.map((report, i) => (
+              <section key={i}>
+                <small>{report.stamp}</small>
+                <h4>{report.headline}</h4>
+                <p>{report.text}</p>
+                <p>{report.result}</p>
+                {report.sources.map((source, index) => (
+                  <small key={index}>{source} </small>
+                ))}
+              </section>
+            ))}
+          </div>
+        </Sheet>
       )}
     </section>
   );
