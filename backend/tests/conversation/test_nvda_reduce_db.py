@@ -70,7 +70,17 @@ def test_matching_close_short_has_one_reduce_only_review(conditional_order):
         assert spec["side"] == "buy" and spec.get("reduce") is True
 
 
-@pytest.mark.parametrize("intent", ["不要开空", "禁止开空", "不要开仓"])
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "不要开空",
+        "禁止开空",
+        "不要开仓",
+        "不要反手开空",
+        "禁止反向开仓",
+        "不能自动开空",
+    ],
+)
 def test_negated_open_must_not_allow_a_short(conditional_order, intent):
     reply, items, _ = conditional_order(intent + SCHEDULE, side="sell", reduce=False)
     assert not reply["approval"] and not reply["actions"] and not items
