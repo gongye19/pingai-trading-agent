@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { visibleQuestion, reviewAnswer, repeatedReview } from "../../lib/chat/review-display.ts";
+import {
+  visibleQuestion,
+  reviewAnswer,
+  repeatedReview,
+  visibleRecords,
+} from "../../lib/chat/review-display.ts";
 import { progressStep } from "../../lib/chat/sessions.ts";
 const link = { kind: "alert", id: "a", revision: 1 },
   approval = { ...link, run: "run", decided: "approved" };
@@ -37,4 +42,33 @@ test("progress history preserves isolated mode only with valid paired leverage",
     assert.deepEqual(progressStep({ ...step, detail: { ...detail, ...patch } }).detail, {
       quantity: "1",
     });
+});
+
+test("research mode filters saved trading evidence without rewriting conversation history", () => {
+  const records = [
+    "trade",
+    "strategy",
+    "alert",
+    "alert",
+    "alert",
+    "task",
+    "idea",
+    "experiment",
+  ].map((kind, i) => ({ kind, id: String(i) }));
+  const snapshot = structuredClone(records);
+  const items = [
+    { kind: "alert", id: "2", spec: {} },
+    { kind: "alert", id: "3", spec: { side: "buy" } },
+    { kind: "task", id: "4", spec: {} },
+  ];
+  assert.deepEqual(
+    visibleRecords(records, items, true).map((r) => r.id),
+    ["2", "5", "6", "7"],
+  );
+  assert.deepEqual(
+    visibleRecords(records, [], true).map((r) => r.id),
+    ["5", "6", "7"],
+  );
+  assert.equal(visibleRecords(records, items, false), records);
+  assert.deepEqual(records, snapshot);
 });
