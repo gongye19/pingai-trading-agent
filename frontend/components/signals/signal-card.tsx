@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
-import { ExternalLink, Pause, Play, RefreshCw, X } from "lucide-react";
-import { command, itemName, type LinkItem, type WorkItem } from "../../lib/api/operations";
+import { ExternalLink } from "lucide-react";
+import { itemName, type LinkItem, type WorkItem } from "../../lib/api/operations";
 import { useText } from "../shared/language";
-import { useAction, useOps } from "../operations/operations";
-import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
+import { MonitorActions } from "./monitor-actions";
+import { useOps } from "../operations/operations";
+import { CheckTime, Field, MonitorState, OrderTerms, Schedule } from "./monitor-meta";
 
 export function ReportLinks({ links }: { links: LinkItem[] }) {
   const tr = useText();
@@ -21,19 +22,7 @@ export function ReportLinks({ links }: { links: LinkItem[] }) {
   );
 }
 
-export function SignalCard({
-  id,
-  title,
-  state,
-  frequency,
-  start,
-  created,
-  expires,
-  ongoing,
-  source,
-  open,
-}: {
-  id: string;
+type Fields = {
   title: string;
   state: string;
   frequency: ReactNode;
@@ -42,50 +31,49 @@ export function SignalCard({
   expires?: string;
   ongoing?: boolean;
   source?: string;
-  open: () => void;
-}) {
+};
+function MonitorFields({
+  title,
+  state,
+  frequency,
+  start,
+  created,
+  expires,
+  ongoing,
+  source,
+}: Fields) {
   const tr = useText();
+  return (
+    <>
+      <Field label={tr("Monitor", "监控内容")}>
+        <strong>{title}</strong>
+      </Field>
+      <Field label={tr("Status", "状态")}>
+        <MonitorState state={state} />
+      </Field>
+      <Field label={tr("Source", "来源")}>{source || "—"}</Field>
+      <Field label={tr("Frequency", "频率")}>{frequency || "—"}</Field>
+      <Field label={!start && created ? tr("Created", "创建时间") : tr("Started", "开始时间")}>
+        <CheckTime time={start ?? created} />
+      </Field>
+      <Field label={tr("Expires", "到期时间")}>
+        {ongoing && !expires ? tr("No expiry", "长期") : <CheckTime time={expires} />}
+      </Field>
+    </>
+  );
+}
+export function SignalCard({ id, open, ...fields }: Fields & { id: string; open: () => void }) {
   return (
     <button
       type="button"
       aria-haspopup="dialog"
       className="card op-card signal-card"
       id={id}
-      data-state={state}
+      data-state={fields.state}
       onClick={open}
     >
-      <span className="line">
-        <strong>{title}</strong>
-        <MonitorState state={state} />
-      </span>
-      <span className="line signal-schedule">
-        <span>{source}</span>
-        <span>{frequency || "—"}</span>
-      </span>
-      <span className="signal-period">
-        <span>
-          <small>{!start && created ? tr("Created", "创建时间") : tr("Started", "开始时间")}</small>
-          <CheckTime time={start ?? created} />
-        </span>
-        <span>
-          <small>{tr("Expires", "到期时间")}</small>
-          {ongoing && !expires ? tr("No expiry", "长期") : <CheckTime time={expires} />}
-        </span>
-      </span>
+      <MonitorFields {...fields} />
     </button>
-  );
-}
-
-function Schedule({ spec }: { spec: WorkItem["spec"] }) {
-  const tr = useText();
-  return spec.dailyAt ? (
-    <>
-      {tr("Daily", "每天")} {spec.dailyAt} {spec.zone}
-    </>
-  ) : spec.interval && spec.interval > 0 ? (
-    <Frequency seconds={spec.interval} />
-  ) : (
-    <>—</>
   );
 }
 
@@ -131,7 +119,7 @@ export function SignalDetails({
 }) {
   const tr = useText();
   const { events, notifications, offline } = useOps();
-  const { act, busy, error } = useAction();
+  const tracking = item.kind === "alert" && !!item.spec.side;
   const { spec, result, state, id } = item;
   const active = state === "active";
   const price = item.kind === "alert";
@@ -151,69 +139,52 @@ export function SignalDetails({
   // The latest report is also stored on the task, even after it leaves the event feed.
   const latest = price ? undefined : (result.items ?? reports[0]?.detail.items);
   return (
-    <Sheet title={price ? tr("Price alert", "价格提醒") : tr("Reports", "报告")} close={close}>
+    <Sheet
+      title={
+        tracking
+          ? tr("Tracking · Conditional order", "跟踪 · 条件订单")
+          : price
+            ? tr("Signal · Price alert", "信号 · 价格提醒")
+            : tr("Signal · Reports", "信号 · 报告")
+      }
+      close={close}
+    >
       <div className="sheet-body stack signal-reports">
-        <h3>
-          {itemName(item)} {spec.basis === "utc_open" && tr("from UTC open", "较 UTC 开盘")}
-        </h3>
-        <div className="line">
-          <MonitorState state={state} />
-          <Schedule spec={spec} />
-        </div>
-        <div className="signal-period">
-          <span>
-            <small>
-              {!start && item.created ? tr("Created", "创建时间") : tr("Started", "开始时间")}
-            </small>
-            <CheckTime time={start ?? item.created} />
-          </span>
-          <span>
-            <small>{tr("Expires", "到期时间")}</small>
-            {item.kind === "task" && !result.expiresAt ? (
-              tr("No expiry", "长期")
-            ) : (
-              <CheckTime time={result.expiresAt} />
-            )}
-          </span>
-        </div>
+        <MonitorFields
+          title={
+            price
+              ? itemName(item) +
+                (spec.basis === "utc_open" ? tr(" vs UTC open", " · 较 UTC 开盘") : "")
+              : spec.query || spec.name || itemName(item)
+          }
+          state={state}
+          source={
+            price
+              ? result.source || signalLabel(item, itemName(item)).market || "Testnet"
+              : spec.source
+          }
+          frequency={<Schedule spec={spec} />}
+          start={start}
+          created={item.created}
+          expires={result.expiresAt}
+          ongoing={!price}
+        />
+        {tracking && (
+          <>
+            <Field label={tr("Testnet order", "Testnet 订单")}>
+              <OrderTerms spec={spec} />
+            </Field>
+            <Field label={tr("Execution", "执行方式")}>
+              {tr("Signing required · One order attempt", "需签名 · 仅尝试下单一次")}
+            </Field>
+          </>
+        )}
         {active && (
-          <small>
-            {tr("Next check", "下次检查")} · <CheckTime time={item.due} />
-          </small>
+          <Field label={tr("Next check", "下次检查")}>
+            <CheckTime time={item.due} />
+          </Field>
         )}
         {item.error && <small role="alert">{item.error}</small>}
-        {(active || state === "paused") && (
-          <div className="actions start">
-            <button
-              className="secondary"
-              disabled={busy || offline}
-              onClick={() => void act(() => command(item, active ? "pause" : "resume"))}
-            >
-              {active ? <Pause size={14} /> : <Play size={14} />}
-              {active ? tr("Pause", "暂停") : tr("Resume", "恢复")}
-            </button>
-
-            <button
-              className="subtle"
-              disabled={busy || offline}
-              onClick={() => void act(() => command(item, "cancel"))}
-            >
-              <X size={14} />
-              {tr("Cancel", "取消")}
-            </button>
-            {!price && active && (
-              <button
-                className="subtle"
-                disabled={busy || offline}
-                onClick={() => void act(() => command(item, "run"))}
-              >
-                <RefreshCw size={14} />
-                {tr("Run now", "立即运行")}
-              </button>
-            )}
-          </div>
-        )}
-        {error && <small role="alert">{error}</small>}
         {offline && (
           <small role="alert">
             {tr("Sync interrupted. Data may be stale.", "同步中断，数据可能已过期。")}
@@ -221,21 +192,24 @@ export function SignalDetails({
         )}
         {price ? (
           <>
-            <div>
-              {tr("Last price", "最近价格")} · {result.price != null ? "$" + result.price : "—"}{" "}
+            <Field label={tr("Last price", "最近价格")}>
+              {result.price != null ? "$" + result.price : "—"}
               {result.change != null && " (" + result.change + "%)"}
-            </div>
-            <div>
-              {tr("Last check", "最近检查")} · <CheckTime time={result.checkedAt} />
-            </div>
-            {result.source && <small>{result.source}</small>}
+            </Field>
+            <Field label={tr("Last check", "最近检查")}>
+              <CheckTime time={result.checkedAt} />
+            </Field>
+            {history.length > 0 && <strong>{tr("History", "历史记录")}</strong>}
             {history.map((e) => (
               <section
                 key={e.id}
                 ref={e.id === highlight ? selected : undefined}
                 data-selected={e.id === highlight}
               >
-                <CheckTime time={e.created} /> · {tr(e.title)}
+                <span className="monitor-field">
+                  <CheckTime time={e.created} />
+                  <span>{tr(e.title)}</span>
+                </span>
               </section>
             ))}
           </>
@@ -268,6 +242,7 @@ export function SignalDetails({
           <small>{tr("No reports yet.", "暂无报告。")}</small>
         )}
       </div>
+      <MonitorActions item={item} close={close} />
     </Sheet>
   );
 }

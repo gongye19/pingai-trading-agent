@@ -5,7 +5,7 @@ export type MonitorPage = "signals" | "tracking";
 // The kind alone cannot distinguish price notifications from conditional orders.
 // Use the saved specification, including for links created before this distinction.
 export function monitorPage(item: WorkItem): MonitorPage | undefined {
-  if (item.state === "draft") return;
+  if (item.state === "draft" || item.state === "deleted") return;
   if (item.kind === "task") return "signals";
   if (item.kind === "alert") return item.spec.side ? "tracking" : "signals";
 }
@@ -29,6 +29,7 @@ export function monitorGroups(items: WorkItem[], page: MonitorPage, query: strin
       s.source,
       s.name,
       s.side,
+      s.side === "buy" ? "买入" : s.side === "sell" ? "卖出" : undefined,
       s.direction,
       s.threshold,
       s.usd,

@@ -1,6 +1,9 @@
+.monitor-list {
+  overflow-x: auto;
+}
 .tracking-table {
   width: 100%;
-  table-layout: fixed;
+  min-width: 810px;
   border: 1px solid var(--hair);
   border-spacing: 0;
   border-radius: 14px;
@@ -21,94 +24,33 @@
   background: #fafbfc;
   font-size: 12px;
 }
-.tracking-table thead th:nth-child(1) {
-  width: 36%;
-}
-.tracking-table thead th:nth-child(2) {
-  width: 16%;
-}
-.tracking-table tbody tr > * {
-  border-top: 1px solid var(--hair);
-}
-.tracking-table small {
-  display: block;
-  margin-top: 3px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-  line-height: 1.5;
-}
-.tracking-table small[role="alert"] {
-  color: #a13120;
-}
-.tracking-table .track-label {
-  display: none;
-}
-.tracking-table .track-risk {
-  color: #923f30;
-}
-.track-summary .track-risk {
-  padding-left: 22px;
-}
-.track-basis {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
-  white-space: nowrap;
-}
-.track-summary {
+
+.tracking-table tbody tr {
   cursor: pointer;
 }
-.track-summary[data-open="true"] {
-  background: #f7f9fd;
+.tracking-table tbody tr:is(:hover, :focus-within) {
+  background: var(--faint);
 }
-.track-condition svg {
-  flex: none;
+.tracking-table tbody :is(td, th) {
+  border-top: 1px solid var(--hair);
+}
+.tracking-table tbody th {
+  font-weight: 560;
+  max-width: 250px;
+}
+.tracking-table small:not(.track-state),
+.monitor-field small:not(.track-state) {
+  display: block;
+  margin-top: 3px;
   color: var(--muted);
-}
-.track-condition[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+  font-weight: 400;
 }
 .track-condition {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   text-align: left;
-  min-height: 32px;
+  font-weight: inherit;
   padding: 0;
-  font-size: 14px;
-  font-weight: 590;
 }
-.tracking-table tbody tr:first-child:hover {
-  background: #fafbfd;
-}
-.track-context,
-.track-actions {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.track-context {
-  color: var(--muted);
-  column-gap: 16px;
-  font-size: 12px;
-}
-.track-context:empty {
-  display: none;
-}
-.track-actions {
-  gap: 8px;
-}
-.track-actions .secondary {
-  flex: 0 1 88px;
-  justify-content: center;
-}
-.track-actions button {
-  font-size: 12px;
-  padding: 6px;
-  min-height: 32px;
-}
-.tracking-table .track-state {
+:is(.tracking-table, .monitor-field) .track-state {
   display: inline-flex;
   gap: 6px;
   align-items: center;
@@ -121,100 +63,20 @@
   font-weight: 530;
   white-space: nowrap;
 }
-.tracking-table .track-state::before {
+:is(.tracking-table, .monitor-field) .track-state::before {
   content: "";
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
-.tracking-table .track-state[data-state="active"] {
+:is(.tracking-table, .monitor-field) .track-state[data-state="active"] {
   background: #eaf9f2;
   color: #147b53;
 }
-.tracking-table .track-state[data-state="failed"] {
+:is(.tracking-table, .monitor-field) .track-state[data-state="failed"] {
   background: #fff2ee;
   color: #b54432;
-}
-.tracking-history {
-  display: grid;
-  gap: 6px;
-  grid-template-columns: minmax(0, 1fr);
-}
-.track-event {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.track-event time {
-  flex: none;
-  font-size: 12px;
-  color: var(--muted);
-}
-@container workspace (max-width:900px) {
-  .tracking-table {
-    display: block;
-    border: none;
-    background: none;
-  }
-  .tracking-table thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .tracking-table tbody {
-    display: block;
-    background: white;
-    border: 1px solid var(--hair);
-    border-radius: 14px;
-    padding: 14px;
-    margin-bottom: 12px;
-  }
-  .tracking-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .tracking-table tbody tr > * {
-    border: 0;
-    padding: 0;
-  }
-  .tracking-table tbody th {
-    grid-area: 1 / 1 / 2 / -1;
-  }
-  .track-summary th:has(.track-risk) {
-    padding-right: 96px;
-  }
-  .track-summary th:has(.track-risk) .track-condition {
-    padding-right: 0;
-  }
-  .tracking-table .track-condition {
-    padding-right: 96px;
-    overflow-wrap: anywhere;
-  }
-
-  .tracking-table tbody td:first-of-type:not([colspan]) {
-    grid-area: 1 / 2;
-    justify-self: end;
-  }
-  .track-actions button {
-    min-height: 36px;
-  }
-  .tracking-table .track-label {
-    display: block;
-    margin: 0 0 3px;
-  }
-  .tracking-table tbody td[colspan] {
-    grid-column: 1/-1;
-    border-top: 1px solid var(--hair);
-    padding-top: 10px;
-    text-align: left;
-  }
-  .tracking-table tbody tr + tr {
-    margin-top: 10px;
-  }
 }
 .monitor .watch-grid {
   gap: 14px;
@@ -224,34 +86,6 @@
   width: 100%;
   text-align: left;
   gap: 9px;
-}
-.monitor .watch-grid .signal-card > .line:first-child {
-  padding-bottom: 10px;
-  align-items: center;
-}
-.signal-card .signal-schedule {
-  font-size: 13px;
-  gap: 4px 12px;
-}
-.signal-period {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr));
-  gap: 8px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.signal-period small {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  margin-bottom: 2px;
-}
-.signal-schedule > span:first-child {
-  font-size: 12px;
-  color: var(--muted);
-}
-.signal-reports .actions {
-  flex-wrap: wrap;
 }
 .signal-reports {
   font-size: 14px;
@@ -281,38 +115,77 @@
   margin-top: 4px;
   gap: 2px;
 }
-@container workspace (max-width: 540px) {
-  .monitor .view-tabs {
-    width: 100%;
-    gap: 2px;
-  }
-  .monitor .view-tabs button {
-    flex: 1;
-    justify-content: center;
-    font-size: 12px;
-    gap: 4px;
-    padding: 7px 4px;
-  }
-  .monitor .monitor-tools {
-    gap: 8px;
-    justify-content: flex-end;
-  }
-  .monitor .monitor-tools .secondary {
-    min-height: 32px;
-    padding: 5px 9px;
-  }
-  .monitor .watch-grid .signal-card {
-    padding: 14px;
-  }
-}
-@container workspace (max-width: 360px) {
-  .track-basis {
-    display: block;
-    margin-top: 2px;
-  }
-}
 .signal-reports [data-selected="true"] {
   background: var(--selected);
   border-radius: 8px;
   padding: 10px;
+}
+
+.monitor .watch-grid {
+  align-items: stretch;
+}
+.monitor .watch-grid .signal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.monitor-field {
+  display: grid;
+  grid-template-columns: minmax(94px, 28%) minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.monitor-field > :first-child {
+  font-size: 12px;
+  color: var(--muted);
+}
+.monitor-field strong {
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 590;
+}
+.sheet-inner:has(> .monitor-footer) {
+  display: flex;
+  flex-direction: column;
+}
+.sheet-body.signal-reports {
+  gap: 12px;
+  flex: 1;
+}
+.monitor-footer {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 16px var(--inner);
+  border-top: 1px solid var(--hair);
+}
+.monitor-footer,
+.chat-delete {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+:is(.monitor-footer, .chat-delete) .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 0;
+}
+:is(.monitor-footer, .chat-delete) button.delete-task {
+  color: #ad3333;
+}
+.delete-warning {
+  display: grid;
+  gap: 6px;
+  line-height: 1.55;
+}
+.chat-delete {
+  max-width: 480px;
 }

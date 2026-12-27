@@ -253,46 +253,6 @@ main .content {
   padding: 20px;
   gap: 10px;
 }
-.watch-grid .op-card > .line:first-child {
-  border-bottom: 1px solid var(--hair);
-  padding-bottom: 14px;
-  align-items: flex-start;
-}
-.watch-grid .line:first-child strong {
-  font-size: 15px;
-  letter-spacing: -0.02em;
-  font-weight: 590;
-  flex: 1;
-  min-width: 120px;
-}
-.watch-grid .line:first-child small {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 530;
-  border-radius: 20px;
-  padding: 3px 9px;
-  background: #f1f3f6;
-  color: #545c6c;
-}
-.watch-grid .line:first-child small:before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.watch-grid [data-state="active"] .line:first-child small {
-  background: #eaf9f2;
-  color: #147b53;
-}
-.watch-grid [data-state="failed"] .line:first-child small {
-  background: #fff2ee;
-  color: #b54432;
-}
-.watch-grid .op-card > .actions {
-  margin-top: 6px;
-}
 .local-preview,
 .content > .view-tabs + * {
   margin-top: 20px;
@@ -687,10 +647,13 @@ main .content {
   white-space: nowrap;
   letter-spacing: normal;
 }
-.sidebar .nav-label:has(.notebook-badge) {
-  white-space: normal;
+.shell:not(.collapsed) .sidebar .nav-label:has(.notebook-badge) {
+  display: inline-flex;
+  align-items:center;
+  white-space: nowrap;
   text-align: left;
 }
+.topbar h1:has(.notebook-badge){display:flex;align-items:center;gap:4px}
 .chat-room .attach-note .notebook-badge {
   margin-inline-start: 0;
 }

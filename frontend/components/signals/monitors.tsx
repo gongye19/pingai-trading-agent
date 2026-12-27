@@ -1,3 +1,4 @@
+import { Field } from "./monitor-meta";
 import { TrackingTable } from "./tracking-table";
 import { useEffect, useState } from "react";
 import { Crosshair, Radio, ArrowUpRight } from "lucide-react";
@@ -47,7 +48,7 @@ export function WatchList({
       ].filter((r) =>
         [r.title, r.detail].join(" ").toLowerCase().includes(query.trim().toLowerCase()),
       );
-  const [selected, select] = useState(tracking ? "" : focus);
+  const [selected, select] = useState(focus);
   const remote = groups.all.find((item) => "work-" + item.id === selected);
   const local = archive.find((item) => "legacy-" + item.id === selected);
   const [highlight, setHighlight] = useState(eventId);
@@ -62,7 +63,6 @@ export function WatchList({
     const frame = requestAnimationFrame(() => {
       const target = document.getElementById(focus);
       if (!target) return;
-      if (tracking) target.setAttribute("tabindex", "-1");
       if (!document.querySelector("dialog[open]")) target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "center" });
     });
@@ -103,7 +103,7 @@ export function WatchList({
         <p role="status">{tr("Loading…", "正在加载…")}</p>
       ) : count(filter) ? (
         tracking ? (
-          <TrackingTable records={groups[filter]} focus={focus} />
+          <TrackingTable records={groups[filter]} open={(item) => select("work-" + item.id)} />
         ) : (
           <>
             {!!groups[filter].length && (
@@ -157,12 +157,15 @@ export function WatchList({
           </div>
         )
       )}
-      {remote && <SignalDetails highlight={highlight} item={remote} close={close} />}
+      {remote && (
+        <SignalDetails key={remote.id} highlight={highlight} item={remote} close={close} />
+      )}
       {local && (
         <Sheet title={tr("Browser archive", "浏览器存档")} close={close}>
           <div className="sheet-body stack signal-reports">
-            <h3>{local.title}</h3>
-            <p>{local.detail}</p>
+            <Field label={tr("Monitor", "监控内容")}>{local.title}</Field>
+            <Field label={tr("Frequency", "频率")}>{local.frequency || "—"}</Field>
+            {local.detail && <Field label={tr("Details", "详情")}>{local.detail}</Field>}
             {local.reports.map((report, i) => (
               <section key={i}>
                 <small>{report.stamp}</small>

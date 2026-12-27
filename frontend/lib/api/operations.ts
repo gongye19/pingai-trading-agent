@@ -112,7 +112,7 @@ export type Trade = Base & {
   };
 };
 export type Op = WorkItem | Trade;
-export type OpLink = Pick<Op, "id" | "kind" | "operation" | "revision">;
+export type OpLink = Pick<Op, "id" | "kind" | "operation" | "revision"> & { tracking?: boolean };
 export type WorkEvent = {
   id: number;
   ref: string;
@@ -184,7 +184,8 @@ export function command(op: WorkItem, action: string) {
 }
 export function reviewLink(action?: Op): OpLink | undefined {
   if (action?.id)
-    return { id: action.id, kind: action.kind, operation: action.operation, revision: action.revision };
+    return { id: action.id, kind: action.kind, operation: action.operation, revision: action.revision,
+      ...(action.operation === "delete" && action.spec ? { tracking: action.kind === "alert" && !!action.spec.side } : {}) };
 }
 
 // Short display name for a server record, shared by Home, search and cards.
