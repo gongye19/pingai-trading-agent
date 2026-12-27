@@ -1,3 +1,4 @@
+import { TrackingTable } from "./tracking-table";
 import { useState } from "react";
 import { Crosshair, Radio, ArrowUpRight } from "lucide-react";
 import { serverItems } from "../lib/operations";
@@ -58,11 +59,15 @@ export function WatchList({
       {loading ? (
         <p role="status">{tr("Loading…", "正在加载…")}</p>
       ) : groups[filter].length ? (
-        <div className="watch-grid" key={filter}>
-          {groups[filter].map((item) => (
-            <WorkCard key={item.id} item={item} />
-          ))}
-        </div>
+        tracking ? (
+          <TrackingTable records={groups[filter]} />
+        ) : (
+          <div className="watch-grid" key={filter}>
+            {groups[filter].map((item) => (
+              <WorkCard key={item.id} item={item} />
+            ))}
+          </div>
+        )
       ) : (
         !offline && (
           <div className="empty-surface">

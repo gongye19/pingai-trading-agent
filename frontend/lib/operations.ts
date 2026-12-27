@@ -19,6 +19,7 @@ type Detail = {
   fills?: unknown[];
   count?: number;
   expiresAt?: string;
+  checkedAt?: string;
   recent?: Finding | null;
   recentError?: string | null;
 } & Finding;
