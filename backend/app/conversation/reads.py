@@ -55,6 +55,7 @@ class Deps:
     answer: str = ""
     approval: dict | None = None
     reviewed_id: str | None = None
+    workspace_experiments: dict | None = None
     control: controls.Request | None = None
     decisions: list[dict] | None = None
     access: str | None = None
@@ -260,6 +261,13 @@ async def workspace_records(ctx: RunContext[Deps]) -> dict:
 
 
 @TOOLS.tool
+async def workspace_experiments(ctx: RunContext[Deps]) -> dict:
+    """Review the current owner's recent completed ideas and backtests.
+    Same bounded summary as context.workspaceExperiments. No new fetches."""
+    return ctx.deps.workspace_experiments or {"error": "policy_blocked"}
+
+
+@TOOLS.tool
 async def experiment_ledger(ctx: RunContext[Deps], id: str) -> dict:
     """One of this account's strategy backtests by id (from context or records):
     plan, figures, data source, dropped rows and every dated entry and exit."""
@@ -356,4 +364,12 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
-OPEN = TOOLS.filtered(lambda ctx, tool: not spent(ctx.deps))
+def available(ctx, tool):
+    if spent(ctx.deps):
+        return False
+    if ctx.deps.workspace_experiments is not None:
+        return tool.name in {"workspace_experiments", "analyze"}
+    return tool.name != "workspace_experiments"
+
+
+OPEN = TOOLS.filtered(available)

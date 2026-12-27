@@ -81,7 +81,12 @@ STAGES = {
         "order_status",
         "workspace_records",
     ),
-    "experiment": ("experiment_ledger", "propose_strategy", "validate_idea"),
+    "experiment": (
+        "workspace_experiments",
+        "experiment_ledger",
+        "propose_strategy",
+        "validate_idea",
+    ),
     "research": (
         "analyze",
         "news",
@@ -114,6 +119,7 @@ ACTION = {
     "order_status": "check_order",
     "workspace_records": "read_workspace",
     "experiment_ledger": "read_experiment",
+    "workspace_experiments": "read_experiment",
     "propose_strategy": "start_backtest",
     "validate_idea": "start_idea_check",
     "analyze": "compute",

@@ -10,8 +10,8 @@
 
 写工具：
 - `prepare_action`：危险操作（下单、平仓、止盈止损、改单、撤单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行，在原对话中请求审批。用户批准后执行并继续回答。其他卡片直接返回。
-- `propose_strategy`：先按计划预取数据，再直接开始回测。
-- `validate_idea`：交给后台 Agent 验证。
+- `propose_strategy`：先核对用户选择的历史区间，再预取行情并开始回测。
+- `validate_idea`：按同一规则核对区间，再交给后台 Agent 验证。
 - `suggest_memory`：提出记忆建议。
 
 `prepare_action` 在本轮操作记录已达 4 条时拒绝新增，想法验证上限为 3 项，每次只等待一项审批。主 Agent 和研究 Agent 的读取预算分别由 [reads.py](../../../backend/app/conversation/reads.py) 和 [ideas.py](../../../backend/app/experiments/ideas.py) 设定。主 Agent 读取预算耗尽后隐藏读工具，最后一次请求关闭 GLM 思考并移除历史推理。工具错误分为 `venue_unsupported`、`not_implemented`、`data_issue`、`policy_blocked` 和 `unavailable`，模型据此区分平台不支持和产品未实现。模型没有审批能力，[意图表](../../../backend/app/contracts.py)同时驱动校验和模型看到的参数说明。下表为当前接口。
@@ -27,6 +27,12 @@
 | POST trade | 复核单个请求或只读对账。交易参数取自服务端，不能通过确认请求修改 |
 
 同一会话最多提供 12 条已启动或暂停的任务摘要。模型另可通过账户与工作区读取工具获取地址、订单和成交回执。签名密钥不进入模型上下文。
+
+## 桌面工作区的任务和实验
+
+- 用户控制 Tracking 或 Signals 时，按工作区核对未删除的提醒与定时研究。Tracking 只含带方向字段 `side` 的条件单，暂停也在内。其余提醒和定时研究归 Signals。类别、标的、数量或版本不一致时澄清。一次最多准备四张卡，逐张确认。删除使用 `prepare_action(kind="delete", target=…)`，再由用户触发 `POST command` 并提交 `id`、`revision` 和 `action="delete"`。仅本人非草稿提醒及研究任务可删除，已结束也可。旧版本、重复删除返回 409，跨账号返回 404。保留通知、审计和已提交的交易。
+- 想法与回测必须有一个明确的相对时长。用户可接受同会话紧邻回复中唯一明确的建议。`window_quote` 可选，提供时须与用户选择一致。持有期和检查频率不能当作回测范围。原问题只在本人的想法卡片与列表显示，旧记录可缺省。
+- 用户明确要求分析已有实验时，会话仅提供 `workspace_experiments()` 与本地 `analyze`。前者复用本轮上下文 `workspaceExperiments`，仅含当前用户最近完成的想法和策略回测各六项，按完成时间倒序。只投影结构化标的、区间、规则和指标，省略原问题、源码、自由文本和逐笔明细。不会读取原会话、记忆、外部行情或账户，也不覆盖原有审批。后续验证需要另行选择区间。
 
 ## 会话并发与引导
 

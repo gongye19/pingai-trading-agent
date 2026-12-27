@@ -5,7 +5,7 @@ import re
 
 from app.accounts import conversation, receipt
 from app.automation.work import experiments, findings, session_jobs
-from app.conversation import explanations
+from app.conversation import explanations, library
 from app.knowledge.memory import active_versions, recall, terms
 
 RECENT = 6
@@ -179,6 +179,8 @@ def guided(turn):
 
 def assemble(owner, query):
     """Return model context, memory references and history from server records."""
+    if library.requested(query.question):
+        return {"workspaceExperiments": library.snapshot(owner)}, [], []
     memories = recall(owner, query.question, True)
     refs = [
         {"id": str(m["id"]), "version": m["version"], "kind": m["kind"]}

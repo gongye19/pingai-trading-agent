@@ -16,6 +16,7 @@ from app.conversation import (
     chat_turns,
     controls,
     explanations,
+    library,
     streaming,
 )
 from app.conversation.context import assemble
@@ -78,7 +79,8 @@ async def chat(query: Chat, request: Request):
     async def respond(events=None):
         # A stopped or rejected turn pays nothing. A denied turn retires nothing.
         await public_access.begin(uid)
-        await chat_turns.write(approvals.supersede, uid, query.session_id)
+        if not library.requested(query.question):
+            await chat_turns.write(approvals.supersede, uid, query.session_id)
         context, refs, history = await asyncio.to_thread(assemble, uid, query)
         done = await agent.ask(
             query.question,
