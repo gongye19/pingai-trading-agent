@@ -4,7 +4,7 @@
 
 ## Contra 浅色工作台
 
-**#27–29 · 待验收。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/art.tsx)。
+**#27–29 · 已完成隔离联调。** 沿用 Contra 浅色、现有组件和 `629a23e` 的 [Overview](../../frontend/components/home.tsx) 四区布局，桌面上排为 Watchlist、Market Updates，下排为 Strategies、Signals。保留蓝灰配色和 PingAI [原创标志](../../frontend/components/art.tsx)。
 
 | 依据 | 已知范围 | PingAI 对应实现 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@
 | 需求 | 用户路径与组件 | 状态与边界 |
 | --- | --- | --- |
 | 1、5、6 | [Workspace](../../frontend/components/workspace.tsx) → [Sessions](../../frontend/components/session-list.tsx) → [对话区](../../frontend/components/assistant.tsx) | 会话栏默认 170px，最窄 90px。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
-| 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度显示实际工具阶段和耗时。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
+| 2、3 | [useResearch](../../frontend/components/use-research.ts) → [聊天客户端](../../frontend/lib/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和耗时，旧记录保留原阶段名。中断提示核对活动，模型关闭只提示离线或提供页面入口 |
 | 2 | [Agent](../../backend/app/agent.py) → [MemoryReceipt](../../frontend/components/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查 Activity，批准、送单和成交分别核对 |
 | 7、8 | [Signals 与 Tracking](../../frontend/components/watch-list.tsx) → [任务记录](../../frontend/components/operations.tsx) | Signals 保留研究任务与报告。Tracking 保留条件表格。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
@@ -37,8 +37,8 @@
 2. **Markdown 与步骤**　分段返回标题、列表、表格、代码块和链接，检查未闭合标记、长行、刷新及断流。禁用可执行内容。参照 `lifestyle-v2`，逐项核对具体工具动作和计时。用含虚构敏感字段的替身事件核对进度，能区分所用工具和动作，不能泄露字段值。流式回答末尾不显示生成光标。无事件不编造过程，不显示模型推理、隐藏提示词、密钥或原始工具参数。移除查看入口后，追问仍能引用当时的数据与业务回执。
 3. **实验与策略**　核对 Ideas 和 Strategies 等宽，想法卡细边框、突出假设与结论。移动指针，核对上下两图始终指向同一时间，买卖点和统一汇总与回测记录一致。检查三列卡片等高、卡面无按钮，点击进入详情操作。Testnet 列无副文案，仅模拟仍有文字标识。按[拖动发布流程](../modules/strategies/README.md#从拖动到持续监控)复验。
 4. **Tracking**　对照提醒与带单条件，检查重点字段、单位和数值对齐。展开对应行查看详情，核对操作样式一致、作用于该行。验证暂停、恢复、到期、失败重试与历史模拟，不把触发写成成交。
-5. **账户与通知**　确认设置只保留 Connections 与偏好，已有连接可复用。延迟账户 A 的刷新，切换到 B 或断开后再返回 A 的结果，旧余额、持仓和错误不得覆盖当前状态。单独刷新账户不重载对话或任务。刷新后检查首页、活动与铃铛不再含样例，长列表仍可滚动并保留已读记录。
-6. **首页**　Watchlist 与 Market Updates 只读展示真实数据，空缺或失败时不补样例。Strategies 和 Signals 各展示最多五条，不足五条按实显示。分别点击 View all，进入对应完整列表。
+5. **账户与通知**　确认设置只保留 Connections 与偏好，已有连接可复用。延迟账户 A 的刷新，切换到 B 或断开后再返回 A 的结果，旧余额、持仓和错误不得覆盖当前状态。工作区先断线、账户请求随后返回 401、403、409 或地址不符时，立即隐藏余额、挂单和请求。普通 503 仅标明过期并禁用操作。单独刷新账户不重载对话或任务。刷新后检查首页、活动与铃铛不再含样例，长列表仍可滚动并保留已读记录。
+6. **首页**　Watchlist 优先使用本人保存的自选，其次取当前跟踪、策略与实验标的。两者都未设置时默认查询 BTC、ETH、NVDA、GOOGL 和 SPY。手动清空后保持空列表。Market Updates 按涨跌幅绝对值排列并显示报价日期。两块都只展示实际行情，空缺或失败时不补样例。Strategies 和 Signals 各展示最多五条，不足五条按实显示。分别点击 View all，进入对应完整列表。
 
 [上一轮联调与复测](../development/todo.md#联调覆盖)仅作回归依据。以下保留早期参考来源，旧原型的浮窗、设置、布局及审批方式已由本页上方的候选说明取代。
 
