@@ -1,3 +1,8 @@
+import {
+  orderTerms,
+  triggerNotice,
+  reviewableCondition,
+} from "../../lib/signals/conditional-order";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
 import { reviewBlock } from "../../lib/strategies/strategy-board";
 import { ShieldCheck } from "lucide-react";
@@ -36,10 +41,13 @@ export function ApprovalCard({
     : item.kind === "alert" && (!item.spec.account || item.spec.account !== address);
   const replaced =
     (trade || (item.kind === "alert" && item.spec.side)) && changedAgent(item.spec, agentId);
+  const invalidAlert = item.kind === "alert" && !reviewableCondition(item.spec);
   const title =
     item.kind === "strategy"
       ? tr("Publish this strategy?", "确认发布策略？")
-      : tr("Approve this Testnet request?", "批准这个 Testnet 请求？");
+      : item.kind === "alert"
+        ? tr("Start conditional tracking?", "启动带单跟踪？")
+        : tr("Approve this Testnet request?", "批准这个 Testnet 请求？");
   return (
     <section className="op-card card approval-dialog" aria-label={title}>
       <strong>{title}</strong>
@@ -56,7 +64,7 @@ export function ApprovalCard({
           )}
         </small>
       )}
-      {trade && incompleteTrade(trade.spec) && (
+      {(invalidAlert || (trade && incompleteTrade(trade.spec))) && (
         <p role="alert">
           {tr(
             "Incomplete order details. Decline and request a new review.",
@@ -97,6 +105,7 @@ export function ApprovalCard({
             (item.kind === "trade"
               ? !signing || incompleteTrade(item.spec)
               : cannotActivate(item, address, signing, agentId)) ||
+            invalidAlert ||
             mismatch ||
             !!replaced ||
             (item.kind === "strategy" &&
@@ -107,7 +116,7 @@ export function ApprovalCard({
           }
           onClick={() => decide(true)}
         >
-          {tr("Approve", "批准")}
+          {item.kind === "alert" ? tr("Approve tracking", "批准跟踪") : tr("Approve", "批准")}
         </button>
       </div>
     </section>
@@ -199,25 +208,22 @@ function WorkLines({ item }: { item: WorkItem }) {
     );
   return (
     <dl className="approval-lines">
-      <dt>{tr("When", "条件")}</dt>
+      <dt>{tr("Market", "市场")}</dt>
+      <dd>{tr("Hyperliquid Testnet · Perpetual", "Hyperliquid Testnet · 永续合约")}</dd>
+      <dt>{tr("Mid price", "中间价")}</dt>
       <dd>
-        {s.symbol} {s.direction === "above" ? "≥" : "≤"}{" "}
-        {s.basis === "utc_open"
-          ? (s.direction === "above" ? "+" : "−") +
-            s.threshold +
-            "% " +
-            tr("from the UTC open", "相对 UTC 开盘")
-          : "$" + s.threshold}
+        {s.symbol} {s.direction === "above" ? "≥" : s.direction === "below" ? "≤" : "—"}{" "}
+        {s.threshold == null
+          ? "—"
+          : s.basis === "utc_open"
+            ? (s.direction === "above" ? "+" : "−") +
+              s.threshold +
+              "% " +
+              tr("from the UTC open", "相对 UTC 开盘")
+            : "$" + s.threshold}
       </dd>
-      <dt>{tr("Then", "执行")}</dt>
-      <dd>
-        {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
-        {(s.reduce ?? s.side === "sell") && tr("· Reduce only ", "· 仅减仓 ")}
-        {tr(
-          "· One Testnet market order attempt with signing and a 0.5% guard",
-          "· 需启用签名，在 Testnet 尝试一次市价下单，偏离不超过 0.5%",
-        )}
-      </dd>
+      <dt>{tr("On trigger", "触发后")}</dt>
+      <dd>{orderTerms(s, tr)}</dd>
       {s.interval && (
         <>
           <dt>{tr("Check interval", "检查间隔")}</dt>
@@ -226,12 +232,27 @@ function WorkLines({ item }: { item: WorkItem }) {
           </dd>
         </>
       )}
-      <dt>{tr("Until", "有效期")}</dt>
+      <dt>{tr("Duration", "有效期")}</dt>
       <dd>
         {s.lasts === "today"
           ? tr("End of today (UTC)", "今天结束（UTC）")
-          : (s.lasts ?? tr("Until you cancel it", "直到你取消"))}
+          : (s.lasts ??
+            (s.quantity != null || s.leverage != null
+              ? "—"
+              : tr("Until you cancel it", "直到你取消")))}
       </dd>
+      <dt>{tr("Bound wallet", "绑定钱包")}</dt>
+      <dd>{s.account ?? "—"}</dd>
+      <dt>{tr("Approval", "批准后")}</dt>
+      <dd>{tr("Start monitoring only. No order now.", "仅启动监控，不立即下单。")}</dd>
+      {reviewableCondition(s) && (
+        <>
+          <dt>{tr("Execution", "执行方式")}</dt>
+          <dd>
+            {triggerNotice(s, tr)} {tr("Price guard 0.5%.", "价格保护 0.5%。")}
+          </dd>
+        </>
+      )}
     </dl>
   );
 }

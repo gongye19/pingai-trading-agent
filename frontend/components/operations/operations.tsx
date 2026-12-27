@@ -1,3 +1,4 @@
+import { orderTerms, triggerNotice } from "../../lib/signals/conditional-order";
 import type { Publication } from "../../lib/api/strategy-advice";
 import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
@@ -553,11 +554,9 @@ export function WorkCard({
           )}
         </>
       )}
-      {item.kind === "alert" && s.side && s.usd && (
+      {item.kind === "alert" && s.side && (
         <small>
-          {tr("When it fires", "触发后")} ·{" "}
-          {s.side === "buy" ? tr("buy", "买入") : tr("sell", "卖出")} ${s.usd} ·{" "}
-          {tr("one Testnet attempt with signing", "需启用签名，仅尝试一次 Testnet 下单")}
+          Testnet · {orderTerms(s, tr)} · {triggerNotice(s, tr)}
         </small>
       )}
       {r.expiresAt && !ended && (
@@ -665,7 +664,9 @@ export function ChatOperation({
   const { items, trades, refresh, address, agentId } = useOps(),
     tr = useText(),
     [checked, check] = useState(false);
-  const item: Op | undefined = [...items, ...trades].find((x) => x.id === link.id);
+  const item: Op | undefined = [...items, ...trades].find(
+    (x) => x.id === link.id && x.kind === link.kind,
+  );
   // Fetch once for a card that is not in the shared list yet, not once per mounted card.
   useEffect(() => {
     if (item || checked) return;
@@ -746,8 +747,7 @@ export function ChatOperation({
         {category === "tracking" ? (
           <>
             {!label.market && "Testnet · "}
-            {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
-            {s.reduce && tr("· Reduce only", "· 仅减仓")}
+            {tr("On trigger", "触发后")} · {orderTerms(s, tr)}
           </>
         ) : kind === "strategy" ? (
           (reviewBlock(s, address, tr, agentId) ??

@@ -1,3 +1,4 @@
+import { orderTerms } from "../../lib/signals/conditional-order";
 import { ideaQuestion } from "../../lib/experiments/ideas";
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { monitorPage } from "../../lib/signals/monitors";
@@ -77,7 +78,9 @@ export function Finder({
       .filter((x) => (x.kind === "strategy" ? publishedStrategy(x) : x.state !== "draft"))
       .map((x) => [
         (x.kind === "idea" ? ideaQuestion(x) || itemName(x) : itemName(x)) +
-          tr(" · Server", " · 服务端"),
+          (monitorPage(x) === "tracking"
+            ? " · " + orderTerms(x.spec, tr)
+            : tr(" · Server", " · 服务端")),
         x.kind === "strategy"
           ? "Strategy"
           : x.kind === "idea"

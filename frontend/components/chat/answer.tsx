@@ -99,7 +99,7 @@ export function Answer({ text }: { text: string }) {
       return <p>{value}</p>;
     }
   }, [value]);
-  return <div className="answer">{formatted}</div>;
+  return value ? <div className="answer">{formatted}</div> : null;
 }
 
 const labels = {
@@ -248,6 +248,8 @@ function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
   if (d.side) facts.push(d.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出"));
   if (d.usd) facts.push("$" + d.usd);
   if (d.quantity) facts.push(tr("Qty ", "数量 ") + d.quantity);
+  if (d.leverage && d.cross != null)
+    facts.push(d.leverage + "× " + (d.cross ? tr("Cross", "全仓") : tr("Isolated", "逐仓")));
   if (d.positions != null) facts.push(tr("Positions ", "持仓 ") + d.positions);
   if (d.orders != null) facts.push(tr("Open orders ", "挂单 ") + d.orders);
   if (d.minutes != null) facts.push(tr(d.minutes + " min", d.minutes + " 分钟"));

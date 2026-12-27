@@ -101,6 +101,8 @@ const counts = [
 ] as const;
 const amounts = ["price", "bid", "ask", "usd", "quantity", "threshold"] as const;
 type StepDetail = {
+  leverage?: number;
+  cross?: boolean;
   interval?: string;
   direction?: "above" | "below";
   basis?: "price" | "utc_open";
@@ -127,7 +129,11 @@ function stepDetail(value: unknown) {
     const n = input[key];
     if (typeof n === "string" && /^(?:0|[1-9]\d{0,10})(?:\.\d{1,12})?$/.test(n)) out[key] = n;
   }
-  const { interval, matches, side, state, direction, basis } = input;
+  const { interval, matches, side, state, direction, basis, leverage, cross } = input;
+  if (typeof leverage === "number" && Number.isInteger(leverage) && leverage >= 1 && leverage <= 50 && typeof cross === "boolean") {
+    out.leverage = leverage;
+    out.cross = cross;
+  }
   if (direction === "above" || direction === "below") out.direction = direction;
   if (basis === "price" || basis === "utc_open") out.basis = basis;
   if (typeof interval === "string" && /^(1m|5m|15m|1h|4h|1d|1w)$/.test(interval)) out.interval = interval;

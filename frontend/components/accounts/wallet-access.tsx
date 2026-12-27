@@ -1,3 +1,4 @@
+import { validOrderTerms } from "../../lib/signals/conditional-order";
 import { changedAgent } from "../../lib/accounts/execution";
 import { useContext } from "react";
 import { IdentityContext } from "../knowledge/memory";
@@ -21,7 +22,8 @@ export function cannotActivate(
 ) {
   return (
     automatic(item) &&
-    (!signing ||
+    ((item.kind === "alert" && !validOrderTerms(item.spec)) ||
+      !signing ||
       !address ||
       changedAgent(item.spec, agentId) ||
       item.spec.account?.toLowerCase() !== address.toLowerCase())

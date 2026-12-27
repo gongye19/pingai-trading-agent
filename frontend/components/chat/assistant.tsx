@@ -1,3 +1,4 @@
+import { reviewAnswer, visibleQuestion, repeatedReview } from "../../lib/chat/review-display";
 import { NotebookBadge } from "../knowledge/notebook-badge";
 import { AccessLink } from "../accounts/wallet-access";
 import { TaskReceipt, TaskStatus } from "./background-tasks";
@@ -229,21 +230,31 @@ export function Assistant({
                     />
                   ) : (
                     <article key={i} data-pending={!!pending}>
-                      {question && <div className="question">{question}</div>}
-                      <div className="reply">
+                      {visibleQuestion(turns[i]) && <div className="question">{question}</div>}
+                      <div
+                        className="reply"
+                        data-continuation={!!decision && !!turns[i - 1]?.approval}
+                      >
                         <Mark size={25} />
                         <div>
                           {pending && live ? (
                             <PendingAnswer live={live} />
                           ) : (
                             <>
-                              <Steps steps={steps} durationMs={durationMs} />
-                              {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
+                              {(!decision || !!steps?.length) && (
+                                <Steps steps={steps} durationMs={durationMs} />
+                              )}
+                              {error ? (
+                                <p role="alert">{tr(answer)}</p>
+                              ) : (
+                                <Answer text={reviewAnswer(turns[i])} />
+                              )}
                               {turns[i].access && <AccessLink need={turns[i].access!} />}
                             </>
                           )}
                           {!pending &&
                             !error &&
+                            !decision &&
                             !approval &&
                             !tools.length &&
                             !proposal &&
@@ -291,7 +302,7 @@ export function Assistant({
                               </button>
                             ))}
                           {tools.map((link) => {
-                            if (link.kind === "idea") return null;
+                            if (link.kind === "idea" || repeatedReview(turns, i, link)) return null;
                             if (approval?.id === link.id && statusOf(approval, i) === "ready")
                               return null;
                             // Older drafts must not expose manual start or direct trade buttons here.
