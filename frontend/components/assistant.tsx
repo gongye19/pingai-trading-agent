@@ -1,3 +1,5 @@
+import { TaskReceipt, TaskStatus } from "./background-tasks";
+import type { Trial } from "../lib/studio";
 import { ChatOperation, useOps } from "./operations";
 import { IdentityContext, MemoryEvidence } from "./memory";
 import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
@@ -30,7 +32,8 @@ export function Assistant({
   openNote,
   go,
   linked,
-  taskUpdate,
+  trials,
+  stopRun,
   openServer,
   model,
   decide,
@@ -38,7 +41,8 @@ export function Assistant({
   model?: string | null;
   decide: (index: number, approval: Approval, approve: boolean) => void;
   go: (path: string) => void;
-  taskUpdate?: string;
+  trials: Trial[];
+  stopRun: (t: Trial) => void;
   openServer: (kind: string, id: string) => void;
   linked?: import("react").ReactNode;
   session?: Session;
@@ -105,7 +109,7 @@ export function Assistant({
       follow.current = true;
     }
     followEnd();
-  }, [turns.length, busy, taskUpdate]);
+  }, [turns.length, busy]);
   return (
     <div className={"chat-layout" + (expanded ? "" : " sessions-hidden")}>
       {expanded && (
@@ -187,110 +191,123 @@ export function Assistant({
                     decision,
                   },
                   i,
-                ) => (
-                  <article key={i}>
-                    <div className="question">{question}</div>
-                    <div className="reply">
-                      <Mark size={25} />
-                      <div>
-                        {pending && live ? (
-                          <PendingAnswer live={live} />
-                        ) : (
-                          <>
-                            <Steps steps={steps} durationMs={durationMs} />
-                            {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
-                          </>
-                        )}
-                        {!pending && !error && !approval && session.scope.entry === "workspace" && (
-                          <PageLink text={question} go={go} />
-                        )}
-                        {!pending && (
-                          <>
-                            {!!records?.length && (
-                              <ul className="record-evidence">
-                                {records.map((record, index) => (
-                                  <li key={record.id + "-" + index}>
-                                    <time dateTime={record.at}>{time(record.at)}</time>
-                                    {record.title} · {receiptState(record.state, tr)}
-                                  </li>
-                                ))}
-                              </ul>
+                ) =>
+                  turns[i].ideaResult || turns[i].trialResult ? (
+                    <TaskReceipt
+                      key={i}
+                      turn={turns[i]}
+                      sessionId={session.id}
+                      trials={trials}
+                      go={go}
+                    />
+                  ) : (
+                    <article key={i}>
+                      {question && <div className="question">{question}</div>}
+                      <div className="reply">
+                        <Mark size={25} />
+                        <div>
+                          {pending && live ? (
+                            <PendingAnswer live={live} />
+                          ) : (
+                            <>
+                              <Steps steps={steps} durationMs={durationMs} />
+                              {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
+                            </>
+                          )}
+                          {!pending &&
+                            !error &&
+                            !approval &&
+                            session.scope.entry === "workspace" && (
+                              <PageLink text={question} go={go} />
                             )}
-                            {!!recall?.length && <MemoryEvidence refs={recall} />}
-                          </>
-                        )}
-                        {memorySaved && identity.enabled && (
-                          <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
-                        )}
-                        {suggestion && !memorySaved && (
-                          <small>
-                            {tr("Old suggestion · No memory saved", "历史建议 · 未保存为记忆")}
-                          </small>
-                        )}
-                        {error &&
-                          !pending &&
-                          (retryable === true && !decision && !approval ? (
-                            i === turns.length - 1 && (
+                          {!pending && (
+                            <>
+                              {!!records?.length && (
+                                <ul className="record-evidence">
+                                  {records.map((record, index) => (
+                                    <li key={record.id + "-" + index}>
+                                      <time dateTime={record.at}>{time(record.at)}</time>
+                                      {record.title} · {receiptState(record.state, tr)}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                              {!!recall?.length && <MemoryEvidence refs={recall} />}
+                            </>
+                          )}
+                          {memorySaved && identity.enabled && (
+                            <MemoryReceipt key={memorySaved.id} memory={memorySaved} />
+                          )}
+                          {suggestion && !memorySaved && (
+                            <small>
+                              {tr("Old suggestion · No memory saved", "历史建议 · 未保存为记忆")}
+                            </small>
+                          )}
+                          {error &&
+                            !pending &&
+                            (retryable === true && !decision && !approval ? (
+                              i === turns.length - 1 && (
+                                <button
+                                  className="subtle"
+                                  disabled={busy || !model}
+                                  onClick={() => ask(question)}
+                                >
+                                  {tr("Retry", "重试")}
+                                </button>
+                              )
+                            ) : (
                               <button
                                 className="subtle"
-                                disabled={busy || !model}
-                                onClick={() => ask(question)}
+                                onClick={() => {
+                                  go("activity");
+                                  void refresh();
+                                }}
                               >
-                                {tr("Retry", "重试")}
+                                {tr("View activity", "查看活动记录")} <ArrowUpRight size={15} />
                               </button>
-                            )
-                          ) : (
-                            <button
-                              className="subtle"
-                              onClick={() => {
-                                go("activity");
-                                void refresh();
-                              }}
-                            >
-                              {tr("View activity", "查看活动记录")} <ArrowUpRight size={15} />
-                            </button>
-                          ))}
-                        {tools.map((link) => {
-                          if (approval?.id === link.id && statusOf(approval, i) === "ready")
-                            return null;
-                          // Older drafts must not expose manual start or direct trade buttons here.
-                          if (items.some((item) => item.id === link.id && item.state === "draft"))
-                            return null;
-                          return (
-                            <ChatOperation
-                              key={link.id}
-                              link={link}
-                              openServer={openServer}
-                              inDialog
+                            ))}
+                          {tools.map((link) => {
+                            if (link.kind === "idea") return null;
+                            if (approval?.id === link.id && statusOf(approval, i) === "ready")
+                              return null;
+                            // Older drafts must not expose manual start or direct trade buttons here.
+                            if (items.some((item) => item.id === link.id && item.state === "draft"))
+                              return null;
+                            return (
+                              <ChatOperation
+                                key={link.id}
+                                link={link}
+                                openServer={openServer}
+                                inDialog
+                              />
+                            );
+                          })}
+                          {approval && (
+                            <ReviewAction
+                              state={statusOf(approval, i)}
+                              approval={approval}
+                              busy={busy}
+                              decide={(approve) => decide(i, approval, approve)}
                             />
-                          );
-                        })}
-                        {approval && (
-                          <ReviewAction
-                            state={statusOf(approval, i)}
-                            approval={approval}
-                            busy={busy}
-                            decide={(approve) => decide(i, approval, approve)}
-                          />
-                        )}
-                        {proposal && <ResearchPlan proposal={proposal} />}
-                        {i === turns.length - 1 && !pending && !error && !suggestion && (
-                          <div className="chat-actions">
-                            <button
-                              disabled={notes.some((n) => n.text === question)}
-                              onClick={() => note(question)}
-                            >
-                              <Bookmark />
-                              {notes.some((n) => n.text === question)
-                                ? tr("Saved to notebook")
-                                : tr("Save note")}
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          {proposal && <ResearchPlan proposal={proposal} />}
+                          {i === turns.length - 1 && !pending && !error && !suggestion && (
+                            <div className="chat-actions">
+                              <button
+                                disabled={notes.some((n) => n.text === question)}
+                                onClick={() => note(question)}
+                              >
+                                <Bookmark />
+                                {notes.some((n) => n.text === question)
+                                  ? tr("Saved to notebook")
+                                  : tr("Save note")}
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                ),
+                    </article>
+                  ),
               )}
               {linked}
             </div>
@@ -298,6 +315,10 @@ export function Assistant({
         </div>
         <ChatComposer
           ref={input}
+          background={
+            session &&
+            workspace && <TaskStatus sessionId={session.id} trials={trials} stop={stopRun} />
+          }
           notes={notes}
           sessionId={session?.id}
           offline={workspace && model === null}

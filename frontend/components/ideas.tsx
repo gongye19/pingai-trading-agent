@@ -9,14 +9,7 @@ function IdeaCard({ item }: { item: WorkItem }) {
   const tr = useText(),
     { spec: s, result: r } = item;
   const [open, show] = useState(false);
-  const status =
-    item.state === "active"
-      ? tr("Calculating…", "计算中…")
-      : r.verdict
-        ? tr(...verdicts[r.verdict])
-        : workStates[item.state]
-          ? tr(...workStates[item.state])
-          : item.state;
+  const status = useIdeaStatus(item);
   return (
     <>
       <button
@@ -46,43 +39,63 @@ function IdeaCard({ item }: { item: WorkItem }) {
           </span>
         )}
       </button>
-      {open && (
-        <Sheet title={s.title || tr("Idea", "想法")} close={() => show(false)}>
-          <section className="sheet-body stack idea-result">
-            <strong>{tr("Hypothesis", "假设")}</strong>
-            <p>{s.hypothesis || s.title}</p>
-            <strong>
-              {tr("Result", "结果")} · {status}
-              {s.days && " · " + s.days + tr(" days", " 天")}
-            </strong>
-            <FindingSummary report={r} />
-            {item.state === "completed" && s.days !== 30 && (
-              <div className="idea-comparison">
-                <div className="line">
-                  <strong>{tr("Last 30 days", "近 30 天对照")}</strong>
-                  {r.recent?.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
-                </div>
-                {r.recent ? (
-                  <FindingSummary report={r.recent} />
-                ) : (
-                  <small>
-                    {r.recentError
-                      ? tr("Comparison unavailable · ", "对照不可用 · ") + r.recentError
-                      : tr(
-                          "No comparison saved. Request a 30-day check in chat.",
-                          "此报告未保存对照。可在对话中发起 30 天验证。",
-                        )}
-                  </small>
-                )}
-              </div>
-            )}
-            {item.error && <small role="alert">{item.error}</small>}
-          </section>
-        </Sheet>
-      )}
+      {open && <IdeaDetail item={item} close={() => show(false)} />}
     </>
   );
 }
+
+function useIdeaStatus(item: WorkItem) {
+  const tr = useText(),
+    r = item.result;
+  return item.state === "active"
+    ? tr("Calculating…", "计算中…")
+    : r.verdict
+      ? tr(...verdicts[r.verdict])
+      : workStates[item.state]
+        ? tr(...workStates[item.state])
+        : item.state;
+}
+
+export function IdeaDetail({ item, close }: { item: WorkItem; close: () => void }) {
+  const tr = useText(),
+    status = useIdeaStatus(item),
+    { spec: s, result: r } = item;
+  return (
+    <Sheet title={s.title || tr("Idea", "想法")} close={close}>
+      <section className="sheet-body stack idea-result">
+        <strong>{tr("Hypothesis", "假设")}</strong>
+        <p>{s.hypothesis || s.title}</p>
+        <strong>
+          {tr("Result", "结果")} · {status}
+          {s.days && " · " + s.days + tr(" days", " 天")}
+        </strong>
+        <FindingSummary report={r} />
+        {item.state === "completed" && s.days !== 30 && (
+          <div className="idea-comparison">
+            <div className="line">
+              <strong>{tr("Last 30 days", "近 30 天对照")}</strong>
+              {r.recent?.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
+            </div>
+            {r.recent ? (
+              <FindingSummary report={r.recent} />
+            ) : (
+              <small>
+                {r.recentError
+                  ? tr("Comparison unavailable · ", "对照不可用 · ") + r.recentError
+                  : tr(
+                      "No comparison saved. Request a 30-day check in chat.",
+                      "此报告未保存对照。可在对话中发起 30 天验证。",
+                    )}
+              </small>
+            )}
+          </div>
+        )}
+        {item.error && <small role="alert">{item.error}</small>}
+      </section>
+    </Sheet>
+  );
+}
+
 function FindingSummary({ report }: { report: Finding }) {
   return (
     <>

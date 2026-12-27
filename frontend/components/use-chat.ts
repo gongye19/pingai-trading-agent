@@ -8,6 +8,7 @@ import {
   sessionFacts,
   type Scope,
   type Session,
+  type Turn,
 } from "../lib/sessions";
 import { useText } from "./language";
 import type { Studio } from "../lib/studio";
@@ -53,7 +54,17 @@ export function useChat({
       scope: scope ?? { entry: "workspace" },
     };
     const workspace = base.scope.entry === "workspace";
-    const others = sessions.filter((s) => s.id !== base.id);
+    function append(turn: Turn) {
+      return (prev: Studio) => {
+        const all = prev.sessions ?? [];
+        const current = all.find((s) => s.id === base.id);
+        if (base === session && !current) return {};
+        return {
+          sessions: [appendTurn(current ?? base, turn), ...all.filter((s) => s.id !== base.id)],
+          activeSession: base.id,
+        };
+      };
+    }
     if (workspace && ai.model) {
       if (base.turns.some((t) => t.pending)) return;
       const turn = {
@@ -63,17 +74,12 @@ export function useChat({
         answer: tr("Thinking…", "正在分析…"),
         evidence: ai.model,
       };
-      const next = appendTurn(base, turn);
-      log(tr("Question sent", "已发送问题"), turn.model, "AI Workspace", "user", {
-        sessions: [next, ...others],
-        activeSession: next.id,
-      });
+      log(tr("Question sent", "已发送问题"), turn.model, "AI Workspace", "user", append(turn));
       void ai.reply(base, turn);
       if (view !== "ai") go("ai");
       return;
     }
-    const next = appendTurn(
-      base,
+    const next = append(
       base.scope.entry !== "notebook"
         ? offlineReply(question, tr)
         : respond(
@@ -89,7 +95,7 @@ export function useChat({
       scopeName(base.scope, tr),
       "AI Workspace",
       "system",
-      { sessions: [next, ...others], activeSession: next.id },
+      next,
     );
     if (view !== "ai") go("ai");
   }
