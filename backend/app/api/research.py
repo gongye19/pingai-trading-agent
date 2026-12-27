@@ -60,6 +60,7 @@ def reply(done):
         "actions": done.actions,
         **({"access": done.access} if done.access else {}),
         "approval": done.approval,
+        **({"alertForm": done.form} if done.form else {}),
         "sources": agent.source_names(done),
         "suggestion": done.suggestion,
         "memorySaved": done.memory_saved,
