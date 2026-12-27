@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { interpret } from "../lib/demo.ts";
-import { appendTurn, reportIdeas, sessionFacts, sessionGroups } from "../lib/sessions.ts";
+import { appendTurn, approvalState, finishTurn, reportIdeas, sessionFacts, sessionGroups } from "../lib/sessions.ts";
 import { capEvents, eventTime, migrateEvents, MAX_EVENTS } from "../lib/events.ts";
 import { localPart, serverPart, withServer } from "../lib/ownership.ts";
 import { parseCommand } from "../lib/commands.ts";
@@ -210,4 +210,34 @@ test("record references survive workspace sync for both follow-up and decision t
   const state = { sessions: [{ id: "a", scope: { entry: "workspace" }, turns }], trials: [] };
   const snapshot = JSON.parse(JSON.stringify(serverPart(state)));
   assert.deepEqual(withServer(localPart(state), snapshot).sessions[0].turns, turns);
+});
+
+test("only a pending direct trade can open its chat review after another message", () => {
+  const approval = { id: "t", kind: "trade", run: "r" };
+  const trade = { id: "t", state: "review", expires: "2099-01-01T00:00:00Z" };
+  assert.equal(approvalState(approval, [trade]), "ready");
+  assert.equal(approvalState(approval, [{ ...trade, id: "another" }]), "unavailable");
+  for (const state of ["rejected", "expired", "submitting", "filled", "unknown"]) {
+    assert.equal(approvalState(approval, [{ ...trade, state }]), "closed");
+  }
+  assert.equal(approvalState(approval, [{ ...trade, expires: "2000-01-01T00:00:00Z" }]), "closed");
+  assert.equal(approvalState({ ...approval, kind: "alert" }, []), "ready");
+});
+
+test("a 409 closes only the matching run without attributing a decision, even on reload", () => {
+  const approval = { id: "t", kind: "trade", run: "r" };
+  const turns = [{ approval }, { approval: { ...approval, run: "other" } }, { pending: "p" }];
+  const conflict = { decision: "conflict", error: true };
+  const saved = JSON.parse(JSON.stringify(finishTurn(turns, "p", conflict, "r")));
+  assert.equal(saved[0].approval.decided, undefined);
+  assert.equal(approvalState(saved[0].approval, [{ id: "t", state: "review" }]), "closed");
+  assert.deepEqual(saved[1], turns[1]);
+  assert.deepEqual(saved[2], conflict);
+  const failed = finishTurn(turns, "p", { decision: "unconfirmed" }, "r");
+  assert.deepEqual(failed[0], turns[0]);
+  for (const decision of ["approved", "declined"]) {
+    const confirmed = finishTurn(turns, "p", { decision }, "r");
+    assert.equal(confirmed[0].approval.decided, decision);
+    assert.equal(confirmed[2].decision, decision);
+  }
 });

@@ -284,7 +284,7 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
             <small>{tr("Read only · Testnet signing disabled", "只读 · 测试网签名未启用")}</small>
           )}
           {inDialog ? (
-            <small>{tr("Waiting for your decision in the dialog", "等待你在弹窗中决定")}</small>
+            <small>{tr("Review is managed in this chat.", "审批状态以本会话的复核记录为准。")}</small>
           ) : (
             <button
               className="primary"
