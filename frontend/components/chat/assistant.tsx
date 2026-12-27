@@ -158,6 +158,14 @@ export function Assistant({
         <div
           className="chat-scroll"
           ref={scroll}
+          onWheel={(e) => {
+            if (e.deltaY < 0) follow.current = false;
+          }}
+          onClickCapture={(e) => {
+            // Expanding history is reading, not a request to follow the live tail.
+            if (e.target instanceof Element && e.target.closest(".answer-steps summary"))
+              follow.current = false;
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
             // A growing answer changes the gap without the reader scrolling up.
@@ -216,7 +224,7 @@ export function Assistant({
                       go={go}
                     />
                   ) : (
-                    <article key={i}>
+                    <article key={i} data-pending={!!pending}>
                       {question && <div className="question">{question}</div>}
                       <div className="reply">
                         <Mark size={25} />

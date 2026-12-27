@@ -24,6 +24,10 @@ export function executionNotice(
 
 const recordStates: Record<string, [string, string]> = {
   active: ["Running", "运行中"],
+  running_in_background: ["Running in background", "后台运行中"],
+  already_running: ["Already running", "已在运行"],
+  backtest_running_in_experiments: ["Backtest running in Experiments", "实验中正在回测"],
+  twap_active: ["TWAP accepted", "TWAP 已受理"],
   draft: ["Draft", "草稿"],
   paused: ["Paused", "已暂停"],
   completed: ["Completed", "已完成"],
@@ -33,6 +37,7 @@ const recordStates: Record<string, [string, string]> = {
   submitted: ["Submitted", "已提交"],
   review: ["Review", "待确认"],
   submitting: ["Submitting", "提交中"],
+  unknownOid: ["Order ID not found", "未查到订单号"],
   unknown: ["Awaiting receipt", "待核对回执"],
   resting: ["Resting", "挂单中"],
   open: ["Resting", "挂单中"],

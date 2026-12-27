@@ -501,7 +501,6 @@ main .content {
   .settings-cards > *,
   .book-conversations > *,
   .approval-dialog,
-  .chat-scroll article,
   .sidebar.shown,
   .shell dialog[open] {
     animation: surface-in 0.21s var(--ease);
