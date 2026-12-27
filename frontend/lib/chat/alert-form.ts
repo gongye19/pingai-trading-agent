@@ -149,3 +149,50 @@ export function alertQuestion(f: AlertForm, input: OrderInputs, tr: Translate) {
     `跟踪 Hyperliquid Testnet ${f.symbol} 永续合约，中间价${way} ${f.threshold} 美元时${action}，${terms}，有效 ${expiry}，每 ${interval} 秒检查一次。`,
   );
 }
+
+// Shorten only the standard, fully duplicated prompt. Extra notes (for example
+// a contract count or a conflict) belong to the user and must remain visible.
+export function alertPrompt(form: AlertForm, answer: string, tr: Translate) {
+  if (
+    !usableQuote(form) ||
+    form.quantity != null ||
+    form.usd != null ||
+    form.leverage != null ||
+    form.cross != null ||
+    form.reduce != null ||
+    !Array.isArray(form.missing) ||
+    form.missing.length !== 3 ||
+    !["size", "expiry", "cadence"].every((key) => form.missing!.includes(key))
+  )
+    return answer;
+  const lines = answer.trim().split(/\r?\n/);
+  const zh = lines[0] === "请确认这笔条件单。";
+  const base = form.symbol.split(":").at(-1);
+  const side = form.side === "buy" ? "买入" : "卖出";
+  const way = form.direction === "above" ? "涨到或高于" : "跌到或低于";
+  const noted = zh
+    ? `已记下：${side}，Testnet 中间价现为 ${form.price}，按${way} ${form.threshold} 美元时触发。`
+    : `Noted: ${form.side}, Testnet mid now ${form.price}, so at or ${form.direction} ${form.threshold} USD.`;
+  if (
+    (!zh && lines[0] !== "Please confirm this conditional order.") ||
+    lines[1] !== noted ||
+    lines[2] !== (zh ? "还需确认：" : "Still needed:") ||
+    lines[3] !==
+      (zh
+        ? `- ${side}多少 ${base}，或按多少美元名义金额${side}`
+        : `- How much ${base} to ${form.side}, or the USD notional to ${form.side}`) ||
+    !lines[4]?.startsWith(zh ? "- 有效期：" : "- Expiry: ") ||
+    !lines[5]?.startsWith(zh ? "- 检查频率，" : "- Polling interval, ") ||
+    lines[6] !== "" ||
+    lines.length !== 8 ||
+    lines[7] !==
+      (zh
+        ? "只触发一次。尚未创建任务、调整杠杆或下单。"
+        : "It triggers once. No task, leverage change or order has been made.")
+  )
+    return answer;
+  return tr(
+    `Enter how much ${base} to ${form.side}, or switch to USD notional.`,
+    `请填写${side}多少 ${base}，或切换到美元名义金额。`,
+  );
+}

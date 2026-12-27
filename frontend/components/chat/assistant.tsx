@@ -17,6 +17,7 @@ import { ApprovalCard } from "./approval-dialog";
 import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
 import type { Data } from "../../lib/local/demo";
 import { approvalState, preview, type Session, type Turn } from "../../lib/chat/sessions";
+import { alertPrompt } from "../../lib/chat/alert-form";
 import { AlertEditor } from "./alert-form";
 import { Answer, Steps } from "./answer";
 import { Mark } from "../shared/art";
@@ -268,7 +269,19 @@ export function Assistant({
                               {error ? (
                                 <p role="alert">{tr(answer)}</p>
                               ) : (
-                                <Answer text={reviewAnswer(turns[i])} />
+                                <Answer
+                                  text={
+                                    alertForm &&
+                                    i === turns.length - 1 &&
+                                    workspace &&
+                                    !approval &&
+                                    !researchOnly &&
+                                    !offline &&
+                                    !!model
+                                      ? alertPrompt(alertForm, answer, tr)
+                                      : reviewAnswer(turns[i])
+                                  }
+                                />
                               )}
                               {turns[i].access && <AccessLink need={turns[i].access!} />}
                             </>
