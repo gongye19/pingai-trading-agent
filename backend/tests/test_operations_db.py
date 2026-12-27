@@ -639,3 +639,85 @@ def test_approved_strategy_places_its_own_testnet_orders(
     (trade,) = op(a)["trades"]
     assert trade["strategy"] == strategy["id"] and len(submitted) == 1
     assert submitted[0]["orders"][0]["b"] is True
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_stale_dialog_cannot_start_or_cancel_revised_strategy(
+    clients, monkeypatch, approve
+):
+    a, _ = clients
+    uid = UUID(post(a, "identity")["id"])
+    exp = work.add(uid, "experiment", python_plan().model_dump(), "s")
+    with database.connect() as db:
+        db.execute(
+            """UPDATE work_items SET state='completed',
+            result='{"result":{"fills":[{"day":1}]}}' WHERE id=%s""",
+            (exp["id"],),
+        )
+    action = dict(kind="publish", target=str(exp["id"]), capital=1000, usd=25)
+    model(monkeypatch, prepare(**action), "Reviewed.")
+    reply = post(a, "chat", question="publish", session_id="s")
+    fresh = post(a, "prepare", **(action | dict(usd=50)))
+    response = a.post(
+        P + "chat/approve", json=dict(run=reply["approval"]["run"], approve=approve)
+    )
+    assert response.status_code == 409
+    with database.connect() as db:
+        row = work.item(db, uid, fresh["id"])
+    assert row["state"] == "draft" and row["spec"]["amount"] == 50
+
+
+@pytest.mark.parametrize("change", ["cancel", "expire", "lease", "cancel_after_draft"])
+def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, change):
+    a, _ = clients
+    address, cfg, _, submitted = exchange
+    post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
+    job = command(
+        a,
+        post(
+            a,
+            "prepare",
+            kind="alert",
+            symbol="ETH",
+            threshold=100,
+            direction="above",
+            side="buy",
+            usd=20,
+            lasts="24h",
+        ),
+    )
+
+    def quote(symbol):
+        if change == "cancel":
+            command(a, job, "cancel")
+        elif change == "expire":
+            with database.connect() as db:
+                db.execute(
+                    "UPDATE work_items SET result=jsonb_set(result,'{expiresAt}',"
+                    "to_jsonb((now()-interval '1 minute')::text))"
+                )
+        elif change == "lease":
+            force_due()
+        return "2000", "fixture"
+
+    original = orders.prepare
+
+    def prepare_then_cancel(*args):
+        card = original(*args)
+        command(a, job, "cancel")
+        return card
+
+    if change == "cancel_after_draft":
+        monkeypatch.setattr(orders, "prepare", prepare_then_cancel)
+    monkeypatch.setattr(signals, "quote", quote)
+    assert worker.once() and not submitted
+    assert (
+        op(a)["items"][0]["state"]
+        == dict(
+            cancel="cancelled",
+            expire="expired",
+            lease="active",
+            cancel_after_draft="cancelled",
+        )[change]
+    )

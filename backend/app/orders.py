@@ -208,7 +208,7 @@ def triggered(job, result, title, detail):
     try:
         # One trigger per task: a retried run can never place a second order.
         card = prepare(job["owner"], action, job["session_id"], f"alert:{job['id']}", 2)
-        done = process(job["owner"], card["id"], True)
+        done = process(job["owner"], card["id"], True, alert=job)
     except Problem as exc:
         if card:  # Built but never sent, for example because signing is off.
             with connect() as db:
@@ -280,7 +280,7 @@ def public(row):
     )
 
 
-def process(owner, key, confirm):
+def process(owner, key, confirm, *, alert=None):
     with connect() as db:
         row = work.require(
             db.execute(
@@ -296,6 +296,13 @@ def process(owner, key, confirm):
                 return public(row)
             if row["expired"]:
                 raise Conflict("Review expired. Request a new order.")
+            if (row["trigger_id"] or "").startswith("alert:"):
+                if (
+                    not alert
+                    or row["trigger_id"] != f"alert:{alert['id']}"
+                    or work.expired(work.current_alert(db, alert))
+                ):
+                    raise Conflict("Tracking authorization no longer valid")
             if row["strategy_id"]:
                 job = work.item(db, owner, row["strategy_id"], True)
                 d = row["draft"]

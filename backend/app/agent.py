@@ -39,6 +39,7 @@ from pydantic_ai.usage import UsageLimits
 
 from . import approvals, market_data, orders, reads, tools, work
 from .contracts import Action, Idea, Plan, Suggestion, dangerous
+from .errors import Conflict
 from .reads import BUDGET, TOOL_BUDGET, Deps, failure
 from .sandbox import InvalidSignal, monty_signal
 
@@ -221,7 +222,7 @@ def execute(owner, meta):
                 "result": row["result"],
                 "spec": row["spec"],
             }
-        row = work.change(owner, meta["id"], "start")
+        row = work.change(owner, meta["id"], "start", meta["revision"])
         return {
             "status": row["state"],
             "item": tools.summary(row),
@@ -235,7 +236,7 @@ def decline(owner, meta):
     if meta["kind"] == "trade":
         orders.decline(owner, meta["id"])
     else:
-        work.change(owner, meta["id"], "cancel")
+        work.change(owner, meta["id"], "cancel", meta["revision"])
 
 
 def build(model, model_settings=None):
@@ -461,6 +462,20 @@ async def resume(owner, key, approve) -> Deps:
     row = await asyncio.to_thread(approvals.claim, owner, key)
     (pending,) = row["pending"]
     meta = {k: pending[k] for k in ("id", "kind")}
+    if meta["kind"] != "trade":
+        # Use the server's saved card, including for runs pending during an upgrade.
+        card = next(
+            (
+                c
+                for c in row["carry"]["actions"]
+                if c["id"] == meta["id"] and c["kind"] == meta["kind"]
+            ),
+            None,
+        )
+        current = await asyncio.to_thread(work.controllable, owner, meta["id"])
+        if not card or card.get("revision") != current["revision"]:
+            raise Conflict("Draft changed. Request a new approval.")
+        meta["revision"] = card["revision"]
     if not approve:
         await asyncio.to_thread(decline, owner, meta)
     deps = Deps(row["question"], owner, row["session_id"])

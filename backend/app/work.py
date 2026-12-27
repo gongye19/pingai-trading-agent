@@ -162,6 +162,25 @@ def expired(job):
     return bool(end) and datetime.fromisoformat(end) <= datetime.now(UTC)
 
 
+def checked_alert(job):
+    with connect() as db:
+        return current_alert(db, job)
+
+
+def current_alert(db, job):
+    """Lock the exact run that observed the condition, until the caller commits."""
+    row = item(db, job["owner"], job["id"], True)
+    if (
+        row["kind"] != "alert"
+        or row["state"] != "active"
+        or row["revision"] != job["revision"]
+        or row["lease"] != job["lease"]
+        or not leased(row)
+    ):
+        raise Conflict("Tracking task no longer active")
+    return row
+
+
 def experiment(owner, key, action=None):
     with connect() as db:
         row = item(db, owner, key)

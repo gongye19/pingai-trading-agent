@@ -47,9 +47,14 @@ def once():
                 result["expiresAt"] = job["result"]["expiresAt"]
             terminal = None
             if kind == "alert" and title and job["spec"].get("side"):
-                # A tracked task places its approved order once, then ends.
-                title, detail = orders.triggered(job, result, title, detail)
-                terminal = "completed"
+                current = work.checked_alert(job)
+                if work.expired(current):
+                    result = current["result"]
+                    title, detail = job["spec"]["symbol"] + " · tracking expired", {}
+                    terminal = "expired"
+                else:
+                    title, detail = orders.triggered(job, result, title, detail)
+                    terminal = "completed"
             if work.finish(job, result, title, detail, terminal=terminal):
                 if kind == "strategy":
                     orders.follow(job)
