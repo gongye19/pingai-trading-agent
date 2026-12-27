@@ -26,7 +26,8 @@ export function AlertEditor({
   const { researchOnly, offline } = useOps();
   const [values, set] = useState(() => initialInputs(form));
   const submitted = useRef(false);
-  if (researchOnly || !form.side || form.threshold == null) return null;
+  if (researchOnly || !form.side || form.threshold == null || form.missing?.includes("reduce"))
+    return null;
   const direction = form.direction === "above" ? "≥" : form.direction === "below" ? "≤" : "·";
   if (!usableQuote(form))
     return (
@@ -79,6 +80,8 @@ export function AlertEditor({
         <strong>
           {form.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} {form.symbol} {direction} $
           {form.threshold}
+          {form.reduce === false &&
+            (form.side === "buy" ? tr(" · Open long", " · 开多") : tr(" · Open short", " · 开空"))}
         </strong>
         <span>
           Testnet · {tr("Mid price", "中间价")} ${form.price}
