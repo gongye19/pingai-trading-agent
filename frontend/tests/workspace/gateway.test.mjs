@@ -129,7 +129,9 @@ test("read limits count bytes across chunks without trusting Content-Length", as
       }),
     });
   for (const [path, limit] of [
-    ["chat", 65536],
+    ["chat", 256 * 1024],
+    ["chat/approve", 65536],
+    ["wallet/agent/confirm", 65536],
     ["sessions", 16 * 1024 * 1024],
   ]) {
     assert.equal((await boundedBody(post([limit - 1, 1]), path)).length, limit);

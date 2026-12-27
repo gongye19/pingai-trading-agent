@@ -48,7 +48,7 @@ test("route authenticates all upstream methods, filters headers and does not pro
   assert.equal((await send("wallet/agent/prepare", "GET")).status, 405);
   assert.equal((await send("wallet/agent", "POST")).status, 405);
   assert.equal((await send("wallet/agent/private", "POST")).status, 404);
-  assert.equal((await send("chat", "POST", "a".repeat(65537))).status, 413);
+  assert.equal((await send("chat", "POST", "a".repeat(256 * 1024 + 1))).status, 413);
   assert.equal(calls.length, 0);
   assert.equal((await checkApi(new Headers(headers))).api, "ready");
   const response = await send("identity", "POST", undefined, {
