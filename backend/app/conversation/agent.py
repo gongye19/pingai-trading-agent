@@ -768,12 +768,48 @@ def preamble(messages):
     return ""
 
 
+# Anything here needs more than the prefetched evidence, so the model keeps thinking:
+# deeper work, a decision about a position, or a period the evidence does not cover.
+DEEPER = re.compile(
+    r"深入|深度|详细|仔细|全面|系统|完整|研究|分析|报告|拆解|推演|对比|比较|相比|回测|验证|"
+    r"买|卖|仓|对冲|止损|止盈|做多|做空|交易|下单|"
+    r"年|季|周|上个?月|下个?月|过去|未来|\d+\s*[天日个]|"
+    r"\b(?:deep(?:er|ly)?|depth|detail(?:s|ed)?|thorough(?:ly)?|comprehensive|full|"
+    r"research|analy[sz]e|analysis|report|compared?|versus|vs|backtest|validate|"
+    r"buy|sell|short|long|hedge|trad(?:e|ing)|orders?|positions?|portfolio|"
+    r"years?|quarters?|weeks?|(?:last|next|past) month|\d+ days?)\b",
+    re.I,
+)
+
+
+def quick(deps):
+    """A short opinion or market worry whose evidence is already complete."""
+    return (
+        bool(deps.research)
+        and deps.research.get("status") == "ok"
+        and len(deps.question) <= 120
+        and not explaining(deps.question)
+        and not DEEPER.search(deps.question)
+    )
+
+
+def turn_settings(deps, name):
+    """Skip hidden reasoning for one quick turn. Only models that settings() lets
+    think are changed; every other setting stays as built."""
+    body = settings(name)["extra_body"]
+    if body["thinking"]["type"] != "enabled" or not quick(deps):
+        return None
+    return {"extra_body": body | {"thinking": {"type": "disabled"}}}
+
+
 async def run(deps, prompt=None, history=None, deferred=None, events=None) -> Deps:
     """Run the agent. With `events`, model requests stream and the handler sees them."""
     try:
         async with asyncio.timeout(RUN_SECONDS):
-            result = await assistant().run(
+            agent = assistant()
+            result = await agent.run(
                 prompt,
+                model_settings=turn_settings(deps, agent.model.model_name),
                 message_history=history,
                 deferred_tool_results=deferred,
                 deps=deps,
