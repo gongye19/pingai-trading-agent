@@ -105,3 +105,12 @@ export function trackingExecution(item: WorkItem) {
     reason,
   };
 }
+
+// Older snapshots omit execution entirely. Only an explicit null rules out an order.
+export function noOrderYet(item: WorkItem) {
+  return (
+    item.execution === null &&
+    (item.state === "active" || item.state === "paused") &&
+    (!("hit" in item.result) || item.result.hit === false)
+  );
+}
