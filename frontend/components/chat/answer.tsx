@@ -1,3 +1,5 @@
+import { Check, ChevronRight, Clock3, Minus, X } from "lucide-react";
+import { resultCount, stepTrail } from "../../lib/chat/step-trail";
 import { useEffect, useState, useDeferredValue, useMemo, type ReactNode } from "react";
 import { marked, type MarkedToken, type Token, type Tokens } from "marked";
 import type { Progress, StepProgress, createPreview } from "../../lib/chat/sessions";
@@ -151,7 +153,7 @@ const actionText: Record<StepProgress["action"], readonly string[]> = {
     "Reading the {s} market",
     "读取 {s} 盘口与资金费率",
   ],
-  read_news: ["Reading news", "读取新闻"],
+  read_news: ["News", "新闻"],
   read_order_book: [
     "Reading the order book",
     "读取订单簿",
@@ -172,7 +174,7 @@ const actionText: Record<StepProgress["action"], readonly string[]> = {
   read_x_posts: ["Reading X posts", "读取 X 帖子"],
   read_yields: ["Reading Treasury yields", "读取美债收益率"],
   save_memory: ["Saving a preference", "保存偏好"],
-  search_news: ["Searching news", "搜索新闻"],
+  search_news: ["News search", "新闻搜索"],
   search_tickers: ["Searching tickers", "搜索代码"],
   search_web: ["Searching the web", "搜索网页"],
   send_trade: [
@@ -213,6 +215,7 @@ function Duration({ ms }: { ms: number }) {
     m = Math.floor(seconds / 60);
   return (
     <span className="process-time">
+      <Clock3 size={12} aria-hidden />
       {m > 0 && m + tr("m ", "分 ")}
       {seconds % 60}
       {tr("s", "秒")}
@@ -234,7 +237,11 @@ function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
   if (!d) return "";
   const facts = [];
   if (d.interval) facts.push(d.interval);
-  if (d.bars != null) facts.push(tr(d.bars + " bars requested", "请求 " + d.bars + " 根"));
+  if (
+    d.bars != null &&
+    (step.action !== "read_candles" || d.count == null || step.status !== "done")
+  )
+    facts.push(tr(d.bars + " bars requested", "请求 " + d.bars + " 根"));
   if (d.days != null) facts.push(tr(d.days + " days", d.days + " 天"));
   if (d.hours != null) facts.push(tr(d.hours + " h", d.hours + " 小时"));
   if (d.depth != null) facts.push(tr("Depth ", "深度 ") + d.depth);
@@ -254,7 +261,8 @@ function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
         : (above ? "≥ " : "≤ ") + d.threshold,
     );
   }
-  if (d.count != null) facts.push(tr("Returned ", "返回 ") + d.count);
+  const count = resultCount(step, tr);
+  if (count) facts.push(count);
   if (d.matches) facts.push(d.matches.join(", "));
   if (d.price) facts.push(tr("Price ", "价格 ") + d.price);
   if (d.bid) facts.push(tr("Bid ", "买一 ") + d.bid);
@@ -273,11 +281,8 @@ export function Steps({
   durationMs?: number;
 }) {
   const tr = useText();
-  // The server also emits legacy stage events covering the same work.
-  const calls = steps.filter((s) => "step" in s);
-  const rows = calls.length ? calls : steps;
+  const { rows, failed } = stepTrail(steps);
   if (!live && !rows.length && durationMs == null) return null;
-  const failed = rows.filter((s) => s.status === "failed").length;
   const heading = (
     <>
       <span>
@@ -296,29 +301,33 @@ export function Steps({
   const list = rows.length > 0 && (
     <ol>
       {rows.map((s, i) => {
-        const active = live && s.status === "start";
+        const status = s.status === "start" && !live ? "open" : s.status;
+        const label =
+          status === "start"
+            ? tr("In progress", "进行中")
+            : status === "done"
+              ? tr("Finished", "已结束")
+              : status === "failed"
+                ? tr("Failed", "失败")
+                : tr("Unfinished", "未完成");
+        const Icon = status === "done" ? Check : status === "failed" ? X : Minus;
         const facts = "step" in s && stepFacts(s, tr);
         return (
-          <li
-            key={"step" in s ? s.step : "stage-" + i}
-            className={"step-" + (s.status === "start" && !active ? "open" : s.status)}
-          >
-            <b aria-hidden="true" />
-            <div>
+          <li key={"step" in s ? s.step : "stage-" + i} className={"step-" + status}>
+            <span className="step-marker" role="img" aria-label={label} title={label}>
+              {status === "start" ? <b /> : <Icon size={11} strokeWidth={2.6} aria-hidden />}
+            </span>
+            <div className="step-content">
               <span className="step-name">
                 {"step" in s ? stepLabel(s, tr) : tr(labels[s.stage][0], labels[s.stage][1])}
               </span>
               {facts && <span className="step-detail">{facts}</span>}
+              {(status === "failed" || status === "open") && (
+                <span className="step-state" aria-hidden>
+                  {label}
+                </span>
+              )}
             </div>
-            <span className="step-state">
-              {active
-                ? tr("In progress", "进行中")
-                : s.status === "done"
-                  ? tr("Finished", "已结束")
-                  : s.status === "failed"
-                    ? tr("Failed", "失败")
-                    : tr("Unfinished", "未完成")}
-            </span>
           </li>
         );
       })}
@@ -332,12 +341,15 @@ export function Steps({
       </div>
     );
   return (
-    <details className="answer-steps call-steps">
+    <details
+      className="answer-steps call-steps"
+      onToggle={({ currentTarget }) => {
+        if (currentTarget.open) currentTarget.scrollIntoView({ block: "nearest" });
+      }}
+    >
       <summary>
         {heading}
-        <span className="step-chevron" aria-hidden="true">
-          ›
-        </span>
+        <ChevronRight className="step-chevron" size={14} aria-hidden />
       </summary>
       {list}
     </details>
