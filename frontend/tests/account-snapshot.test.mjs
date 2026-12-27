@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountSnapshot, displayAmount } from "../lib/account-snapshot.ts";
+import { accountRequests, accountSnapshot, displayAmount } from "../lib/account-snapshot.ts";
 
 const balance = (address, asOf = 1000) => ({
   address,
@@ -88,4 +88,17 @@ test("amounts round decimal strings, keep small nonzero values visible, and neve
   assert.equal(displayAmount("0"), "0.00");
   assert.equal(displayAmount(""), "—");
   assert.equal(displayAmount(null), "—");
+});
+
+test("a first sync error keeps only this binding's requests, while lost identity hides all", async () => {
+  const trades = [
+    { address: "0xaa", id: 1 },
+    { address: "0xbb", id: 2 },
+  ];
+  const reader = accountSnapshot("first", "0xaa");
+  const transient = await reader.refresh(() => fail(503));
+  assert.deepEqual(accountRequests(trades, reader.address, transient.unverified), [trades[0]]);
+  const expired = await reader.refresh(() => fail(401));
+  assert.deepEqual(accountRequests(trades, reader.address, expired.unverified), []);
+  assert.deepEqual(accountRequests(trades, "0xcc"), []);
 });

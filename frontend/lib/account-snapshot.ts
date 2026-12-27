@@ -1,4 +1,4 @@
-import type { Balance } from "./operations";
+import type { Balance, Trade } from "./operations";
 
 export type AccountSnapshot = {
   data?: Balance;
@@ -15,6 +15,7 @@ export function lostBinding(error: unknown) {
 function complete(value: Balance) {
   return (
     Number.isFinite(value.asOf) &&
+    Number.isFinite(new Date(value.asOf).valueOf()) &&
     [value.equity, value.margin, value.available].every(
       (n) => typeof n === "string" && n.trim() && Number.isFinite(Number(n)),
     ) &&
@@ -51,6 +52,12 @@ export function accountSnapshot(owner: string | undefined, address: string | nul
     current: () => state,
     refresh: (read: () => Promise<Balance>) => (pending ??= update(read)),
   };
+}
+
+// Receipts come from operations, not the balance response. Never show a
+// different binding's requests, even when the first balance read fails.
+export function accountRequests(trades: Trade[], address: string, unverified?: boolean) {
+  return unverified ? [] : trades.filter((t) => t.address === address).slice(0, 10);
 }
 
 export type AccountReader = NonNullable<ReturnType<typeof accountSnapshot>>;

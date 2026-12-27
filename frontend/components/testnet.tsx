@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck, Eye } from "lucide-react";
 import { research } from "../lib/research";
-import { displayAmount, type AccountReader } from "../lib/account-snapshot";
+import { accountRequests, displayAmount, type AccountReader } from "../lib/account-snapshot";
 import type { Balance } from "../lib/operations";
 import { useText } from "./language";
 import { useOps, TradeReview } from "./operations";
@@ -64,23 +64,37 @@ export function TestnetPanel({ reader }: { reader: AccountReader }) {
   const [exact, precision] = useState(false);
   const { address } = reader;
   const stale = offline || failed;
-  if (unverified || (!data && failed))
+  const reviews = accountRequests(trades, address, unverified);
+  const requests = reviews.length > 0 && (
+    <fieldset className="account-reviews" disabled={!!stale || loading}>
+      <legend>{tr("Testnet requests", "测试网请求")}</legend>
+      {reviews.map((x) => (
+        <TradeReview key={x.id} item={x} />
+      ))}
+    </fieldset>
+  );
+  if (!data)
     return (
-      <div className="account-error line" role="alert">
-        {unverified
-          ? tr(
-              "Account changed or session expired. Verify the connection.",
-              "账户已变更或会话已过期，请核对连接。",
-            )
-          : tr("Unable to load this account.", "账户加载失败。")}
-        <button className="secondary" disabled={offline || loading} onClick={retry}>
-          {tr("Retry", "重试")}
-        </button>
-      </div>
+      <>
+        {unverified || failed ? (
+          <div className="account-error line" role="alert">
+            {unverified
+              ? tr(
+                  "Account changed or session expired. Verify the connection.",
+                  "账户已变更或会话已过期，请核对连接。",
+                )
+              : tr("Unable to load this account.", "账户加载失败。")}
+            <button className="secondary" disabled={offline || loading} onClick={retry}>
+              {tr("Retry", "重试")}
+            </button>
+          </div>
+        ) : (
+          !offline && <AccountSkeleton />
+        )}
+        {requests}
+      </>
     );
-  if (!data) return offline ? null : <AccountSkeleton />;
   const stamp = new Date(data.asOf);
-  const reviews = trades.filter((t) => t.address === address).slice(0, 10);
   return (
     <>
       <section data-account="testnet" className="account-stats" aria-busy={loading}>
@@ -145,14 +159,7 @@ export function TestnetPanel({ reader }: { reader: AccountReader }) {
         </footer>
       </section>
       <AccountLedger data={data} exact={exact} disabled={!!stale || loading} />
-      {reviews.length > 0 && (
-        <fieldset className="account-reviews" disabled={!!stale}>
-          <legend>{tr("Testnet requests", "测试网请求")}</legend>
-          {reviews.map((x) => (
-            <TradeReview key={x.id} item={x} />
-          ))}
-        </fieldset>
-      )}
+      {requests}
     </>
   );
 }
