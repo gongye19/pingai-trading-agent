@@ -326,6 +326,7 @@ def test_tracked_task_places_its_approved_order_once_then_ends(
     order = alert | dict(side="buy", usd=20, lasts="today")
     assert a.post(P + "prepare", json=alert | dict(side="buy")).status_code == 422
     post(a, "wallet", address=address)
+    cfg["agentKey"] = Account.create().key
     model(monkeypatch, prepare(**order), "Done.")
     reply = post(a, "chat", question="If ETH is above 100 today, buy $20")
     approval = reply["approval"]
@@ -334,17 +335,23 @@ def test_tracked_task_places_its_approved_order_once_then_ends(
     post(a, "chat/approve", run=approval["run"], approve=True)
     (job,) = op(a)["items"]
     assert job["state"] == "active" and job["result"]["expiresAt"].endswith("+00:00")
-    command(b, post(b, "prepare", **order))  # b has no Testnet address.
+    draft = post(b, "prepare", **order)
+    assert (
+        b.post(
+            P + "command",
+            json=dict(action="start", id=draft["id"], revision=draft["revision"]),
+        ).status_code
+        == 409
+    )
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
-    cfg["agentKey"] = Account.create().key
-    assert worker.once() and worker.once()
+    assert worker.once() and not worker.once()
     (trade,) = op(a)["trades"]
     # The fixture exchange times out, so the receipt is reconciled later, never resent.
     assert trade["state"] == "unknown" and len(submitted) == 1
     assert op(a)["items"][0]["state"] == "completed"
     fired = [e["title"] for e in op(a)["events"] if "USD" in e["title"]]
     assert fired == ["ETH · 2000 USD · Testnet order unknown"]
-    assert any("order not placed" in e["title"] for e in op(b)["events"])
+    assert op(b)["items"][0]["state"] == "draft"
     assert not op(b)["trades"] and not worker.once()
     # A retried run for the same task never sends a second order.
     leased = dict(job, owner=UUID(post(a, "identity")["id"]), session_id=None)
@@ -572,6 +579,7 @@ def test_approved_strategy_places_its_own_testnet_orders(
             (exp["id"],),
         )
     publish = prepare(kind="publish", target=str(exp["id"]), capital=100, usd=25)
+    cfg["agentKey"] = Account.create().key
     model(monkeypatch, publish, "Running on Testnet.")
     reply = post(a, "chat", question="run it on Testnet", session_id="s")
     assert reply["approval"]["kind"] == "strategy"
@@ -586,8 +594,9 @@ def test_approved_strategy_places_its_own_testnet_orders(
 
     monkeypatch.setattr(strategies, "evaluate", signal)
     force_due()
-    assert worker.once() and not submitted  # Signing is off: simulated only.
-    cfg["agentKey"] = Account.create().key
+    key = cfg.pop("agentKey")
+    assert worker.once() and not submitted  # Revoked after activation.
+    cfg["agentKey"] = key
     for _ in range(2):
         force_due()
         assert worker.once()

@@ -1,3 +1,4 @@
+import { AccessGuide, SigningGuide } from "./wallet-access";
 import { useState } from "react";
 import { Cable, Wallet } from "lucide-react";
 import { research } from "../lib/research";
@@ -86,7 +87,7 @@ export function Connections() {
             }}
           >
             <label>
-              {tr("Public address only", "仅填写公开地址")}
+              {tr("Account address · Not the API Wallet", "账户公开地址 · 请勿填 API Wallet 地址")}
               <input
                 name="address"
                 autoComplete="off"
@@ -100,6 +101,7 @@ export function Connections() {
             </button>
           </form>
         )}
+        {enabled && !loading && !offline && !signing && <SigningGuide />}
         {error && <small role="alert">{error}</small>}
       </div>
     </section>
@@ -125,23 +127,7 @@ export function TradingAccounts({ settings }: { settings: () => void }) {
       {account ? (
         <TestnetPanel key={account.key} reader={account} />
       ) : (
-        enabled &&
-        !loading &&
-        !offline && (
-          <section className="empty-surface">
-            <Wallet />
-            <h2>{tr("No linked account", "尚未连接账户")}</h2>
-            <p>
-              {tr(
-                "Connect your public Testnet address to view balances, positions and fills.",
-                "连接测试网公开地址以查看余额、持仓和成交。",
-              )}
-            </p>
-            <button className="primary" onClick={settings}>
-              {tr("Connect Hyperliquid", "连接 Hyperliquid")}
-            </button>
-          </section>
-        )
+        enabled && !loading && !offline && <AccessGuide settings={settings} />
       )}
     </div>
   );

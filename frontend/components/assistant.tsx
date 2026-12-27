@@ -1,3 +1,4 @@
+import { AccessLink } from "./wallet-access";
 import { TaskReceipt, TaskStatus } from "./background-tasks";
 import type { Trial } from "../lib/studio";
 import { ChatOperation, useOps } from "./operations";
@@ -223,6 +224,7 @@ export function Assistant({
                             <>
                               <Steps steps={steps} durationMs={durationMs} />
                               {error ? <p role="alert">{tr(answer)}</p> : <Answer text={answer} />}
+                              {turns[i].access && <AccessLink need={turns[i].access!} />}
                             </>
                           )}
                           {!pending &&

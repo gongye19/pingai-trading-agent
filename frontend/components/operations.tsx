@@ -1,3 +1,4 @@
+import { AccessLink, cannotActivate } from "./wallet-access";
 import { accountSnapshot, lostBinding } from "../lib/account-snapshot";
 import { chatCommand } from "../lib/sessions";
 import {
@@ -6,7 +7,15 @@ import {
   eligibleExperiment,
   publishedStrategy,
 } from "../lib/strategy-board";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
 import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
@@ -80,9 +89,10 @@ export function useOperations(enabled: boolean, owner?: string) {
     function schedule() {
       if (stopped) return;
       clearTimeout(timer);
-      timer = setTimeout(async () => {
-        await (inFlight.current ?? refresh());
-        schedule();
+      timer = setTimeout(
+        async () => {
+          await (inFlight.current ?? refresh());
+          schedule();
         },
         checking && !document.hidden ? 1500 : 6000,
       );
@@ -267,7 +277,7 @@ export function WorkCard({
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { events, trades, offline, address } = useOps();
+    { events, trades, offline, address, signing } = useOps();
   const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
@@ -475,12 +485,17 @@ export function WorkCard({
           {tr("Next check", "下次检查")} · {stamp(item.due)}
         </small>
       )}
+      {!ended && item.kind === "alert" && s.side && <AccessLink need="signing" />}
       {item.error && <small role="alert">{item.error}</small>}
       <div className="actions start">
         {!ended && !(draft && (s.side || strategy)) && (
           <button
             className={draft ? "primary" : "secondary"}
-            disabled={busy || offline || (!!blocked && op !== "pause")}
+            disabled={
+              busy ||
+              offline ||
+              (op !== "pause" && (!!blocked || cannotActivate(item, address, signing)))
+            }
             onClick={() => void act(() => command(item, op))}
           >
             {active ? <Pause size={14} /> : <Play size={14} />}
@@ -592,7 +607,7 @@ function ChatRecord({
 }) {
   const tr = useText(),
     { busy, act, error } = useAction(),
-    { offline, address } = useOps();
+    { offline, address, signing } = useOps();
   const { kind, spec: s, state, result } = item;
   const active = state === "active",
     relative = s.basis === "utc_open",
@@ -622,7 +637,9 @@ function ChatRecord({
             disabled={
               offline ||
               busy ||
-              (op !== "pause" && kind === "strategy" && !!reviewBlock(s, address, tr))
+              (op !== "pause" &&
+                (cannotActivate(item, address, signing) ||
+                  (kind === "strategy" && !!reviewBlock(s, address, tr))))
             }
             onClick={() => void act(() => command(item, op))}
           >
@@ -661,6 +678,7 @@ function ChatRecord({
 export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
   const tr = useText(),
     { address, signing, loading, offline } = useOps();
+  if (spec?.executionMode === "simulation") return null;
   const blocked = spec && reviewBlock(spec, address, tr);
   const mask = (value?: string | null) =>
     value
@@ -686,6 +704,7 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
             {tr("Current Testnet account", "当前 Testnet 账户")} · {mask(address)} ·{" "}
             {signing ? tr("Signing enabled", "已启用签名") : tr("Signing disabled", "未启用签名")}
           </small>
+          <AccessLink need="signing" />
           {blocked && <p role="alert">{blocked}</p>}
         </>
       )}
@@ -695,7 +714,8 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
 
 export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
   const tr = useText(),
-    { items, enabled, loading, offline, address } = useOps(),
+    { items, enabled, loading, offline, address, signing } = useOps(),
+    [mode, setMode] = useState(signing && address ? "testnet" : "simulation"),
     { busy, error, act } = useAction(),
     [preview, setPreview] = useState<WorkItem>(),
     [published, setPublished] = useState<WorkItem>(),
@@ -719,16 +739,23 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       className="op-card card"
       onSubmit={(e) => {
         e.preventDefault();
-        if (preview || busy || loading || offline) return;
+        if (preview || busy || loading || offline || (mode === "testnet" && (!signing || !address)))
+          return;
         const form = new FormData(e.currentTarget);
         void act(async () => {
           const item = await prepare<WorkItem>({
             kind: "publish",
+            executionMode: mode,
             target: trial.id,
             capital: Number(form.get("capital")),
             usd: Number(form.get("amount")),
           });
-          if (item.kind !== "strategy" || item.state !== "draft" || item.source_id !== trial.id)
+          if (
+            item.kind !== "strategy" ||
+            item.state !== "draft" ||
+            item.source_id !== trial.id ||
+            (mode === "simulation" && item.spec.executionMode !== mode)
+          )
             throw new ApiError(409, "");
           setPreview(item);
         });
@@ -737,13 +764,38 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
       <strong>
         {tr("Forward tracking", "前向跟踪")} · {p.name}
       </strong>
-      <PublicationAccount spec={preview?.spec} />
+      {!preview && (
+        <div className="execution-modes" role="group" aria-label={tr("Execution", "执行方式")}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={mode === "simulation"}
+            onClick={() => setMode("simulation")}
+          >
+            {tr("Local simulation", "本地模拟")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={mode === "testnet"}
+            onClick={() => setMode("testnet")}
+          >
+            Testnet
+          </button>
+        </div>
+      )}
+      {(preview || mode === "testnet") && <PublicationAccount spec={preview?.spec} />}
       {!preview && (
         <small>
-          {tr(
-            "Testnet requires 10–1000 USD per order and can submit orders automatically with signing enabled. Simulation never sends orders.",
-            "Testnet 每笔 10–1000 USD，启用签名后可能自动下单。仅模拟模式不会送单。",
-          )}
+          {mode === "simulation"
+            ? tr(
+                "Virtual funds only. No wallet or exchange orders.",
+                "仅使用虚拟资金，无需钱包，不向交易所下单。",
+              )
+            : tr(
+                "Automatic Testnet orders after approval · $10–1,000 per order.",
+                "确认后可自动下 Testnet 订单 · 每笔 10–1,000 美元。",
+              )}
         </small>
       )}
       <div className="op-fields">
@@ -810,6 +862,7 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
                 offline ||
                 !!blocked ||
                 !!stale ||
+                cannotActivate(preview, address, signing) ||
                 !hasExecutionMode(preview.spec)
               }
               onClick={() =>
@@ -843,7 +896,11 @@ export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }
           </div>
         </>
       ) : (
-        <button type="submit" className="primary" disabled={busy || loading || offline}>
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy || loading || offline || (mode === "testnet" && (!address || !signing))}
+        >
           {tr("Preview execution mode", "预览执行模式")}
         </button>
       )}

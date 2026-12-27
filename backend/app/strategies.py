@@ -16,7 +16,7 @@ from .sandbox import monty_signal
 SPACING = timedelta(minutes=15)
 
 
-def prepare(owner, key, capital, amount, session=None, account=None):
+def prepare(owner, key, capital, amount, session=None, account=None, mode=None):
     """Preview a strategy from a completed experiment with fills. A Testnet strategy
     records the account it is reviewed for; only that account may run it."""
     with connect() as db:
@@ -29,11 +29,12 @@ def prepare(owner, key, capital, amount, session=None, account=None):
         raise Conflict("Complete a historical experiment with trades first")
     plan = Plan.model_validate(row["spec"] | {"capital": capital, "amount": amount})
     # A directory outage is not evidence that an instrument is unlisted.
-    try:
-        testnet.perp(plan.symbol)
-        mode = "testnet"
-    except (NotBuilt, VenueUnsupported):
-        mode = "simulation"
+    if mode != "simulation":
+        try:
+            testnet.perp(plan.symbol)
+            mode = "testnet"
+        except (NotBuilt, VenueUnsupported):
+            mode = "simulation"
     spec = plan.model_dump() | {"executionMode": mode}
     if mode == "testnet":
         low, high = testnet.MIN_ORDER_USD, testnet.MAX_ORDER_USD

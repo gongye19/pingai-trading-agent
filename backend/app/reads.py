@@ -57,6 +57,7 @@ class Deps:
     approval: dict | None = None
     reviewed_id: str | None = None
     decisions: list[dict] | None = None
+    access: str | None = None
     calls: int = 0
     paid: int = 0
     budget: int | None = None  # None: the module defaults, read at call time.
@@ -114,6 +115,7 @@ async def read(ctx: RunContext[Deps], fn, *args, paid=False):
     try:
         data = await asyncio.to_thread(fn, *args)
     except Exception as exc:
+        deps.access = getattr(exc, "access", deps.access)
         return failure(exc)
     deps.reads.append(data)
     deps.seen[key] = data

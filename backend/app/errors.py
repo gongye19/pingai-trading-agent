@@ -30,6 +30,20 @@ class Conflict(Problem):
     kind = "conflict"
 
 
+class AddressRequired(Conflict):
+    access = "address"
+
+    def __init__(self):
+        super().__init__("Connect your public Testnet account address in Connections.")
+
+
+class SigningRequired(Forbidden):
+    access = "signing"
+
+    def __init__(self):
+        super().__init__("Enable a Testnet API Wallet for this account in Connections.")
+
+
 class Invalid(Problem):
     status = 422
 

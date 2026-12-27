@@ -219,9 +219,13 @@ def dispatch(owner, a, session=None, background=False):
         target = a.target or latest_experiment(owner, session)
         if not target:
             raise Conflict("Choose a completed experiment")
-        account = orders.address(owner)
+        account = orders.address(owner) if a.executionMode != "simulation" else None
+        if a.executionMode == "testnet":
+            orders.require_signing(owner, account)
         return work.public(
-            strategies.prepare(owner, target, a.capital, a.usd, session, account)
+            strategies.prepare(
+                owner, target, a.capital, a.usd, session, account, a.executionMode
+            )
         )
     if k in {"pause", "resume", "run"}:
         return work.public(work.controllable(owner, a.target)) | {"operation": k}
@@ -250,6 +254,8 @@ def dispatch(owner, a, session=None, background=False):
         },
         exclude_none=True,
     )
+    if k == "alert" and a.side:
+        spec["account"] = orders.address(owner)
     if background and not a.side and k in {"task", "alert"}:
         return work.public(work.start_observation(owner, k, spec, session))
     return work.public(work.add(owner, k, spec, session))

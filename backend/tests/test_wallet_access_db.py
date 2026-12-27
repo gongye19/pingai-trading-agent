@@ -1,0 +1,83 @@
+"""Access depends on the requested capability, never a client-side flag."""
+
+from test_execution_mode_db import proposal
+from test_operations_db import P, command, model, op, post, prepare
+from test_research import call
+
+from app import testnet
+
+
+def test_unbound_research_and_signals_offer_connection_only_for_private_reads(
+    clients, monkeypatch
+):
+    a, _ = clients
+    reminder = dict(
+        kind="alert", direction="below", threshold=5, basis="utc_open", symbol="ETH"
+    )
+    task = dict(kind="task", source="Hacker News", query="NVDA")
+    model(monkeypatch, prepare(**reminder), prepare(**task), "Started.")
+    reply = post(a, "chat", session_id="s", question="Alert me and schedule a search")
+    assert not reply.get("access") and not reply["approval"]
+    assert [c["state"] for c in reply["actions"]] == ["active", "active"]
+    model(monkeypatch, call("testnet_account"), "Connect an address.")
+    reply = post(a, "chat", question="What are my positions?")
+    assert reply["access"] == "address" and not reply["actions"]
+    assert not op(a)["trades"]
+
+
+def test_local_simulation_never_attaches_an_account(clients, exchange, monkeypatch):
+    a, b = clients
+    address, cfg, _, submitted = exchange
+    body = proposal(a, "ETH")
+    live = body | dict(executionMode="testnet")
+    assert a.post(P + "prepare", json=live).status_code == 409
+
+    def unexpected(*args):
+        raise AssertionError("Local simulation must not consult Testnet eligibility")
+
+    monkeypatch.setattr(testnet, "perp", unexpected)
+    local = body | dict(executionMode="simulation", usd=1)
+    assert b.post(P + "prepare", json=local).status_code == 404
+    draft = post(a, "prepare", **local)
+    assert draft["spec"]["executionMode"] == "simulation"
+    assert "account" not in draft["spec"]
+    assert command(a, draft)["state"] == "active"
+    post(a, "wallet", address=address)
+    cfg["enabled"] = True
+    strategy = op(a)["items"][0]
+    assert strategy["spec"]["executionMode"] == "simulation"
+    assert not submitted and not op(a)["trades"]
+
+
+def test_read_only_address_cannot_enable_automatic_orders(
+    clients, exchange, monkeypatch
+):
+    a, _ = clients
+    address, _, _, submitted = exchange
+    post(a, "wallet", address=address)
+    assert a.get(P + "account").json()["equity"] == "500"
+    publication = proposal(a, "ETH")
+    live = publication | dict(executionMode="testnet")
+    model(monkeypatch, prepare(**live), "Authorize an API Wallet.")
+    reply = post(a, "chat", question="Run on Testnet")
+    assert reply["access"] == "signing" and not reply["approval"]
+    for action in [
+        publication,
+        dict(
+            kind="alert",
+            symbol="ETH",
+            threshold=10,
+            direction="above",
+            side="buy",
+            usd=20,
+        ),
+    ]:
+        draft = post(a, "prepare", **action)
+        assert (
+            a.post(
+                P + "command",
+                json=dict(action="start", id=draft["id"], revision=draft["revision"]),
+            ).status_code
+            == 403
+        )
+    assert not submitted and not op(a)["trades"]

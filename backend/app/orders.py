@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from . import markets, testnet, work
 from .contracts import Action
 from .database import connect
-from .errors import Conflict, Forbidden, Problem
+from .errors import AddressRequired, Conflict, Problem, SigningRequired
 
 
 def bound(db, owner):
@@ -21,7 +21,7 @@ def bound(db, owner):
         "SELECT address FROM testnet_accounts WHERE owner=%s", (owner,)
     ).fetchone()
     if not row:
-        raise Conflict("Connect a Testnet public address under Trading accounts.")
+        raise AddressRequired()
     return row["address"]
 
 
@@ -39,6 +39,27 @@ def reviewed_account(spec, current):
     saved before the account was recorded carry no `account` key."""
     if "account" in spec and spec["account"] != (current and current.lower()):
         raise Conflict("The Testnet account changed after this review. Review again.")
+
+
+def require_signing(owner, account):
+    if not account:
+        raise AddressRequired()
+    if not testnet.credentials(owner, account):
+        raise SigningRequired()
+
+
+def check_activation(owner, row):
+    """Verify before scheduling an automatic action, as well as before submission."""
+    spec = row["spec"]
+    if row["kind"] == "strategy" and spec.get("executionMode") == "testnet":
+        current = address(owner)
+        reviewed_account(spec, current)
+        if spec.get("account"):  # Legacy unbound observations can never submit.
+            require_signing(owner, current)
+    elif row["kind"] == "alert" and spec.get("side"):
+        current = address(owner)
+        reviewed_account(spec, current)
+        require_signing(owner, current)
 
 
 def bind(owner, address):
@@ -366,6 +387,7 @@ def process(owner, key, confirm, *, alert=None):
                     not alert
                     or row["trigger_id"] != f"alert:{alert['id']}"
                     or work.expired(work.current_alert(db, alert))
+                    or alert["spec"].get("account", row["address"]) != row["address"]
                 ):
                     raise Conflict("Tracking authorization no longer valid")
             if row["strategy_id"]:
@@ -377,7 +399,7 @@ def process(owner, key, confirm, *, alert=None):
                 if trigger != row["trigger_id"] or (qty and qty != D(d["quantity"])):
                     raise Conflict("Strategy signal no longer active")
             if not testnet.credentials(owner, row["address"]):
-                raise Forbidden("Signing disabled")
+                raise SigningRequired()
             db.execute(
                 "UPDATE trade_requests SET "
                 "state='submitting',updated=now() WHERE id=%s",

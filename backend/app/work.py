@@ -457,7 +457,7 @@ def decisions(owner, session, key=None):
     with connect() as db:
         rows = db.execute(
             """SELECT id,kind,state,updated,revision,error,source_id,
-            spec-'code'-'checks' AS rule,result->'observations' AS samples,
+            spec-'code'-'checks'-'account' AS rule,result->'observations' AS samples,
             result->'expiresAt' AS expires,result->'verdict' AS verdict,
             result->'sources' AS sources,
             (SELECT title FROM work_events e WHERE e.owner=w.owner AND e.ref=w.id

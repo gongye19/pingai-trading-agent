@@ -57,6 +57,7 @@ def reply(done):
     return {
         "answer": done.answer + ("\n\n" + REVIEW if review else ""),
         "actions": done.actions,
+        **({"access": done.access} if done.access else {}),
         "approval": done.approval,
         "sources": agent.source_names(done),
         "suggestion": done.suggestion,

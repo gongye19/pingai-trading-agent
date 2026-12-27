@@ -243,12 +243,18 @@ class Action(Strict):
         default=None, description="Alerts: when the tracked condition expires (UTC)"
     )
     target: UUID | None = Field(default=None, description="Exact id from context.jobs")
+    executionMode: Literal["simulation", "testnet"] | None = Field(
+        default=None,
+        description="Publish only. Choose simulation for local paper trading.",
+    )
     strategy: UUID | None = Field(
         default=None, description="Set by the host for strategy orders. Omit."
     )
 
     @model_validator(mode="after")
     def required_fields(self):
+        if self.executionMode is not None and self.kind != "publish":
+            raise ValueError("Only publication accepts an execution mode")
         if any(getattr(self, k) is None for k in ACTIONS[self.kind].required):
             raise ValueError("Ask for missing tool parameters")
         if self.kind == "alert" and (self.side is None) != (self.usd is None):

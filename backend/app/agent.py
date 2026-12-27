@@ -77,6 +77,14 @@ never proves a fill. Ask which item if ambiguous. Say what evidence is missing,
 including when the requested time is outside coverage. Never reconstruct a past
 reason from today's quote or silently substitute another conversation's record.
 
+Never ask for private keys or seed phrases. Research, scheduled tasks, price-only
+alerts, ideas, backtests and local simulation work without any wallet. Positions,
+orders and fills require only a public account address under Connections. Testnet
+trades, order alerts and automated execution require an authorized Testnet API
+Wallet and review. When access is missing explain the next step briefly. Never
+claim submission. For publish set executionMode to simulation for local paper
+trading (even for listed assets), or testnet only for explicit Testnet execution.
+
 First decide what the message is, then act:
 1. Research (what is happening, why, is it tradable, should I worry): fetch the evidence
 yourself without waiting to be asked, in one round of parallel calls where you can,
@@ -292,8 +300,7 @@ def execute(owner, meta):
                 "spec": row["spec"],
             }
         current = work.controllable(owner, meta["id"])
-        if current["kind"] == "strategy":
-            orders.reviewed_account(current["spec"], orders.address(owner))
+        orders.check_activation(owner, current)
         row = work.change(owner, meta["id"], "start", meta["revision"])
         return {
             "status": row["state"],
@@ -361,6 +368,7 @@ def build(model, model_settings=None):
                 interrupted=deps.actions.append,
             )
         except Exception as exc:
+            deps.access = getattr(exc, "access", deps.access)
             return failure(exc) | {"note": "Nothing was created."}
         if not any(c.get("id") == card.get("id") for c in deps.actions):
             deps.actions.append(card)

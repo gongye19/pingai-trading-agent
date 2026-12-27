@@ -283,3 +283,31 @@
     padding-right: 0;
   }
 }
+
+.access-guide { padding: clamp(18px,3vw,32px); }
+.access-guide h3 { margin: 0 0 22px; font-size: 18px; }
+.access-guide > div { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px; }
+.access-guide > div > div { display: grid; align-content: start; gap: 10px; font-size: 14px; }
+.access-guide svg { color: #345ebb; }
+.access-guide p, .signing-guide ol { margin: 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
+.access-guide footer { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--hair); }
+.signing-guide { display: grid; gap: 8px; padding-top: 16px; border-top: 1px solid var(--hair); }
+.signing-guide ol { padding-left: 1.4em; }
+.signing-guide a, .wallet-link { color: #2b55b3; }
+.wallet-link { display: inline-flex; align-items: center; gap: 5px; width: fit-content; font-size: 13px; font-weight: 550; }
+.wallet-link:hover, .signing-guide a:hover { text-decoration: underline; }
+@media (max-width: 850px) {
+  .access-guide > div { grid-template-columns: minmax(0,1fr); gap: 20px; }
+  .access-guide > div > div { grid-template-columns: 22px 1fr; gap: 5px 8px; }
+  .access-guide p { grid-column: 2; }
+}
+.execution-modes {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px;
+  padding: 4px;
+  background: #edf1f7;
+  border-radius: 10px;
+}
+.execution-modes button { width: 100%; border-radius: 7px; padding: 8px; font-size: 13px; color: var(--muted); }
+.execution-modes button[aria-pressed="true"] { background: white; box-shadow: 0 1px 3px #0b245321; color: inherit; }
