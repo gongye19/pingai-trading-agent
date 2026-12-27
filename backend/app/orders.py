@@ -141,7 +141,9 @@ def draft_for(address, a, quantity=None):
     return testnet.build_order(a.symbol, a.side, a.usd, a.limit, quantity, a.reduce)
 
 
-def prepare(owner, action, session=None, trigger=None, minutes=2):
+def prepare(owner, action, session=None, trigger=None, minutes=2, retry=True):
+    """A reviewable Testnet request. `retry=False` (automatic strategy orders) keeps
+    a refused signal refused, so a deterministic refusal is not resent every run."""
     with connect() as db:
         address = bound(db, owner)
         if (
@@ -180,8 +182,8 @@ def prepare(owner, action, session=None, trigger=None, minutes=2):
                 """UPDATE trade_requests SET trigger_id=NULL,
                 state=CASE WHEN state='review' THEN 'expired' ELSE state END
                 WHERE strategy_id=%s AND owner=%s AND trigger_id=%s AND
-                (state='rejected' OR (state='review' AND expires<=now()))""",
-                (strategy, owner, trigger),
+                ((state='rejected' AND %s) OR (state='review' AND expires<=now()))""",
+                (strategy, owner, trigger, retry),
             )
         row = db.execute(
             """INSERT INTO trade_requests(id,owner,address,draft,
@@ -229,7 +231,9 @@ def follow(job):
     """An approved Testnet strategy places the order for each new signal itself.
 
     Pre-submission refusals (no signal, already placed, reconciling) are normal and
-    silent; anything sent to the exchange is recorded by process().
+    silent; anything sent to the exchange is recorded by process(). Each signal gets
+    one automatic attempt: a refusal, such as revoked agent authority, waits for the
+    next signal or a person's review instead of repeating every run.
     """
     spec = job["spec"]
     if (
@@ -255,7 +259,7 @@ def follow(job):
             strategy=job["id"],
         )
         try:
-            card = prepare(job["owner"], action, job["session_id"])
+            card = prepare(job["owner"], action, job["session_id"], retry=False)
         except Problem:
             continue
         placed.append(process(job["owner"], card["id"], True))
