@@ -49,7 +49,15 @@
 }
 .tracking-table .track-risk {
   color: #923f30;
+}
+.track-summary .track-risk {
   padding-left: 22px;
+}
+.track-basis {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
 }
 .track-summary {
   cursor: pointer;
@@ -133,8 +141,18 @@
 }
 .tracking-history {
   display: grid;
-  gap: 10px;
+  gap: 6px;
   grid-template-columns: minmax(0, 1fr);
+}
+.track-event {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.track-event time {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
 }
 @container workspace (max-width:900px) {
   .tracking-table {
@@ -291,6 +309,10 @@
   }
 }
 @container workspace (max-width: 360px) {
+  .track-basis {
+    display: block;
+    margin-top: 2px;
+  }
   .signal-card .actions.start {
     gap: 4px;
   }
