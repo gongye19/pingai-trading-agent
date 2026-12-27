@@ -34,16 +34,20 @@ export function TicketValue({
   points,
 }: {
   label: string;
-  net: number;
+  net?: number;
   points?: number[];
 }) {
   return (
-    <div className="ticket-value">
-      <div>
+    <span className="ticket-value">
+      <span>
         {label}
-        <strong className={net < 0 ? "neg" : "pos"}>{money(net, true)}</strong>
-      </div>
-      <Trend points={points} net={net} />
-    </div>
+        {net == null || !Number.isFinite(net) ? (
+          <strong>—</strong>
+        ) : (
+          <strong className={net < 0 ? "neg" : "pos"}>{money(net, true)}</strong>
+        )}
+      </span>
+      {net != null && <Trend points={points} net={net} />}
+    </span>
   );
 }

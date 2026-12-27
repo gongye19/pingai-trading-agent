@@ -1,5 +1,3 @@
-import { Coin } from "./art";
-import { TicketValue } from "./trend";
 import { chatCommand } from "../lib/sessions";
 import {
   reviewBlock,
@@ -8,7 +6,7 @@ import {
   publishedStrategy,
 } from "../lib/strategy-board";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Ellipsis, Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
+import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
 import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
 import { ApiError, research } from "../lib/research";
@@ -71,7 +69,9 @@ export function useOperations(enabled: boolean) {
       timer = setTimeout(async () => {
         await (inFlight.current ?? refresh());
         schedule();
-      }, checking && !document.hidden ? 1500 : 6000);
+        },
+        checking && !document.hidden ? 1500 : 6000,
+      );
     }
     schedule();
     document.addEventListener("visibilitychange", schedule);
@@ -243,18 +243,15 @@ function Links({ items }: { items: LinkItem[] }) {
 export function WorkCard({
   item,
   operation,
-  compact = false,
   go,
 }: {
   item: WorkItem;
   operation?: string;
-  compact?: boolean;
   go?: (path: string) => void;
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
     { events, trades, offline, address } = useOps();
-  const [expanded, expand] = useState(false);
   const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
@@ -286,51 +283,11 @@ export function WorkCard({
           ? tr("Run now", "立即运行")
           : tr("Resume", "恢复");
   return (
-    <section className="op-card card" tabIndex={-1} data-state={item.state} id={"work-" + item.id}>
-      {compact ? (
-        <>
-          <div className="ticket-asset">
-            {s.symbol && <Coin asset={s.symbol} size={26} />}
-            {s.symbol}
-            <button
-              className="icon-btn"
-              aria-label={tr("Strategy details", "策略详情")}
-              aria-expanded={expanded}
-              onClick={() => expand(!expanded)}
-            >
-              <Ellipsis size={17} />
-            </button>
-          </div>
-          <strong className="ticket-name">{s.name || s.symbol}</strong>
-          {!expanded &&
-            (s.executionMode === "testnet"
-              ? item.testnet?.net != null && (
-                  <TicketValue
-                    label={tr("Testnet gross P&L", "测试网毛盈亏")}
-                    net={Number(item.testnet.net)}
-                  />
-                )
-              : s.executionMode === "simulation" &&
-                r.net != null && (
-                  <TicketValue
-                    label={tr("Simulated P&L", "模拟盈亏")}
-                    net={Number(r.net)}
-                    points={points}
-                  />
-                ))}
-          <div className="ticket-meta">
-            <span>{status}</span>
-            <small>
-              {tr("Per order", "每笔")} ${s.amount}
-            </small>
-          </div>
-        </>
-      ) : (
-        <div className="line">
-          <strong>{s.name || s.query || s.symbol}</strong>
-          <small>{status}</small>
-        </div>
-      )}
+    <section className="op-card card" tabIndex={-1} data-state={item.state}>
+      <div className="line">
+        <strong>{s.name || s.query || s.symbol}</strong>
+        <small>{status}</small>
+      </div>
       {strategy ? (
         <>
           {blocked ? (
@@ -342,95 +299,93 @@ export function WorkCard({
               {ended && s.executionMode === "testnet"
                 ? tr("Testnet · Tracking stopped", "Testnet · 已停止跟踪")
                 : executionNotice(s.executionMode, tr, s.account)}
-              {!compact && " · " + s.symbol}
+              {" · " + s.symbol}
             </small>
           )}
-          {(!compact || expanded) && (
+
+          {!ended && !blocked && s.executionMode === "testnet" && <PublicationAccount spec={s} />}
+          <div>
+            {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
+          </div>
+          {draft && s.symbol && (
+            <small>
+              {tr(
+                "Confirm the rules, capital and per-order amount before publishing.",
+                "发布前请核对规则、本金和每笔金额。",
+              )}
+            </small>
+          )}
+          {r.net != null && (
             <>
-              <div>
-                {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
-              </div>
-              {draft && s.symbol && (
-                <small>
-                  {tr(
-                    "Confirm the rules, capital and per-order amount before publishing.",
-                    "发布前请核对规则、本金和每笔金额。",
-                  )}
-                </small>
+              <b>
+                {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
+              </b>
+              {points.length > 1 && (
+                <svg viewBox="0 0 240 46" role="img" aria-label={tr("P&L curve", "盈亏曲线")}>
+                  <polyline
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    points={points
+                      .map((v, i) =>
+                        [
+                          (i * 240) / (points.length - 1),
+                          42 - (38 * (v - lo)) / (hi - lo || 1),
+                        ].join(","),
+                      )
+                      .join(" ")}
+                  />
+                </svg>
               )}
-              {r.net != null && (
-                <>
-                  <b>
-                    {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
-                  </b>
-                  {points.length > 1 && (
-                    <svg viewBox="0 0 240 46" role="img" aria-label={tr("P&L curve", "盈亏曲线")}>
-                      <polyline
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        points={points
-                          .map((v, i) =>
-                            [
-                              (i * 240) / (points.length - 1),
-                              42 - (38 * (v - lo)) / (hi - lo || 1),
-                            ].join(","),
-                          )
-                          .join(" ")}
-                      />
-                    </svg>
-                  )}
-                  <small>
-                    {r.cash != null &&
-                      tr("Simulated cash", "模拟现金") + " $" + Number(r.cash).toFixed(2)}
-                    {r.quantity != null &&
-                      " · " +
-                        tr("Simulated position", "模拟持仓") +
-                        " " +
-                        Number(r.quantity).toFixed(5)}
-                    {r.price != null && " · " + (r.source ?? "") + " $" + r.price}
-                  </small>
-                </>
-              )}
-              {!!r.changes?.length && (
-                <details>
-                  <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
-                  {r.changes.map((x, i) => (
-                    <div key={i}>
-                      {x.day} · {x.side} · ${x.price}
-                    </div>
-                  ))}
-                </details>
-              )}
-              {go && (
-                <button className="subtle" onClick={() => go("experiment/" + item.source_id)}>
-                  {tr("Source experiment", "来源实验")}
-                </button>
-              )}
-              {s.executionMode === "testnet" && !receipts.length && (
-                <small>{tr("No recent Testnet receipts", "暂无近期 Testnet 回执")}</small>
-              )}
-              {s.executionMode === "testnet" && !!receipts.length && (
-                <details>
-                  <summary>
-                    {tr("Recent Testnet receipts", "近期 Testnet 回执")} · {receipts.length}
-                  </summary>
-                  {receipts.map((trade) => (
-                    <div key={trade.id}>
-                      {trade.result.oid && "#" + trade.result.oid + " · "}
-                      {receiptState(trade.state, tr)} · {fillNotice(trade.result, tr)}
-                    </div>
-                  ))}
-                </details>
-              )}
-              {s.executionMode === "testnet" && item.testnet?.net != null && (
-                <small>
-                  {tr("Testnet ledger · gross P&L", "测试网账本 · 毛盈亏")} $
-                  {Number(item.testnet.net).toFixed(2)} · {Number(item.testnet.quantity)} {s.symbol}
-                  {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
-                </small>
-              )}
+              <small>
+                {r.cash != null &&
+                  tr("Simulated cash", "模拟现金") + " $" + Number(r.cash).toFixed(2)}
+                {r.quantity != null &&
+                  " · " +
+                    tr("Simulated position", "模拟持仓") +
+                    " " +
+                    Number(r.quantity).toFixed(5)}
+                {r.price != null && " · " + (r.source ?? "") + " $" + r.price}
+              </small>
             </>
+          )}
+          {!!r.changes?.length && (
+            <details>
+              <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
+              {r.changes.map((x, i) => (
+                <div key={i}>
+                  {x.day} · {x.side} · ${x.price}
+                </div>
+              ))}
+            </details>
+          )}
+          {go && (
+            <button className="subtle" onClick={() => go("experiment/" + item.source_id)}>
+              {tr("Source experiment", "来源实验")}
+            </button>
+          )}
+          {s.executionMode === "testnet" && !receipts.length && (
+            <small>{tr("No recent Testnet receipts", "暂无近期 Testnet 回执")}</small>
+          )}
+          {s.executionMode === "testnet" && !!receipts.length && (
+            <details>
+              <summary>
+                {tr("Recent Testnet receipts", "近期 Testnet 回执")} · {receipts.length}
+              </summary>
+              {receipts.map((trade) => (
+                <div key={trade.id}>
+                  {trade.result.oid && "#" + trade.result.oid + " · "}
+                  {receiptState(trade.state, tr)} · {fillNotice(trade.result, tr)}
+                </div>
+              ))}
+            </details>
+          )}
+          {s.executionMode === "testnet" && item.testnet?.net != null && (
+            <small>
+              {tr("Testnet ledger · gross P&L", "测试网账本 · 毛盈亏")} $
+              {Number(item.testnet.net).toFixed(2)} · {Number(item.testnet.quantity)} {s.symbol}
+              {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
+            </small>
           )}
         </>
       ) : (
@@ -499,7 +454,7 @@ export function WorkCard({
               )}
         </small>
       )}
-      {active && (!compact || expanded) && (
+      {active && (
         <small>
           {tr("Next check", "下次检查")} · {stamp(item.due)}
         </small>
