@@ -335,7 +335,12 @@ def test_steps_name_each_call_in_safe_words_only():
     steps(FunctionToolResultEvent(ToolReturnPart("quote", {"price": 1}, "c0")))
     steps(FunctionToolResultEvent(ToolReturnPart("made_up", "ok", "c18")))
     assert out == [
-        {"step": 1, "action": "check_price", "status": "done"},
+        {
+            "step": 1,
+            "action": "check_price",
+            "status": "done",
+            "detail": {"price": "1"},
+        },
         {"step": 2, "action": "read_news", "status": "failed"},
         {"step": 3, "action": "search_web", "status": "failed"},
     ]
@@ -455,11 +460,13 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
         progress("market", "start"),
         step(1, "check_price", "start") | eth,
         progress("market", "done"),
-        step(1, "check_price", "done"),
+        step(1, "check_price", "done") | {"detail": {"price": "2000"}},
         {"type": "delta", "text": "I'll place "},
         {"type": "delta", "text": "the order."},
         progress("review", "start"),
-        step(2, "prepare_trade", "start") | eth,
+        step(2, "prepare_trade", "start")
+        | eth
+        | {"detail": {"side": "buy", "usd": "100"}},
         # Paused for review: the order was prepared, nothing was sent.
         progress("review", "done"),
         step(2, "prepare_trade", "done"),
@@ -471,9 +478,12 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
     )
     assert resumed == [
         progress("review", "start"),
-        step(1, "send_trade", "start") | eth,
+        step(1, "send_trade", "start")
+        | eth
+        | {"detail": {"side": "buy", "usd": "100"}},
         progress("review", "done"),
-        step(1, "send_trade", "done"),
+        step(1, "send_trade", "done")
+        | {"detail": {"state": "filled", "price": "2000"}},
         {"type": "delta", "text": "Filled."},
         {"type": "done", "reply": {"answer": "Filled.", "waiting": False}},
     ]
@@ -481,5 +491,95 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
     shown = json.dumps(asked + resumed)
     assert not any(
         word in shown
-        for word in ("quote", "prepare_action", "private plan", "2000", "100", "q1")
+        for word in (
+            "quote",
+            "prepare_action",
+            "private plan",
+            "fixture",
+            "trade-1",
+            "q1",
+        )
     )
+
+
+def test_parallel_steps_pair_market_results_without_echoing_queries_or_payloads():
+    out = []
+    steps = streaming.Steps(out.append)
+    private = "0x" + "a" * 40
+    for key in ("a", "b"):
+        steps(
+            FunctionToolCallEvent(
+                ToolCallPart(
+                    "find_market",
+                    {"query": "private", "plan": {"symbol": "LEAK"}},
+                    tool_call_id=key,
+                )
+            )
+        )
+    for key, symbol in (("b", "xyz:NVDA"), ("a", "@107")):
+        result = dict(
+            query="private",
+            matches=[
+                {"coin": symbol, "name": "private"},
+                {"coin": private},
+                {"coin": "api_key"},
+                {"coin": "bad\n"},
+            ],
+        )
+        steps(FunctionToolResultEvent(ToolReturnPart("find_market", result, key)))
+    assert [line["step"] for line in out] == [1, 2, 2, 1]
+    assert out[2]["detail"] == {"matches": ["xyz:NVDA"], "count": 1}
+    assert out[3]["detail"]["matches"] == ["@107"]
+    assert not any(
+        word in json.dumps(out)
+        for word in (private, "private", "LEAK", "api_key", "bad")
+    )
+    steps(
+        FunctionToolCallEvent(
+            ToolCallPart(
+                "candles",
+                dict(coin="xyz:NVDA", bars=24, interval="1h"),
+                tool_call_id="a",
+            )
+        )
+    )
+    steps(
+        FunctionToolResultEvent(
+            ToolReturnPart(
+                "candles", dict(candles=[dict(close="103.07", extra=private)]), "a"
+            )
+        )
+    )
+    assert out[-2]["detail"] == {"bars": 24, "interval": "1h"}
+    assert out[-1]["detail"] == {"count": 1, "price": "103.07"}
+    steps(
+        FunctionToolCallEvent(
+            ToolCallPart("quote", dict(symbol=private), tool_call_id="q")
+        )
+    )
+    steps(
+        FunctionToolResultEvent(
+            ToolReturnPart("quote", dict(price="0.1 sensitive"), "q")
+        )
+    )
+    assert out[-2] == {"step": 4, "action": "check_price", "status": "start"}
+    assert out[-1] == {"step": 4, "action": "check_price", "status": "done"}
+
+
+def test_idea_window_without_hypothesis_or_titles():
+    out = []
+    steps = streaming.Steps(out.append)
+    for name, args in [
+        (
+            "validate_idea",
+            dict(idea=json.dumps(dict(symbols=["ETH"], days=60, title="private"))),
+        ),
+        (
+            "propose_strategy",
+            dict(plan=dict(symbol="ETH", days=60, condition="private")),
+        ),
+    ]:
+        steps(FunctionToolCallEvent(ToolCallPart(name, args, tool_call_id=name)))
+        assert out[-1]["detail"] == {"days": 60}
+        assert out[-1]["symbol"] == "ETH"
+    assert "private" not in str(out)

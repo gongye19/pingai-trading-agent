@@ -8,7 +8,7 @@ exactly one of {"type": "done", "reply": <the JSON reply>} or
 tool call, or rejected by the answer check, streams too, so the done reply is
 authoritative, approvals included.
 
-Progress names only the kind of work (STAGES), never the tool, its arguments, its
+Stage progress names only the kind of work (STAGES), never the tool, its arguments, its
 result or the model's reasoning. A stage starts when its first tool call begins and
 is done when the last one returns; every started stage is done before the done line.
 
@@ -16,7 +16,8 @@ Each call also gets its own lines without a stage, which older clients skip:
 {"type": "progress", "step": 1, "action": "check_price", "status": "start",
 "symbol": "ETH"}, then "done" or "failed" for the same step. `action` is a key from
 ACTIONS, never a tool name or argument; `symbol` is present only when a structured
-ticker argument (never a search query) passes TICKER. A failed read, a blocked call
+ticker argument passes the ticker filter. Optional detail contains only validated
+facts, never search queries or raw tool output. A failed read, a blocked call
 and one cut off by the time limit are "failed"; a trade, publish or armed alert
 paused for the person's review is "done". In a stream that continues an approved
 run, the approved call is "send" or "start" instead of "prepare".
@@ -29,7 +30,6 @@ turn ends, exactly as for a JSON request.
 import asyncio
 import json
 import logging
-import re
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
@@ -48,6 +48,8 @@ from pydantic_ai.messages import (
 )
 
 from app.contracts import TRADES, dangerous, notification_only
+from app.conversation import progress as details
+from app.conversation.agent import idea_object
 from app.errors import Problem
 
 MEDIA = "application/x-ndjson"
@@ -148,7 +150,6 @@ TICKERS = {
     "funding_history": "coin",
     "order_book": "coin",
 }
-TICKER = re.compile(r"^[A-Za-z0-9^][A-Za-z0-9.^=:_-]{0,23}$")
 
 
 def wanted(request):
@@ -160,9 +161,12 @@ def stage(call):
     actions (alerts, tasks, controls) are monitor. Unknown tools have none."""
     if call.tool_name != "prepare_action":
         return STAGE.get(call.tool_name)
-    action = call.args_as_dict().get("action")
+    action = arguments(call).get("action")
     action = action if isinstance(action, dict) else {}
-    armed = dangerous(SimpleNamespace(kind=action.get("kind"), side=action.get("side")))
+    kind = action.get("kind")
+    armed = isinstance(kind, str) and dangerous(
+        SimpleNamespace(kind=kind, side=action.get("side"))
+    )
     return "review" if armed else "monitor"
 
 
@@ -171,7 +175,14 @@ def arguments(call):
         args = call.args_as_dict()
     except ValueError:
         return {}
-    return args if isinstance(args, dict) else {}
+    if not isinstance(args, dict):
+        return {}
+    if call.tool_name == "validate_idea":
+        try:
+            return args | {"idea": idea_object(args.get("idea"))}
+        except ValueError:
+            return {}
+    return args
 
 
 def described(call, approved):
@@ -180,6 +191,8 @@ def described(call, approved):
     if name == "prepare_action":
         action = args.get("action") if isinstance(args.get("action"), dict) else {}
         kind, verb = action.get("kind"), "send" if approved else "prepare"
+        if not isinstance(kind, str):
+            return None
         if kind in TRADES:
             key = verb + "_trade"
         elif kind == "publish":
@@ -195,14 +208,20 @@ def described(call, approved):
         symbols = [action.get("symbol")]
     elif name in ACTION:
         key = ACTION[name]
-        nested = args.get("plan") or args.get("idea")
+        nested = (
+            args.get("plan")
+            if name == "propose_strategy"
+            else args.get("idea")
+            if name == "validate_idea"
+            else None
+        )
         nested = nested if isinstance(nested, dict) else {}
         listed = nested.get("symbols")
         symbols = listed if isinstance(listed, list) else [nested.get("symbol")]
         symbols = symbols + [args.get(TICKERS.get(name))]
     else:
         return None
-    shown = [s for s in symbols if isinstance(s, str) and TICKER.match(s)][:3]
+    shown = [s for s in symbols if details.ticker(s)][:3]
     return key, " · ".join(dict.fromkeys(shown))
 
 
@@ -236,18 +255,42 @@ class Steps:
             key, symbol = about
             self.open[event.tool_call_id] = self.count, key
             line = {"step": self.count, "action": key, "status": "start"}
+            line.update(details.requested(event.part.tool_name, arguments(event.part)))
             self.emit(line | ({"symbol": symbol} if symbol else {}))
         elif isinstance(event, FunctionToolResultEvent):
             step = self.open.pop(event.tool_call_id, None)
             if step:
                 status = "failed" if failed(event.part) else "done"
-                self.emit({"step": step[0], "action": step[1], "status": status})
+                line = {"step": step[0], "action": step[1], "status": status}
+                if status == "done":
+                    line.update(details.completed(step[1], event.part.content))
+                self.emit(line)
 
-    def finish(self):
+    def finish(self, reply=None, *, interrupted=False):
         """A call paused for review was prepared; any other open call was cut off."""
-        for number, key in self.open.values():
-            status = "done" if key.startswith("prepare_") else "failed"
-            self.emit({"step": number, "action": key, "status": status})
+        for call_id, (number, key) in self.open.items():
+            ready = not interrupted and key.startswith("prepare_")
+            line = {
+                "step": number,
+                "action": key,
+                "status": "done" if ready else "failed",
+            }
+            if ready and key == "prepare_trade" and reply:
+                pending = reply.get("approval") or {}
+                for card in reply.get("actions", []):
+                    if (
+                        pending.get("call") == call_id
+                        and card.get("kind") == "trade"
+                        and card.get("id") == pending.get("id")
+                    ):
+                        line.update(
+                            details.completed(
+                                key,
+                                {"status": card.get("state"), "spec": card.get("spec")},
+                            )
+                        )
+                        break
+            self.emit(line)
         self.open.clear()
 
 
@@ -328,7 +371,7 @@ class Progress:
                 if not self.open[name]:
                     self.emit(name, "done")
 
-    def finish(self):
+    def finish(self, reply=None, *, interrupted=False):
         """A call paused for approval, or cut off by the time limit, has no result
         event. Its stage is done when the turn is."""
         for name, count in self.open.items():
@@ -367,9 +410,11 @@ def ndjson(work, approved=False):
             text = text_parts(lambda t: put({"type": "delta", "text": t}))
             reply = jsonable_encoder(await work(relay(text, progress, steps)))
             progress.finish()
-            steps.finish()
+            steps.finish(reply)
             put({"type": "done", "reply": reply})
         except Exception as exc:
+            progress.finish()
+            steps.finish(interrupted=True)
             put(error(exc))
         finally:
             put(None)
