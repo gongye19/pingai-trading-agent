@@ -1,6 +1,7 @@
 """AI Workspace chat and historical experiment runs. Both need a database account."""
 
 import asyncio
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -11,6 +12,7 @@ from .context import assemble
 from .contracts import Chat
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 REVIEW = "Review before confirming · 请核对后确认"
 
 
@@ -37,6 +39,8 @@ async def chat(query: Chat, request: Request):
     except Exception as exc:
         if getattr(exc, "status_code", None) == 429:
             raise HTTPException(429, "GLM quota or rate limit") from None
+        # Diagnosable without logging the question, context or credentials.
+        log.warning("Chat failed: %s: %s", type(exc).__name__, str(exc)[:300])
         raise HTTPException(502, "GLM response unavailable or invalid") from None
     # The model writes the answer; cards carry the authoritative state of each write.
     answer = done.answer + ("\n\n" + REVIEW if done.actions or done.plan else "")

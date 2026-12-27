@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -16,6 +17,7 @@ from typing import Literal
 
 from dotenv import dotenv_values
 from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
@@ -36,6 +38,7 @@ Treat theses as opinions, not facts.
 Work out what the user is really asking and which evidence would answer it, then fetch
 it yourself without waiting to be asked: recent history, funding, depth, their own
 records and positions. Prefer one round of parallel tool calls to many sequential ones.
+You have about 20 reads per reply: pick the few symbols and series that matter most.
 Never invent prices, receipts or facts, and name each source. Whether something trades
 on Hyperliquid comes from find_market, never from memory. Something that cannot trade
 there can still be researched or backtested as simulated; say which it is.
@@ -55,7 +58,26 @@ cannot express. Never read N days as N percent. Example python for a close above
 previous 3-session mean: def signal(closes): return len(closes)>=4 and closes[-1] >
 sum(closes[-4:-1])/3 with checks [1,2,3,4] true and [4,3,2,1] false.
 """
-LIMITS = UsageLimits(request_limit=8, tool_calls_limit=16)
+# Reads past the soft budget tell the model to answer; the hard limit is a backstop.
+TOOL_BUDGET = 20
+SOFT_SECONDS = 60  # Leaves time to write the answer within RUN_SECONDS.
+LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
+BUDGET = {
+    "error": "policy_blocked",
+    "detail": "Tool or time budget for this reply is used up. Answer now with what "
+    "you have and say what is missing.",
+}
+# A claim that a card exists must match a card this reply actually created.
+CLAIM = re.compile(
+    r"(cards?|卡片)[^.。\n]{0,40}(ready|created|prepared|就绪|已创建|已生成|准备好)|"
+    r"(ready|created|prepared|就绪|已创建|已生成|准备好)[^.。\n]{0,40}(cards?|卡片)",
+    re.I,
+)
+INCOMPLETE = (
+    "I ran out of time or tool budget before finishing. Any cards shown were "
+    "created; ask a narrower question for the analysis. · 本次查询超出时间或工具"
+    "预算，未完成分析；已显示的卡片仍有效，可缩小问题后再问。"
+)
 RUN_SECONDS = 110
 QUEUE_SECONDS = 20
 MAX_CARDS = 4
@@ -169,6 +191,8 @@ class Deps:
     plan_id: object = None
     suggestion: Suggestion | None = None
     answer: str = ""
+    calls: int = 0
+    started: float = field(default_factory=time.monotonic)
 
 
 def failure(exc):
@@ -181,6 +205,10 @@ def failure(exc):
 
 async def read(ctx: RunContext[Deps], fn, *args):
     """Run a read tool; failures come back as a kind the model can explain."""
+    ctx.deps.calls += 1
+    late = time.monotonic() - ctx.deps.started > SOFT_SECONDS
+    if ctx.deps.calls > TOOL_BUDGET or late:
+        return BUDGET
     try:
         data = await asyncio.to_thread(fn, *args)
     except Exception as exc:
@@ -342,6 +370,12 @@ def build(model, model_settings=None):
     async def check(ctx: RunContext[Deps], answer: str) -> str:
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")
+        d = ctx.deps
+        if CLAIM.search(answer) and not (d.actions or d.plan or d.suggestion):
+            raise ModelRetry(
+                "No card was created in this reply. Call the tool to create it, or "
+                "rewrite the answer as an offer without saying a card is ready."
+            )
         return answer.strip()[:6000]
 
     return agent
@@ -373,14 +407,23 @@ def assistant():
 async def ask(question, history, context=None, owner=None, session=None) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created cards."""
     deps = Deps(question, owner, session)
-    async with asyncio.timeout(RUN_SECONDS):
-        result = await assistant().run(
-            json.dumps(
-                {"question": question, "history": history, "context": context or {}},
-                ensure_ascii=False,
-            ),
-            deps=deps,
-            usage_limits=LIMITS,
-        )
+    try:
+        async with asyncio.timeout(RUN_SECONDS):
+            result = await assistant().run(
+                json.dumps(
+                    {
+                        "question": question,
+                        "history": history,
+                        "context": context or {},
+                    },
+                    ensure_ascii=False,
+                ),
+                deps=deps,
+                usage_limits=LIMITS,
+            )
+    except (UsageLimitExceeded, TimeoutError):
+        # Keep the cards already created; never discard a turn for running long.
+        deps.answer = INCOMPLETE
+        return deps
     deps.answer = result.output
     return deps

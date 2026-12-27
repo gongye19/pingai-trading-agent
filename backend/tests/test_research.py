@@ -456,3 +456,50 @@ def test_analysis_runs_in_monty_and_errors_go_back_to_the_model(monkeypatch):
     assert ok == {"source": "Monty sandbox", "result": 0.1}
     assert imported["error"] == "invalid" and "imports" in imported["detail"]
     assert opened["error"] == "invalid" and done.answer == "Up 10%."
+
+
+def test_tool_budget_asks_for_an_answer_and_limits_keep_cards(monkeypatch):
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
+    monkeypatch.setattr(agent, "TOOL_BUDGET", 1)
+    seen = use(
+        monkeypatch,
+        call("quote", symbol="ETH"),
+        call("quote", symbol="BTC"),
+        "ETH is 1; I did not check BTC.",
+    )
+    done = ask("ETH and BTC?")
+    assert returns(seen)[-1] == agent.BUDGET and done.answer.startswith("ETH is 1")
+    # A runaway model hits the hard limit; created cards survive with a fallback.
+    monkeypatch.setattr(agent, "LIMITS", agent.UsageLimits(tool_calls_limit=1))
+    monkeypatch.setattr(agent.tools, "dispatch", lambda *a: {"id": 1, "kind": "alert"})
+    alert = dict(kind="alert", symbol="ETH", threshold=1, direction="below")
+    use(
+        monkeypatch,
+        call("prepare_action", action=alert),
+        call("quote", symbol="ETH"),
+        "never reached",
+    )
+    done = ask("alert and more", owner="u")
+    assert done.answer == agent.INCOMPLETE and done.actions == [
+        {"id": 1, "kind": "alert"}
+    ]
+
+
+def test_answer_cannot_claim_a_card_that_was_not_created(monkeypatch):
+    use(
+        monkeypatch,
+        "Two cards are ready for you to review.",
+        "I can prepare a backtest card if you want one.",
+    )
+    done = ask("Biotech will be massive")
+    assert done.answer.startswith("I can prepare") and not done.plan
+    assert agent.CLAIM.search("回测卡片已就绪") and not agent.CLAIM.search(
+        "要我建卡片吗"
+    )
+
+
+def test_reads_stop_after_the_time_budget(monkeypatch):
+    monkeypatch.setattr(signals, "quote", lambda symbol: ("1", "fixture"))
+    monkeypatch.setattr(agent, "SOFT_SECONDS", -1)
+    seen = use(monkeypatch, call("quote", symbol="ETH"), "No time for more data.")
+    assert ask("ETH?").answer.startswith("No time") and returns(seen) == [agent.BUDGET]
