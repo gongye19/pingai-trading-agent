@@ -18,7 +18,7 @@ export function TrackingTable({
           <tr>
             {[
               tr("Condition", "触发条件"),
-              tr("Testnet order", "Testnet 订单"),
+              tr("On trigger · Testnet", "触发后 · Testnet"),
               tr("Status", "状态"),
               tr("Frequency", "频率"),
               tr("Last price", "最近价格"),

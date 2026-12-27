@@ -33,6 +33,9 @@ export function monitorGroups(items: WorkItem[], page: MonitorPage, query: strin
       s.direction,
       s.threshold,
       s.usd,
+      s.quantity,
+      s.leverage && s.leverage + "×",
+      s.cross == null ? undefined : s.cross ? "cross 全仓" : "isolated 逐仓",
       s.dailyAt,
       s.basis === "utc_open" ? s.threshold + "%" : undefined,
     ];

@@ -1,0 +1,60 @@
+import type { WorkItem } from "../api/operations";
+
+type Spec = WorkItem["spec"];
+type Translate = (en: string, zh: string) => string;
+
+// Keep the server's decimal string intact. The trigger price is never a position size.
+export function validOrderTerms(s: Spec) {
+  const size =
+    s.quantity != null
+      ? s.usd == null &&
+        typeof s.quantity === "string" &&
+        /^\d+(?:\.\d+)?$/.test(s.quantity) &&
+        /[1-9]/.test(s.quantity)
+      : typeof s.usd === "number" && Number.isFinite(s.usd) && s.usd > 0;
+  const margin =
+    (s.leverage == null && s.cross == null) ||
+    (typeof s.leverage === "number" &&
+      Number.isInteger(s.leverage) &&
+      s.leverage >= 1 &&
+      s.leverage <= 50 &&
+      typeof s.cross === "boolean");
+  return !!s.symbol && (s.side === "buy" || s.side === "sell") && size && margin;
+}
+
+export function reviewableCondition(s: Spec) {
+  return (
+    validOrderTerms(s) &&
+    (s.direction === "above" || s.direction === "below") &&
+    (s.basis === "price" || s.basis === "utc_open" || s.basis == null) &&
+    typeof s.threshold === "number" &&
+    Number.isFinite(s.threshold) &&
+    s.threshold > 0 &&
+    typeof s.interval === "number" &&
+    Number.isInteger(s.interval) &&
+    s.interval > 0 &&
+    (s.lasts != null || (s.quantity == null && s.leverage == null))
+  );
+}
+
+export function orderTerms(s: Spec, tr: Translate) {
+  if (!validOrderTerms(s)) return tr("Incomplete order terms", "订单参数不完整");
+  const side = s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出");
+  const size = s.quantity != null ? s.quantity + " " + s.symbol : "$" + s.usd;
+  const margin =
+    s.leverage && s.leverage + "× " + (s.cross ? tr("Cross", "全仓") : tr("Isolated", "逐仓"));
+  const reduce = (s.reduce ?? s.side === "sell") && tr("Reduce only", "仅减仓");
+  return [side + " " + size, margin, reduce].filter(Boolean).join(" · ");
+}
+
+export function triggerNotice(s: Spec, tr: Translate) {
+  return s.leverage != null
+    ? tr(
+        "On trigger, set and verify leverage and margin mode before one signed market order attempt. No further approval.",
+        "触发时先设置并核实杠杆和保证金模式，再尝试一次签名市价下单，无需再次批准。",
+      )
+    : tr(
+        "One signed market order attempt on trigger. No further approval.",
+        "触发时尝试一次签名市价下单，无需再次批准。",
+      );
+}

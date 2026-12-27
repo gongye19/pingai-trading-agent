@@ -1,3 +1,4 @@
+import { orderTerms } from "../../lib/signals/conditional-order";
 import type { ReactNode } from "react";
 import type { WorkItem } from "../../lib/api/operations";
 import { useText, useTime } from "../shared/language";
@@ -61,11 +62,5 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export function OrderTerms({ spec }: { spec: WorkItem["spec"] }) {
-  const tr = useText();
-  return (
-    <>
-      {spec.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${spec.usd}
-      {spec.reduce && tr(" · Reduce only", " · 仅减仓")}
-    </>
-  );
+  return <>{orderTerms(spec, useText())}</>;
 }

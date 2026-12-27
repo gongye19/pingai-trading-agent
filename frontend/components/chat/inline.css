@@ -38,6 +38,9 @@
   font-size: 15px;
   gap: 12px;
 }
+.chat-room .reply[data-continuation="true"] > .mark {
+  visibility: hidden;
+}
 .chat-room .reply :is(h2, h3, h4, strong) {
   font-weight: 600;
 }
@@ -393,7 +396,7 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.chat-record[data-kind="trade"] :is(strong, .record-detail) {
+.chat-record:is([data-kind="trade"], [data-kind="tracking"]) :is(strong, .record-detail) {
   display: block;
   overflow: visible;
 }

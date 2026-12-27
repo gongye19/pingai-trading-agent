@@ -1,3 +1,4 @@
+import { triggerNotice } from "../../lib/signals/conditional-order";
 import { useEffect, useRef, type ReactNode } from "react";
 import { signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
@@ -167,11 +168,11 @@ export function SignalDetails({
         />
         {tracking && (
           <>
-            <Field label={tr("Testnet order", "Testnet 订单")}>
+            <Field label={tr("On trigger · Testnet", "触发后 · Testnet")}>
               <OrderTerms spec={spec} />
             </Field>
             <Field label={tr("Execution", "执行方式")}>
-              {tr("Signing required · One order attempt", "需签名 · 仅尝试下单一次")}
+              {triggerNotice(spec, tr)}
             </Field>
           </>
         )}
