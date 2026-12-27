@@ -1,3 +1,4 @@
+import { monitorPage } from "../lib/monitors";
 import { publishedStrategy } from "../lib/strategy-board";
 import { useText, useTime } from "./language";
 import { useOps } from "./operations";
@@ -74,13 +75,19 @@ export function Finder({
       .filter((x) => (x.kind === "strategy" ? publishedStrategy(x) : x.state !== "draft"))
       .map((x) => [
         itemName(x) + tr(" · Server", " · 服务端"),
-        x.kind === "strategy" ? "Strategy" : x.kind === "idea" ? "Ideas" : "Signal",
+        x.kind === "strategy"
+          ? "Strategy"
+          : x.kind === "idea"
+            ? "Ideas"
+            : monitorPage(x) === "tracking"
+              ? "Tracking"
+              : "Signals",
         "server/" + x.kind + "/" + x.id,
       ]),
 
-    ...data.jobs.map((j) => [j.title, "Signal", "job/" + j.id]),
+    ...data.jobs.map((j) => [j.title, "Signals", "job/" + j.id]),
     ...data.trials.map((t) => [trialTitle(t), "Experiment", "experiment/" + t.id]),
-    ...data.signals.map((s) => [label(s), "Signal", "job/" + s.id]),
+    ...data.signals.map((s) => [label(s), "Signals", "job/" + s.id]),
     ...data.notes.map((n) => [
       [n.title, n.text, n.url].filter(Boolean).join(" · "),
       "Note",
@@ -114,7 +121,7 @@ export function Finder({
         <div className="search-results">
           {results.map(([text, type, url], i) => (
             <button key={i} onClick={() => go(url)}>
-              <span>{type === "Activity" || type === "Signal" ? tr(text) : text}</span>
+              <span>{type === "Activity" || type === "Signals" ? tr(text) : text}</span>
               <small>{tr(type)}</small>
               <ChevronRight />
             </button>

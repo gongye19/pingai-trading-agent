@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Sheet } from "./panels";
-import { ArrowRight, FlaskConical, Layers, Newspaper, Radio } from "lucide-react";
-import { triggers, type WorkEvent, type WorkItem } from "../lib/operations";
+import { ArrowRight, Newspaper, Radio } from "lucide-react";
+import { signalUpdates } from "../lib/monitors";
+import type { WorkEvent, WorkItem } from "../lib/operations";
 import { Coin } from "./art";
 import { useText } from "./language";
 import { useOps } from "./operations";
 
-// Worker deliveries for this account: reports, price checks, strategy and idea notices.
+// Only deliveries from scheduled research and notification-only price alerts.
 export function HomeSignals({ open }: { open: (event: WorkEvent, item?: WorkItem) => void }) {
   const tr = useText(),
     ops = useOps();
@@ -15,23 +16,12 @@ export function HomeSignals({ open }: { open: (event: WorkEvent, item?: WorkItem
   const kinds: Record<string, string> = {
     alert: tr("Price alert", "价格提醒"),
     task: tr("Research report", "研究报告"),
-    strategy: tr("Strategy", "策略"),
-    idea: tr("Idea check", "想法验证"),
   };
-  const messages = triggers(ops.events).sort(
-    (a, b) => Date.parse(b.created) - Date.parse(a.created),
-  );
+  const messages = signalUpdates(ops.items, ops.events);
   const rows = (items: WorkEvent[]) =>
     items.map((e) => {
       const item = ops.items.find((i) => i.id === e.ref);
-      const Icon =
-        e.kind === "task"
-          ? Newspaper
-          : e.kind === "strategy"
-            ? Layers
-            : e.kind === "idea"
-              ? FlaskConical
-              : Radio;
+      const Icon = e.kind === "task" ? Newspaper : Radio;
       return (
         <button
           className={"signal-message" + (e.unread ? " unread" : "")}

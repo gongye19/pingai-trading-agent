@@ -17,6 +17,7 @@ import { Account } from "./profile";
 import { SideNav, nav } from "./navigation";
 import { HomeOverview } from "./home";
 import { SignalBell } from "./signal-bell";
+import { monitorUnread } from "../lib/monitors";
 import { browserDeliveries, markSignalsRead, signalTarget } from "../lib/signal-inbox";
 import { TradingAccounts } from "./accounts";
 import { WatchList } from "./watch-list";
@@ -151,7 +152,7 @@ function WorkspaceView({
   } = routeView(route, data, undefined, currentPage?.[0]);
   const [experimentTab, setExperimentTab] = useState<"ideas" | "strategies">("ideas");
   const close = () => open("");
-  const signals = useSignalsView({ go, search, view });
+  const signals = useSignalsView({ go, search, view, items: remote.items });
   const { focus: focusJob } = signals;
   function showServer(kind: string, ref: string) {
     if (kind === "idea" || kind === "experiment")
@@ -264,7 +265,7 @@ function WorkspaceView({
     if (kind === "chat") choose(target);
     else if (kind === "job") {
       focusJob(target, Number(run) || undefined);
-      go(data.signals.some((s) => s.id === target) ? "tracking" : "signals");
+      go("signals");
     } else go(path);
   }
   const tracking = view === "tracking";
@@ -299,7 +300,7 @@ function WorkspaceView({
           return;
         }
         focusJob(target.id, target.run);
-        go(target.tab === "alerts" ? "tracking" : "signals");
+        go("signals");
       }}
     />
   );
@@ -322,7 +323,7 @@ function WorkspaceView({
         }}
         prefs={prefs}
         change={savePreferences}
-        unread={unreadSignals.length + remote.unread}
+        unread={monitorUnread(remote.items, remote.events, unreadSignals.length)}
         mobile={mobile}
         hide={() => menu(false)}
       />
@@ -475,13 +476,7 @@ function WorkspaceView({
               tracking={tracking}
               query={query}
               ask={() => choose()}
-            />
-          )}
-          {(tracking || view === "signals") && (
-            <LegacySignals
               data={data}
-              tracking={tracking}
-              query={query}
               focus={signals.target.id}
             />
           )}
@@ -552,42 +547,5 @@ function WorkspaceView({
         </div>
       )}
     </div>
-  );
-}
-
-function LegacySignals({
-  data,
-  tracking,
-  query,
-  focus,
-}: {
-  data: Studio;
-  tracking: boolean;
-  query: string;
-  focus: string;
-}) {
-  const tr = useText();
-  const records = (
-    tracking
-      ? data.signals.map((s) => ({
-          id: s.id,
-          title: s.symbol + " " + (s.direction === "rises" ? "↑" : "↓") + s.pct + "%",
-        }))
-      : data.jobs.map((j) => ({ id: j.id, title: j.title, detail: j.prompt }))
-  ).filter((r) => r.title.toLowerCase().includes(query.trim().toLowerCase()));
-  useEffect(() => {
-    if (focus) document.getElementById("legacy-" + focus)?.scrollIntoView({ block: "center" });
-  }, [focus]);
-  if (!records.length) return null;
-  return (
-    <section className="stack">
-      <h2>{tr("Browser archive · inactive", "浏览器存档 · 未运行")}</h2>
-      {records.map((r) => (
-        <div className="card padded" key={r.id} id={"legacy-" + r.id}>
-          <b>{r.title}</b>
-          {"detail" in r && <p>{String(r.detail)}</p>}
-        </div>
-      ))}
-    </section>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Sheet } from "./panels";
-import { ExternalLink, Pause, Play, RefreshCw } from "lucide-react";
-import { command, type LinkItem, type WorkItem } from "../lib/operations";
+import { ExternalLink, Pause, Play, RefreshCw, X } from "lucide-react";
+import { command, itemName, type LinkItem, type WorkItem } from "../lib/operations";
 import { useText } from "./language";
 import { useAction, useOps } from "./operations";
 import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
@@ -27,18 +27,24 @@ export function SignalCard({ item }: { item: WorkItem }) {
   const { act, busy, error } = useAction();
   const { spec, result, state, id } = item;
   const active = state === "active";
-  const reports = events.filter((e) => e.ref === id && e.detail.items);
+  const price = item.kind === "alert";
+  const history = events.filter((e) => e.kind === item.kind && e.ref === id);
+  const reports = history.filter((e) => e.detail.items);
   // The latest report is also stored on the task, even after it leaves the event feed.
-  const latest = result.items ?? reports[0]?.detail.items;
+  const latest = price ? undefined : (result.items ?? reports[0]?.detail.items);
   return (
     <article className="card op-card signal-card" id={"work-" + id} data-state={state}>
       <header className="line">
-        <strong>{spec.query || spec.name}</strong>
+        <strong>{price ? itemName(item) : spec.query || spec.name}</strong>
         <MonitorState state={state} />
       </header>
       <div className="line signal-schedule">
         <span>
-          {spec.source}
+          {price
+            ? spec.basis === "utc_open"
+              ? tr("From UTC open", "较 UTC 开盘")
+              : tr("Price alert", "价格提醒")
+            : spec.source}
           {spec.dailyAt
             ? " · " + spec.dailyAt + " " + (spec.zone ?? "")
             : spec.interval != null && (
@@ -54,6 +60,34 @@ export function SignalCard({ item }: { item: WorkItem }) {
           </small>
         )}
       </div>
+      {open && price && (
+        <Sheet title={tr("Price alert", "价格提醒")} close={() => show(false)}>
+          <div className="sheet-body stack signal-reports">
+            <h3>
+              {itemName(item)} {spec.basis === "utc_open" && tr("from UTC open", "较 UTC 开盘")}
+            </h3>
+            <MonitorState state={state} />
+            <div>
+              {tr("Last price", "最近价格")} · {result.price != null ? "$" + result.price : "—"}{" "}
+              {result.change != null && " (" + result.change + "%)"}
+            </div>
+            <div>
+              {tr("Last check", "最近检查")} · <CheckTime time={result.checkedAt} />
+            </div>
+            {result.expiresAt && (
+              <div>
+                {tr("Expires", "到期时间")} · <CheckTime time={result.expiresAt} />
+              </div>
+            )}
+            {result.source && <small>{result.source}</small>}
+            {history.map((e) => (
+              <div key={e.id}>
+                <CheckTime time={e.created} /> · {tr(e.title)}
+              </div>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {open && latest && (
         <Sheet title={tr("Reports", "报告")} close={() => show(false)}>
           <div className="sheet-body signal-reports">
@@ -76,7 +110,7 @@ export function SignalCard({ item }: { item: WorkItem }) {
         </Sheet>
       )}
       {item.error && <small role="alert">{item.error}</small>}
-      {(latest || active || state === "paused") && (
+      {(price || latest || active || state === "paused") && (
         <div className="actions start">
           {(active || state === "paused") && (
             <button
@@ -88,7 +122,17 @@ export function SignalCard({ item }: { item: WorkItem }) {
               {active ? tr("Pause", "暂停") : tr("Resume", "恢复")}
             </button>
           )}
-          {active && (
+          {price && (active || state === "paused") && (
+            <button
+              className="subtle"
+              disabled={busy || offline}
+              onClick={() => void act(() => command(item, "cancel"))}
+            >
+              <X size={14} />
+              {tr("Cancel", "取消")}
+            </button>
+          )}
+          {!price && active && (
             <button
               className="subtle"
               disabled={busy || offline}
@@ -98,15 +142,15 @@ export function SignalCard({ item }: { item: WorkItem }) {
               {tr("Run now", "立即运行")}
             </button>
           )}
-          {latest && (
+          {(price || latest) && (
             <button
               type="button"
               className="subtle signal-open"
               aria-haspopup="dialog"
               onClick={() => show(true)}
             >
-              {tr("Reports", "报告")}
-              {result.newCount != null && result.newCount > 0 && (
+              {price ? tr("Details", "详情") : tr("Reports", "报告")}
+              {!price && result.newCount != null && result.newCount > 0 && (
                 <span>
                   {result.newCount}
                   {tr(" new", " 条新增")}

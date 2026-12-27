@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  monitorPage,
+  monitorTarget,
+  monitorGroups,
+  monitorUnread,
+  signalUpdates,
+} from "../lib/monitors.ts";
+
+const alert = {
+  id: "nvda",
+  kind: "alert",
+  state: "active",
+  spec: { symbol: "NVDA", direction: "below", threshold: 5, basis: "utc_open" },
+};
+const order = { ...alert, id: "buy", spec: { ...alert.spec, side: "buy", usd: 50 } };
+const task = { id: "report", kind: "task", state: "paused", spec: { query: "NVDA news" } };
+const expired = { ...alert, id: "old", state: "expired", spec: { ...alert.spec, side: null } };
+const sold = {
+  ...order,
+  id: "sold",
+  state: "completed",
+  spec: { ...order.spec, side: "sell", reduce: true },
+};
+const draft = { ...order, id: "draft", state: "draft" };
+const items = [
+  task,
+  expired,
+  alert,
+  order,
+  sold,
+  draft,
+  { ...alert, id: "idea", kind: "idea" },
+  { ...order, id: "strategy", kind: "strategy" },
+];
+
+test("NVDA down 5% notifications and scheduled research belong to Signals, only order alerts to Tracking", () => {
+  const signals = monitorGroups(items, "signals", " NVDA ");
+  assert.deepEqual(signals, {
+    all: [alert, task, expired],
+    active: [alert],
+    paused: [task],
+    ended: [expired],
+  });
+  assert.deepEqual(monitorGroups(items, "tracking", ""), {
+    all: [order, sold],
+    active: [order],
+    paused: [],
+    ended: [sold],
+  });
+  assert.deepEqual(monitorGroups(items, "signals", "5%").all, [alert, expired]);
+  assert.deepEqual(monitorGroups(items, "tracking", "news").all, []);
+  assert.equal(monitorPage({ ...task, spec: { side: "buy" } }), "signals");
+  assert.equal(monitorPage({ ...alert, spec: { usd: 50 } }), "signals");
+});
+
+test("old links resolve via saved side regardless of state, never by symbol or an unrelated record", () => {
+  for (const item of [alert, expired, order, sold, task]) {
+    assert.equal(
+      monitorTarget(items, item.kind, item.id),
+      item === order || item === sold ? "tracking" : "signals",
+    );
+  }
+  for (const id of ["missing", "draft", "strategy", "idea", "report"])
+    assert.equal(monitorTarget(items, "alert", id), undefined);
+});
+
+test("sidebar splits known unread events, overview keeps delivered signals after reading, bell input is unchanged", () => {
+  const events = [...items, { ...alert, id: "missing" }].map(({ kind, id }, i) => ({
+    ref: id,
+    kind,
+    unread: !["old", "sold"].includes(id),
+    created: new Date(i * 1000).toISOString(),
+    detail: { price: "123" },
+  }));
+  events.push({ ...events[0], unread: false, detail: {} });
+  assert.deepEqual(monitorUnread(items, events, 1), { signals: 3, tracking: 1 });
+  assert.deepEqual(
+    signalUpdates(items, events).map((e) => e.ref),
+    ["nvda", "old", "report"],
+  );
+  assert.equal(events.length, 10);
+  assert.equal(events[0].ref, "report");
+});

@@ -1,3 +1,4 @@
+import { monitorTarget } from "../lib/monitors";
 import { useState } from "react";
 import { ArrowUpRight, Bot, CircleUserRound, Radio, Wallet, Layers, Clock3 } from "lucide-react";
 import type { Data, Item } from "../lib/demo";
@@ -16,8 +17,10 @@ export function Activity({ data, select, open }: Props) {
     ops = useOps();
   const [filter, set] = useState("all");
   const titles: Record<string, string> = {
-    task: tr("Signals"),
-    alert: tr("Tracking"),
+    signals: tr("Signals"),
+    tracking: tr("Tracking"),
+    task: tr("Research report", "研究报告"),
+    alert: tr("Price condition", "价格条件"),
     trade: "Testnet",
     account: "Hyperliquid",
     strategy: tr("Strategies"),
@@ -29,7 +32,7 @@ export function Activity({ data, select, open }: Props) {
       id: e.id,
       actor: e.actor ?? "system",
       title: e.title === "Backtest started" ? tr("Backtest started", "已开始回测") : tr(e.title),
-      detail: e.area ? tr(e.area) : tr(e.kind),
+      detail: e.signalRef ? tr("Signals") : e.area ? tr(e.area) : tr(e.kind),
       date: e.time,
       icon: e.actor === "ai" ? Bot : e.actor === "user" ? CircleUserRound : Layers,
       click: () => select(e),
@@ -38,7 +41,7 @@ export function Activity({ data, select, open }: Props) {
     id: "event-" + e.id,
     actor: "system",
     title: e.title === "Backtest started" ? tr("Backtest started", "已开始回测") : tr(e.title),
-    detail: titles[e.kind] ?? e.kind,
+    detail: titles[monitorTarget(ops.items, e.kind, e.ref) ?? e.kind] ?? e.kind,
     date: e.created,
     icon: ["trade", "account"].includes(e.kind) ? Wallet : Radio,
     click: () => open(e.kind, e.ref),

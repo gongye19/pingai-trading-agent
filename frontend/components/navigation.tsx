@@ -75,7 +75,7 @@ export function SideNav({
   go: (s: string) => void;
   prefs: Preferences;
   change: (next: Preferences) => void;
-  unread: number;
+  unread: { signals: number; tracking: number };
 
   mobile: boolean;
   hide: () => void;
@@ -196,7 +196,9 @@ export function SideNav({
                 >
                   <Icon />
                   <span className="nav-label">{tr(name)}</span>
-                  {key === "signals" && unread > 0 && <span className="inbox-count">{unread}</span>}
+                  {(key === "signals" || key === "tracking") && unread[key] > 0 && (
+                    <span className="inbox-count">{unread[key]}</span>
+                  )}
                 </button>
               ))}
             </nav>
