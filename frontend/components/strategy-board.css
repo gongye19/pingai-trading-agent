@@ -47,15 +47,16 @@
   gap: 14px;
 }
 .strategy-lane {
-  padding: 14px;
+  padding: 12px;
+  gap: 10px;
   border-radius: 14px;
   background: #eff1f5;
   min-height: 270px;
   overflow-wrap: anywhere;
   border: 1px solid transparent;
 }
-.testnet-lane {
-  background: #edf2fb;
+.strategy-lane > h2 {
+  margin: 4px 3px 8px;
 }
 .testnet-lane[data-over="true"] {
   border-color: var(--blue);
@@ -72,6 +73,8 @@
 }
 .strategy-lane :is(.candidate, .op-card) {
   padding: 15px;
+  gap: 9px;
+  --stage: #8390a7;
   font-size: 13px;
   min-width: 0;
   background: white;
@@ -91,15 +94,20 @@
 .candidate[draggable="true"] {
   cursor: grab;
 }
-.candidate strong {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-}
-.candidate strong svg {
+.candidate .ticket-asset > svg:last-child,
+.strategy-lane .ticket-asset button {
+  margin-left: auto;
   color: var(--muted);
-  flex: none;
+}
+.strategy-lane .ticket-value strong {
+  display: block;
+  margin-top: 4px;
+}
+.strategy-lane :is(.candidate, .op-card[data-state="active"]) {
+  --stage: var(--green);
+}
+.strategy-lane .op-card[data-state="failed"] {
+  --stage: var(--red);
 }
 .strategy-lane small {
   line-height: 1.55;

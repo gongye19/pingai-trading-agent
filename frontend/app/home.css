@@ -86,13 +86,13 @@
   width: 42px;
   height: 42px;
   flex: none;
-  background: #ffecdf;
+  background: var(--selected);
   color: var(--rust);
 }
 .price-line:focus {
-  outline: 2px solid #ee8b56;
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
-  background: #fff9f5;
+  background: var(--selected);
 }
 .connections p {
   font-size: 13px;

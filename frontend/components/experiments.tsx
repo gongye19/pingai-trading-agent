@@ -1,7 +1,7 @@
 import { Progress } from "./run-tools";
 import { TradeChart } from "./trade-chart";
 import { dataName } from "../lib/research";
-import { useText } from "./language";
+import { useText, useTime } from "./language";
 import { useState } from "react";
 import { FlaskConical } from "lucide-react";
 import { money } from "../lib/demo";
@@ -13,26 +13,24 @@ import {
   type Trial,
   type Studio,
 } from "../lib/studio";
+import { Trend } from "./trend";
 import { Coin } from "./art";
 import { Plot } from "./performance";
 
 function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => void }) {
   const tr = useText();
+  const when = useTime();
   const run = t.state === "Completed" ? t.result : undefined;
-  const points = run?.points ?? [];
-  const floor = Math.min(...points);
-  const span = Math.max(...points) - floor || 1;
   return (
     <button className="card lab-row" data-experiment={t.id} onClick={() => open(t)}>
       <span className="line">
         <span className="entity">
           {t.rule ? <Coin asset={t.rule.symbol} size={29} /> : <FlaskConical size={20} />}
           <small>
-            {t.rule?.symbol ?? tr("Research", "研究")}
-            {t.remote && " · " + dataName(t.remote.plan)} · {tr(t.date)}
+            {t.rule?.symbol ?? tr("Research", "研究")} · {when(t.date)}
           </small>
         </span>
-        <span className="status">
+        <span className="status" data-state={t.state}>
           {t.state === "Running" ? tr("Calculating", "计算中") : tr(t.state)}
         </span>
       </span>
@@ -46,26 +44,11 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
           <>
             <span>
               <small>
-                {tr("Net P&L")} · {tr(periodName(t.window))}
+                {tr("Net P&L")} · {tr(periodName(t.window), t.window + " 天")}
               </small>
               <strong className={run.net < 0 ? "neg" : "pos"}>{money(run.net, true)}</strong>
             </span>
-            <svg viewBox="0 0 116 40" aria-hidden="true" className={run.net < 0 ? "neg" : "pos"}>
-              <polyline
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-                points={points
-                  .map(
-                    (y, i) =>
-                      ((i * 114) / Math.max(1, points.length - 1) + 1).toFixed(2) +
-                      "," +
-                      (37 - (34 * (y - floor)) / span).toFixed(2),
-                  )
-                  .join(" ")}
-              />
-            </svg>
+            <Trend points={run.points} net={run.net} />
           </>
         ) : t.state === "Running" ? (
           <Progress trial={t} />
@@ -76,7 +59,7 @@ function ExperimentCard({ trial: t, open }: { trial: Trial; open: (t: Trial) => 
       {run && (
         <span className="line lab-foot">
           <small>
-            {run.fills.length} {tr("buys")}
+            {run.fills.length} {tr(run.fills.length === 1 ? "buy" : "buys", "次买入")}
           </small>
           <small>
             {tr("Max drawdown")} {run.drawdown.toFixed(2)}%
@@ -107,14 +90,10 @@ export function Experiments({
   return (
     <div className="studio stack">
       <section className="lab-list">
+        <h2 className="section-title">{tr("Experiment history", "实验历史")}</h2>
         <div className="experiment-cards">
           {list.map((t) => (
-            <ExperimentCard
-              key={t.id}
-              trial={t}
-
-              open={open}
-            />
+            <ExperimentCard key={t.id} trial={t} open={open} />
           ))}
         </div>
         {!list.length && (
@@ -147,7 +126,7 @@ export function TrialReport({ t }: { t: Trial }) {
                 aria-pressed={short === s}
                 onClick={() => set(s)}
               >
-                {s ? tr("30 days") : tr(periodName(t.window))}
+                {s ? tr("30 days") : tr(periodName(t.window), t.window + " 天")}
               </button>
             ))}
           </div>
@@ -160,21 +139,31 @@ export function TrialReport({ t }: { t: Trial }) {
           {tr("% return")}
         </span>
       </div>
-      {t.rule && candles.length > 0 && (
-        <TradeChart key={t.id + window} symbol={t.rule.symbol} candles={candles} />
-      )}
-      <details className="evidence">
-        <summary>{tr("Backtest P&L")}</summary>
-        <Plot
-          key={window}
-          points={run.points}
-          period="30D"
-          asOf={0}
-          compact
-          sampleDays={window}
-          dates={t.remote ? candles.map((c) => c.date ?? "") : undefined}
-        />
-      </details>
+      <div className="report-charts">
+        {run.points?.length > 1 ? (
+          <Plot
+            key={window}
+            points={run.points}
+            period="30D"
+            asOf={0}
+            compact
+            chartLabel={tr("Backtest P&L", "回测盈亏")}
+            sampleDays={window}
+            dates={
+              candles.length && candles.every((c) => c.date)
+                ? candles.map((c) => c.date!)
+                : undefined
+            }
+          />
+        ) : (
+          <small>{tr("No P&L history saved", "未保存盈亏曲线")}</small>
+        )}
+        {candles.length ? (
+          <TradeChart key={t.id + window} symbol={t.remote!.plan.symbol} candles={candles} />
+        ) : (
+          <small>{tr("No candles saved", "未保存蜡烛图数据")}</small>
+        )}
+      </div>
       <div className="stats">
         <div>
           <small>{tr("Buys")}</small>
@@ -194,13 +183,16 @@ export function TrialReport({ t }: { t: Trial }) {
           {tr("No fills in this window. Check the trigger and available cash.")}
         </p>
       )}
-      <small>
-        {run.exits} {tr("exits ·")} {run.skipped} {tr("skipped for cash")}{" "}
-        {run.pending ? tr(" · Last entry pending") : ""}
-      </small>
+      {(run.skipped > 0 || run.pending) && (
+        <small>
+          {run.skipped} {tr("skipped for cash")} {run.pending ? tr(" · Last entry pending") : ""}
+        </small>
+      )}
       <small>
         {t.remote && dataName(t.remote.plan)}
-        {!!candles.length && " · " + candles[0].date + " – " + candles.at(-1)?.date}
+        {candles[0]?.date &&
+          candles.at(-1)?.date &&
+          " · " + candles[0].date + " – " + candles.at(-1)?.date}
         {" · "}
         {tr(
           "No fees, slippage or dividends. Open lots marked at the last close.",

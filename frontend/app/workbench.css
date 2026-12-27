@@ -382,8 +382,8 @@ main .content {
   color: #515865;
 }
 .activity-row [data-actor="ai"] {
-  background: #fff2e9;
-  color: #bc5023;
+  background: var(--selected);
+  color: var(--blue);
 }
 .signal-pop {
   width: min(410px, calc(100vw - 30px));

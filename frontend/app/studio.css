@@ -18,7 +18,7 @@
   gap: 10px;
 }
 .suggestion-row svg {
-  color: #df5a21;
+  color: var(--blue);
 }
 .filter-row button {
   font-weight: 490;
@@ -62,8 +62,8 @@
   border: none;
 }
 .task-line[aria-pressed="true"] {
-  background: #fff6ef;
-  box-shadow: inset 3px 0 #f4773d;
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--blue);
 }
 .task-line[aria-pressed="false"]:hover,
 .run-list button:hover {
@@ -82,8 +82,8 @@
   gap: 5px;
 }
 .task-icon {
-  background: #fff0e4;
-  color: #cb5824;
+  background: var(--selected);
+  color: var(--blue);
   width: 36px;
   height: 36px;
   display: grid;
@@ -147,11 +147,11 @@
 }
 .sample-bars i {
   flex: 1;
-  background: linear-gradient(#ffbc8a, #ffecdc);
+  background: linear-gradient(#a6bfee, #e9effc);
   border-radius: 4px 4px 0 0;
 }
 .sample-bars i:nth-last-child(-n + 3) {
-  background: linear-gradient(#f47139, #ffbf90);
+  background: linear-gradient(var(--blue), #afc7f4);
 }
 .evidence {
   font-size: 13px;
@@ -227,8 +227,8 @@
   padding-top: 7px;
 }
 .steps .reached {
-  border-color: #f07840;
-  color: #bc481b;
+  border-color: var(--blue);
+  color: var(--blue);
 }
 .suggestion-row {
   border: 1px solid var(--hair);
@@ -238,7 +238,7 @@
   font-size: 13px;
 }
 .suggestion-row:hover {
-  background: #fff7ef;
+  background: var(--selected);
 }
 .idea-quote {
   padding: 13px 16px;
@@ -283,9 +283,9 @@
   background: var(--faint);
 }
 .choice-grid button[aria-pressed="true"] {
-  border-color: #ef895a;
-  background: #fff5ec;
-  color: #b04a1c;
+  border-color: var(--blue);
+  background: var(--selected);
+  color: var(--blue);
 }
 .sheet-body .checkline {
   display: flex;
@@ -488,7 +488,7 @@
   font-size: 11px;
 }
 .tape:focus-visible {
-  outline: 2px solid #ea9569;
+  outline: 2px solid var(--blue);
   outline-offset: 4px;
 }
 .pan-chart {

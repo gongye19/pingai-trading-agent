@@ -6,8 +6,8 @@
   --muted: #75777f;
   --faint: #f7f7f6;
   --hair: #e6e6e5;
-  --orange: #f46632;
-  --rust: #c94814;
+  --orange: var(--blue);
+  --rust: #3059a8;
   --green: #098258;
   --red: #d54b46;
   --side: clamp(218px, 16.8vw, 250px);
@@ -47,7 +47,7 @@ button:disabled {
   opacity: 0.5;
 }
 :focus-visible {
-  outline: 3px solid #f79156;
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 h1,
@@ -243,16 +243,16 @@ nav button {
   min-height: 41px;
 }
 nav button[aria-current] {
-  background: #ffede1;
-  color: #cc4b16;
+  background: var(--selected);
+  color: var(--blue);
   font-weight: 590;
 }
 nav button[aria-current] svg {
   stroke-width: 2;
 }
 .avatar {
-  background: #f7decb;
-  color: #8f4826;
+  background: var(--selected);
+  color: var(--blue);
   border-radius: 50%;
   width: 34px;
   height: 34px;
@@ -445,7 +445,7 @@ i {
   transform: translate(-50%, -50%);
   height: 8px;
   width: 8px;
-  box-shadow: 0 0 0 4px #fa672827;
+  box-shadow: 0 0 0 4px #335fbb27;
   pointer-events: none;
   z-index: 1;
 }
@@ -548,8 +548,8 @@ i {
 }
 .composer:focus-within,
 .search-field:focus-within {
-  border-color: #f29a70;
-  box-shadow: 0 0 0 3px #ff713414;
+  border-color: #7296dc;
+  box-shadow: 0 0 0 3px #335fbb14;
 }
 .composer textarea {
   width: 100%;
@@ -688,8 +688,8 @@ input::placeholder {
   background: #e7f8ef;
 }
 .signal {
-  color: #db691f;
-  background: #fff1e4;
+  color: var(--blue);
+  background: var(--selected);
 }
 .update {
   color: #685bd4;

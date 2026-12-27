@@ -90,7 +90,8 @@ export function Plot({
     y = (v: number) => (100 * (top - v)) / (top - bottom);
   const path = points.map((v, i) => (i ? "L" : "M") + x(i).toFixed(3) + " " + y(v).toFixed(3)).join(" ");
   const selected = cursor == null ? null : Math.min(cursor, points.length - 1);
-  const color = points.at(-1)! < points[0] ? "#dc625b" : "#f56535";
+  const change = points.at(-1)! - points[0];
+  const color = change < 0 ? "var(--red)" : change > 0 ? "var(--green)" : "var(--blue)";
   const stampAt = (fraction: number) =>
     dates?.length
       ? dates[Math.max(0, Math.round(fraction * dates.length) - 1)]

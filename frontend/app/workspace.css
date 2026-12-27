@@ -86,8 +86,8 @@
   font-weight: 440;
 }
 .tag {
-  background: #fff1e4;
-  color: #a45119;
+  background: var(--selected);
+  color: var(--blue);
 }
 .results {
   flex-wrap: wrap;
@@ -409,7 +409,7 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
   .brief-art {
-    background: #fff7ed;
+    background: var(--selected);
   }
   .landscape {
     height: 145px;
@@ -678,8 +678,8 @@ select {
   background: var(--faint);
 }
 .preferences .preference-row:has(:checked) {
-  border-color: #f6875c;
-  background: #fff7f2;
+  border-color: #7796cb;
+  background: var(--selected);
 }
 .preference-row:has(:checked) > svg {
   color: var(--rust);

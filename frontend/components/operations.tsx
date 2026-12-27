@@ -1,3 +1,5 @@
+import { Coin } from "./art";
+import { TicketValue } from "./trend";
 import { chatCommand } from "../lib/sessions";
 import {
   reviewBlock,
@@ -6,7 +8,7 @@ import {
   publishedStrategy,
 } from "../lib/strategy-board";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
+import { Ellipsis, Play, Pause, RefreshCw, ExternalLink, X } from "lucide-react";
 import { AlertHistory } from "./alert-history";
 import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../lib/execution";
 import { ApiError, research } from "../lib/research";
@@ -20,7 +22,6 @@ import {
   type OpLink,
   type Trade,
   type WorkItem,
-  type Finding,
   type LinkItem,
 } from "../lib/operations";
 import type { Trial } from "../lib/studio";
@@ -117,123 +118,12 @@ export const workStates: Record<string, [string, string]> = {
   cancelled: ["Cancelled", "已取消"],
   failed: ["Failed", "失败"],
 };
-const verdicts: Record<string, [string, string]> = {
+export const verdicts: Record<string, [string, string]> = {
   supported: ["Supported", "成立"],
   refuted: ["Not supported", "不成立"],
   mixed: ["Mixed", "部分成立"],
   inconclusive: ["Inconclusive", "无法判断"],
 };
-// One idea check: running, or the background agent's finding with its figures.
-export function IdeaCard({ item }: { item: WorkItem }) {
-  const tr = useText(),
-    { spec: s, result: r } = item;
-  return (
-    <section className="op-card card idea-card" id={"work-" + item.id}>
-      <div className="line">
-        <strong>{s.title}</strong>
-        <small>
-          {item.state === "active"
-            ? tr("Calculating…", "计算中…")
-            : r.verdict
-              ? tr(...verdicts[r.verdict])
-              : workStates[item.state]
-                ? tr(...workStates[item.state])
-                : item.state}
-        </small>
-      </div>
-      <small>
-        {tr("Research period", "主研究区间")}
-        {!!s.symbols?.length && " · " + s.symbols.join(", ")}
-        {s.days && " · " + tr("Last ", "近 ") + s.days + tr(" days", " 天")}
-      </small>
-      <FindingSummary report={r} fallback={s.hypothesis} />
-      {item.state === "completed" && s.days !== 30 && (
-        <div className="idea-comparison">
-          <div className="line">
-            <strong>{tr("Last 30 days", "近 30 天对照")}</strong>
-            {r.recent?.verdict && <small>{tr(...verdicts[r.recent.verdict])}</small>}
-          </div>
-          {r.recent ? (
-            <FindingSummary report={r.recent} />
-          ) : (
-            <small>
-              {r.recentError
-                ? tr("Comparison unavailable · ", "对照不可用 · ") + r.recentError
-                : tr(
-                    "No comparison saved. Request a 30-day check in chat.",
-                    "此报告未保存对照。可在对话中发起 30 天验证。",
-                  )}
-            </small>
-          )}
-        </div>
-      )}
-      {item.error && <small role="alert">{item.error}</small>}
-    </section>
-  );
-}
-function FindingSummary({ report, fallback }: { report: Finding; fallback?: string }) {
-  const tr = useText();
-  return (
-    <>
-      <p>{report.summary ?? fallback}</p>
-      {!!report.figures?.length && (
-        <div className="idea-figures">
-          {report.figures.map((f, i) => (
-            <span key={i}>
-              <small>{f.label}</small>
-              <b>{f.value}</b>
-            </span>
-          ))}
-        </div>
-      )}
-      {report.period && <small>{report.period}</small>}
-      {!!report.caveats?.length && (
-        <small>
-          {tr("Limitations", "局限")} · {report.caveats.join(" · ")}
-        </small>
-      )}
-      {!!report.sources?.length && (
-        <small>
-          {tr("Sources", "来源")} · {report.sources.join(" · ")}
-        </small>
-      )}
-    </>
-  );
-}
-
-export function IdeaList({ query = "" }: { query?: string }) {
-  const { items, enabled } = useOps(),
-    tr = useText();
-  const ideas = items.filter(
-    (i) =>
-      i.kind === "idea" &&
-      i.state !== "draft" &&
-      JSON.stringify(i.spec).toLowerCase().includes(query.trim().toLowerCase()),
-  );
-  if (!enabled) return <p className="hint">{tr("Workspace offline", "工作区离线")}</p>;
-  return (
-    <section className="idea-list" aria-label={tr("Ideas", "想法")}>
-      <div className="line">
-        <h2>{tr("Ideas", "想法验证")}</h2>
-        <small>{tr("Checked against history in the background", "后台用历史数据验证")}</small>
-      </div>
-      {ideas.length ? (
-        <div className="op-grid">
-          {ideas.map((i) => (
-            <IdeaCard item={i} key={i.id} />
-          ))}
-        </div>
-      ) : (
-        <p className="empty">
-          {tr(
-            "Ask AI Workspace to check an idea, for example how biotech did against the Nasdaq last quarter.",
-            "在 AI Workspace 里让它验证一个想法，例如上个季度生物科技相对纳斯达克的表现。",
-          )}
-        </p>
-      )}
-    </section>
-  );
-}
 // Only these states can still change on the exchange. Submitting is left to the worker.
 const settling = ["unknown", "resting", "open", "partial"];
 export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
@@ -326,15 +216,18 @@ function Links({ items }: { items: LinkItem[] }) {
 export function WorkCard({
   item,
   operation,
+  compact = false,
   go,
 }: {
   item: WorkItem;
   operation?: string;
+  compact?: boolean;
   go?: (path: string) => void;
 }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
     { events, trades, offline, address } = useOps();
+  const [expanded, expand] = useState(false);
   const [archiveRevision, archive] = useState<number>();
   const { spec: s, result: r } = item,
     strategy = item.kind === "strategy",
@@ -346,8 +239,16 @@ export function WorkCard({
     hi = Math.max(0, ...points);
   const history = events.filter((e) => e.ref === item.id && e.detail.items);
   const receipts = strategy ? trades.filter((trade) => trade.strategy === item.id) : [];
-  if (item.kind === "idea") return <IdeaCard item={item} />;
   const blocked = strategy && !ended ? reviewBlock(s, address, tr) : undefined;
+  const status = draft
+    ? tr("Review", "待确认")
+    : active
+      ? blocked
+        ? tr("Tracking · Orders blocked", "跟踪中 · 已阻止送单")
+        : tr("Running", "运行中")
+      : workStates[item.state]
+        ? tr(...workStates[item.state])
+        : tr("Paused", "已暂停");
   const op = operation ?? (draft ? "start" : active ? "pause" : "resume");
   const label =
     op === "start"
@@ -359,20 +260,50 @@ export function WorkCard({
           : tr("Resume", "恢复");
   return (
     <section className="op-card card" tabIndex={-1} data-state={item.state} id={"work-" + item.id}>
-      <div className="line">
-        <strong>{s.name || s.query || s.symbol}</strong>
-        <small>
-          {draft
-            ? tr("Review", "待确认")
-            : active
-              ? blocked
-                ? tr("Tracking · Orders blocked", "跟踪中 · 已阻止送单")
-                : tr("Running", "运行中")
-              : workStates[item.state]
-                ? tr(...workStates[item.state])
-                : tr("Paused", "已暂停")}
-        </small>
-      </div>
+      {compact ? (
+        <>
+          <div className="ticket-asset">
+            {s.symbol && <Coin asset={s.symbol} size={26} />}
+            {s.symbol}
+            <button
+              className="icon-btn"
+              aria-label={tr("Strategy details", "策略详情")}
+              aria-expanded={expanded}
+              onClick={() => expand(!expanded)}
+            >
+              <Ellipsis size={17} />
+            </button>
+          </div>
+          <strong className="ticket-name">{s.name || s.symbol}</strong>
+          {!expanded &&
+            (s.executionMode === "testnet"
+              ? item.testnet?.net != null && (
+                  <TicketValue
+                    label={tr("Testnet gross P&L", "测试网毛盈亏")}
+                    net={Number(item.testnet.net)}
+                  />
+                )
+              : s.executionMode === "simulation" &&
+                r.net != null && (
+                  <TicketValue
+                    label={tr("Simulated P&L", "模拟盈亏")}
+                    net={Number(r.net)}
+                    points={points}
+                  />
+                ))}
+          <div className="ticket-meta">
+            <span>{status}</span>
+            <small>
+              {tr("Per order", "每笔")} ${s.amount}
+            </small>
+          </div>
+        </>
+      ) : (
+        <div className="line">
+          <strong>{s.name || s.query || s.symbol}</strong>
+          <small>{status}</small>
+        </div>
+      )}
       {strategy ? (
         <>
           {blocked ? (
@@ -381,91 +312,98 @@ export function WorkCard({
             </p>
           ) : (
             <small>
-              {executionNotice(s.executionMode, tr, s.account)} · {s.symbol}
+              {ended && s.executionMode === "testnet"
+                ? tr("Testnet · Tracking stopped", "Testnet · 已停止跟踪")
+                : executionNotice(s.executionMode, tr, s.account)}
+              {!compact && " · " + s.symbol}
             </small>
           )}
-          <div>
-            {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
-          </div>
-          {draft && s.symbol && (
-            <small>
-              {tr(
-                "Confirm the rules, capital and per-order amount before publishing.",
-                "发布前请核对规则、本金和每笔金额。",
-              )}
-            </small>
-          )}
-          {r.net != null && (
+          {(!compact || expanded) && (
             <>
-              <b>
-                {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
-              </b>
-              {points.length > 1 && (
-                <svg viewBox="0 0 240 46" role="img" aria-label={tr("P&L curve", "盈亏曲线")}>
-                  <polyline
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    points={points
-                      .map((v, i) =>
-                        [
-                          (i * 240) / (points.length - 1),
-                          42 - (38 * (v - lo)) / (hi - lo || 1),
-                        ].join(","),
-                      )
-                      .join(" ")}
-                  />
-                </svg>
+              <div>
+                {s.condition} · ${s.capital} / ${s.amount} · {s.hold} {tr("sessions", "交易日")}
+              </div>
+              {draft && s.symbol && (
+                <small>
+                  {tr(
+                    "Confirm the rules, capital and per-order amount before publishing.",
+                    "发布前请核对规则、本金和每笔金额。",
+                  )}
+                </small>
               )}
-              <small>
-                {r.cash != null &&
-                  tr("Simulated cash", "模拟现金") + " $" + Number(r.cash).toFixed(2)}
-                {r.quantity != null &&
-                  " · " +
-                    tr("Simulated position", "模拟持仓") +
-                    " " +
-                    Number(r.quantity).toFixed(5)}
-                {r.price != null && " · " + (r.source ?? "") + " $" + r.price}
-              </small>
+              {r.net != null && (
+                <>
+                  <b>
+                    {tr("Simulated tracking P&L", "模拟跟踪盈亏")} {Number(r.net).toFixed(2)} USD
+                  </b>
+                  {points.length > 1 && (
+                    <svg viewBox="0 0 240 46" role="img" aria-label={tr("P&L curve", "盈亏曲线")}>
+                      <polyline
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        points={points
+                          .map((v, i) =>
+                            [
+                              (i * 240) / (points.length - 1),
+                              42 - (38 * (v - lo)) / (hi - lo || 1),
+                            ].join(","),
+                          )
+                          .join(" ")}
+                      />
+                    </svg>
+                  )}
+                  <small>
+                    {r.cash != null &&
+                      tr("Simulated cash", "模拟现金") + " $" + Number(r.cash).toFixed(2)}
+                    {r.quantity != null &&
+                      " · " +
+                        tr("Simulated position", "模拟持仓") +
+                        " " +
+                        Number(r.quantity).toFixed(5)}
+                    {r.price != null && " · " + (r.source ?? "") + " $" + r.price}
+                  </small>
+                </>
+              )}
+              {!!r.changes?.length && (
+                <details>
+                  <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
+                  {r.changes.map((x, i) => (
+                    <div key={i}>
+                      {x.day} · {x.side} · ${x.price}
+                    </div>
+                  ))}
+                </details>
+              )}
+              {go && (
+                <button className="subtle" onClick={() => go("experiment/" + item.source_id)}>
+                  {tr("Source experiment", "来源实验")}
+                </button>
+              )}
+              {s.executionMode === "testnet" && !receipts.length && (
+                <small>{tr("No recent Testnet receipts", "暂无近期 Testnet 回执")}</small>
+              )}
+              {s.executionMode === "testnet" && !!receipts.length && (
+                <details>
+                  <summary>
+                    {tr("Recent Testnet receipts", "近期 Testnet 回执")} · {receipts.length}
+                  </summary>
+                  {receipts.map((trade) => (
+                    <div key={trade.id}>
+                      {trade.result.oid && "#" + trade.result.oid + " · "}
+                      {receiptState(trade.state, tr)} · {fillNotice(trade.result, tr)}
+                    </div>
+                  ))}
+                </details>
+              )}
+              {s.executionMode === "testnet" && item.testnet?.net != null && (
+                <small>
+                  {tr("Testnet ledger · gross P&L", "测试网账本 · 毛盈亏")} $
+                  {Number(item.testnet.net).toFixed(2)} · {Number(item.testnet.quantity)} {s.symbol}
+                  {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
+                </small>
+              )}
             </>
-          )}
-          {!!r.changes?.length && (
-            <details>
-              <summary>{tr("Simulated fills", "前向模拟成交")}</summary>
-              {r.changes.map((x, i) => (
-                <div key={i}>
-                  {x.day} · {x.side} · ${x.price}
-                </div>
-              ))}
-            </details>
-          )}
-          {go && (
-            <button className="subtle" onClick={() => go("experiment/" + item.source_id)}>
-              {tr("Source experiment", "来源实验")}
-            </button>
-          )}
-          {s.executionMode === "testnet" && !receipts.length && (
-            <small>{tr("No recent Testnet receipts", "暂无近期 Testnet 回执")}</small>
-          )}
-          {s.executionMode === "testnet" && !!receipts.length && (
-            <details>
-              <summary>
-                {tr("Recent Testnet receipts", "近期 Testnet 回执")} · {receipts.length}
-              </summary>
-              {receipts.map((trade) => (
-                <div key={trade.id}>
-                  {trade.result.oid && "#" + trade.result.oid + " · "}
-                  {receiptState(trade.state, tr)} · {fillNotice(trade.result, tr)}
-                </div>
-              ))}
-            </details>
-          )}
-          {s.executionMode === "testnet" && item.testnet?.net != null && (
-            <small>
-              {tr("Testnet ledger · gross P&L", "测试网账本 · 毛盈亏")} $
-              {Number(item.testnet.net).toFixed(2)} · {Number(item.testnet.quantity)} {s.symbol}
-              {item.testnet.busy && tr(" · Reconciling", " · 对账中")}
-            </small>
           )}
         </>
       ) : (
@@ -534,7 +472,7 @@ export function WorkCard({
               )}
         </small>
       )}
-      {active && (
+      {active && (!compact || expanded) && (
         <small>
           {tr("Next check", "下次检查")} · {stamp(item.due)}
         </small>
