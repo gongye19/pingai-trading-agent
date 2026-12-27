@@ -40,8 +40,11 @@ class Limit(Problem):
 
 
 def enabled():
+    # Match the Web proxy even when provisioning is only half complete.
     return (
-        "PINGAI_PUBLIC_ORIGIN" in os.environ or "RAILWAY_ENVIRONMENT_ID" in os.environ
+        "PINGAI_PUBLIC_ORIGIN" in os.environ
+        or "PINGAI_SERVICE_TOKEN" in os.environ
+        or any(name.startswith("RAILWAY_") for name in os.environ)
     )
 
 
@@ -61,7 +64,7 @@ def config():
     if not (
         re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+", origin)
         and re.fullmatch(r"[!-~]{32,256}", token)
-        and os.getenv("DATABASE_URL")
+        and os.getenv("DATABASE_URL", "").strip()
         and os.getenv("GLM_PROFILE", "standard") == "standard"
         and os.getenv("LLM_API_KEY", "").strip()
     ):

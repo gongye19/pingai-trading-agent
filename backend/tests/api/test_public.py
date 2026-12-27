@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import public_access as access
+from app import worker
 from app.automation import signals, sources
 from app.errors import Unavailable
 from app.main import app, group
@@ -46,13 +47,26 @@ def test_fail_closed(monkeypatch, name, value):
         access.ready()
 
 
-def test_railway_without_origin_is_not_local(monkeypatch):
-    monkeypatch.setenv("RAILWAY_ENVIRONMENT_ID", "fixture")
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "PINGAI_SERVICE_TOKEN",
+        "RAILWAY_ENVIRONMENT_ID",
+        "RAILWAY_PROJECT_ID",
+        "RAILWAY_NEW_FLAG",
+    ],
+)
+def test_railway_without_origin_is_not_local(monkeypatch, flag):
+    monkeypatch.setenv(flag, "fixture")
     monkeypatch.delenv("PINGAI_PUBLIC_ORIGIN", raising=False)
     monkeypatch.setenv("TREG_TOKEN", "fixture")
     assert access.enabled()
     with pytest.raises(Unavailable):
         access.ready()
+    with pytest.raises(Unavailable), TestClient(app):
+        pytest.fail("Started without a public origin")
+    with pytest.raises(Unavailable):
+        worker.run()
     assert signals.x_token("u") is None and sources.treg_credentials() is None
 
 
