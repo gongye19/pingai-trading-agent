@@ -136,7 +136,7 @@ export function useChat({
         sessions: [next, ...others],
         activeSession: next.id,
       });
-      void ai.reply(base, turn, linkedTrials);
+      void ai.reply(base, turn);
       if (view !== "ai") go("ai");
       return;
     }

@@ -19,14 +19,17 @@ test("replay stays with its source, settles once, never interrupts another chat"
   assert.equal(settle(data, 201, "now"), data);
   const done = settle(data, 200 + duration, "now");
   assert.equal(done.trials[0].state, "Completed");
+  // The trial keeps its display label; the event keeps zone-safe ISO time.
+  assert.equal(done.trials[0].date, "now");
+  assert.ok(!Number.isNaN(Date.parse(done.events[0].time)) && done.events[0].time.endsWith("Z"));
   assert(done.trials[0].result.fills.length > 0);
   assert.equal(done.trials[0].sessionId, "a");
   assert.equal(done.activeSession, "b");
   assert.equal(settle(done, 40000, "now"), done);
-  assert.equal(changeRun(done, { ...trial, state: "Cancelled" }, "now"), done);
+  assert.equal(changeRun(done, { ...trial, state: "Cancelled" }), done);
 });
 test("cancel beats late completion and missing rules fail closed", () => {
-  const canceled = changeRun(data, { ...trial, state: "Cancelled" }, "now");
+  const canceled = changeRun(data, { ...trial, state: "Cancelled" });
   assert.equal(settle(canceled, 30000, "now"), canceled);
   assert.equal(
     settle({ ...data, trials: [{ ...trial, rule: undefined }] }, 30000, "now").trials[0].state,

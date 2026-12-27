@@ -107,10 +107,9 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
 
   function confirm(proposal: Proposal, sessionId: string, question: string) {
     const t = plannedTrial(proposal, sessionId, question);
-    write((prev) => (prev.trials.some((x) => x.id === t.id) ? prev : changeRun(prev, t, t.date)));
+    write((prev) => (prev.trials.some((x) => x.id === t.id) ? prev : changeRun(prev, t)));
   }
-  // TODO(parent): drop the unused third argument once workspace.tsx stops passing it.
-  async function reply(base: Session, turn: Turn, _trials?: Trial[]) {
+  async function reply(base: Session, turn: Turn) {
     let result: Turn;
     try {
       // The server reads history from the synced session, so send pending edits first.

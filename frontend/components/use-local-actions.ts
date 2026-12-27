@@ -61,7 +61,7 @@ export function useTrialActions({
       result: undefined,
       recent: undefined,
     };
-    write((prev) => changeRun(prev, next, next.date));
+    write((prev) => changeRun(prev, next));
     started();
     if (view !== "ai") go("experiment/" + next.id);
   }
@@ -73,7 +73,7 @@ export function useTrialActions({
       return;
     }
     const stamp = now();
-    write((prev) => changeRun(prev, { ...t, state: "Cancelled", date: stamp }, stamp));
+    write((prev) => changeRun(prev, { ...t, state: "Cancelled", date: stamp }));
   }
   // The experiment wizard saved a draft or finished a run.
   function recordTrial(t: Trial) {

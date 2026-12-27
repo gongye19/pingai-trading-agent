@@ -427,12 +427,13 @@ export function outcomeStats(input: string) {
 
 // Only the demo clock is simulated. Results always come from replaying the confirmed inputs.
 export const duration = 6500;
-export function changeRun(data: Studio, trial: Trial, stamp: string): Studio {
+// The event keeps ISO time; `trial.date` stays the display label chosen by the caller.
+export function changeRun(data: Studio, trial: Trial): Studio {
   const old = data.trials.find((t) => t.id === trial.id);
   if (old && old.state !== "Running" && old.state !== "Draft" && old.state !== "Needs data") return data;
   const event: Item = {
     id: "run-" + trial.id + "-" + trial.state,
-    time: stamp,
+    time: new Date().toISOString(),
     kind: "update",
     area: "Experiments",
     actor: trial.state === "Running" || trial.state === "Cancelled" ? "user" : "system",
@@ -461,10 +462,9 @@ export function settle(data: Studio, at: number, stamp: string) {
           result: simulate(t),
           recent: t.window !== 30 ? simulate(t, 30) : undefined,
         },
-        stamp,
       );
     } catch {
-      next = changeRun(next, { ...t, state: "Failed", date: stamp }, stamp);
+      next = changeRun(next, { ...t, state: "Failed", date: stamp });
     }
   }
   return next;

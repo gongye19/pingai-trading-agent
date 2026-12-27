@@ -113,7 +113,6 @@ export function finishRemote(data: Studio, id: string, r: RunReport) {
       snapshot: r.snapshot,
       outcome: r.message,
     },
-    stamp,
   );
 }
 export async function pollRun(id: string) {
