@@ -1,5 +1,5 @@
 import type { Asset } from "./demo";
-import type { Session } from "./sessions";
+import { stages, type Progress, type Session } from "./sessions";
 import type { Basis, Trial, Studio, simulate } from "./studio";
 import type { Candle } from "./candles";
 import { now, onTestnet } from "./demo";
@@ -92,6 +92,7 @@ export type ChatReply = {
   sources: string[];
   suggestion?: import("./sessions").Turn["suggestion"];
 };
+type OnProgress = (event: Progress) => void;
 type Delta = (text: string) => void;
 
 function checkedReply(value: ChatReply): ChatReply {
@@ -105,7 +106,12 @@ function checkedReply(value: ChatReply): ChatReply {
 }
 
 // Only done commits a turn. Never reopen a POST to fall back to the old protocol.
-async function chat(path: string, body: object, onDelta?: Delta): Promise<ChatReply> {
+async function chat(
+  path: string,
+  body: object,
+  onDelta?: Delta,
+  onProgress?: OnProgress,
+): Promise<ChatReply> {
   const res = await request(path, "POST", body, true);
   if (!res.headers.get("content-type")?.startsWith("application/x-ndjson"))
     return checkedReply(await res.json());
@@ -122,6 +128,11 @@ async function chat(path: string, body: object, onDelta?: Delta): Promise<ChatRe
       for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
+        if (event?.type === "progress") {
+          if (stages.includes(event.stage) && ["start", "done"].includes(event.status))
+            onProgress?.({ stage: event.stage, status: event.status });
+          continue;
+        }
         if (event?.type === "done") return checkedReply(event.reply);
         if (event?.type === "error" && Number.isInteger(event.status))
           throw new ApiError(event.status, typeof event.detail === "string" ? event.detail : "");
@@ -138,12 +149,22 @@ async function chat(path: string, body: object, onDelta?: Delta): Promise<ChatRe
 }
 
 // The server rebuilds history from the synced session, so only the question is sent.
-export function askModel(session: Session, question: string, onDelta?: Delta) {
-  return chat("chat", { question, session_id: session.id }, onDelta);
+export function askModel(
+  session: Session,
+  question: string,
+  onDelta?: Delta,
+  onProgress?: OnProgress,
+) {
+  return chat("chat", { question, session_id: session.id }, onDelta, onProgress);
 }
 
-export function decideApproval(run: string, approve: boolean, onDelta?: Delta) {
-  return chat("chat/approve", { run, approve }, onDelta);
+export function decideApproval(
+  run: string,
+  approve: boolean,
+  onDelta?: Delta,
+  onProgress?: OnProgress,
+) {
+  return chat("chat/approve", { run, approve }, onDelta, onProgress);
 }
 
 export function undoMemory({ id, version }: SavedMemory) {
@@ -177,18 +198,15 @@ export function finishRemote(data: Studio, id: string, r: RunReport) {
   const t = data.trials.find((t) => t.remote && t.id === id && t.state === "Running");
   if (!t) return data;
   const stamp = now();
-  return changeRun(
-    data,
-    {
-      ...t,
-      date: stamp,
-      state: r.status,
-      result: r.result,
-      recent: r.recent ?? undefined,
-      snapshot: r.snapshot,
-      outcome: r.message,
-    },
-  );
+  return changeRun(data, {
+    ...t,
+    date: stamp,
+    state: r.status,
+    result: r.result,
+    recent: r.recent ?? undefined,
+    snapshot: r.snapshot,
+    outcome: r.message,
+  });
 }
 export async function pollRun(id: string) {
   const report = await research<RunReport>("runs/" + id);

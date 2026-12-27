@@ -92,7 +92,7 @@ export function useAction() {
   return { act, busy, error };
 }
 
-const workStates: Record<string, [string, string]> = {
+export const workStates: Record<string, [string, string]> = {
   paused: ["Paused", "已暂停"],
   completed: ["Done", "已完成"],
   expired: ["Expired", "已过期"],

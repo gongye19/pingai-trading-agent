@@ -1,12 +1,5 @@
-<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" fill="#f46632">
-  <path transform="rotate(0 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(36 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(72 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(108 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(144 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(180 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(216 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(252 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(288 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
-  <path transform="rotate(324 20 20)" d="M18.6 2.7A2.2 2.2 0 0 1 21 .5l4.2.9L22 14.8l-3.4 1Z"/>
+<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+      <rect width="40" height="40" rx="12" fill="#172541"/>
+      <path d="M10 32V9h12a8.5 8.5 0 1 1 0 17h-3v-5h3a3.5 3.5 0 1 0 0-7h-7v13z" fill="#fff"/>
+      <circle cx="22" cy="17.5" r="2.2" fill="#57d9bc"/>
 </svg>

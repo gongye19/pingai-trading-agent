@@ -1,4 +1,3 @@
-import { LocalAccount } from "./memory";
 import { useState, useEffect, type ReactNode } from "react";
 import { Bitcoin, ChartCandlestick, Check, Globe2, Layers3 } from "lucide-react";
 import type { Preferences, SettingsTab } from "../lib/preferences";
@@ -144,14 +143,7 @@ export function Account({ bell, tab, value, save, storageError }: Props) {
             {tr("Local storage unavailable. Changes will not persist after refresh.")}
           </div>
         )}
-        {tab === "connections" ? (
-          <Connections />
-        ) : (
-          <>
-            <Profile value={value} save={save} />
-            <LocalAccount />
-          </>
-        )}
+        {tab === "connections" ? <Connections /> : <Profile value={value} save={save} />}
       </div>
     </section>
   );
