@@ -1,25 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardCards, cardId, laneOf, setArchived, transition } from "../lib/board.ts";
+import { lanes, boardCards, cardId, laneOf, setArchived, transition } from "../lib/board.ts";
 import { cryptoExample } from "../lib/demo.ts";
 import { prepare } from "../lib/studio.ts";
 
 const data = prepare(cryptoExample, "crypto");
-const experiment = { kind: "experiment", value: data.trials[0] };
 const paper = { kind: "paper", value: data.strategies[0] };
 const live = { kind: "live", value: { paperId: paper.value.id, active: true } };
 const deployed = { ...data, deployments: [live.value] };
 
-test("a trial must pass through paper, even when complete", () => {
-  assert.equal(transition(data, experiment, "live", false), "paperFirst");
-  assert.equal(transition(data, experiment, "paper", false), "publish");
-  assert.equal(
-    transition(data, { kind: "experiment", value: data.trials.at(-1) }, "paper", false),
-    "finish",
-  );
-  const published = { ...data, strategies: [{ ...paper.value, trialId: experiment.value.id }] };
-  assert(!boardCards(published).some((c) => cardId(c) === cardId(experiment)));
-  assert(published.trials.includes(experiment.value));
+test("the board and move menu only use strategy lanes and leave experiments intact", () => {
+  assert.deepEqual(lanes, ["paper", "live", "archived"]);
+  assert(data.trials.length);
+  assert(boardCards(data).every((card) => card.kind !== "experiment"));
+  assert.equal(setArchived(data, paper, true).trials, undefined);
 });
 
 test("the live lane only offers review for a running digital-asset paper card", () => {
@@ -29,7 +23,7 @@ test("the live lane only offers review for a running digital-asset paper card", 
     transition(data, { kind: "paper", value: { ...paper.value, active: false } }, "live", false),
     "paused",
   );
-  for (const lane of ["live", "archived", "experiment"])
+  for (const lane of ["live", "archived"])
     assert.equal(transition(deployed, paper, lane, false), "liveExists");
   assert.equal(transition(deployed, live, "paper", false), "returnPaper");
   const retained = { ...deployed, ...setArchived(deployed, live, true) };
@@ -50,13 +44,6 @@ test("archive keeps the underlying version, restore never starts execution", () 
   assert.equal(restored.active, false);
   assert.equal(restored.version, paper.value.version);
   assert.equal(restored.pnl, paper.value.pnl);
-  assert.equal(transition(data, paper, "experiment", false), "revise");
-  const discard = setArchived(data, experiment, true);
-  assert.equal(discard.trials[0].archived, true);
-  assert.equal(
-    transition(data, { kind: "experiment", value: discard.trials[0] }, "paper", false),
-    "restoreFirst",
-  );
 });
 
 test("legacy Testnet previews stay archived and local Mainnet drafts cannot run", async () => {

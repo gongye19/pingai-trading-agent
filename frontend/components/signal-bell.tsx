@@ -1,12 +1,12 @@
 import { useOps } from "./operations";
 import { research } from "../lib/research";
-import { triggers, type WorkEvent } from "../lib/operations";
+import type { WorkEvent } from "../lib/operations";
 import { Bell, CheckCheck, ChartNoAxesCombined, ClipboardCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../lib/demo";
 import type { Studio } from "../lib/studio";
 import { useText, useTime } from "./language";
-import { signalTarget } from "../lib/signal-inbox";
+import { browserDeliveries, notifications, signalTarget, userSignal } from "../lib/signal-inbox";
 import { useSignalMessages } from "./signal-feed";
 
 type Props = {
@@ -18,16 +18,27 @@ type Props = {
 };
 export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
   const ops = useOps();
-  const alerts = triggers(ops.events);
-  function seen(e?: WorkEvent) {
-    if (ops.enabled)
-      void research("read", "POST", { id: e?.id })
-        .then(ops.refresh)
-        .catch(() => {});
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function seen(e?: WorkEvent) {
+    if (saving) return;
+    setFailed(false);
+    if (ops.enabled && (e ? e.unread : ops.unread)) {
+      setSaving(true);
+      try {
+        await research("read", "POST", { id: e?.id });
+        await ops.refresh();
+      } catch {
+        setFailed(true);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     if (e) {
       toggle(false);
       openRemote(e);
-    }
+    } else read();
   }
   const tr = useText(),
     time = useTime();
@@ -35,11 +46,11 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
   const area = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const { messages, now } = useSignalMessages(data.jobs, data.signals, asOf);
-  const events = data.events.filter((e) => e.id.startsWith("feed:"));
+  const events = browserDeliveries(data.events);
   const unread = ops.unread + events.filter((e) => !e.seen).length;
   const ids = new Set(events.map((e) => e.id));
   const missing = messages
-    .filter((m) => !m.key.includes("-sample-") && !ids.has("feed:" + m.key))
+    .filter((m) => userSignal(m.ref) && !m.key.includes("-sample-") && !ids.has("feed:" + m.key))
     .map((m): Item => ({
       id: "feed:" + m.key,
       signalRef: m.ref,
@@ -75,13 +86,13 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
       document.removeEventListener("keydown", key);
     };
   }, [open]);
-  const list = [...events, ...missing.filter((e) => e.seen)];
+  const list = open ? notifications(ops.events, [...events, ...missing]) : [];
   return (
     <div className="signal-bell" ref={area}>
       <button
         ref={trigger}
         className="icon-btn"
-        aria-label={tr("Signal notifications", "信号通知")}
+        aria-label={tr("Notifications", "通知")}
         aria-expanded={open}
         onClick={() => toggle(!open)}
       >
@@ -89,38 +100,49 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
         {!!unread && <i />}
       </button>
       {open && (
-        <section className="signal-pop" aria-label={tr("Signal updates", "信号消息")}>
+        <section className="signal-pop" aria-label={tr("Notifications", "通知")}>
           <div className="line">
             <h2>
               {tr("Notifications", "通知")}
               {!!unread && <span>{unread}</span>}
             </h2>
-            <button
-              className="subtle"
-              disabled={!unread}
-              onClick={() => {
-                read();
-                seen();
-              }}
-            >
+            <button className="subtle" disabled={!unread || saving} onClick={() => void seen()}>
               <CheckCheck size={15} />
               {tr("Mark all as read", "全部标为已读")}
             </button>
           </div>
+          {failed && (
+            <p role="alert">{tr("Could not mark as read. Try again.", "标记已读失败，请重试。")}</p>
+          )}
+          {ops.offline && (
+            <p role="alert">
+              {tr("Sync interrupted. Data may be stale.", "同步中断，数据可能已过期。")}
+            </p>
+          )}
           <div className="delivery-list">
-            {alerts.map((e) => (
-              <button key={e.id} className="delivery" data-unread={e.unread} onClick={() => seen(e)}>
-                <span className="delivery-icon">
-                  <Bell size={16} />
-                </span>
-                <span>
-                  <small>{tr(e.kind)}</small>
-                  <b>{e.title}</b>
-                </span>
-                <time>{new Date(e.created).toLocaleTimeString()}</time>
-              </button>
-            ))}
-            {list.map((e) => {
+            {list.map((entry) => {
+              if ("remote" in entry) {
+                const e = entry.remote;
+                return (
+                  <button
+                    key={e.id}
+                    className="delivery"
+                    data-unread={e.unread}
+                    disabled={saving}
+                    onClick={() => void seen(e)}
+                  >
+                    <span className="delivery-icon">
+                      <Bell size={16} />
+                    </span>
+                    <span>
+                      <small>{tr(e.kind)}</small>
+                      <b>{tr(e.title)}</b>
+                    </span>
+                    <time title={time(e.created)}>{time(e.created, true)}</time>
+                  </button>
+                );
+              }
+              const e = entry.item;
               const target = signalTarget(e, data.jobs, data.signals);
               const price = target?.tab === "alerts";
               const task = data.jobs.find((j) => j.id === e.signalRef);
@@ -128,6 +150,7 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
                 <button
                   key={e.id}
                   className="delivery"
+                  disabled={saving}
                   data-unread={!e.seen}
                   onClick={() => {
                     toggle(false);
@@ -139,6 +162,7 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
                   </span>
                   <span>
                     <small>
+                      {tr("Browser preview", "浏览器预览")} ·{" "}
                       {price
                         ? tr("Price alert", "价格提醒")
                         : target?.run
@@ -152,8 +176,12 @@ export function SignalBell({ data, asOf, arrive, read, openRemote }: Props) {
                 </button>
               );
             })}
-            {!alerts.length && !list.length && (
-              <p className="empty">{tr("No signal updates yet.", "暂无信号通知。")}</p>
+            {!ops.offline && !list.length && (
+              <p className="empty">
+                {ops.loading
+                  ? tr("Loading…", "正在加载…")
+                  : tr("No notifications yet.", "暂无通知。")}
+              </p>
             )}
           </div>
         </section>
