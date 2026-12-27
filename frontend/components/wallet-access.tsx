@@ -17,10 +17,7 @@ export function cannotActivate(
 ) {
   return (
     automatic(item) &&
-    (!signing ||
-      !address ||
-      (item.spec.account !== undefined &&
-        item.spec.account?.toLowerCase() !== address.toLowerCase()))
+    (!signing || !address || item.spec.account?.toLowerCase() !== address.toLowerCase())
   );
 }
 

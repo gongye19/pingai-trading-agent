@@ -715,7 +715,7 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
 export function ForwardForm({ trial, done }: { trial: Trial; done?: () => void }) {
   const tr = useText(),
     { items, enabled, loading, offline, address, signing } = useOps(),
-    [mode, setMode] = useState(signing && address ? "testnet" : "simulation"),
+    [mode, setMode] = useState("simulation"),
     { busy, error, act } = useAction(),
     [preview, setPreview] = useState<WorkItem>(),
     [published, setPublished] = useState<WorkItem>(),

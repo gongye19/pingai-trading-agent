@@ -632,7 +632,9 @@ def test_stale_dialog_cannot_start_or_cancel_revised_strategy(
     assert row["state"] == "draft" and row["spec"]["amount"] == 50
 
 
-@pytest.mark.parametrize("change", ["cancel", "expire", "lease", "cancel_after_draft"])
+@pytest.mark.parametrize(
+    "change", ["cancel", "expire", "lease", "cancel_after_draft", "legacy"]
+)
 def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, change):
     a, _ = clients
     address, cfg, _, submitted = exchange
@@ -652,6 +654,12 @@ def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, chang
             lasts="24h",
         ),
     )
+
+    if change == "legacy":
+        with database.connect() as db:
+            db.execute(
+                "UPDATE work_items SET spec=spec-'account' WHERE id=%s", (job["id"],)
+            )
 
     def quote(symbol):
         if change == "cancel":
@@ -684,6 +692,7 @@ def test_alert_rechecked_before_submission(clients, exchange, monkeypatch, chang
             expire="expired",
             lease="active",
             cancel_after_draft="cancelled",
+            legacy="completed",
         )[change]
     )
 

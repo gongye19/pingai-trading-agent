@@ -4,6 +4,7 @@ import { useText } from "./language";
 import { ChevronRight, Pause, Play, X } from "lucide-react";
 import { CheckTime, Frequency, MonitorState } from "./monitor-meta";
 import { useAction, useOps } from "./operations";
+import { AccessLink, cannotActivate } from "./wallet-access";
 import "./tracking.css";
 
 export function TrackingTable({ records }: { records: WorkItem[] }) {
@@ -34,7 +35,7 @@ export function TrackingTable({ records }: { records: WorkItem[] }) {
 
 function TrackingRow({ item }: { item: WorkItem }) {
   const tr = useText(),
-    { events, offline } = useOps(),
+    { events, offline, signing, address } = useOps(),
     { act, busy, error } = useAction();
   const [open, setOpen] = useState(false);
   const { spec: s, result: r, state, id } = item,
@@ -87,7 +88,7 @@ function TrackingRow({ item }: { item: WorkItem }) {
               <>
                 <button
                   className="secondary"
-                  disabled={busy || offline}
+                  disabled={busy || offline || (!active && cannotActivate(item, address, signing))}
                   onClick={() => void act(() => command(item, active ? "pause" : "resume"))}
                 >
                   {active ? <Pause size={13} /> : <Play size={13} />}
@@ -103,6 +104,14 @@ function TrackingRow({ item }: { item: WorkItem }) {
               </>
             )}
           </div>
+          {(active || state === "paused") &&
+            (!s.account || (address && s.account.toLowerCase() !== address.toLowerCase()) ? (
+              <small className="track-risk">
+                {tr("Account unverified · Create a new alert", "账户不匹配或未记录，请重新创建")}
+              </small>
+            ) : (
+              <AccessLink need="signing" />
+            ))}
           {error && <small role="alert">{error}</small>}
         </td>
       </tr>

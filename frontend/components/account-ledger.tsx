@@ -2,7 +2,8 @@ import { useState } from "react";
 import { displayAmount } from "../lib/account-snapshot";
 import { prepare, type Balance } from "../lib/operations";
 import { useText } from "./language";
-import { useAction } from "./operations";
+import { AccessLink } from "./wallet-access";
+import { useAction, useOps } from "./operations";
 import { Coin } from "./art";
 
 export function AccountLedger({
@@ -15,6 +16,7 @@ export function AccountLedger({
   disabled: boolean;
 }) {
   const tr = useText(),
+    { address, signing } = useOps(),
     { busy, act, error } = useAction();
   const labels = {
     positions: tr("Positions", "持仓"),
@@ -94,14 +96,18 @@ export function AccountLedger({
             direction(x.side),
             x.sz + " / " + x.origSz,
             amount(x.limitPx),
-            <button
-              key={x.oid}
-              className="subtle"
-              disabled={busy || disabled}
-              onClick={() => void act(() => prepare({ kind: "cancel", oid: String(x.oid) }))}
-            >
-              {tr("Review cancellation", "复核撤单")}
-            </button>,
+            !address || !signing ? (
+              <AccessLink key={x.oid} need="signing" />
+            ) : (
+              <button
+                key={x.oid}
+                className="subtle"
+                disabled={busy || disabled}
+                onClick={() => void act(() => prepare({ kind: "cancel", oid: String(x.oid) }))}
+              >
+                {tr("Review cancellation", "复核撤单")}
+              </button>
+            ),
           ])
         : tab === "history"
           ? data.history.map(({ order: x, status }) => [

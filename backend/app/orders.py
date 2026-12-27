@@ -57,6 +57,8 @@ def check_activation(owner, row):
         if spec.get("account"):  # Legacy unbound observations can never submit.
             require_signing(owner, current)
     elif row["kind"] == "alert" and spec.get("side"):
+        if "account" not in spec:
+            raise Conflict("Legacy order alert. Create and review a new alert.")
         current = address(owner)
         reviewed_account(spec, current)
         require_signing(owner, current)
@@ -383,11 +385,12 @@ def process(owner, key, confirm, *, alert=None):
             if row["expired"]:
                 raise Conflict("Review expired. Request a new order.")
             if (row["trigger_id"] or "").startswith("alert:"):
+                if not alert or row["trigger_id"] != f"alert:{alert['id']}":
+                    raise Conflict("Tracking authorization no longer valid")
+                current = work.current_alert(db, alert)
                 if (
-                    not alert
-                    or row["trigger_id"] != f"alert:{alert['id']}"
-                    or work.expired(work.current_alert(db, alert))
-                    or alert["spec"].get("account", row["address"]) != row["address"]
+                    work.expired(current)
+                    or current["spec"].get("account") != row["address"]
                 ):
                     raise Conflict("Tracking authorization no longer valid")
             if row["strategy_id"]:
