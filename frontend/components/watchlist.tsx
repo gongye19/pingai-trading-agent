@@ -44,12 +44,14 @@ export function chartProblem(state: ChartState | undefined, tr: ReturnType<typeo
 // The person's own tickers with Yahoo Finance prices. Nothing is shown without data.
 export function Watchlist({
   symbols,
+  initializing,
   choice,
   select,
   save,
   ask,
 }: {
   symbols: string[];
+  initializing: boolean;
   choice?: string;
   select: (symbol: string) => void;
   save: (symbols: string[]) => void;
@@ -65,6 +67,13 @@ export function Watchlist({
   const editor = editing && (
     <WatchEditor symbols={symbols} save={save} close={() => edit(false)} />
   );
+  if (initializing)
+    return (
+      <section className="card performance quotes" aria-busy="true">
+        <h2>{tr("Watchlist")}</h2>
+        <p className="empty" role="status">{tr("Loading prices…", "正在加载行情…")}</p>
+      </section>
+    );
   if (!symbol)
     return (
       <section className="card performance quotes">

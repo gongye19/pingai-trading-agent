@@ -8,15 +8,18 @@ import { useCharts } from "./use-market";
 // The largest moves on the person's watchlist since the previous close, from Yahoo Finance.
 export function MarketUpdates({
   symbols,
+  initializing,
   select,
   ask,
 }: {
   symbols: string[];
+  initializing: boolean;
   select: (symbol: string) => void;
   ask: (question: string) => void;
 }) {
   const tr = useText();
-  const { data, loading, retry } = useCharts(symbols, "1D");
+  const { data, loading: reading, retry } = useCharts(symbols, "1D");
+  const loading = reading || initializing;
   const charts = Object.values(data).flatMap((s) => (s.chart ? [s.chart] : []));
   const failed = Object.values(data).some((s) => s.error === "unavailable");
   const top = movers(charts);
@@ -62,7 +65,7 @@ export function MarketUpdates({
           })}
           {!top.length && (
             <p className="empty" role={loading ? "status" : undefined}>
-              {!symbols.length
+              {!symbols.length && !initializing
                 ? tr(
                     "Add assets to your watchlist to see their moves.",
                     "添加自选后，这里会显示涨跌。",

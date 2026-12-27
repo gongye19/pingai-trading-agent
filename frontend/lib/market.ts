@@ -96,8 +96,9 @@ export function stamps(chart: Chart, locale: string) {
 }
 
 // Start with public quotes when no instruments are available. Explicit removals win.
-export function shownWatchlist(saved: unknown, own: (string | undefined)[]) {
+export function shownWatchlist(saved: unknown, own: (string | undefined)[], loading = false) {
   if (saved !== undefined) return watchlist(saved);
+  if (loading) return [];
   const symbols = watchlist(own);
   return symbols.length ? symbols : ["BTC", "ETH", "NVDA", "GOOGL", "SPY"];
 }

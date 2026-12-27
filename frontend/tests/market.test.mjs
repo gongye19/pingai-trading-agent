@@ -63,6 +63,9 @@ test("an untouched empty workspace has quotes, while clearing or editing stays a
     "GOOGL",
     "SPY",
   ]);
+  assert.deepEqual(m.shownWatchlist(undefined, [], true), []);
+  assert.deepEqual(m.shownWatchlist(["ETH"], [], true), ["ETH"]);
+  assert.deepEqual(m.shownWatchlist([], [], true), []);
   assert.deepEqual(m.shownWatchlist([], []), []);
   assert.deepEqual(m.shownWatchlist(["MSFT"], []), ["MSFT"]);
 });

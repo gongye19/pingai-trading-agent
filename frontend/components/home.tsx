@@ -30,7 +30,8 @@ export function HomeOverview({
   const symbols = shownWatchlist(data.watchlist, [
     ...ops.items.filter((i) => i.kind === "strategy" || i.kind === "alert").map((i) => i.spec.symbol),
     ...data.trials.map((t) => t.remote?.plan.symbol ?? t.rule?.symbol),
-  ]);
+  ], ops.loading);
+  const initializing = data.watchlist === undefined && ops.loading;
   const choose = (watchSymbol: string) => save({ watchSymbol });
   function openEvent(e: WorkEvent, item?: WorkItem) {
     if (e.unread) void research("read", "POST", { id: e.id }).then(ops.refresh, () => {});
@@ -57,13 +58,14 @@ export function HomeOverview({
       )}
       <div className="dashboard home-grid">
         <Watchlist
+          initializing={initializing}
           symbols={symbols}
           choice={data.watchSymbol}
           select={choose}
           save={(watchlist) => save({ watchlist })}
           ask={ask}
         />
-        <MarketUpdates symbols={symbols} select={choose} ask={ask} />
+        <MarketUpdates initializing={initializing} symbols={symbols} select={choose} ask={ask} />
       </div>
       <div className="dashboard home-bottom">
         <HomeStrategies open={(x) => openServer(x.kind, x.id)} viewAll={() => go("strategies")} />

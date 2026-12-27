@@ -360,7 +360,7 @@ function WorkspaceView({
               {tr("Local storage unavailable. Changes will not persist after refresh.")}
             </div>
           )}
-          {view === "overview" && (
+          {view === "overview" && loaded && (
             <HomeOverview
               data={data}
               go={go}
