@@ -56,12 +56,16 @@ body,
   margin-left: auto;
   color: var(--muted);
 }
+main {
+  container: workspace / inline-size;
+}
 main .topbar h1 {
   font-weight: 590;
   font-size: 20px;
   letter-spacing: -0.04em;
 }
 .topbar .title-group {
+  flex-shrink: 0;
   margin-left: 0;
 }
 main .content {
@@ -411,6 +415,27 @@ main .content {
 }
 .delivery time {
   font-size: 11px;
+}
+@container workspace (max-width:520px) {
+  main .topbar h1 {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+  .topbar .top-actions,
+  .topbar .lab-search,
+  .topbar .lab-search input {
+    min-width: 0;
+  }
+  .topbar .lab-search {
+    gap: 5px;
+    padding-inline: 7px;
+  }
+  .topbar .lab-search kbd {
+    display: none;
+  }
+  .topbar .signal-bell {
+    flex-shrink: 0;
+  }
 }
 @container workspace (max-width:775px) {
   .notebook-grid,

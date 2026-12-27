@@ -60,9 +60,11 @@ export function setArchived(data: Studio, card: Card, archived: boolean): Partia
   }
 }
 
-// Older drafts targeted Testnet. Never promote them to Mainnet on restore.
+// Existing browser drafts are inert. Keep older untargeted previews archived.
 export function restoreDrafts(records: Deployment[] = []): Deployment[] {
   return records.map((d) =>
-    d.target === "mainnet" ? { ...d, active: false } : { ...d, archived: true, active: false },
+    d.target === "mainnet" || d.target === "local"
+      ? { ...d, target: "local", active: false }
+      : { ...d, archived: true, active: false },
   );
 }

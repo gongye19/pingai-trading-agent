@@ -46,13 +46,14 @@ test("archive keeps the underlying version, restore never starts execution", () 
   assert.equal(restored.pnl, paper.value.pnl);
 });
 
-test("legacy Testnet previews stay archived and local Mainnet drafts cannot run", async () => {
+test("old drafts reopen as non-trading local previews and untargeted previews stay archived", async () => {
   const { restoreDrafts } = await import("../lib/board.ts");
   const [legacy, draft] = restoreDrafts([live.value, { ...live.value, target: "mainnet" }]);
   assert.equal(legacy.archived, true);
   assert.equal(legacy.target, undefined);
   assert.equal(legacy.active, false);
-  assert.equal(draft.target, "mainnet");
+  assert.equal(draft.target, "local");
+  assert.deepEqual(restoreDrafts([{ ...draft, active: true }]), [draft]);
   assert.equal(draft.active, false);
   assert.equal(laneOf({ kind: "live", value: legacy }), "archived");
   assert.equal(laneOf({ kind: "live", value: draft }), "live");

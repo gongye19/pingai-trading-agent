@@ -46,7 +46,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
   const symbol = card.value.symbol;
   const pnl = card.kind === "paper" ? card.value.pnl : null;
   const status =
-    card.kind === "live" ? tr("Draft", "草稿") : card.value.active ? tr("Running") : tr("Paused");
+    card.kind === "live" ? tr("No trading", "不可交易") : card.value.active ? tr("Running") : tr("Paused");
   const summary = card.kind === "paper" ? tr("Net P&L") : tr("Exposure cap");
   return (
     <>
@@ -77,9 +77,7 @@ function Ticket({ card, open, options }: { card: Card; open: () => void; options
             {card.value.archived
               ? card.kind === "paper"
                 ? tr("Paper trading", "模拟盘")
-                : card.value.target === "mainnet"
-                  ? "Mainnet"
-                  : tr("Legacy Testnet preview", "旧版 Testnet 预览")
+                : tr("Local preview", "本地预览")
               : status}
           </span>
           {card.kind === "paper" && isStock(card.value.symbol) ? (
@@ -118,14 +116,14 @@ export function StrategyBoard({ query, data, go, commit }: BoardProps) {
   );
   const names = {
     paper: tr("Paper trading", "模拟盘"),
-    live: tr("Live", "实盘"),
+    live: tr("Local preview", "本地预览"),
     archived: tr("Archived", "废弃"),
   };
   const empty = {
     paper: tr("Publish a backtest from Experiments.", "从实验页发布完成的回测。"),
     live: tr(
-      "Drag a running crypto paper strategy here to draft live limits.",
-      "拖入运行中的虚拟资产模拟策略，复核后保存实盘草稿。",
+      "Drag a running crypto paper strategy here to preview limits. No orders can be sent.",
+      "拖入运行中的虚拟资产模拟策略，在本地预览限额，无法下单。",
     ),
     archived: tr("Drag here to archive. History is kept.", "拖到这里废弃，保留历史记录。"),
   };
@@ -142,16 +140,16 @@ export function StrategyBoard({ query, data, go, commit }: BoardProps) {
         (c.kind === "paper" && !c.value.archived && c.value.active === (filter === "Running")),
     );
   const blocked = {
-    paused: tr("Resume this paper strategy before reviewing Mainnet limits.", "请先恢复模拟策略。"),
+    paused: tr("Resume this paper strategy before previewing limits.", "请先恢复模拟策略。"),
     unsupported: tr("US stocks support local replay only.", "美股目前仅支持本地回放。"),
     liveExists: tr(
-      "Archive the existing Mainnet draft first. The paper strategy stays separate.",
-      "已有实盘草稿，请先废弃该草稿。模拟盘独立保留。",
+      "Archive the existing local preview first. The paper strategy stays separate.",
+      "请先归档现有本地预览。模拟盘独立保留。",
     ),
     restoreFirst: tr("Restore this card to its original stage first.", "请先将卡片恢复到原阶段。"),
     reviewAgain: tr(
-      "Use the original paper card to request a new Mainnet draft.",
-      "请从原模拟卡片重新创建实盘草稿。",
+      "Use the original paper card to create a new local preview.",
+      "请从原模拟卡片重新创建本地预览。",
     ),
   };
   function move(card: Card, to: Lane) {
@@ -183,8 +181,8 @@ export function StrategyBoard({ query, data, go, commit }: BoardProps) {
       "恢复到原阶段？恢复后的模拟策略保持暂停。",
     ),
     returnPaper: tr(
-      "Archive the Mainnet draft? The original paper strategy and its history will remain.",
-      "废弃实盘草稿并返回模拟盘？原模拟策略及其历史会保留。",
+      "Archive this local preview? The original paper strategy and its history will remain.",
+      "归档此本地预览并返回模拟盘？原模拟策略及其历史会保留。",
     ),
   };
   function apply() {
@@ -269,7 +267,7 @@ export function StrategyBoard({ query, data, go, commit }: BoardProps) {
                 </span>
                 {(lane === "paper" || lane === "live") && (
                   <small>
-                    {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : "Mainnet"}
+                    {lane === "paper" ? tr("Simulation / Testnet", "模拟 / Testnet") : tr("No trading", "不可交易")}
                   </small>
                 )}
               </div>
@@ -357,7 +355,7 @@ export function StrategyBoard({ query, data, go, commit }: BoardProps) {
                   ],
                 },
                 "update",
-                tr("Mainnet draft saved", "已保存实盘草稿"),
+                tr("Local preview saved", "已保存本地预览"),
                 d.name + " · Separate local copy. No order sent.",
                 d.paperId,
               );
@@ -380,9 +378,7 @@ export function LiveDetail({
       <div className="line">
         <h1>{d.name}</h1>
         <span className="tag">
-          {d.target === "mainnet"
-            ? tr("Mainnet · Draft", "Mainnet · 实盘草稿")
-            : tr("Legacy Testnet preview", "旧版 Testnet 预览")}
+          {tr("Local preview · No trading", "本地预览 · 不可交易")}
         </span>
       </div>
       {d.archived && <small>{tr("Archived", "已废弃")}</small>}
@@ -435,7 +431,7 @@ function Approval({
     [expiry, setExpiry] = useState("7 days");
   const [checked, check] = useState(false);
   return (
-    <Sheet title={tr("Review Mainnet draft", "复核实盘草稿 · Mainnet")} close={close}>
+    <Sheet title={tr("Local preview · No trading", "本地预览 · 不可交易")} close={close}>
       <form
         className="sheet-body stack"
         onChange={(e) => {
@@ -454,7 +450,7 @@ function Approval({
               stop,
               expiry,
               date: now(),
-              target: "mainnet",
+              target: "local",
               active: false,
             });
         }}
@@ -472,7 +468,7 @@ function Approval({
         <div className="summary">
           <div>
             <span>{tr("Target")}</span>
-            {"Hyperliquid Mainnet"}
+            {tr("Local preview", "本地预览")}
           </div>
           <div>
             <span>{tr("Account")}</span>
@@ -484,7 +480,7 @@ function Approval({
           </div>
           <div>
             <span>{tr("Entries")}</span>
-            {tr("Confirm individually")}
+            {tr("No trading", "不可交易")}
           </div>
         </div>
         <div className="two-fields">
@@ -549,8 +545,8 @@ function Approval({
             onChange={(e) => check(e.target.checked)}
           />
           {tr(
-            "I reviewed the limits. Save a local draft without enabling live trading.",
-            "我已核对限额，仅保存本地草稿，不启用实盘。",
+            "I reviewed the limits. This local preview cannot place orders.",
+            "我已核对限额，本地预览无法下单。",
           )}
         </label>
         <div className="actions">
@@ -559,7 +555,7 @@ function Approval({
           </button>
           <button disabled={!checked} className="primary">
             <Check />
-            {tr("Save draft", "保存草稿")}
+            {tr("Save preview", "保存预览")}
           </button>
         </div>
       </form>
