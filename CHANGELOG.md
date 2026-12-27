@@ -4,6 +4,10 @@
 
 ## 2026-12-27
 
+### 聊天和审批流显示工具进度
+
+NDJSON 流在原有 delta、done、error 之外新增 `{"type":"progress","stage":...,"status":"start"|"done"}`。stage 取值为 research、market、account、experiment、monitor、memory、review。事件来自 Pydantic AI 实际的工具调用和返回事件，不是预设动画。每个工具固定归入一个 stage。prepare_action 按动作种类判断：交易、发布和带下单的提醒归 review，其余提醒、任务和控制归 monitor。同一 stage 的并行调用只发一次 start，全部返回后发一次 done。等待审批或超时未返回的调用在 done 行之前补发 done，错误行仍是最后一行。进度行只含这三个字段，不含工具名、参数、结果或推理。JSON 响应不变。前端分支 team/frontend 已按普通 `Accept: application/x-ndjson` 解析 progress。main 上旧前端遇到未知类型会报错，因此两边需要一起合并。新增 4 项离线测试，覆盖：每个注册工具都有 stage，prepare_action 只按 kind 判断，并行聚合与收尾，以及经 ndjson 的提问和审批续跑两段完整行序列（不含工具名、参数、价格和推理）。`test_chat_stream_db.py` 的两处精确断言同步加入 review 进度行。make check（后端离线 144 项）、make db-test（76 项）和 make smoke 通过。限制：一个 stage 的 done 只表示调用已返回，不区分成功或被策略拒绝，结果仍以 done 行为准。
+
 ### Testnet 策略绑定复核时的账户和每笔金额范围 (#20)
 
 QA 在 b99cc71 提交的两份发布回归中有 7 项失败。00 复查后补充三点：旧 Testnet 记录没有账户时不能自动下单，超出 10–1000 美元的每笔金额要拒绝，换绑后不能跨账户发送。下面四项都已修复。

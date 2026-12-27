@@ -8,6 +8,7 @@ from test_operations_db import P, model, post
 from app import agent
 
 NDJSON = {"accept": "application/x-ndjson"}
+REVIEW = {"type": "progress", "stage": "review"}
 REPLY = {
     "answer",
     "actions",
@@ -55,10 +56,13 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
         ["I'll buy ", "$20 of ETH.", tool("prepare_action", action=order)],
         ["Filled ", "on Testnet."],
     )
-    *deltas, done = stream(a, "chat", question="Buy $20 of ETH", session_id="s")
-    assert deltas == [
+    *events, done = stream(a, "chat", question="Buy $20 of ETH", session_id="s")
+    # Preparing the dialog shows as review; its arguments never stream.
+    assert events == [
         {"type": "delta", "text": "I'll buy "},
         {"type": "delta", "text": "$20 of ETH."},
+        REVIEW | {"status": "start"},
+        REVIEW | {"status": "done"},
     ]
     reply = done["reply"]
     assert done["type"] == "done" and set(reply) == REPLY
@@ -70,8 +74,13 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     decision = dict(run=approval["run"], approve=True)
     (denied,) = stream(b, "chat/approve", **decision)
     assert denied["type"] == "error" and denied["status"] == 404 and not submitted
-    *deltas, done = stream(a, "chat/approve", **decision)
-    assert [d["text"] for d in deltas] == ["Filled ", "on Testnet."]
+    *events, done = stream(a, "chat/approve", **decision)
+    assert events == [
+        REVIEW | {"status": "start"},
+        REVIEW | {"status": "done"},
+        {"type": "delta", "text": "Filled "},
+        {"type": "delta", "text": "on Testnet."},
+    ]
     reply = done["reply"]
     assert reply["answer"] == "Filled on Testnet." and not reply["approval"]
     assert len(submitted) == 1 and not reply["actions"]

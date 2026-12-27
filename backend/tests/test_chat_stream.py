@@ -9,6 +9,9 @@ from uuid import UUID
 import httpx2
 from fastapi import HTTPException
 from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ModelResponse,
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
@@ -17,6 +20,7 @@ from pydantic_ai.messages import (
     ThinkingPartDelta,
     ToolCallPart,
     ToolCallPartDelta,
+    ToolReturnPart,
 )
 from pydantic_ai.models.function import (
     DeltaThinkingPart,
@@ -278,3 +282,118 @@ def test_a_disconnected_stream_still_finishes_its_turn_once(monkeypatch):
         assert finished == ["turn"] and not streaming.running and not agent.waiting
 
     asyncio.run(main())
+
+
+def progress(stage, status):
+    return {"type": "progress", "stage": stage, "status": status}
+
+
+def test_every_agent_tool_has_a_progress_stage(monkeypatch):
+    names = []
+
+    def answer(messages, info):
+        names.extend(t.name for t in info.function_tools)
+        return ModelResponse(parts=[TextPart("ok")])
+
+    monkeypatch.setattr(agent, "assistant", lambda: agent.build(FunctionModel(answer)))
+    asyncio.run(agent.ask("hi", [], owner="u", session="s"))
+    # A new tool must be given a stage; a removed one must leave the table.
+    assert set(names) == set(streaming.STAGE) | {"prepare_action"}
+
+
+def test_progress_stage_comes_from_the_action_kind_only():
+    def of(action):
+        return streaming.stage(ToolCallPart("prepare_action", {"action": action}))
+
+    assert of(ORDER) == of(dict(kind="publish", target="x")) == "review"
+    assert of(dict(kind="alert", symbol="ETH", side="buy", usd=20)) == "review"
+    assert of(dict(kind="alert", symbol="ETH", threshold=1900)) == "monitor"
+    assert of(dict(kind="task", query="ETH", source="X")) == of({}) == "monitor"
+    assert streaming.stage(ToolCallPart("prepare_action", "{not json")) == "monitor"
+    assert streaming.stage(ToolCallPart("validate_idea", "{}")) == "experiment"
+    assert streaming.stage(ToolCallPart("made_up", "{}")) is None
+
+
+def test_parallel_calls_share_one_stage_and_finish_closes_paused_ones():
+    out = []
+    steps = streaming.Progress(lambda s, status: out.append((s, status)))
+
+    def call(name, key):
+        steps(FunctionToolCallEvent(ToolCallPart(name, "{}", tool_call_id=key)))
+
+    def result(name, key):
+        steps(FunctionToolResultEvent(ToolReturnPart(name, "ok", tool_call_id=key)))
+
+    call("quote", "a")
+    call("candles", "b")
+    call("news", "c")
+    call("made_up", "d")
+    result("quote", "a")
+    result("made_up", "d")
+    result("news", "c")
+    result("candles", "b")
+    result("candles", "b")  # A repeated result closes nothing twice.
+    call("quote", "e")
+    call("prepare_action", "f")  # Paused for approval: no result.
+    result("quote", "e")
+    steps.finish()
+    steps.finish()
+    assert out == [
+        ("market", "start"),
+        ("research", "start"),
+        ("research", "done"),
+        ("market", "done"),
+        ("market", "start"),
+        ("monitor", "start"),
+        ("market", "done"),
+        ("monitor", "done"),
+    ]
+
+
+def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
+    runs, sent, declined = trading(monkeypatch)
+    price = {"symbol": "ETH", "price": 2000, "source": "fixture"}
+    monkeypatch.setattr(reads.tools, "quote", lambda symbol: price)
+    look = DeltaToolCall("quote", json.dumps({"symbol": "ETH"}), tool_call_id="q1")
+    streamed(
+        monkeypatch,
+        [thinking("private plan"), {1: look}],
+        ["I'll place ", "the order.", tool("prepare_action", action=ORDER)],
+        ["Filled."],
+    )
+
+    async def turn(run):
+        async def work(events):
+            done = await run(events)
+            return {"answer": done.answer, "waiting": bool(done.approval)}
+
+        return await lines(streaming.ndjson(work))
+
+    asked = asyncio.run(
+        turn(
+            lambda e: agent.ask("buy $100 of ETH", [], owner="u", session="s", events=e)
+        )
+    )
+    assert asked == [
+        progress("market", "start"),
+        progress("market", "done"),
+        {"type": "delta", "text": "I'll place "},
+        {"type": "delta", "text": "the order."},
+        progress("review", "start"),
+        progress("review", "done"),
+        {"type": "done", "reply": {"answer": "I'll place the order.", "waiting": True}},
+    ]
+    assert not sent
+    resumed = asyncio.run(turn(lambda e: agent.resume("u", "run-0", True, events=e)))
+    assert resumed == [
+        progress("review", "start"),
+        progress("review", "done"),
+        {"type": "delta", "text": "Filled."},
+        {"type": "done", "reply": {"answer": "Filled.", "waiting": False}},
+    ]
+    assert sent == ["trade-1"]
+    shown = json.dumps(asked + resumed)
+    assert not any(
+        word in shown
+        for word in ("quote", "prepare_action", "private plan", "2000", "100", "q1")
+    )
