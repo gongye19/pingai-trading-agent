@@ -184,24 +184,65 @@ def store_entry(item, owner, deduplicate=False):
         ).fetchone()
 
 
+# Any of these anywhere in the message outweighs a durable word in it.
+NOT_DURABLE = re.compile(
+    "|".join(
+        (
+            # Declined: "don't keep this", "never remember", "不需要记住".
+            r"(?:不要|别|不用|无需|不必|不想|不需要|没必要|勿|不准|不许|禁止).{0,8}"
+            r"(?:记|存|保留)|忘掉|忘记|不保存",
+            r"(?:\b(?:never|not|stop|without|no\s+need\s+to)|n[’'`]t)\b(?:\s+\w+){0,3}?"
+            r"\s+(?:remember|sav(?:e|ing)|stor(?:e|ing)|memori[sz]|record|keep\s+"
+            r"(?:this|that|it))|\bforget\b|\bremind\s+me\b|\bremember\s+to\b",
+            # Limited to now: this time, today, this conversation or this order.
+            r"本次|这次|此次|这一次|这回|本轮|这轮|仅此一次|一次性|(?<!从)今天|今日|今晚|"
+            r"暂时|临时|眼下|这会儿|这个对话|本对话|这笔|这单",
+            r"\b(?:just|only)\s+(?:for\s+)?(?:today|now|once|this)\b|\bfor\s+(?:today|"
+            r"now|tonight|the\s+(?:moment|time\s+being))\b|\b(?:in|for)\s+this\s+"
+            r"(?:chat|session|conversation|reply|question|trade|order|one)\b|"
+            r"\btoday\s+only\b|\b(?:this|that)\s+(?:time|once)\b|\bone[- ]off\b|"
+            r"\btemporar(?:y|ily)\b|\bright\s+now\b|\btonight\b",
+            # Not a statement of preference: a question, a recollection, a hypothesis.
+            r"[?？]|我记得|还记得|\bI\s+(?:still\s+)?remember\b|假设|假如|设想|"
+            r"\bsuppose\b|\bhypothetical|\bimagine\b|\bpretend\b",
+            # Trading authority: memories are defaults and never approve anything.
+            r"下单|授权|签名|免确认|(?:无需|不用|不需要|不必)确认|直接(?:买|卖|下单|成交|开仓|平仓)|"
+            r"自动(?:买|卖|交易|下单|执行|成交|开仓|平仓)",
+            r"\bauthori[sz]|\bpermission|\bwithout\s+(?:asking|approv\w*|confirm\w*|"
+            r"review\w*)|\bskip\s+(?:the\s+)?(?:approval|confirmation|review|dialog)|"
+            r"\bauto[- ]?(?:trad|buy|sell|execut)|\bplace\s+(?:the\s+|an\s+|my\s+)?"
+            r"orders?\b|\bexecute\s+(?:the\s+|my\s+)?(?:trade|order)s?\b|"
+            r"\bgo\s+ahead\s+and\s+(?:buy|sell|trade)",
+            # Secrets.
+            r"密码|口令|密钥|秘钥|助记词|私钥|验证码|secret|password|passphrase|token|"
+            r"api[_ -]?key|private\s+key|seed\s+phrase|mnemonic|credential|bearer\s|"
+            r"sk-[\w-]{16,}|0x[a-f0-9]{40,}|[a-f0-9]{64}",
+        )
+    ),
+    re.I,
+)
+DURABLE = re.compile(
+    r"记住|记一下|偏好|长期|我喜欢|我习惯|我通常|以后|今后|一贯|每次都|"
+    r"\b(?:remember|always|prefer|usually|from now on|long.term|my preference)\b",
+    re.I,
+)
+
+
+def consented(question, body):
+    """A durable preference stated in this message, in these words, and nothing that
+    limits, declines or conditions it."""
+    return bool(
+        body
+        and body.casefold() in question.casefold()
+        and DURABLE.search(question)
+        and not NOT_DURABLE.search(question)
+    )
+
+
 def remember(owner, question, suggestion):
     """Store only durable statements in the user’s own words."""
     body = suggestion.body.strip()
-    denied = re.search(
-        r"(?:不要|别|不用|无需|不必|不想).{0,8}(?:记|存)|忘掉|忘记|不保存|仅本次|"
-        r"这一次|只在这次|临时|假设|密码|口令|下单|交易授权|签名|助记词|私钥|"
-        r"secret|password|token|do not (?:save|remember)|don.t (?:save|remember)|"
-        r"forget|just this time|0x[a-f0-9]{40,}|[a-f0-9]{64}|[?？]",
-        question,
-        re.I,
-    )
-    durable = re.search(
-        r"记住|记一下|偏好|长期|我喜欢|我习惯|我通常|以后|今后|一贯|每次都|"
-        r"\b(?:remember|always|prefer|usually|from now on|long.term|my preference)\b",
-        question,
-        re.I,
-    )
-    if denied or not durable or not body or body.casefold() not in question.casefold():
+    if not consented(question, body):
         raise Invalid("Use only a durable preference explicitly stated in this message")
     try:
         item = Entry(
