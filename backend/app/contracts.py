@@ -188,6 +188,11 @@ def dangerous(action):
     )
 
 
+def reduce_only(side: str, reduce: bool | None) -> bool:
+    """Sells reduce a long unless the request explicitly opens a short."""
+    return side == "sell" if reduce is None else reduce
+
+
 class Action(Strict):
     kind: Literal[tuple(ACTIONS)] = Field(
         description=" ".join(

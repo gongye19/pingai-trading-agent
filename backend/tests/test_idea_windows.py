@@ -150,3 +150,20 @@ def test_windowed_reads_refuse_longer_history_and_paid_sources(monkeypatch):
         assert out["error"] == "policy_blocked" and "last 30 days" in out["detail"]
     assert asyncio.run(reads.web_search(ctx, "XBI")) == reads.FREE_ONLY
     assert deps.calls == 0 and deps.paid == 0 and not deps.reads
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        dict(code="42", series=["XBI"]),
+        dict(code="fake[-1]", data={"fake": [42.0]}),
+    ],
+)
+def test_comparison_rejects_unrelated_arithmetic(monkeypatch, args):
+    recent = [
+        call("price_history", symbol="XBI", days=30),
+        call("analyze", **args),
+        call("final_result", **RECENT),
+    ]
+    result, _, _ = run(monkeypatch, computed(90, MAIN), recent)
+    assert "recent" not in result and result["recentError"]

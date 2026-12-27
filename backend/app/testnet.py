@@ -17,6 +17,7 @@ from hyperliquid.utils.constants import TESTNET_API_URL
 from hyperliquid.utils.types import Cloid
 
 from . import markets
+from .contracts import reduce_only as should_reduce
 from .database import ROOT
 from .errors import Invalid, NotBuilt
 
@@ -133,8 +134,7 @@ def build_order(symbol, side, usd, limit=None, exit_quantity=None, reduce=None):
     mid = markets.mid(row)
     digits = row["szDecimals"]
     buy = side == "buy"
-    # Sells reduce a long unless the reviewer asked to open a short.
-    reduce_only = (not buy) if reduce is None else reduce
+    reduce_only = should_reduce(side, reduce)
     px = D(str(limit)) if limit else mid * (D("1.005") if buy else D("0.995"))
     price = rounded(px, digits, buy)
     if not price.is_finite() or price <= 0 or (limit and price != px):

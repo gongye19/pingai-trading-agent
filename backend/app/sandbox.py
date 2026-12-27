@@ -119,7 +119,7 @@ def monty_signal(plan: Plan) -> Iterator[Callable[[list[float]], bool]]:
         yield evaluate
 
 
-def analyze(code: str, data: dict[str, list[float]]):
+def analyze(code: str, data: dict[str, list[float]], require_series: bool = False):
     """Run one calculation over numbers the agent already fetched; return its value."""
     if len(code) > 4000:
         raise Invalid("Keep the calculation under 4000 characters")
@@ -131,6 +131,11 @@ def analyze(code: str, data: dict[str, list[float]]):
         tree = ast.parse(code)
     except SyntaxError as exc:
         raise Invalid(f"Python syntax error at line {exc.lineno}: {exc.msg}") from None
+    if require_series and not any(
+        isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in data
+        for n in ast.walk(tree)
+    ):
+        raise Invalid("Use a series fetched for this window in the calculation")
     if any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in ast.walk(tree)):
         raise Invalid("No imports. Use plain Python; x ** 0.5 for square roots")
     try:

@@ -122,8 +122,7 @@ def recent(idea, owner, session, left):
         finding, deps = asyncio.run(check(idea, owner, session, seconds, recent=True))
     except Exception as exc:  # The main finding stands without this pass.
         return {"recentError": f"30-day check unavailable: {type(exc).__name__}"}
-    computed = any(r.get("source") == "Monty sandbox" for r in deps.reads)
-    if not deps.series or not computed:
+    if not deps.window_computed:
         return {"recentError": "No figures were computed from 30-day data"}
     return {"recent": report(finding, deps)}
 

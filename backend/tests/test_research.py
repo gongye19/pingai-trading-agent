@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import httpx2
@@ -286,7 +286,7 @@ def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
 
 def recent(n=200):
     """Daily bars ending yesterday, for tools that read a look-back window."""
-    end = date.today() - timedelta(days=1)
+    end = datetime.now(UTC).date() - timedelta(days=1)
     return [
         Bar(end - timedelta(days=n - 1 - i), *(Decimal(100 + i),) * 4) for i in range(n)
     ]
@@ -313,7 +313,10 @@ def test_model_reads_public_prices_through_tools(monkeypatch):
     price, closes, change, unknown = returns(seen)
     # Seven calendar days of bars; analyze reads them by name, not retyped numbers.
     assert price["price"] == "3500" and len(closes["closes"]) == 7
-    assert closes["dates"][-1] == (date.today() - timedelta(days=1)).isoformat()
+    assert (
+        closes["dates"][-1]
+        == (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    )
     assert change["result"] == round(299 / 293 - 1, 4)
     assert unknown["error"] == "invalid" and "BTC" in unknown["detail"]
 

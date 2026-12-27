@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from . import market_data, markets
-from .contracts import Strict
+from .contracts import Strict, reduce_only
 from .errors import Invalid, Unavailable
 
 STEP = markets.INTERVALS["4h"] * 1000
@@ -61,10 +61,9 @@ def replay(job):
     below = spec["direction"] == "below"
     pct = Decimal(str(spec["threshold"])) / 100
     factor = 1 - pct if below else 1 + pct
-    # Same rule as testnet.build_order: without reduce, a sell only reduces a long.
     # Reducing needs a real position, so those alerts report touches only.
     side, reduce = spec.get("side"), spec.get("reduce")
-    trade = side is not None and not ((side == "sell") if reduce is None else reduce)
+    trade = side is not None and not reduce_only(side, reduce)
     total = Decimal(0)
     valid = 0
     entries = []

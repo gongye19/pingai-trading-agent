@@ -6,7 +6,8 @@ dialog for anything that trades.
 
 import re
 import time
-from datetime import date, timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from . import market_data, markets, orders, signals, strategies, testnet, work
 from .context import facts
@@ -30,8 +31,9 @@ def price_history(symbol, days=30, source="yahoo"):
     """Completed daily bars over a look-back window; rows the source left empty are
     dropped and listed, never filled in."""
     data = market_data.series(symbol, source, "skip")
-    start = date.today() - timedelta(days=max(1, min(days, 1095)))
-    bars = [b for b in data.bars if b.day >= start][-400:]
+    end = datetime.now(ZoneInfo(data.zone)).date()
+    start = end - timedelta(days=max(1, min(days, 1095)))
+    bars = [b for b in data.bars if start <= b.day < end][-400:]
     if not bars:
         raise market_data.MissingData(f"No {symbol} bars in the last {days} days")
     return {
@@ -42,7 +44,7 @@ def price_history(symbol, days=30, source="yahoo"):
         "dates": [b.day.isoformat() for b in bars],
         "opens": [float(b.opening) for b in bars],
         "closes": [float(b.close) for b in bars],
-        "droppedRows": data.skipped[-10:],
+        "droppedRows": [d for d in data.skipped if str(start) <= d < str(end)][-10:],
     }
 
 

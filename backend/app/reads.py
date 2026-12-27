@@ -68,6 +68,7 @@ class Deps:
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None
     free_only: bool = False
+    window_computed: bool = False
 
 
 def outside(deps, days):
@@ -263,6 +264,13 @@ async def analyze(
             "detail": f"Fetch these with price_history first: {', '.join(missing)}",
         }
     inputs = (data or {}) | {n: known[n] for n in series or []}
+    if ctx.deps.window:
+        if data or not series:
+            return {"error": "invalid", "detail": "Use only series from price_history"}
+        result = await read(ctx, sandbox.analyze, code, inputs, True)
+        if result.get("result") is not None:
+            ctx.deps.window_computed = True
+        return result
     return await read(ctx, sandbox.analyze, code, inputs)
 
 
