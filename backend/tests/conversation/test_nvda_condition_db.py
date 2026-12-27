@@ -170,3 +170,22 @@ def test_only_this_session_can_complete_the_contract_request(
     assert active["id"] == card["id"] and active["state"] == "active"
     assert active["spec"] == card["spec"]
     assert not op(a)["trades"] and not nvda
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "英伟达200美元时买一张合约，五倍杠杆",
+        "英伟达涨上200买一张合约，逐仓5倍",
+        "英伟达价格满200就买一张，五倍杠杆",
+        "英伟达价格在200以上再买一张合约，五倍杠杆",
+    ],
+    ids=["at-price", "rises-to", "reaches", "at-or-above"],
+)
+def test_price_condition_is_not_a_standalone_leverage_request(
+    clients, nvda, monkeypatch, question
+):
+    a, _ = clients
+    model(monkeypatch, prepare(**LEVERAGE), "请补充条件单细节。")
+    reply = post(a, "chat", session_id="nvda", question=question)
+    assert_no_review(a, reply, nvda)
