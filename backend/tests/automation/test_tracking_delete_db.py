@@ -181,3 +181,26 @@ def test_stale_review_and_worker_after_deletion(clients, signed_exchange, monkey
     assert not worker.once() and not signed_exchange[-1]
     fresh = op(a)
     assert not fresh["items"] and not fresh["trades"] and not fresh["notifications"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "暂时不删这两个 Tracking 了，保留原样。",
+        "删掉 sol 和 doge 这两个 tracking",
+        "把这两个Tracking删了，算了，改成恢复运行。",
+        "能删除这两个 Tracking 吗？",
+        "把这两个 tracking 删了？我只问问。",
+        "别删除这两个 tracking",
+    ],
+    ids=["negated", "unknown-symbols", "revised", "capability", "asking", "dont"],
+)
+def test_count_alone_is_not_consent_to_delete(
+    clients, workspace, monkeypatch, question
+):
+    a, _ = clients
+    _, tracks, sent = workspace
+    # Model chose two valid IDs and claimed success despite the user's wording.
+    reply, _ = request_deletion(a, monkeypatch, question, tracks)
+    assert not sent and not reply["actions"]
+    assert "已删除" not in reply["answer"]
