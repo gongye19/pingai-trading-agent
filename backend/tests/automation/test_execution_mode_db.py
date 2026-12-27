@@ -75,3 +75,24 @@ def test_replaced_strategy_requires_new_preview(clients, monkeypatch):
     assert a.post(API + "command", json=stale).status_code == 409
     fresh = post(a, "prepare", **action)
     assert fresh["revision"] > card["revision"] and fresh["state"] == "draft"
+
+
+@pytest.mark.parametrize("market", ["unlisted", "isolated-only"])
+def test_explicit_testnet_is_refused_instead_of_simulated(
+    clients, signed_exchange, market
+):
+    a, _ = clients
+    symbol = "XBI" if market == "unlisted" else "ETH"
+    if market == "isolated-only":
+        eth = next(r for r in markets.directory() if r["coin"] == symbol)
+        eth["isolatedOnly"] = True
+    action = proposal(a, symbol)
+    refused = a.post(API + "prepare", json=action | {"executionMode": "testnet"})
+    assert refused.status_code == 422 and symbol in refused.json()["detail"]
+    assert not a.get(API + "operations").json()["items"]
+    # Leaving the mode out, or choosing simulation, still previews locally.
+    for fields in ({}, {"executionMode": "simulation"}):
+        card = a.post(API + "prepare", json=action | fields).json()
+        assert card["state"] == "draft"
+        assert card["spec"]["executionMode"] == "simulation"
+    assert not signed_exchange[-1]
