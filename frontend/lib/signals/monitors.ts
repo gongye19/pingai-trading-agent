@@ -103,3 +103,77 @@ export function signalStart(item: WorkItem, history: WorkEvent[]) {
     )?.created;
   return start && Number.isFinite(Date.parse(start)) ? start : undefined;
 }
+
+export function signalMove(
+  snapshot: WorkItem,
+  current: WorkItem | undefined,
+  lane: "active" | "paused",
+) {
+  if (
+    !current ||
+    snapshot.id !== current.id ||
+    snapshot.kind !== current.kind ||
+    snapshot.revision !== current.revision ||
+    snapshot.state !== current.state ||
+    monitorPage(snapshot) !== "signals" ||
+    monitorPage(current) !== "signals"
+  )
+    return;
+  if (current.state === "active" && lane === "paused") return "pause";
+  if (current.state === "paused" && lane === "active") return "resume";
+}
+
+type Translate = (en: string, zh: string) => string;
+
+export function monitorName(item: WorkItem, tr: Translate) {
+  const s = item.spec;
+  if (item.kind === "task") {
+    const title = (s.name?.trim() || s.query?.trim() || tr("Scheduled report", "定时报告")).replace(
+      /\s+/g,
+      " ",
+    );
+    const chars = Array.from(title);
+    return chars.length > 36 ? chars.slice(0, 35).join("") + "…" : title;
+  }
+  const ticker = s.symbol || "—";
+  const symbol = s.side ? ticker : signalLabel(item, ticker).title;
+  const above = s.direction === "above";
+  const action =
+    s.side === "buy" ? tr("Buy ", "买入 ") : s.side === "sell" ? tr("Sell ", "卖出 ") : "";
+  return (
+    action +
+    symbol +
+    (s.basis === "utc_open"
+      ? (above ? " ↑ " : " ↓ ") + s.threshold + tr("% vs UTC open", "% · 较 UTC 开盘")
+      : (above ? " ≥ $" : " ≤ $") + s.threshold)
+  );
+}
+
+export function monitorContent(item: WorkItem, tr: Translate) {
+  const s = item.spec;
+  if (item.kind === "task") {
+    const query = s.query || s.name || "—";
+    return tr(
+      "Search for “" + query + "” and report new results.",
+      "定时搜索“" + query + "”，汇报新增结果。",
+    );
+  }
+  const above = s.direction === "above";
+  const target =
+    s.basis === "utc_open"
+      ? tr(
+          (above ? "rises" : "falls") + " at least " + s.threshold + "% from the UTC open",
+          "较 UTC 开盘价" + (above ? "上涨" : "下跌") + "至少 " + s.threshold + "%",
+        )
+      : tr(
+          (above ? "is at or above $" : "is at or below $") + s.threshold,
+          "价格" + (above ? "达到或超过 $" : "降至或低于 $") + s.threshold,
+        );
+  const trigger = (s.symbol || "—") + " " + target;
+  if (!s.side) return tr("Notify me when " + trigger + ".", "当 " + trigger + " 时提醒我。");
+  const size = s.quantity != null ? s.quantity + " " + s.symbol : "$" + s.usd;
+  return tr(
+    "When " + trigger + ", try to " + (s.side === "buy" ? "buy " : "sell ") + size + " on Testnet.",
+    "当 " + trigger + " 时，在 Testnet 尝试" + (s.side === "buy" ? "买入 " : "卖出 ") + size + "。",
+  );
+}

@@ -1,6 +1,6 @@
 import { eventOrderSize, triggerNotice } from "../../lib/signals/conditional-order";
-import { useEffect, useRef, type ReactNode } from "react";
-import { signalLabel, signalStart } from "../../lib/signals/monitors";
+import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { monitorName, monitorContent, signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
 import { ExternalLink } from "lucide-react";
 import { itemName, type LinkItem, type WorkItem } from "../../lib/api/operations";
@@ -23,7 +23,10 @@ export function ReportLinks({ links }: { links: LinkItem[] }) {
   );
 }
 
+type Drag = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onDragStart" | "onDragEnd">;
 type Fields = {
+  tracking?: boolean;
+  content?: string;
   title: string;
   state: string;
   frequency: ReactNode;
@@ -34,6 +37,8 @@ type Fields = {
   source?: string;
 };
 function MonitorFields({
+  tracking,
+  content,
   title,
   state,
   frequency,
@@ -46,9 +51,10 @@ function MonitorFields({
   const tr = useText();
   return (
     <>
-      <Field label={tr("Monitor", "监控内容")}>
+      <Field label={tracking ? tr("Track name", "跟踪名称") : tr("Signal name", "信号名称")}>
         <strong>{title}</strong>
       </Field>
+      {content && <Field label={tr("Content", "内容")}>{content}</Field>}
       <Field label={tr("Status", "状态")}>
         <MonitorState state={state} />
       </Field>
@@ -63,7 +69,12 @@ function MonitorFields({
     </>
   );
 }
-export function SignalCard({ id, open, ...fields }: Fields & { id: string; open: () => void }) {
+export function SignalCard({
+  id,
+  open,
+  drag,
+  ...fields
+}: Fields & { drag?: Drag; id: string; open: () => void }) {
   return (
     <button
       type="button"
@@ -71,6 +82,8 @@ export function SignalCard({ id, open, ...fields }: Fields & { id: string; open:
       className="card op-card signal-card"
       id={id}
       data-state={fields.state}
+      draggable={!!drag}
+      {...drag}
       onClick={open}
     >
       <MonitorFields {...fields} />
@@ -78,23 +91,28 @@ export function SignalCard({ id, open, ...fields }: Fields & { id: string; open:
   );
 }
 
-export function ServerSignal({ item, open }: { item: WorkItem; open: () => void }) {
+export function ServerSignal({
+  item,
+  open,
+  drag,
+}: {
+  drag?: Drag;
+  item: WorkItem;
+  open: () => void;
+}) {
   const { events } = useOps(),
     tr = useText();
   const { spec } = item;
   const label = signalLabel(item, itemName(item));
   const price = item.kind === "alert";
-  const relative = spec.basis === "utc_open";
+
   return (
     <SignalCard
       id={"work-" + item.id}
       state={item.state}
       open={open}
-      title={
-        price
-          ? label.title + (relative ? tr(" vs UTC open", " · 较 UTC 开盘") : "")
-          : spec.query || spec.name || itemName(item)
-      }
+      drag={drag}
+      title={monitorName(item, tr)}
       source={price ? label.market || item.result.source || spec.source : spec.source}
       frequency={<Schedule spec={spec} />}
       start={signalStart(item, events)}
@@ -148,12 +166,9 @@ export function SignalDetails({
     >
       <div className="sheet-body stack signal-reports">
         <MonitorFields
-          title={
-            price
-              ? itemName(item) +
-                (spec.basis === "utc_open" ? tr(" vs UTC open", " · 较 UTC 开盘") : "")
-              : spec.query || spec.name || itemName(item)
-          }
+          title={monitorName(item, tr)}
+          tracking={tracking}
+          content={monitorContent(item, tr)}
           state={state}
           source={
             price
