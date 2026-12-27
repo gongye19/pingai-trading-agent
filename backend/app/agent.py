@@ -77,7 +77,10 @@ placed automatically and the task ends.
 symbol, entry rule, long or short, holding sessions, capital, amount per trade and the
 backtest window. Then propose_strategy, which runs the backtest card in Experiments.
 When a completed backtest should go live, prepare_action kind publish runs it on
-Testnet after the user approves; symbols not on Testnet are simulated and labelled.
+Testnet only if the reviewed executionMode is testnet and signing is enabled.
+For executionMode simulation, say "simulation only", never imply a Testnet fill.
+Never substitute a related company or another venue without user consent. For a
+private company, explain what a proxy would miss and ask before testing it.
 For an opinion with no instruction ("Biotech will be massive"), answer with evidence,
 then offer two or three concrete ways to check or act on it and ask which, and over
 what window.
@@ -226,6 +229,7 @@ def execute(owner, meta):
         return {
             "status": row["state"],
             "item": tools.summary(row),
+            "executionMode": row["spec"].get("executionMode"),
             "id": str(row["id"]),
         }
     except Exception as exc:

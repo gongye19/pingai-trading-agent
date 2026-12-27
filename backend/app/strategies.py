@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
-from . import market_data, markets, signals, work
+from . import market_data, markets, signals, testnet, work
 from .contracts import MAX_CLOSES, Plan
 from .database import connect
-from .errors import Conflict
+from .errors import Conflict, NotBuilt, VenueUnsupported
 from .replay import decision
 from .sandbox import monty_signal
 
@@ -26,18 +26,25 @@ def prepare(owner, key, capital, amount, session=None):
     ):
         raise Conflict("Complete a historical experiment with trades first")
     plan = Plan.model_validate(row["spec"] | {"capital": capital, "amount": amount})
-    return work.add(
-        owner, "strategy", plan.model_dump(), session or row["session_id"], key
-    )
+    # A directory outage is not evidence that an instrument is unlisted.
+    try:
+        testnet.perp(plan.symbol)
+        mode = "testnet"
+    except (NotBuilt, VenueUnsupported):
+        mode = "simulation"
+    spec = plan.model_dump() | {"executionMode": mode}
+    return work.add(owner, "strategy", spec, session or row["session_id"], key)
 
 
 def evaluate(job):
-    p = Plan.model_validate(job["spec"])
+    spec = job["spec"].copy()
+    mode = spec.pop("executionMode", None)
+    p = Plan.model_validate(spec)
     # A failed run keeps the stored ledger. Never age lots or log fills in place.
     r = deepcopy(job["result"])
     last = r.get("last", "")
     # Hyperliquid marks refresh independently of the daily decision clock.
-    live = markets.venue(p.symbol)
+    live = None if mode == "simulation" else markets.venue(p.symbol)
     yesterday = datetime.now(UTC).date() - timedelta(days=1)
     fresh = live is not None and r.get("through") == yesterday.isoformat()
     data = None if fresh else market_data.series(p.symbol, p.source, p.missing)

@@ -86,6 +86,8 @@ def positions(db, owner, address, jobs):
 
 def check_signal(db, job, address, side, symbol):
     spec = job["spec"]
+    if spec.get("executionMode") == "simulation":
+        raise Conflict("Simulation only. No exchange orders are allowed.")
     r = job["result"]
     if (
         job["kind"] != "strategy"
@@ -230,7 +232,11 @@ def follow(job):
     silent; anything sent to the exchange is recorded by process().
     """
     spec = job["spec"]
-    if job["kind"] != "strategy" or not markets.venue(spec["symbol"]):
+    if (
+        job["kind"] != "strategy"
+        or spec.get("executionMode") != "testnet"
+        or not markets.venue(spec["symbol"])
+    ):
         return []
     with connect() as db:
         wallet = db.execute(
