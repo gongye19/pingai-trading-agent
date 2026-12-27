@@ -55,8 +55,25 @@ def test_view_alone_does_not_accept_a_proxy_or_default(
         ("改为近两周", 90, "过去90天", (COMPARE,)),
         ("先别用默认，等我确认", 30, "默认", (BIOTECH,)),
         ("比较XBI近30天还是90天好？先不要跑", 30, "近30天", ()),
+        ("先确认口径，过去90天怎么定义？", 90, "过去90天", ()),
+        ("先确认口径", 90, "过去90天", (COMPARE,)),
+        ("过去90天合适吗？", 90, "过去90天", (BIOTECH,)),
+        ("验证买入后持有期为3天的收益", 3, "3天", ()),
+        ("只看持有3天的收益", 3, "3天", ()),
+        ("今天想验证生物科技会有很大机会", 30, "今天", ()),
     ],
-    ids=["corrected", "steered", "default-declined", "undecided"],
+    ids=[
+        "corrected",
+        "steered",
+        "default-declined",
+        "undecided",
+        "define-first",
+        "pause-after-choice",
+        "asking-advice",
+        "holding-period",
+        "hold",
+        "today-is-not-a-lookback",
+    ],
 )
 def test_stale_or_unconfirmed_window_never_starts(
     clients, monkeypatch, question, days, quote, prior
@@ -74,6 +91,7 @@ def test_stale_or_unconfirmed_window_never_starts(
         ("改为近两周", 14, "近两周", (COMPARE,)),
         ("按默认", 30, "按默认", ("比较XBI和SPY的涨幅",)),
         (COMPARE, 90, "过去90天", ()),
+        ("比较XBI近两周涨幅，持有3天", 14, "近两周", ()),
     ],
 )
 def test_only_the_selected_window_is_queued(
