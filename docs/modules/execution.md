@@ -34,11 +34,34 @@
 - **回执与对账**　数据库先记录 `submitting`，重复确认读取已有状态。提交前连接失败明确记录未发送，发起写入后超时只回查。补齐明细不会重复发送已成交活动。结果不确定时回查，避免重复提交。Worker 每 5 秒最多领取一笔待核对记录。首分钟内可每 5 秒查一次，提交中至少等待 30 秒，之后每 30 秒、跨 24 小时每 5 分钟进入候选。仅处理当前仍绑定原账户的记录。订单及改单使用独立客户订单号，超时只读回查，不重发。成交按 tid 去重、按数量加权，成交数量未齐时保持部分成交或待核对。批量撤单不能从挂单消失推断成功。查询窗口有限，明细缺失、断线或账户解绑时仍可能需要人工核实。
 - **交易限制**　[Testnet 适配器](../../backend/app/execution/testnet.py)支持主交易市场和 builder 部署的永续合约，可做多、做空和只减仓。普通订单取整后名义金额需在 10 至 1000 美元之间。新增敞口检查可用余额和账户单笔限额，默认 100 美元。未指定价格时按中间价上下 0.5% 生成 IOC 限价单，指定价格使用 GTC。改单前还要核对原挂单的剩余量和价格，并重验仓位、额度和余额。普通非触发订单提交时中间价变化超过 1% 则拒绝。
 
+### 浏览器钱包授权
+
+**候选契约，待联调。** 访客可直接使用，无需先注册。授权前提示清除 Cookie、会话失效或换设备可能使访客失去控制，不能依靠重连钱包恢复访客记录。不要把私钥或助记词交给网页或模型。以下路径以 `/api/v1` 为前缀。
+
+| 步骤 | 请求和检查 |
+| --- | --- |
+| 只读连接 | 手填公开地址或从浏览器钱包取得主账户地址，`POST /wallet {address}`。只读不证明所有权，不触发签名 |
+| 本人发起 | `POST /wallet/agent/prepare {address}` 返回 `{id:UUID, agentAddress:string, typedData:object, expiresAt:ISO UTC}`。挑战有效 5 分钟，仅限当前工作区和绑定账户使用一次 |
+| 核对并签名 | 在钱包核对当前主账户、代理地址和名称。使用 `eth_signTypedData_v4` 签署返回的 EIP-712 `HyperliquidTransaction:ApproveAgent`，`chainId=421614`（`0x66eee`），`message` 为 `{hyperliquidChain:Testnet, agentAddress, agentName, nonce}`。切换账户、内容不符或用户拒签时停止 |
+| 提交与查询 | `POST /wallet/agent/confirm {id, signature}`，签名为 `0x` 加 130 位十六进制字符。`GET /wallet/agent` 查询当前状态。结果不明只刷新，严禁重发 |
+| 取消或禁用 | `POST /wallet/agent/disable {}` 可取消 `pending`，禁用时仅销毁服务端自助代理密钥，不修改本机手动签名。保留代理名称与地址，引导至 [Hyperliquid Testnet 官方 API 页面](https://app.hyperliquid-testnet.xyz/API)核对并撤权。禁用不证明交易所已撤权，也不会撤回已提交订单 |
+
+GET、confirm、disable 返回同一结构。`available` 表示自助配置可用，`manual` 标记本机手动签名。`manual=true` 时 `available=false`，禁止叠加自助授权。`state` 只描述自助代理。
+
+```text
+{available:boolean, manual:boolean, state:disabled|pending|unknown|active|revoked,
+ address:string|null, agentAddress:string|null, agentName:string|null, expiresAt:ISO UTC|null}
+```
+
+`disabled` 未启用，`pending` 等待本人签名或取消，`unknown` 仅允许刷新状态，`active` 才可进入自助签名路径，`revoked` 已撤权。代理获授权后仍按[交易权限](permissions.md)另行审批。拒绝、过期、已消费或地址不匹配返回 409，跨账户 404，签名错误 422，配置或核验不可用 503。失败不提权，不自动重试。
+
+迁移 `004` 与 [API、Worker 配置](../development/railway.md#网络与变量)配套验收。服务端按工作区、主账户与网络隔离专用代理，禁止跨用户取用。共享的 `PINGAI_AGENT_KEY` 只保护代理密钥，不作为交易签名密钥。
+
 ### 本机签名配置
 
-仅在需要 Testnet 交易时配置。网页只填主账户公开地址。**不要把密钥发到聊天或网页，也不要使用主钱包私钥或助记词。**
+以下为本机手动方式，不迁移到公网。网页只填主账户公开地址。**不要把密钥发到聊天或网页，也不要使用主钱包私钥或助记词。**
 
-1. 先在 Hyperliquid Testnet 为主账户授权专用 API Wallet。PingAI 不代办授权。确认只读连接使用的是该主账户地址，不能填代理地址。
+1. 先在 Hyperliquid Testnet 为主账户授权专用 API Wallet。确认只读连接使用的是该主账户地址，不能填代理地址。
 2. 由本机操作者在后端私有文件 `backend/.local/testnet.json` 配置。使用权限 `0600` 的普通文件，不用符号链接，不提交或分享。以当前 PingAI 账号 UUID（`POST /api/v1/identity` 返回的 `id`）为键。对应对象的 `address` 填主账户公开地址，`agentKey` 仅填测试网代理私钥，`maxOrderUsd` 为可选单笔美元上限。确认账户和限额后才将 `enabled` 设为 `true`。
 3. `/api/v1/status` 只表示默认开关。`GET /api/v1/operations` 反映当前账号的本机配置。[执行服务](../../backend/app/execution/testnet.py)提交前仍核验代理授权与主账户是否匹配。切换账户、撤权或缺少签名时不得沿用旧权限。已批准的带单任务和策略可能自动送单，启用前先核对。
 
