@@ -447,6 +447,10 @@ def build(model, model_settings=None):
             return await asyncio.to_thread(execute, deps.owner, meta)
         if explaining(ctx.deps.question):
             return read_only
+        if controls.replace_order_with_notice(deps.question):
+            if action.kind != "alert":
+                return read_only
+            action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
         if action.kind in ("alert", "task") and declined_watch(deps.question):
             return {
                 "error": "policy_blocked",

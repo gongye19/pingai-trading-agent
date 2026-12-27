@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from app.automation import work
+from app.contracts import notification_only
 
 TRACKING = re.compile(r"trackings?|条件单|带单|跟踪单", re.I)
 SIGNALS = re.compile(r"signals?|信号|纯提醒|研究任务", re.I)
@@ -101,7 +102,25 @@ class Request:
             )
 
 
+def replace_order_with_notice(question):
+    """Cancelling a pending buy and asking for a new alert is not a monitor command."""
+    parts = re.split(r"改为|改成|换成|instead", question, maxsplit=1, flags=re.I)
+    return (
+        len(parts) == 2
+        and not any(v.search(question) for v in VERBS.values())
+        and not TRACKING.search(question)
+        and bool(
+            re.search(
+                r"取消[^，。；]{0,20}(?:买单|卖单|订单)|cancel.*order", parts[0], re.I
+            )
+        )
+        and notification_only(parts[1])
+    )
+
+
 def requested(question):
+    if replace_order_with_notice(question):
+        return False
     if not (
         TRACKING.search(question)
         or SIGNALS.search(question)
