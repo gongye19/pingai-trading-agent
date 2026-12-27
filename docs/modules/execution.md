@@ -36,14 +36,14 @@
 
 ### 浏览器钱包授权
 
-**候选契约，待联调。** 访客可直接使用，无需先注册。授权前提示清除 Cookie、会话失效或换设备可能使访客失去控制，不能依靠重连钱包恢复访客记录。不要把私钥或助记词交给网页或模型。以下路径以 `/api/v1` 为前缀。
+**候选 `29d4500`，[同址重新授权修复待复测](../development/todo.md#公网访客与性能)。** 访客可直接使用，无需先注册。授权前提示清除 Cookie、会话失效或换设备可能使访客失去控制，不能依靠重连钱包恢复访客记录。不要把私钥或助记词交给网页或模型。以下路径以 `/api/v1` 为前缀。
 
 | 步骤 | 请求和检查 |
 | --- | --- |
 | 只读连接 | 手填公开地址或从浏览器钱包取得主账户地址，`POST /wallet {address}`。只读不证明所有权，不触发签名 |
 | 本人发起 | `POST /wallet/agent/prepare {address}` 返回 `{id:UUID, agentAddress:string, typedData:object, expiresAt:ISO UTC}`。挑战有效 5 分钟，仅限当前工作区和绑定账户使用一次 |
 | 核对并签名 | 在钱包核对当前主账户、代理地址和名称。使用 `eth_signTypedData_v4` 签署返回的 EIP-712 `HyperliquidTransaction:ApproveAgent`，`chainId=421614`（`0x66eee`），`message` 为 `{hyperliquidChain:Testnet, agentAddress, agentName, nonce}`。切换账户、内容不符或用户拒签时停止 |
-| 提交与查询 | `POST /wallet/agent/confirm {id, signature}`，签名为 `0x` 加 130 位十六进制字符。`GET /wallet/agent` 查询当前状态。结果不明只刷新，严禁重发 |
+| 提交与查询 | `POST /wallet/agent/confirm {id, signature}`，签名为 `0x` 加 130 位十六进制字符。`GET /wallet/agent` 查询当前状态。结果不明严禁重签或重发 |
 | 取消或禁用 | `POST /wallet/agent/disable {"id":"当前代理 UUID"}` 必须传入本人核对的代理 ID，可取消 `pending`，禁用时仅销毁服务端自助代理密钥，不修改本机手动签名。保留代理名称与地址，引导至 [Hyperliquid Testnet 官方 API 页面](https://app.hyperliquid-testnet.xyz/API)核对并撤权。禁用不证明交易所已撤权，也不会撤回已提交订单 |
 
 GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无代理记录为 `null`，禁用后仍保留原 ID。`available` 表示自助配置可用，`manual` 标记本机手动签名。`manual=true` 时 `available=false`，禁止叠加自助授权。`state` 只描述自助代理。
@@ -53,7 +53,7 @@ GET、confirm、disable 返回同一结构。`id` 与 `prepare.id` 一致，无�
  address:string|null, agentAddress:string|null, agentName:string|null, expiresAt:ISO UTC|null}
 ```
 
-`disabled` 未启用，`pending` 等待本人签名或取消，`unknown` 仅允许刷新状态，`active` 才可进入自助签名路径，`revoked` 已撤权。代理获授权后仍按[交易权限](permissions.md)另行审批。配置或核验不可用返回 503。失败不提权，不自动重试。
+`disabled` 未启用，`pending` 等待本人签名或取消，`unknown` 可刷新以回查授权，或确认停用并销毁服务端代理密钥后到官网核实、按需撤权，`active` 才可进入自助签名路径，`revoked` 已撤权。代理获授权后仍按[交易权限](permissions.md)另行审批。配置或核验不可用返回 503。失败不提权，不自动重试。
 
 - `disable` 对同一已禁用 ID 重复调用仍返回 200。ID 与当前代理不符或无记录返回 409，缺少 ID 或格式错误返回 422。遇到冲突先刷新，不能改用新 ID 自动禁用。
 - `confirm` 对已禁用、已过期、已消费、被拒绝或地址不匹配的现存记录返回 409，签名错误返回 422。换绑级联删除、代理已替换或跨用户等未知 ID 均返回 404，禁止重发。
