@@ -1,0 +1,32 @@
+.reply .memory-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+  margin-block: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.reply .memory-receipt button {
+  color: var(--rust);
+}
+.reply .pending-answer::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-inline-start: 3px;
+  background: var(--orange);
+  vertical-align: text-bottom;
+}
+.reply .approval-dialog .actions {
+  margin-top: 0;
+}
+.reply .approval-lines dt {
+  overflow-wrap: anywhere;
+  max-width: 26vw;
+}
+.reply [role="alert"] {
+  color: var(--rust);
+}

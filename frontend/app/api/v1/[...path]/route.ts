@@ -25,6 +25,9 @@ async function forward(req: NextRequest) {
     return new Response(null, { status: 403 });
   const session = req.cookies.get("pingai_user")?.value;
   const headers = new Headers({ "Content-Type": "application/json", "X-PingAI": "workspace" });
+  const chat = req.method === "POST" && (path === "chat" || path === "chat/approve");
+  if (chat && req.headers.get("accept")?.includes("application/x-ndjson"))
+    headers.set("Accept", "application/x-ndjson");
   if (session && /^[\w-]{43}$/.test(session)) headers.set("cookie", "pingai_user=" + session);
   const workspace = req.headers.get("x-workspace-id");
   if (workspace) headers.set("x-workspace-id", workspace);
@@ -35,9 +38,15 @@ async function forward(req: NextRequest) {
       body: req.method === "POST" ? await req.text() : undefined,
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(140000),
+      signal: AbortSignal.any([req.signal, AbortSignal.timeout(140000)]),
     });
     const out = new Headers({ "Cache-Control": "no-store", "Content-Type": "application/json" });
+    // Keep the upstream stream intact. A legacy server can still return one JSON reply.
+    if (chat && res.headers.get("content-type")?.startsWith("application/x-ndjson")) {
+      out.set("Content-Type", "application/x-ndjson; charset=utf-8");
+      out.set("Cache-Control", "no-store, no-transform");
+      out.set("X-Accel-Buffering", "no");
+    }
     const cookie = res.headers.get("set-cookie");
     if (cookie) out.set("set-cookie", cookie);
     return new Response(res.body, { status: res.status, headers: out });

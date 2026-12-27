@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { ShieldCheck } from "lucide-react";
 import { tradeLabel, type Trade, type WorkItem } from "../lib/operations";
 import type { Approval } from "../lib/research";
@@ -6,85 +5,71 @@ import { executionNotice, hasExecutionMode } from "../lib/execution";
 import { AlertHistory } from "./alert-history";
 import { useOps } from "./operations";
 import { useText } from "./language";
-import { Sheet } from "./panels";
 
-// The agent run is paused on this request. Nothing is sent or armed until the person
-// approves here; declining tells the agent nothing was sent. Escape only hides it, and
-// focus starts on Close so a stray Enter cannot approve a trade.
-export function ApprovalDialog({
+// The parent verifies the record state and revision against this turn before rendering.
+export function ApprovalCard({
   approval,
   busy,
   decide,
-  close,
 }: {
   approval: Approval;
   busy: boolean;
   decide: (approve: boolean) => void;
-  close: () => void;
 }) {
   const tr = useText(),
-    { items, trades, signing, address, refresh } = useOps();
-  const item = [...items, ...trades].find((x) => x.id === approval.id);
-  useEffect(() => {
-    if (!item) void refresh();
-  }, [item, refresh]);
-  const trade = item?.kind === "trade" ? (item as Trade) : undefined;
-  const work = item && item.kind !== "trade" ? (item as WorkItem) : undefined;
-  const strategy = work?.kind === "strategy";
+    { items, trades, signing, address } = useOps();
+  const item = [...items, ...trades].find((x) => x.id === approval.id && x.kind === approval.kind);
+  if (!item) return null;
+  const trade = item.kind === "trade" ? item : undefined;
+  const mismatch = trade && trade.address !== address;
   const title =
-    approval.kind === "strategy"
+    item.kind === "strategy"
       ? tr("Publish this strategy?", "确认发布策略？")
       : tr("Approve this Testnet request?", "批准这个 Testnet 请求？");
   return (
-    <Sheet center title={title} close={close}>
-      <div className="sheet-body stack approval-dialog">
-        {!item && <p>{tr("Loading the exact request…", "正在读取请求详情…")}</p>}
-        {trade && <TradeLines trade={trade} />}
-        {work && <WorkLines item={work} />}
-        {work?.kind === "alert" && <AlertHistory key={work.id} item={work} />}
-        {trade && !signing && (
-          <p role="alert">
-            {tr(
-              "Testnet signing is not enabled for this account, so the exchange will refuse it.",
-              "此账户未启用 Testnet 签名，交易所会拒绝该请求。",
-            )}
-          </p>
-        )}
-        {trade && address && trade.address !== address && (
-          <p role="alert">
-            {tr(
-              "The bound wallet changed. Decline and ask again.",
-              "绑定钱包已变更，请拒绝后重新发起。",
-            )}
-          </p>
-        )}
-        {trade && (
-          <small>
-            <ShieldCheck size={14} />{" "}
-            {tr(
-              "Hyperliquid Testnet only, never real money. The request is checked again against the live market when you approve.",
-              "仅限 Hyperliquid Testnet，不涉及真实资金。批准时会按实时行情再次校验。",
-            )}
-          </small>
-        )}
-        <div className="actions">
-          <button className="secondary" disabled={busy} onClick={() => decide(false)}>
-            {tr("Decline", "拒绝")}
-          </button>
-          <button
-            className="primary"
-            disabled={
-              busy ||
-              !item ||
-              (strategy && (work.state !== "draft" || !hasExecutionMode(work.spec)))
-            }
-            onClick={() => decide(true)}
-          >
-            {tr("Approve", "批准")}
-          </button>
-        </div>
+    <section className="op-card card approval-dialog" aria-label={title}>
+      <strong>{title}</strong>
+      {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
+      {item.kind === "alert" && <AlertHistory key={item.id} item={item} />}
+      {trade && (
+        <small>
+          <ShieldCheck size={14} />
+          {tr(
+            "Hyperliquid Testnet only. Orders are checked again on approval.",
+            "仅限 Hyperliquid Testnet。批准时会再次核验订单。",
+          )}
+        </small>
+      )}
+      {trade && !signing && (
+        <p role="alert">{tr("Testnet signing is disabled.", "测试网签名未启用。")}</p>
+      )}
+      {mismatch && (
+        <p role="alert">
+          {tr(
+            "The bound wallet changed. Decline and ask again.",
+            "绑定钱包已变更，请拒绝后重新发起。",
+          )}
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" className="secondary" disabled={busy} onClick={() => decide(false)}>
+          {tr("Decline", "拒绝")}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={
+            busy ||
+            (trade && !signing) ||
+            mismatch ||
+            (item.kind === "strategy" && !hasExecutionMode(item.spec))
+          }
+          onClick={() => decide(true)}
+        >
+          {tr("Approve", "批准")}
+        </button>
       </div>
-    </Sheet>
+    </section>
   );
 }
 
@@ -97,6 +82,12 @@ function TradeLines({ trade }: { trade: Trade }) {
       <dd>
         {s.symbol || tr("All markets", "全部市场")} · {tradeLabel(s, tr)}
       </dd>
+      {s.side && (
+        <>
+          <dt>{tr("Side", "方向")}</dt>
+          <dd>{s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")}</dd>
+        </>
+      )}
       {s.quantity && s.action !== "cancel_all" && (
         <>
           <dt>{tr("Size", "数量")}</dt>
@@ -114,7 +105,7 @@ function TradeLines({ trade }: { trade: Trade }) {
             {s.tif === "Ioc"
               ? tr("Market, limited to 0.5% from the mid", "市价，偏离中间价不超过 0.5%")
               : s.tif === "Trigger"
-                ? tr("Market order when the mark crosses the trigger", "标记价格触及时以市价成交")
+                ? tr("Market order when the mark crosses the trigger", "标记价格触及时提交市价单")
                 : tr("Limit, rests on the book", "限价挂单")}
             {s.reduceOnly && " · " + tr("reduce only", "只减仓")}
           </dd>
@@ -175,11 +166,20 @@ function WorkLines({ item }: { item: WorkItem }) {
       <dt>{tr("Then", "执行")}</dt>
       <dd>
         {s.side === "buy" ? tr("Buy", "买入") : tr("Sell", "卖出")} ${s.usd}{" "}
+        {(s.reduce ?? s.side === "sell") && tr("· Reduce only ", "· 仅减仓 ")}
         {tr(
           "· One Testnet market order attempt with signing and a 0.5% guard",
           "· 需启用签名，在 Testnet 尝试一次市价下单，偏离不超过 0.5%",
         )}
       </dd>
+      {s.interval && (
+        <>
+          <dt>{tr("Check interval", "检查间隔")}</dt>
+          <dd>
+            {s.interval} {tr("seconds", "秒")}
+          </dd>
+        </>
+      )}
       <dt>{tr("Until", "有效期")}</dt>
       <dd>
         {s.lasts === "today"

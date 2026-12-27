@@ -7,7 +7,29 @@ export type Scope =
   | { entry: "strategy"; strategy: string }
   | { entry: "notebook"; note: string; excerpt?: string };
 
+// A live preview belongs to one pending turn. JSON snapshots never contain partial text.
+export const preview = Symbol("pending reply");
+export function createPreview() {
+  let text = "";
+  const listeners = new Set<() => void>();
+  return {
+    append(delta: string) {
+      text += delta;
+      listeners.forEach((notify) => notify());
+    },
+    read: () => text,
+    subscribe(notify: () => void) {
+      listeners.add(notify);
+      return () => {
+        listeners.delete(notify);
+      };
+    },
+  };
+}
+
 export type Turn = {
+  [preview]?: ReturnType<typeof createPreview>;
+  memorySaved?: import("./research").SavedMemory;
   // Review cards created by this reply. `tool` is the single-card form saved before 2026-12-27.
   tools?: import("./operations").OpLink[];
   tool?: import("./operations").OpLink;
@@ -19,9 +41,12 @@ export type Turn = {
   pending?: string;
   error?: boolean;
   proposal?: import("./research").Proposal;
-  // A paused agent run waiting for the person's decision in a dialog.
-  approval?: import("./research").Approval & { decided?: "approved" | "declined"; closed?: boolean };
-  // Set on the turn that reports how a paused run continued after the dialog.
+  // A paused agent run waiting for the person's decision in chat.
+  approval?: import("./research").Approval & {
+    decided?: "approved" | "declined";
+    closed?: boolean;
+  };
+  // Set on the turn that reports how a paused run continued after the review.
   decision?: "approved" | "declined" | "conflict" | "unconfirmed";
   // The idea check whose finding this turn reports.
   ideaResult?: string;
