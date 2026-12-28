@@ -269,3 +269,32 @@ test("Overview only substitutes completed reports and active notification-only a
   mocks.recentNet = () => [];
   assert.equal(strategies().props.children[0].props.title, "Strategies");
 });
+
+test("a read-only extension timeout explains the address fallback and never binds", async () => {
+  const { WalletError } = await import("../../lib/accounts/browser-wallet.ts");
+  for (const lang of [0, 1]) {
+    const changes = [], calls = [];
+    const { ReadOnlyConnection } = component("accounts/agent-access.tsx", {
+      useState: (v) => [v, (next) => changes.push(next)],
+      useEffect: () => {},
+      useRef: (current) => ({ current }),
+      useText: () => (...copy) => copy[lang],
+      useOps: () => ({ refresh: () => calls.push("refresh") }),
+      provider: () => ({}),
+      WalletError,
+      connectBrowser: async () => {
+        calls.push("connect");
+        throw new WalletError("timeout");
+      },
+      bindAddress: () => calls.push("bind"),
+    });
+    const wallet = ReadOnlyConnection().props.children.find((el) => el.type === "div").props.children;
+    wallet.props.onClick();
+    wallet.props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls, ["connect"]);
+    const message = changes.find(v => v?.includes("60"));
+    assert.match(message, lang ? /公开地址.*无需签名/ : /public address.*no signature/);
+    assert.equal(changes.at(-1), undefined);
+  }
+});
