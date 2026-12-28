@@ -4,6 +4,14 @@
 
 ## 2026-12-28
 
+### 审批只在 created 到 expires 之间有效
+
+00 在 `812a8e4` 并行全库时发现 `test_public_visitors_db.py::test_exhausted_guest_review_decisions[True]` 偶发返回 200 而不是 409。00 在 55438 实测 60 秒内 1101 次 `clock_timestamp()` 中回拨 2 次，相邻最小差 -0.366 秒。`MINUTES=0` 时 `save` 在同一事务写入 created 和 expires，两者相等。`claim_in` 只检查 `expires > now()`，数据库时钟回拨后的下一事务 `now()` 可能早于 expires，过期审批因此被认领。
+
+现在 `claim_in` 只认领 `created <= now() < expires` 的运行。created 等于 expires，或 created 看起来在未来，批准和拒绝都返回 409「Approval expired」，运行保持 waiting，不下单。正常审批不受影响。剩余限制：若时钟回拨恰好落在保存与几乎同时的决定之间，该决定也会得到 409。人工决定通常晚于保存数秒，不受影响。
+
+`test_chat_trade_db.py` 新增 2 项，模拟 created=expires 在未来 3 秒，以及 created 在未来、expires 在 10 分钟后，批准和拒绝都被拦截。两项在旧 SQL 上失败，新 SQL 上通过。无 DB 单测 563 项通过。在 55438 临时 schema 中全部 1150 项通过（本想只跑审批相关文件，选择文件的命令出错，误跑了全库）。
+
 ### 「每隔3%下跌」和「先不回测」也按策略讨论
 
 00 在 `30d07c7` 上验证，「每隔3%下跌就买1张NVDA合约」仍走条件单固定表单。「帮我创建一个策略 每当nvidia价格跌3%买1张，先不回测」因含「回测」二字被当作回测请求，跳过了讨论保护。
