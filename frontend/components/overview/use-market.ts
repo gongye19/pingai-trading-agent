@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { marketChart, type Chart, type ChartRange } from "../../lib/api/market";
-import { ApiError } from "../../lib/api/research";
+import { overviewQuote, quoteInterval, type Chart, type ChartRange } from "../../lib/api/market";
+import { ApiError, workspaceScope } from "../../lib/api/research";
 
 export type ChartState = { chart?: Chart; error?: "unsupported" | "empty" | "unavailable" };
 
@@ -13,42 +13,59 @@ export function failure(error: unknown): ChartState["error"] {
 // set of symbols or another range are never shown as the current ones.
 export function useCharts(symbols: string[], range: ChartRange) {
   const key = symbols.join(",") + "|" + range;
-  const [state, set] = useState<{ key: string; data: Record<string, ChartState> }>({
-    key: "",
-    data: {},
-  });
+  const scope = workspaceScope();
+  const [state, set] = useState<{ key: string; scope: object; data: Record<string, ChartState> }>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
     if (!symbols.length) return;
     let live = true;
-    const load = async () => {
-      const rows = await Promise.all(
-        symbols.map((s) =>
-          marketChart(s, range).then(
-            (chart): [string, ChartState] => [s, { chart }],
-            (e): [string, ChartState] => [s, { error: failure(e) }],
-          ),
-        ),
-      );
-      if (live) set({ key, data: Object.fromEntries(rows) });
-    };
-    void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, range === "1D" ? 60000 : 300000);
+    // Publish each quote immediately. A slow ticker must not block the other movers.
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const active = new Set<string>();
+    async function load(symbol: string) {
+      if (active.has(symbol) || scope !== workspaceScope()) return;
+      active.add(symbol);
+      let row: ChartState;
+      let delay = quoteInterval(range);
+      try {
+        const { chart, until } = await overviewQuote(symbol, range);
+        row = { chart };
+        delay = Math.max(1, until - Date.now());
+      } catch (error) {
+        row = { error: failure(error) };
+      }
+      active.delete(symbol);
+      if (!live || scope !== workspaceScope()) return;
+      set((prev) => ({
+        key, scope,
+        data: { ...(prev?.key === key && prev.scope === scope ? prev.data : {}), [symbol]: row },
+      }));
+      timers.set(symbol, setTimeout(() => {
+        timers.delete(symbol);
+        if (!document.hidden) void load(symbol);
+      }, delay));
+    }
+    function resume() {
+      if (document.hidden) return;
+      for (const symbol of symbols) {
+        if (!timers.has(symbol)) void load(symbol);
+      }
+    }
+    resume();
+    document.addEventListener("visibilitychange", resume);
     return () => {
       live = false;
-      clearInterval(timer);
+      timers.forEach(clearTimeout);
+      document.removeEventListener("visibilitychange", resume);
     };
-    // The key covers the symbols and range.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, attempt]);
-  const current = state.key === key;
+  }, [key, scope, attempt]);
+  const data = state?.key === key && state.scope === scope ? state.data : {};
   return {
-    loading: symbols.length > 0 && !current,
-    data: current ? state.data : {},
+    loading: symbols.some((symbol) => !data[symbol]),
+    data,
     retry: () => {
-      set({ key: "", data: {} });
+      set(undefined);
       retry((n) => n + 1);
     },
   };

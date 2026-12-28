@@ -1,4 +1,4 @@
-import { research } from "./research";
+import { research, workspaceScope } from "./research";
 
 // Read-only charts from GET /api/v1/market/chart. Money stays a decimal string.
 // Watchlist entries are Yahoo Finance tickers or hl:<exact Hyperliquid Testnet coin>.
@@ -43,12 +43,25 @@ const TICKER = /^\^?[A-Z0-9][A-Z0-9.=-]{0,14}$/;
 const TESTNET = /^hl:[A-Za-z0-9@][A-Za-z0-9:/._-]{0,39}$/;
 export const SEARCH_TEXT = /^[A-Za-z0-9 .:/@_-]{1,40}$/;
 
-// Both Overview panels ask for the same public 1D series. Share only the
-// in-flight request, so retries and refreshes always fetch a fresh response.
-const pending = new Map<string, Promise<Chart>>();
+// In-flight reads and short-lived quotes must not follow an identity switch.
+type Quote = { chart: Chart; until: number };
+function marketReads() {
+  return {
+    scope: workspaceScope(),
+    pending: new Map<string, Promise<Chart>>(),
+    quotes: new Map<string, Quote>(),
+    found: new Map<string, { at: number; result: Promise<MarketSearch> }>(),
+  };
+}
+let reads = marketReads();
+function currentReads() {
+  if (reads.scope !== workspaceScope()) reads = marketReads();
+  return reads;
+}
 
 export function marketChart(symbol: string, range: ChartRange = "1D") {
   const path = "market/chart?symbol=" + encodeURIComponent(symbol) + "&range=" + range;
+  const { pending } = currentReads();
   const active = pending.get(path);
   if (active) return active;
   const request = research<Chart>(path).finally(() => pending.delete(path));
@@ -56,10 +69,25 @@ export function marketChart(symbol: string, range: ChartRange = "1D") {
   return request;
 }
 
-// Recent searches answer again for a minute, so retyping does not ask the server.
-const found = new Map<string, { at: number; result: Promise<MarketSearch> }>();
+// Only the Overview reuses successful responses, and only until their next refresh.
+export const quoteInterval = (range: ChartRange) => range === "1D" ? 60000 : 300000;
 
+export async function overviewQuote(symbol: string, range: ChartRange): Promise<Quote> {
+  const { quotes } = currentReads();
+  const key = symbol + "|" + range;
+  const hit = quotes.get(key);
+  if (hit && hit.until > Date.now()) return hit;
+  quotes.delete(key);
+  const chart = await marketChart(symbol, range);
+  const quote = { chart, until: Date.now() + quoteInterval(range) };
+  quotes.set(key, quote);
+  if (quotes.size > WATCH_LIMIT * chartRanges.length) quotes.delete(quotes.keys().next().value!);
+  return quote;
+}
+
+// Recent searches answer again for a minute, so retyping does not ask the server.
 export function searchMarkets(text: string, now = Date.now()) {
+  const { found } = currentReads();
   const q = text.trim();
   const hit = found.get(q);
   if (hit && now - hit.at < 60000) return hit.result;

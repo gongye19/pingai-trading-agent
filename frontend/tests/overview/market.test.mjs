@@ -180,3 +180,30 @@ test("a delayed Yahoo addition respects intervening Testnet edits", () => {
   assert.deepEqual(add(add(remaining)), ["hl:ETH", "QQQ"]);
   assert.deepEqual(add([]), ["QQQ"]);
 });
+
+test("Overview shares only fresh quotes within a workspace, including late arrivals", async (t) => {
+  const { setWorkspace } = await import("../../lib/api/research.ts");
+  let now = 12000;
+  t.mock.method(Date, "now", () => now);
+  let finish;
+  const fetch = t.mock.method(globalThis, "fetch", async (_, init) => {
+    const owner = init.headers["X-Workspace-Id"];
+    if (owner === "first") await new Promise((resolve) => { finish = resolve; });
+    return Response.json(chart("ETH", 1, { name: owner }));
+  });
+  setWorkspace("first");
+  const late = m.overviewQuote("ETH", "1D");
+  setWorkspace("second");
+  const quote = await m.overviewQuote("ETH", "1D");
+  finish();
+  await late;
+  assert.equal(quote.chart.name, "second");
+  now += 59999;
+  assert.equal(await m.overviewQuote("ETH", "1D"), quote);
+  assert.equal(fetch.mock.callCount(), 2);
+  now++;
+  await m.overviewQuote("ETH", "1D");
+  await m.overviewQuote("ETH", "7D");
+  assert.equal(fetch.mock.callCount(), 4);
+  setWorkspace();
+});

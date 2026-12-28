@@ -73,3 +73,20 @@ test("alert replay posts only the record ID and preserves missing data and failu
   fetch.mock.mockImplementation(() => Response.json({}, { status: 503 }));
   await assert.rejects(replayAlert("a"), { status: 503 });
 });
+
+test("verified owner is available before history, read-only hydration does not save", async (t) => {
+  const fresh = await import("../../lib/workspace/persist.ts?parallel");
+  const order = [];
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.endsWith("/identity")) return Response.json({ enabled: true, id: "verified" });
+    assert.equal(init.headers["X-Workspace-Id"], "verified");
+    await Promise.resolve();
+    order.push("snapshot");
+    return Response.json({ version: 3, sessions: [], trials: [] });
+  });
+  const { history } = await fresh.bootstrap(true, (account) => order.push(account.id));
+  assert.deepEqual(order, ["verified", "snapshot"]);
+  fresh.syncSessions(fresh.hydrate(studio([]), history), () => {});
+  await fresh.flushSessions();
+  assert.equal(fetch.mock.callCount(), 2);
+});

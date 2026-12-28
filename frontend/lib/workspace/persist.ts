@@ -11,14 +11,15 @@ export type Identity = {
 };
 type Snapshot = ServerPart & { version: number };
 export type AccountData = Identity & { history?: Snapshot; legacy?: boolean };
+let verified: Promise<Identity> | undefined;
 let startup: Promise<AccountData> | undefined;
 let version = 0,
   previous = "",
   queue = Promise.resolve(),
   conflict = false,
   retry: ReturnType<typeof setTimeout> | undefined;
-export function bootstrap(publicSite = false) {
-  return (startup ??= (async () => {
+export function bootstrap(publicSite = false, onVerified?: (account: Identity) => void) {
+  verified ??= (async () => {
     const account = await research<Identity>("identity", "POST");
     if (
       publicSite &&
@@ -27,6 +28,13 @@ export function bootstrap(publicSite = false) {
       throw new Error("Guest unavailable");
     if (!account.enabled) return account;
     setWorkspace(account.id);
+    return account;
+  })();
+  // Operations can start once the owner is known. Only mount writers after history loads.
+  if (onVerified) void verified.then(onVerified, () => {});
+  return (startup ??= (async () => {
+    const account = await verified!;
+    if (!account.enabled) return account;
     const history = await research<Snapshot>("sessions");
     version = history.version;
     // Public visitors never inherit the local demo or a previous guest's archives.
@@ -44,14 +52,20 @@ export function bootstrap(publicSite = false) {
 // Later saves descend from the snapshot the page shows. A remount that reuses an older
 // snapshot must get a 409 on its next save, not overwrite newer chats with the old ones.
 export function hydrate(stored: Studio, history: Snapshot) {
+  const current = version === history.version;
   version = history.version;
-  previous = "";
-  return withServer(stored, history);
+  const data = withServer(stored, history);
+  previous = current ? JSON.stringify(sessionPayload(data)) : "";
+  return data;
+}
+
+function sessionPayload(data: Studio) {
+  const part = serverPart(data);
+  return { ...part, trials: withoutReports(part.trials) };
 }
 
 export function syncSessions(data: Studio, onError: (failed: boolean) => void) {
-  const part = serverPart(data);
-  const state = { ...part, trials: withoutReports(part.trials) };
+  const state = sessionPayload(data);
   const next = JSON.stringify(state);
   if (next === previous || conflict) return;
   previous = next;

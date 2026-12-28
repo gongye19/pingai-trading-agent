@@ -55,6 +55,7 @@ export function Workspace({
   researchOnly: boolean;
   failure?: number;
 }) {
+  const [verified, setVerified] = useState<AccountData>();
   const [identity, setIdentity] = useState<AccountData | undefined>(
     api === "ready" || publicSite ? undefined : { enabled: false },
   );
@@ -70,11 +71,11 @@ export function Workspace({
   );
   useEffect(() => {
     if (api === "ready")
-      void bootstrap(publicSite)
+      void bootstrap(publicSite, setVerified)
         .then(setIdentity)
         .catch((e) => fail(e instanceof ApiError ? e.status : 503));
   }, [api, publicSite]);
-  const operations = useOperations(!!identity?.enabled, identity?.id, researchOnly);
+  const operations = useOperations(!!verified?.enabled && !unavailable, verified?.id, researchOnly);
   const { prefs, update, storageError } = usePreferences(identity);
   if (!identity)
     return (
@@ -93,7 +94,7 @@ export function Workspace({
             </button>
           </div>
         ) : (
-          "PingAI …"
+          <WorkspaceLoading />
         )}
       </main>
     );
@@ -112,6 +113,16 @@ export function Workspace({
         </Language.Provider>
       </IdentityContext.Provider>
     </OpsContext.Provider>
+  );
+}
+
+export function WorkspaceLoading() {
+  return (
+    <div className="workspace-loading" role="status">
+      <strong>PingAI</strong>
+      <span>Loading workspace… · 正在加载工作区…</span>
+      <div aria-hidden="true"><i /><i /><i /><i /></div>
+    </div>
   );
 }
 
@@ -330,7 +341,8 @@ function WorkspaceView({
     setEvent(e);
     open("notification");
   }
-  const bell = loaded && (
+  if (!loaded) return <main data-state={api}><WorkspaceLoading /></main>;
+  const bell = (
     <SignalBell
       key={route + settings}
       open={inbox}
@@ -342,7 +354,6 @@ function WorkspaceView({
     <div
       className={"shell " + (settings ? "settings-view" : collapsed ? "collapsed" : "")}
       data-state={api}
-      data-loading={!loaded}
     >
       <SideNav
         account={account}
@@ -395,7 +406,7 @@ function WorkspaceView({
               {tr("Local storage unavailable. Changes will not persist after refresh.")}
             </div>
           )}
-          {view === "overview" && loaded && (
+          {view === "overview" && (
             <HomeOverview
               data={data}
               go={go}
@@ -451,10 +462,10 @@ function WorkspaceView({
               )}
             </section>
           )}
-          {view === "experiment" && loaded && (
+          {view === "experiment" && (
             <ExperimentView trial={selectedTrial} data={data} stop={stopRun} openChat={choose} />
           )}
-          {view === "missing" && loaded && (
+          {view === "missing" && (
             <p className="empty">{tr("Strategy unavailable", "找不到这个策略")}</p>
           )}
           {view === "ai" && (

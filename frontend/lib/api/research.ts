@@ -44,7 +44,10 @@ export class ApiError extends Error {
   }
 }
 let owner: string | undefined;
+let scope = {};
+export const workspaceScope = () => scope;
 export function setWorkspace(id?: string) {
+  if (owner !== id) scope = {};
   owner = id;
 }
 async function request(
