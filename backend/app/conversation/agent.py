@@ -199,12 +199,17 @@ user-selected backtest window (7–1095 days). Then
 propose_strategy, which runs the backtest card in Experiments. A repeated rule
 ("每跌3%就买一张合约", "buy one contract for every 3% drop") is a Strategy, never a
 one-off Tracking order: keep its repetition and size as stated (one contract each
-time) and never swap in a fixed trigger price or a dollar amount. When a message
-states it without every condition, call ask_details intent strategy with one short
-question (about 120 Chinese characters) for only the one or two details that matter
-most; do not choose leverage, margin, the instrument, a trigger price or a dollar
-amount. Nothing is created. Back test it after the user confirms the details or
-asks for the backtest.
+time) and never swap in a fixed trigger price or a dollar amount. Keep what each
+move is measured from exactly as the user said it (a drop from the last buy price
+stays from the last buy price, never the first) in questions and in the plan. When
+a message states it without every condition, call ask_details intent strategy with
+one short question (about 120 Chinese characters) for only the one or two details
+that are truly missing, such as what the move is measured from, a cap on total size
+or loss, or the backtest window. Never ask for what the user stated, never ask for
+capital or a dollar amount when a size is given, and do not choose leverage,
+margin, the instrument, a trigger price or a dollar amount. The question never says
+anything will be executed, started or run. Nothing is created. Back test it after
+the user confirms the details or asks for the backtest.
 When a completed backtest should go live, prepare_action kind publish runs it on
 Testnet only if the reviewed executionMode is testnet and signing is enabled.
 For executionMode simulation, say "simulation only", never imply a Testnet fill.
@@ -926,10 +931,15 @@ def build(model, model_settings=None):
 
 
 def answer_only(messages, model_settings, parameters):
-    """Once read tools are hidden only the answer is left to write: skip thinking."""
+    """Skip thinking once read tools are hidden and only the answer is left to write,
+    and on a FAST_FIRST run's first request, which picks tools or answers briefly.
+    Requests after reads that need weighing keep thinking."""
+    model_settings = dict(model_settings or {})
+    fast = model_settings.pop(FAST_FIRST, False)
     offered = {t.name for t in parameters.function_tools}
-    extra = (model_settings or {}).get("extra_body") or {}
-    if not extra.get("thinking") or offered & reads.TOOLS.tools.keys():
+    extra = model_settings.get("extra_body") or {}
+    first = fast and not any(isinstance(m, ModelResponse) for m in messages)
+    if not extra.get("thinking") or (not first and offered & reads.TOOLS.tools.keys()):
         return messages, model_settings
     extra = extra | {"thinking": {"type": "disabled"}}
     messages = [
@@ -943,7 +953,8 @@ def answer_only(messages, model_settings, parameters):
 
 class Writer(WrapperModel):
     """GLM thinks for 15-20 s on every request. Once read tools are hidden only the
-    answer is left to write, so that request skips thinking and fits the run limit.
+    answer is left to write, and without prefetched evidence the first request only
+    picks tools or answers briefly, so those requests skip thinking.
     Earlier reasoning is dropped too: GLM keeps reasoning when the history has it.
     Streamed chat replies take the same path."""
 
@@ -1022,13 +1033,20 @@ def quick(deps):
     )
 
 
+# A run setting Writer reads and removes: the run's first request skips thinking.
+FAST_FIRST = "pingai_fast_first"
+
+
 def turn_settings(deps, name):
-    """Skip hidden reasoning for one quick turn. Only models that settings() lets
-    think are changed; every other setting stays as built."""
+    """Skip hidden reasoning for one quick turn, or for the first request of a turn
+    with no prefetched evidence, which mostly picks tools. Only models that settings()
+    lets think are changed; every other setting stays as built."""
     body = settings(name)["extra_body"]
-    if body["thinking"]["type"] != "enabled" or not quick(deps):
+    if body["thinking"]["type"] != "enabled":
         return None
-    return {"extra_body": body | {"thinking": {"type": "disabled"}}}
+    if quick(deps):
+        return {"extra_body": body | {"thinking": {"type": "disabled"}}}
+    return {FAST_FIRST: True} if deps.research is None else None
 
 
 async def run(deps, prompt=None, history=None, deferred=None, events=None) -> Deps:

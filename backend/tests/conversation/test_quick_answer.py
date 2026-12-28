@@ -2,11 +2,13 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart
 
-from app.conversation import agent, evidence
+from app.conversation import agent, evidence, reads
 
 VALUE = "我觉得英伟达被高估了"
 WORRY = "我很担心这个月的市场"
@@ -113,26 +115,39 @@ def test_incomplete_evidence_keeps_reasoning(ask, question, status):
     assert thinking(ask(question, status)) == ["enabled"]
 
 
+DEEP = "请深入研究英伟达是不是被高估了"
+
+
 @pytest.mark.parametrize(
     "question",
     [
-        "请深入研究英伟达是不是被高估了",
+        DEEP,
         "对比同行，英伟达估值太高了吗",
         "英伟达被高估了，我的仓位怎么办",
         "我担心今年的市场",
         "为什么大家说英伟达被高估了",
-        "Give me a detailed view on whether Nvidia is overvalued",
-        "I'm worried about the market, should I sell",
         VALUE + "，" + "这是我的一些想法" * 20,
-        "你好",
     ],
 )
-def test_deeper_trading_or_plain_turns_keep_reasoning(ask, question):
+def test_deeper_or_trading_research_keeps_reasoning(ask, question):
     assert thinking(ask(question)) == ["enabled"]
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "你好",
+        "Give me a detailed view on whether Nvidia is overvalued",
+        "I'm worried about the market, should I sell",
+    ],
+)
+def test_first_request_without_evidence_skips_reasoning(ask, question):
+    # It only picks tools or answers briefly; requests after reads keep thinking.
+    assert thinking(ask(question)) == ["disabled"]
+
+
 def test_next_turn_thinks_again(ask):
-    assert thinking(ask([VALUE, "你好", WORRY])) == ["disabled", "enabled", "disabled"]
+    assert thinking(ask([VALUE, DEEP, WORRY])) == ["disabled", "enabled", "disabled"]
 
 
 def test_answer_check_still_retries(ask):
@@ -147,3 +162,20 @@ def test_other_models_get_no_override(ask, name):
     assert (
         agent.turn_settings(agent.Deps(VALUE, research={"status": "ok"}), name) is None
     )
+
+
+def test_only_the_first_request_skips_thinking():
+    read = SimpleNamespace(name=next(iter(reads.TOOLS.tools)))
+    offered = SimpleNamespace(function_tools=[read])
+    on = {"extra_body": {"thinking": {"type": "enabled"}}}
+    first = [ModelRequest.user_text_prompt("ETH?")]
+    later = first + [ModelResponse([TextPart("")]), ModelRequest.user_text_prompt("")]
+    for messages, fast, wanted in [
+        (first, True, "disabled"),
+        (later, True, "enabled"),  # After reads, weighing them keeps thinking.
+        (first, False, "enabled"),  # Evidence was prefetched for this turn.
+    ]:
+        settings = on | ({agent.FAST_FIRST: True} if fast else {})
+        _, sent = agent.answer_only(messages, settings, offered)
+        assert sent["extra_body"]["thinking"]["type"] == wanted
+        assert agent.FAST_FIRST not in sent

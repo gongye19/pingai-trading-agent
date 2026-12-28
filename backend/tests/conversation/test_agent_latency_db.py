@@ -50,7 +50,8 @@ def test_scripted_chat_latency(clients, monkeypatch, calls):
     def glm(request):
         sizes.append(len(request.content))
         body = json.loads(request.content)
-        assert body["thinking"]["type"] == "enabled"
+        # The first request only picks tools; requests after reads keep thinking.
+        assert body["thinking"]["type"] == ("disabled" if not sizes[1:] else "enabled")
         tools = [
             {
                 "index": i,

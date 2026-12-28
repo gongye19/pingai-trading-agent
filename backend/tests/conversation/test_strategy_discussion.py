@@ -217,6 +217,9 @@ def test_prompt_routes_by_meaning_and_keeps_repetition_and_size():
         "call ask_details intent strategy",
         "Decide from what the user means, not from words",
         "translating, quoting someone",
+        "stays from the last buy price, never the first",
+        "never ask for capital or a dollar amount when a size is given",
+        "The question never says anything will be executed, started or run",
     ):
         assert phrase in note
 
