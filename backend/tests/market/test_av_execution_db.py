@@ -4,18 +4,21 @@ import httpx
 import pytest
 
 from app.conversation import tools
+from app.errors import NotFound, Unavailable
 from app.market import markets, quotes
 from tests.support.workspace import P, model, op, post, prepare
 
 
+@pytest.mark.parametrize("premium", ["0", "1"], ids=["standard", "premium"])
 @pytest.mark.parametrize("available", [True, False], ids=["mid", "no-mid"])
 def test_testnet_price_chart_and_approval_ignore_research_key(
-    clients, signed_exchange, monkeypatch, available
+    clients, premium, signed_exchange, monkeypatch, available
 ):
     owner, other = clients
     _, _, info, sent = signed_exchange
     monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "offline-fixture-only")
     monkeypatch.setenv("ALPHA_VANTAGE_PRICES", "1")
+    monkeypatch.setenv("ALPHA_VANTAGE_PREMIUM", premium)
     monkeypatch.setattr(markets, "_cache", {})
     calls = []
 
@@ -49,6 +52,12 @@ def test_testnet_price_chart_and_approval_ignore_research_key(
         assert quote["price"] == "2000" and "Testnet" in quote["source"]
     else:
         info["allMids"].clear()
+        with pytest.raises(Unavailable):
+            tools.quote("ETH")
+        # A new range cannot reuse the 1D chart or query public research prices.
+        monkeypatch.setattr(markets, "candles", lambda *args: {"candles": []})
+        with pytest.raises(NotFound):
+            quotes.chart("hl:ETH", "90D")
     model(
         monkeypatch,
         prepare(kind="order", symbol="ETH", side="buy", usd=20),
