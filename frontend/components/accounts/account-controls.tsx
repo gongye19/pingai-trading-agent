@@ -94,7 +94,7 @@ function explain(error: unknown, tr: Tr) {
         "Open this page in a browser with an injected wallet.",
         "请使用已安装钱包扩展的浏览器。",
       );
-    if (error.issue === "chain")
+    if (error.issue === "chain" || error.issue === "unknownChain")
       return tr(
         "Switch your wallet to Arbitrum Sepolia (421614).",
         "请在钱包切换至 Arbitrum Sepolia（421614）。",
@@ -412,7 +412,7 @@ function OwnerAction({
     let sent = false;
     try {
       if (!review) {
-        const draft = await prepare(owner, intent);
+        const draft = await prepare(owner, intent, current);
         if (current()) show({ draft, intent });
         return;
       }

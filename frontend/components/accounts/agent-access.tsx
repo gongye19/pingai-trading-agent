@@ -11,6 +11,7 @@ import {
 } from "../../lib/accounts/agent-access";
 import {
   checkSigner,
+  prepareNetwork,
   connectBrowser,
   provider,
   sameAddress,
@@ -37,9 +38,13 @@ function explain(error: unknown, tr: Translate) {
         "Select the connected main account in your wallet.",
         "请在钱包中选择已连接的主账户。",
       ),
+      unknownChain: tr(
+        "Enable test networks in your wallet and add Arbitrum Sepolia (421614), then try again.",
+        "请在钱包中开启测试网络并添加 Arbitrum Sepolia（421614），然后重试。",
+      ),
       chain: tr(
-        "Switch your wallet to Arbitrum Sepolia (421614), then review again.",
-        "请在钱包中切换至 Arbitrum Sepolia（421614），然后重新复核。",
+        "Could not switch networks. Enable test networks and select Arbitrum Sepolia (421614) in your wallet.",
+        "切换未完成。请在钱包中开启测试网络，选择 Arbitrum Sepolia（421614）后重试。",
       ),
       changed: tr(
         "Wallet changed or disconnected. Review again.",
@@ -273,7 +278,7 @@ export function AgentAccess({ owner }: { owner: string }) {
         clearReview();
         const version = epoch.current;
         const session = browserSession(() => alive.current && epoch.current === version);
-        if (!sameAddress(await connectBrowser(session), owner)) throw new WalletError("account");
+        await prepareNetwork(session, owner);
         unwatch.current = watchWallet(session.wallet, () => {
           clearReview();
           fail(explain(new WalletError("changed"), tr));
@@ -453,8 +458,8 @@ export function AgentAccess({ owner }: { owner: string }) {
               <>
                 <p>
                   {tr(
-                    "Optional. Select the same account on Arbitrum Sepolia (421614) in your browser wallet. Review before signing.",
-                    "可选。请在浏览器钱包中选择同一主账户并切换至 Arbitrum Sepolia（421614），复核后再签名。",
+                    "Choose the same account. If needed, your wallet will ask to switch to or add Arbitrum Sepolia (421614). Signing is a separate step.",
+                    "请选择同一主账户。需要时钱包会请求切换或添加 Arbitrum Sepolia（421614）。复核后再单独签名。",
                   )}
                 </p>
                 <div>
@@ -463,7 +468,7 @@ export function AgentAccess({ owner }: { owner: string }) {
                     disabled={!!busy}
                     onClick={() => void run("prepare")}
                   >
-                    {tr("Prepare authorization", "准备授权")}
+                    {busy === "prepare" ? tr("Check your wallet…", "请查看钱包…") : tr("Prepare authorization", "准备授权")}
                   </button>
                 </div>
               </>

@@ -2,6 +2,7 @@ import { research } from "../api/research";
 import {
   checkSigner,
   connectBrowser,
+  prepareNetwork,
   provider,
   sameAddress,
   watchWallet,
@@ -47,8 +48,14 @@ export async function inspect<T extends Details | VaultInfo>(
   if (!sameAddress(address, response.owner)) throw new WalletError("account");
   return response.data;
 }
-export async function prepare(address: string, intent: Intent) {
+export async function prepare(address: string, intent: Intent, current: () => boolean) {
+  const wallet = provider();
+  if (!wallet) throw new WalletError("missing");
+  const session = { wallet, current: () => current() && provider() === wallet };
+  await prepareNetwork(session, address);
+  await checkSigner(session, address);
   const draft = await research<Review>("account/prepare", "POST", { address, intent });
+  await checkSigner(session, address);
   reviewed(draft, address, intent);
   return draft;
 }

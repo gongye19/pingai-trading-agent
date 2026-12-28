@@ -1,5 +1,5 @@
 // The injected provider is consulted only following an explicit user action.
-// Chain changes are left to the owner in their wallet.
+// Network requests happen only while preparing a review, never during a signature.
 export type Provider = {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
   on(event: string, handler: () => void): void;
@@ -30,6 +30,7 @@ export type WalletIssue =
   | "changed"
   | "account"
   | "chain"
+  | "unknownChain"
   | "cancelled"
   | "timeout"
   | "invalid"
@@ -69,9 +70,11 @@ async function rpc(session: WalletSession, method: string, params?: unknown[]) {
     return result;
   } catch (error) {
     if (error instanceof WalletError) throw error;
-    throw new WalletError(
-      (error as { code?: number })?.code === 4001 ? "cancelled" : "unavailable",
-    );
+    const code = (error as { code?: number })?.code;
+    if (method === "wallet_switchEthereumChain" && code === 4902)
+      throw new WalletError("unknownChain");
+    if (code === 4001) throw new WalletError("cancelled");
+    throw new WalletError(method.startsWith("wallet_") ? "chain" : "unavailable");
   } finally {
     clearTimeout(timer);
   }
@@ -90,11 +93,39 @@ export async function connectBrowser(session: WalletSession) {
     throw new WalletError("account");
   return selected;
 }
+const sepolia = { chainId: "0x66eee" };
+async function onSepolia(session: WalletSession) {
+  const chain = await rpc(session, "eth_chainId");
+  return typeof chain === "string" && chain.toLowerCase() === sepolia.chainId;
+}
+
+// A successful add need not select the chain. Read the provider again in
+// either case, before subscribing to changes that invalidate a prepared draft.
+export async function prepareNetwork(session: WalletSession, owner: string) {
+  if (!sameAddress(await connectBrowser(session), owner)) throw new WalletError("account");
+  if (await onSepolia(session)) return;
+  try {
+    await rpc(session, "wallet_switchEthereumChain", [{ ...sepolia }]);
+  } catch (error) {
+    if (!(error instanceof WalletError) || error.issue !== "unknownChain") throw error;
+    await rpc(session, "wallet_addEthereumChain", [{
+      ...sepolia,
+      chainName: "Arbitrum Sepolia",
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpcUrls: ["https://sepolia-rollup.arbitrum.io/rpc"],
+      blockExplorerUrls: ["https://sepolia.arbiscan.io"],
+    }]);
+    if (!(await onSepolia(session))) {
+      if (!sameAddress(await account(session, "eth_accounts"), owner))
+        throw new WalletError("account");
+      await rpc(session, "wallet_switchEthereumChain", [{ ...sepolia }]);
+    }
+  }
+  await checkSigner(session, owner);
+}
 export async function checkSigner(session: WalletSession, owner: string) {
   if (!sameAddress(await account(session, "eth_accounts"), owner)) throw new WalletError("account");
-  const chain = await rpc(session, "eth_chainId");
-  if (typeof chain !== "string" || chain.toLowerCase() !== "0x66eee")
-    throw new WalletError("chain");
+  if (!(await onSepolia(session))) throw new WalletError("chain");
   ensure(session);
 }
 

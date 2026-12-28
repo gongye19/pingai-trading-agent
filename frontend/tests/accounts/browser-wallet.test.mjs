@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import {
   checkSigner,
   connectBrowser,
+  prepareNetwork,
   reviewAgent,
   signAgent,
   watchWallet,
@@ -132,6 +133,66 @@ test("wallet rejection, malformed signature and timeouts do not expose raw provi
   t.mock.timers.enable({ apis: ["setTimeout"] });
   session.wallet.request = () => new Promise(() => {});
   const pending = connectBrowser(session);
+  t.mock.timers.tick(60001);
+  await assert.rejects(pending, { issue: "timeout" });
+});
+
+function networkFixture(mode) {
+  const session = fixture();
+  const { wallet, state, calls } = session;
+  const fallback = wallet.request;
+  state.chain = mode === "ready" ? "0x66EEE" : "0x1";
+  let added = false;
+  wallet.request = async function (args) {
+    if (!args.method.startsWith("wallet_")) return fallback(args);
+    calls.push(args);
+    assert.equal(args.params[0].chainId, "0x66eee");
+    if (mode === "decline") throw { code: 4001 };
+    if (mode === "timeout") return new Promise(() => {});
+    if (args.method === "wallet_addEthereumChain") {
+      added = true;
+      assert.equal(args.params[0].rpcUrls[0], "https://sepolia-rollup.arbitrum.io/rpc");
+      if (mode === "add") return null;
+    } else if (!added && (mode === "add" || mode === "auto")) {
+      throw { code: 4902 };
+    }
+    if (mode === "replace") state.live = false;
+    if (mode === "account") state.address = agentAddress;
+    if (mode !== "noChange") state.chain = "0x66eee";
+    wallet.emit("chainChanged", state.chain);
+    return null;
+  };
+  return session;
+}
+
+test("review preparation switches only when needed and verifies add results without signing", async () => {
+  const change = "wallet_switchEthereumChain", add = "wallet_addEthereumChain";
+  for (const [mode, expected] of [
+    ["ready", []], ["switch", [change]], ["add", [change, add, change]], ["auto", [change, add]],
+  ]) {
+    const s = networkFixture(mode);
+    await prepareNetwork(s, owner);
+    assert.deepEqual(s.calls.filter(c => c.method.startsWith("wallet_")).map(c => c.method), expected);
+    assert(!s.calls.some(c => c.method.includes("sign")));
+  }
+});
+test("decline, inactive tab, wrong account and wrong chain block the new review", async () => {
+  for (const [mode, issue] of [
+    ["decline", "cancelled"], ["replace", "changed"], ["account", "account"], ["noChange", "chain"],
+  ]) {
+    const s = networkFixture(mode);
+    await assert.rejects(prepareNetwork(s, owner), { issue });
+    assert(!s.calls.some(c => c.method.includes("sign") || c.method.includes("addEthereum")));
+  }
+  const s = networkFixture("switch");
+  await assert.rejects(prepareNetwork(s, agentAddress), { issue: "account" });
+  assert(!s.calls.some(c => c.method.startsWith("wallet_")));
+});
+test("a stalled switch times out before any signing step", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = networkFixture("timeout");
+  const pending = prepareNetwork(s, owner);
+  await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.tick(60001);
   await assert.rejects(pending, { issue: "timeout" });
 });

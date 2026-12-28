@@ -46,6 +46,7 @@
 | --- | --- |
 | 只读连接 | 手填公开地址或从浏览器钱包取得主账户地址，`POST /wallet {address}`。只读不证明所有权，不触发签名 |
 | 本人发起 | `POST /wallet/agent/prepare {address}` 返回 `{id:UUID, agentAddress:string, typedData:object, expiresAt:ISO UTC}`。挑战有效 5 分钟，仅限当前工作区和绑定账户使用一次 |
+| 准备复核时切网 | 用户点击准备授权或准备账户操作时，核对主账户后请求切到 [Arbitrum Sepolia](https://docs.arbitrum.io/chain-info)。仅钱包返回 4902 时请求添加，添加后重新读取链。拒绝、超时、换账户或链不符时停止。只读连接不请求切网，签名时只复查 |
 | 核对并签名 | 在钱包核对当前主账户、代理地址和名称。使用 `eth_signTypedData_v4` 签署返回的 EIP-712 `HyperliquidTransaction:ApproveAgent`，`chainId=421614`（`0x66eee`），`message` 为 `{hyperliquidChain:Testnet, agentAddress, agentName, nonce}`。切换账户、内容不符或用户拒签时停止 |
 | 提交与查询 | `POST /wallet/agent/confirm {id, signature}`，签名为 `0x` 加 130 位十六进制字符。`GET /wallet/agent` 查询当前状态。结果不明严禁重签或重发 |
 | 取消或禁用 | `POST /wallet/agent/disable {"id":"当前代理 UUID"}` 必须传入本人核对的代理 ID，可取消 `pending`，禁用时仅销毁服务端自助代理密钥，不修改本机手动签名。保留代理名称与地址，引导至 [Hyperliquid Testnet 官方 API 页面](https://app.hyperliquid-testnet.xyz/API)核对并撤权。禁用不证明交易所已撤权，也不会撤回已提交订单 |
