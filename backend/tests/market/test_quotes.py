@@ -1,9 +1,15 @@
 """The Overview chart contract on fixed Yahoo responses. No network."""
 
+import time
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.errors import NotFound, Unavailable
 from app.main import app
 from app.market import markets, quotes
 
@@ -46,13 +52,47 @@ def yahoo(bars, currency="USD", kind="EQUITY", stamps=None, **meta):
     }
 
 
+class Later:
+    """Holds background reads until the test runs them."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args):
+        self.jobs.append((fn, args))
+
+    def run(self):
+        while self.jobs:
+            fn, args = self.jobs.pop(0)
+            fn(*args)
+
+
+@pytest.fixture
+def now(monkeypatch):
+    """The cache clock, in seconds; tests move it forward."""
+    moment = [1000.0]
+    monkeypatch.setattr(quotes, "clock", lambda: moment[0])
+    return moment
+
+
+@pytest.fixture
+def later(monkeypatch):
+    held = Later()
+    monkeypatch.setattr(quotes, "_refresher", held)
+    return held
+
+
 @pytest.fixture
 def source(monkeypatch):
     """Answers each Yahoo request with the next queued response and records it."""
     monkeypatch.setattr(markets, "_cache", {})
+    monkeypatch.setattr(quotes, "_kept", OrderedDict())
+    monkeypatch.setattr(quotes, "_reading", {})
+    monkeypatch.setattr(quotes, "_queued", set())
     seen, queue = [], []
 
     def get(url, params, headers, timeout):
+        assert timeout is quotes.TIMEOUT
         seen.append((url, params))
         reply = queue.pop(0)
         if isinstance(reply, Exception):
@@ -170,15 +210,16 @@ def test_empty_malformed_and_failed_sources_are_reported_not_filled(
     queue.extend([reply, reply])
     res = client.get(URL, params={"symbol": "NVDA", "range": "7D"})
     assert res.status_code == status and detail in res.json()["detail"]
-    # Failures are not cached: the next request asks the source again.
-    assert (
-        client.get(URL, params={"symbol": "NVDA", "range": "7D"}).status_code == status
-    )
-    assert len(seen) == 2
+    again = client.get(URL, params={"symbol": "NVDA", "range": "7D"})
+    assert again.status_code == status
+    assert again.json()["detail"] == res.json()["detail"]
+    # A refused ticker or currency answers again without asking; a failed read
+    # (503) is not kept, so the next request asks the source again.
+    assert len(seen) == (2 if status == 503 else 1)
 
 
 def test_non_json_reply_is_unreadable(client, monkeypatch):
-    monkeypatch.setattr(markets, "_cache", {})
+    monkeypatch.setattr(quotes, "_kept", OrderedDict())
     monkeypatch.setattr(
         quotes.httpx,
         "get",
@@ -196,3 +237,124 @@ def test_chart_is_local_only_and_documented(source):
         spec = c.get("/openapi.json").json()
     assert "/api/v1/market/chart" in spec["paths"]
     assert not source[0]
+
+
+BARS = [(179.9, 181.0, 179.4, 180.1), (180.1, 185.0, 180.0, 184.0)]
+
+
+def test_btc_and_btc_usd_share_one_read_and_keep_their_own_symbol(client, source):
+    seen, queue = source
+    queue.append((200, yahoo(BARS, kind="CRYPTOCURRENCY")))
+    first = client.get(URL, params={"symbol": "BTC"}).json()
+    second = client.get(URL, params={"symbol": "BTC-USD"}).json()
+    assert (first["symbol"], second["symbol"]) == ("BTC", "BTC-USD")
+    assert first["points"] == second["points"] and len(seen) == 1
+    assert client.get(URL, params={"symbol": "BTC"}).json()["symbol"] == "BTC"
+
+
+def test_callers_waiting_on_one_failed_read_share_it_and_retry_asks_again(
+    source, monkeypatch
+):
+    calls = []
+
+    def fetch(ticker, window):
+        calls.append(ticker)
+        time.sleep(0.2)
+        raise Unavailable("Yahoo Finance unreachable")
+
+    monkeypatch.setattr(quotes, "fetch", fetch)
+    start = Barrier(5)
+
+    def ask(_):
+        start.wait()
+        try:
+            return quotes.chart("RIVN", "1D").symbol
+        except Unavailable as exc:
+            return exc.detail
+
+    with ThreadPoolExecutor(5) as pool:
+        answers = list(pool.map(ask, range(5)))
+    assert answers == ["Yahoo Finance unreachable"] * 5 and calls == ["RIVN"]
+    with pytest.raises(Unavailable):
+        quotes.chart("RIVN", "1D")
+    assert len(calls) == 2 and not quotes._kept
+
+
+def test_refused_ticker_answers_from_a_plain_record_for_five_minutes(
+    client, source, now
+):
+    seen, queue = source
+    queue.extend([(404, {}), (200, yahoo(BARS))])
+    assert client.get(URL, params={"symbol": "ZZZZ"}).status_code == 404
+    now[0] += quotes.REFUSED - 1
+    assert client.get(URL, params={"symbol": "ZZZZ"}).status_code == 404
+    assert len(seen) == 1
+    # The kept refusal is its class and text, never an exception with a traceback.
+    ((_, refusal),) = quotes._kept.values()
+    assert refusal == (NotFound, "Yahoo Finance has no chart for ZZZZ")
+    now[0] += 2
+    assert client.get(URL, params={"symbol": "ZZZZ"}).status_code == 200
+    assert len(seen) == 2
+
+
+def test_expired_chart_is_served_at_once_flagged_when_stale_and_renewed_once(
+    client, source, now, later
+):
+    seen, queue = source
+    queue.append((200, yahoo(BARS)))
+    fresh = client.get(URL, params={"symbol": "NVDA"}).json()
+    assert fresh["stale"] is False and fresh["fetchedAt"]
+    # Past its 60 second refresh time but within the grace: current, renewed behind.
+    now[0] += 61
+    served = client.get(URL, params={"symbol": "NVDA"}).json()
+    assert served == fresh and len(later.jobs) == 1 and len(seen) == 1
+    # Repeated requests queue no second read while one is waiting.
+    client.get(URL, params={"symbol": "NVDA"})
+    assert len(later.jobs) == 1
+    queue.append((200, yahoo(BARS, regularMarketPrice=190.0)))
+    later.run()
+    renewed = client.get(URL, params={"symbol": "NVDA"}).json()
+    assert renewed["price"] == "190.0" and renewed["stale"] is False
+    assert renewed["fetchedAt"] >= fresh["fetchedAt"] and len(seen) == 2
+    # More than 2 minutes past the refresh time the copy says it is stale.
+    now[0] += 60 + quotes.GRACE + 1
+    old = client.get(URL, params={"symbol": "NVDA"}).json()
+    assert old["stale"] is True and old["price"] == "190.0"
+    assert old["fetchedAt"] == renewed["fetchedAt"] and len(later.jobs) == 1
+    # Past the hold the request waits for a fresh read instead.
+    later.jobs.clear()
+    quotes._queued.clear()
+    now[0] += quotes.HOLD
+    queue.append((200, yahoo(BARS, regularMarketPrice=195.0)))
+    current = client.get(URL, params={"symbol": "NVDA"}).json()
+    assert current["price"] == "195.0" and current["stale"] is False
+    assert not later.jobs and len(seen) == 3
+
+
+def test_failed_background_read_keeps_the_copy_flagged_until_the_hold(
+    client, source, now, monkeypatch
+):
+    seen, queue = source
+    queue.append((200, yahoo(BARS)))
+    fresh = client.get(URL, params={"symbol": "NVDA"}).json()
+    held = Later()
+    monkeypatch.setattr(quotes, "_refresher", held)
+    now[0] += 60 + quotes.GRACE + 1
+    queue.append(httpx.ConnectError("down"))
+    old = client.get(URL, params={"symbol": "NVDA"}).json()
+    held.run()
+    assert old["stale"] is True and old["price"] == fresh["price"]
+    assert len(seen) == 2 and not quotes._queued
+    queue.append(httpx.ConnectError("down"))
+    assert client.get(URL, params={"symbol": "NVDA"}).json()["stale"] is True
+    held.run()
+    assert len(seen) == 3
+
+
+def test_kept_charts_are_capped_oldest_first(client, source, monkeypatch):
+    seen, queue = source
+    monkeypatch.setattr(quotes, "KEPT", 3)
+    for ticker in ("AAA", "BBB", "CCC", "DDD"):
+        queue.append((200, yahoo(BARS)))
+        assert client.get(URL, params={"symbol": ticker}).status_code == 200
+    assert list(quotes._kept) == ["BBB:1D", "CCC:1D", "DDD:1D"]

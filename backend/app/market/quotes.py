@@ -2,6 +2,8 @@
 
 Plain tickers chart from Yahoo Finance's free chart. Entries named hl:<coin> chart from
 Hyperliquid Testnet candles and are found through its cached market directory.
+A Yahoo chart past its refresh time is served at once, flagged when it is stale, while
+one background read renews it, so one slow ticker never holds up the page.
 Every value comes from the source as returned: incomplete or inconsistent bars are
 dropped, never filled, and nothing is sampled or invented. No account, order or model
 is involved.
@@ -9,8 +11,8 @@ is involved.
 
 import re
 import time
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor, wait
+from collections import OrderedDict, deque
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from threading import Lock
@@ -21,7 +23,14 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from app.contracts import CRYPTO
-from app.errors import DataIssue, Invalid, NotFound, Unavailable, VenueUnsupported
+from app.errors import (
+    DataIssue,
+    Invalid,
+    NotFound,
+    Problem,
+    Unavailable,
+    VenueUnsupported,
+)
 from app.market import markets
 
 router = APIRouter()
@@ -54,6 +63,25 @@ CANDLES: dict[str, tuple[str, int]] = {
 BUDGET = 20
 _loads: deque[float] = deque()
 _budget = Lock()
+# Yahoo reads. Past its range's cache time a chart is still served while one
+# background read renews it: as current for GRACE seconds, then flagged stale for
+# up to HOLD seconds, never longer. A ticker or currency Yahoo refuses answers
+# again for REFUSED seconds. Other failures are shared only with callers waiting
+# on the same read, so a retry asks Yahoo again.
+GRACE = 120
+HOLD = 900
+REFUSED = 300
+TIMEOUT = httpx.Timeout(4.0, connect=2.0)
+KEPT = 500  # Most charts and refusals held at once; the oldest goes first.
+clock = time.monotonic
+# key: (monotonic time kept, a chart or a refusal as (error class, detail)).
+_kept: OrderedDict[str, tuple[float, "Chart | tuple[type[Problem], str]"]] = (
+    OrderedDict()
+)
+_reading: dict[str, Future] = {}
+_queued: set[str] = set()  # Keys with a background read waiting or running.
+_kept_lock = Lock()
+_refresher = ThreadPoolExecutor(max_workers=4, thread_name_prefix="yahoo-chart")
 
 
 class Point(BaseModel):
@@ -84,6 +112,11 @@ class Chart(BaseModel):
     low: Decimal
     points: list[Point]  # Bar closes.
     dropped: int  # Bars left out because they were empty or inconsistent.
+    # When this server read the chart from Yahoo; null for Testnet charts.
+    fetchedAt: datetime | None = None
+    # True when this is an older Yahoo copy served while a fresh read is pending
+    # or failing: show it as not current. asOf stays the source's own time.
+    stale: bool = False
 
 
 class Listing(BaseModel):
@@ -118,7 +151,7 @@ def fetch(ticker, window):
             URL + ticker,
             params=window,
             headers={"User-Agent": "Mozilla/5.0"},
-            timeout=10,
+            timeout=TIMEOUT,
         )
     except httpx.HTTPError as exc:
         raise Unavailable(f"{SOURCE} unreachable") from exc
@@ -305,9 +338,85 @@ def chart(symbol: str, period: str) -> Chart:
         else:
             now = int(time.time())
             window |= {"period1": now - days * 86400, "period2": now}
-        return parse(symbol, period, fetch(ticker, window))
+        chart = parse(symbol, period, fetch(ticker, window))
+        return chart.model_copy(update={"fetchedAt": datetime.now(UTC)})
 
-    return markets.cached(f"chart:{ticker}:{period}", seconds, load)
+    return kept_chart(symbol, f"{ticker}:{period}", seconds, load)
+
+
+def again(exc):
+    """A fresh copy of a shared failure for this caller."""
+    return type(exc)(exc.detail) if isinstance(exc, Problem) else exc
+
+
+def read_once(key, load):
+    """Read key unless a read of it is already running; every waiter gets its answer."""
+    with _kept_lock:
+        task = _reading.get(key)
+        mine = task is None
+        if mine:
+            task = _reading[key] = Future()
+    if not mine:
+        try:
+            return task.result()
+        except Problem as exc:
+            raise again(exc) from None
+    try:
+        chart = load()
+    except BaseException as exc:
+        if isinstance(exc, (NotFound, Invalid)):
+            keep(key, (type(exc), exc.detail))
+        task.set_exception(exc)
+        raise
+    else:
+        keep(key, chart)
+        task.set_result(chart)
+        return chart
+    finally:
+        with _kept_lock:
+            _reading.pop(key, None)
+
+
+def keep(key, value):
+    with _kept_lock:
+        _kept.pop(key, None)
+        _kept[key] = (clock(), value)
+        while len(_kept) > KEPT:
+            _kept.popitem(last=False)
+
+
+def renew(key, load):
+    try:
+        read_once(key, load)
+    except Exception:
+        pass  # The kept copy stays until HOLD runs out; the next request tries again.
+    finally:
+        with _kept_lock:
+            _queued.discard(key)
+
+
+def kept_chart(symbol, key, seconds, load):
+    """The chart for key as `symbol` asked for it: BTC and BTC-USD share one read."""
+    with _kept_lock:
+        hit = _kept.get(key)
+    if hit:
+        age, value = clock() - hit[0], hit[1]
+        if isinstance(value, tuple):
+            if age < REFUSED:
+                kind, detail = value
+                raise kind(detail)
+        elif age < seconds:
+            return value.model_copy(update={"symbol": symbol})
+        elif age < seconds + HOLD:
+            with _kept_lock:
+                queue = key not in _queued and key not in _reading
+                if queue:
+                    _queued.add(key)
+            if queue:
+                _refresher.submit(renew, key, load)
+            stale = age > seconds + GRACE
+            return value.model_copy(update={"symbol": symbol, "stale": stale})
+    return read_once(key, load).model_copy(update={"symbol": symbol})
 
 
 # An exact stock ticker may match several builder markets with no recent
@@ -408,8 +517,11 @@ def market_chart(
     """Bar closes for one watchlist entry over a range, oldest first.
 
     A plain ticker charts from Yahoo Finance: 1D is the latest session compared with
-    the previous close, other ranges compare with their first close. hl:<coin> charts
-    from Hyperliquid Testnet candles and compares with the range's first open.
+    the previous close, other ranges compare with their first close. fetchedAt is
+    when this server read it; stale is true for an older copy served while a fresh
+    read is pending or failing, at most 15 minutes past its refresh time.
+    hl:<coin> charts from Hyperliquid Testnet candles and compares with the range's
+    first open.
     Errors: 422 for an unsupported ticker, currency or market, 404 when the source has
     no prices, 503 when it is unreachable, rate limited, over this server's
     Hyperliquid chart budget or its reply is unreadable."""
