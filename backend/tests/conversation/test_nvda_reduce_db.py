@@ -2,6 +2,8 @@
 
 import pytest
 
+from app.conversation import agent
+from tests.support.models import call
 from tests.support.nvda import COIN, configure
 from tests.support.workspace import model, op, post, prepare
 
@@ -15,7 +17,7 @@ def conditional_order(clients, signed_exchange, monkeypatch):
     a, _ = clients
     sent = configure(signed_exchange, monkeypatch)
 
-    def ask(text, *, side="buy", **proposal):
+    def ask(text, *, side="buy", then=(), **proposal):
         buying = side == "buy"
         question = (BUY if buying else SELL) + text
         signed_exchange[2]["allMids"][COIN] = "212.9" if buying else "195"
@@ -31,7 +33,7 @@ def conditional_order(clients, signed_exchange, monkeypatch):
             lasts="24h",
             **proposal,
         )
-        seen = model(monkeypatch, action, "请确认。")
+        seen = model(monkeypatch, action, *then, "请确认。")
         reply = post(a, "chat", session_id="conditional", question=question)
         state = op(a)
         assert not sent and not state["trades"]
@@ -42,8 +44,13 @@ def conditional_order(clients, signed_exchange, monkeypatch):
 
 @pytest.mark.parametrize("intent", ["只减仓", "仅减仓", "平空"])
 def test_incomplete_buy_preserves_reduce_only(conditional_order, intent):
-    reply, items, seen = conditional_order(intent)
-    assert not seen and not items and not reply["actions"] and not reply["approval"]
+    # The opening proposal is refused; the model then asks with the stated terms.
+    stated = dict(symbol=COIN, side="buy", threshold=200, usd=20, reduce=True)
+    asks = call("ask_details", intent="conditional_order", **stated)
+    reply, items, seen = conditional_order(intent, then=[asks])
+    assert len(seen) == 2 and not items
+    assert not reply["actions"] and not reply["approval"]
+    assert agent.NOTHING[0] not in reply["answer"]
     form = reply["alertForm"]
     assert form["side"] == "buy" and form["usd"] == 20
     assert form.get("reduce") is True

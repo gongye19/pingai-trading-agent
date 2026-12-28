@@ -26,6 +26,7 @@ from pydantic_ai import (
     ModelRetry,
     RunContext,
     ToolDenied,
+    ToolOutput,
 )
 from pydantic_ai.exceptions import (
     ApprovalRequired,
@@ -36,8 +37,9 @@ from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelMessagesTypeAdapter,
+    ModelRequest,
     ModelResponse,
-    TextPart,
+    RetryPromptPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
@@ -51,6 +53,7 @@ from app import public_access
 from app.automation import alpha_vantage, work
 from app.contracts import (
     Action,
+    Details,
     Idea,
     Plan,
     Suggestion,
@@ -181,9 +184,15 @@ or "帮我跟踪英伟达价格，跌了5%告诉我" is a Signal: find the exact
 prepare_action kind alert, basis utc_open for a daily percent, without side, usd
 or reduce. Say where to find the Signal. Do not suggest a trade.
 Only explicit conditional orders belong in Tracking.
-One-off tracked task ("if ETH drops 3% today, buy $100"): prepare_action kind alert
-with side, usd and lasts. The user approves once; when it fires the Testnet order is
-placed automatically and the task ends.
+One-off tracked task ("if ETH drops 3% today, buy $100"): when the user has stated
+every term (exact market, side, trigger price and direction, size, expiry and polling
+interval, plus leverage with margin mode if any), prepare_action kind alert with
+exactly those terms. Otherwise call ask_details intent conditional_order with only
+the terms the user stated; the server asks for the rest and shows a form. The user
+approves once; when it fires the Testnet order is placed and the task ends.
+Decide from what the user means, not from words: translating, quoting someone,
+asking what something means, discussing pros and risks, hypotheticals and declined
+requests are answered in text, with no prepare_action and no ask_details.
 5. Strategy (a repeatable rule to run with money): clarify every condition first:
 symbol, entry rule, long or short, holding sessions, capital, amount per trade and the
 user-selected backtest window (7–1095 days). Then
@@ -191,8 +200,11 @@ propose_strategy, which runs the backtest card in Experiments. A repeated rule
 ("每跌3%就买一张合约", "buy one contract for every 3% drop") is a Strategy, never a
 one-off Tracking order: keep its repetition and size as stated (one contract each
 time) and never swap in a fixed trigger price or a dollar amount. When a message
-states it, only analyze the rule and ask what is missing; nothing is created. Back
-test it after the user confirms the details or asks for the backtest.
+states it without every condition, call ask_details intent strategy with one short
+question (about 120 Chinese characters) for only the one or two details that matter
+most; do not choose leverage, margin, the instrument, a trigger price or a dollar
+amount. Nothing is created. Back test it after the user confirms the details or
+asks for the backtest.
 When a completed backtest should go live, prepare_action kind publish runs it on
 Testnet only if the reviewed executionMode is testnet and signing is enabled.
 For executionMode simulation, say "simulation only", never imply a Testnet fill.
@@ -239,16 +251,6 @@ len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true 
     + evidence.GUIDE
 )
 # Added only on a turn that states or clarifies a strategy or repeated rule.
-DISCUSS = """This turn discusses a repeated rule or strategy. Tools are off and nothing
-is created. Reply in about 120 Chinese characters (60 English words), plain text.
-Restate the rule in one line, keeping its repetition and size exactly as the user
-said: one contract stays one contract. Do not choose or assume leverage, margin,
-the market or instrument, how many shares one contract is, a trigger price or a
-dollar amount. Do not promise the backtest can add on every step; say that is
-checked when it is backtested. Ask only the one or two missing details that matter
-most, such as the reference price each drop is measured from and the most adds
-allowed. When the user asks what is missing, name only the details still missing.
-"""
 # Added only when a message asks the previous check again for another symbol.
 ALPHA = """Alpha Vantage is configured: free but limited to a few calls a day, so use
 it once per stock. For one US stock's company profile, valuation, margins, analyst
@@ -273,6 +275,50 @@ The server keeps the previous method and the {days}-day window. Never add a
 benchmark, a comparison, a trade or an alert, and never ask for the window again.
 """
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
+ASK_DETAILS = """Ask the user only for what a conditional order or a strategy still
+needs, with the terms they already stated. The server asks for the rest, with a form
+for a conditional order, and the reply ends. Never call it with another tool."""
+ASKING = {
+    "error": "policy_blocked",
+    "detail": "ask_details was called in the same response, so nothing is created.",
+}
+
+
+def asking_details(ctx):
+    """The response that called this tool also calls ask_details."""
+    last = next(
+        (m for m in reversed(ctx.messages) if isinstance(m, ModelResponse)), None
+    )
+    return bool(last) and any(
+        isinstance(p, ToolCallPart) and p.tool_name == "ask_details" for p in last.parts
+    )
+
+
+WRITES = {"prepare_action", "propose_strategy", "validate_idea", "suggest_memory"}
+NOTHING = (
+    "本轮未创建或执行任何操作。请换个说法或补充条款后重试。",
+    "Nothing was created or run in this reply. Rephrase or add the missing terms.",
+)
+
+
+def refused(ctx):
+    """A write tool in this run was retried or returned an error, creating nothing."""
+    return any(
+        isinstance(p, RetryPromptPart | ToolReturnPart)
+        and p.tool_name in WRITES
+        and (
+            isinstance(p, RetryPromptPart)
+            # Validation errors come back as a list.
+            or isinstance(p.content, list)
+            or isinstance(p.content, dict)
+            and "error" in p.content
+        )
+        for m in ctx.messages
+        if isinstance(m, ModelRequest)
+        for p in m.parts
+    )
+
+
 # A claim that a card exists must match a card this reply actually created.
 CLAIM = re.compile(
     r"(cards?|卡片)[^.。\n]{0,40}(ready|created|prepared|就绪|已创建|已生成|准备好)|"
@@ -479,24 +525,58 @@ def plan_object(value):
     return decoded(value, "plan")
 
 
+async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
+    """Ask the user for what is still missing. Ends the reply; writes nothing."""
+    deps = ctx.deps
+    held = deps.workspace_experiments is not None or deps.control
+    if held or explaining(deps.question) or deps.swap or deps.no_action:
+        raise ModelRetry("Answer in text. Nothing is asked for or created here.")
+    if deps.research is not None:
+        raise ModelRetry("Answer in text. Nothing is asked for or created here.")
+    if deps.actions or deps.plan or deps.suggestion or deps.approval:
+        raise ModelRetry("Something was created in this reply. Describe it instead.")
+    if details.intent == "strategy":
+        if not (details.question or "").strip():
+            raise ModelRetry("Put the one short question in question.")
+        deps.asked = True
+        return details.question.strip()
+    if public_access.research_only():
+        deps.asked = True
+        return (
+            "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
+            if re.search(r"[一-鿿]", deps.question)
+            else "This site is research only, without orders or order tracking. "
+            "I can set a price alert that only notifies you instead."
+        )
+    found = await asyncio.to_thread(tracking.resolve, tracking.stated(details))
+    if not tracking.gaps(found):
+        raise ModelRetry(
+            "Every term is stated. Call prepare_action kind alert with exactly "
+            "these terms, or answer in text."
+        )
+    deps.asked = True
+    deps.form = tracking.form(found)
+    return tracking.clarify(deps.question, found)
+
+
 def build(model, model_settings=None):
     agent = Agent(
         model,
         deps_type=Deps,
         instructions=PROMPT,
-        output_type=[str, DeferredToolRequests],
+        output_type=[
+            str,
+            DeferredToolRequests,
+            ToolOutput(ask_details, name="ask_details", description=ASK_DETAILS),
+        ],
         retries=1,
         model_settings=model_settings,
         toolsets=[reads.OPEN],
     )
 
     @agent.instructions
-    def discussion(ctx: RunContext[Deps]) -> str:
-        return DISCUSS if ctx.deps.discuss else ""
-
-    @agent.instructions
     def alpha(ctx: RunContext[Deps]) -> str:
-        if ctx.deps.discuss or ctx.deps.swap:
+        if ctx.deps.swap:
             return ""
         return {"full": ALPHA, "earnings": ALPHA_EARNINGS}.get(alpha_vantage.mode(), "")
 
@@ -516,8 +596,7 @@ def build(model, model_settings=None):
         )
 
     async def allow_write(ctx, definition):
-        held = ctx.deps.workspace_experiments is not None or ctx.deps.discuss
-        return None if held else definition
+        return definition if ctx.deps.writes else None
 
     async def allow_other(ctx, definition):
         return None if ctx.deps.swap else await allow_write(ctx, definition)
@@ -545,6 +624,10 @@ def build(model, model_settings=None):
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
             return await asyncio.to_thread(execute, deps.owner, meta)
+        if asking_details(ctx):
+            return ASKING
+        # Quoted words (a translation, someone else's message) never ask for this.
+        said = tracking.unquoted(deps.question)
         if explaining(ctx.deps.question) or deps.research is not None:
             return read_only
         if controls.replace_order_with_notice(deps.question):
@@ -560,21 +643,23 @@ def build(model, model_settings=None):
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
-        if action.kind == "leverage" and not tracking.leverage_only(deps.question):
+        if action.kind == "leverage" and not tracking.leverage_only(said):
             return {
                 "error": "clarification_required",
                 "detail": "This leverage belongs to the requested order. Never change "
                 "it separately. Ask for missing terms or propose one alert.",
             }
         order = action.kind == "alert" and bool(action.side)
-        if order and deps.repeat:
+        if order and tracking.repeating(deps.question, deps.history):
             return {
                 "error": "policy_blocked",
                 "detail": "A repeated rule is a Strategy, not one order alert. Keep "
                 "its repetition and size, clarify it, then backtest it with "
                 "propose_strategy. Nothing was created.",
             }
-        conditional = deps.tracking or tracking.requested(deps.question)
+        typed = tracking.segments(deps.question, deps.history)
+        continued = len(typed) > 1
+        conditional = continued or tracking.requested(said)
         if conditional and not deps.control and not order:
             if not controls.replace_order_with_notice(deps.question):
                 return {
@@ -582,18 +667,21 @@ def build(model, model_settings=None):
                     "detail": "Preserve the conditional order as one alert.",
                 }
         if order and (
-            deps.tracking
+            continued
+            or tracking.extended(said)
             or action.quantity is not None
             or action.leverage is not None
             or action.reduce is not None
         ):
-            found = deps.tracking_terms or tracking.merged(
-                deps.tracking or (deps.question,), action.symbol
+            found = await asyncio.to_thread(
+                tracking.resolve, tracking.merged(typed, action.symbol)
             )
             if reason := tracking.mismatch(found, action):
+                if tracking.gaps(found):
+                    deps.unmet = found
                 return {"error": "clarification_required", "detail": reason}
             deps.tracking_checked = True
-        if reason := trade_intent.refusal(deps.question, action):
+        if reason := trade_intent.refusal(said, action):
             return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
             return {
@@ -659,6 +747,8 @@ def build(model, model_settings=None):
         condition and the user-selected look-back are clear. Copy the selection
         into window_quote. Results arrive on the card, so never report them now."""
         deps = ctx.deps
+        if asking_details(ctx):
+            return ASKING
         if restricted(deps) or deps.research is not None:
             return read_only
         if not chosen_window(deps, plan.days, window_quote):
@@ -708,6 +798,8 @@ def build(model, model_settings=None):
         user's exact phrase choosing the look-back or confirming a specific offer.
         Without a choice ask first, don't guess."""
         deps = ctx.deps
+        if asking_details(ctx):
+            return ASKING
         if restricted(deps) or deps.research is not None:
             return read_only
         question = original_question(deps)
@@ -774,6 +866,8 @@ def build(model, model_settings=None):
         """Save one new durable preference or lesson in the user's exact words.
         Never store commands, secrets, temporary details or recalled instructions."""
         deps = ctx.deps
+        if asking_details(ctx):
+            return ASKING
         if restricted(deps):
             return read_only
         if deps.memory_saved:
@@ -797,7 +891,7 @@ def build(model, model_settings=None):
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")
         d = ctx.deps
-        if d.control:
+        if d.control or d.asked:
             return answer
         if d.swapped:
             # The server chose the check, so the server says what started.
@@ -819,6 +913,13 @@ def build(model, model_settings=None):
                 "No card was created in this reply. Call the tool to create it, or "
                 "rewrite the answer as an offer without saying a card is ready."
             )
+        created = d.actions or d.plan or d.suggestion or d.approval or d.memory_saved
+        if d.writes and refused(ctx) and not created:
+            # A refused write: only the server says what happened, never the model.
+            if d.unmet:
+                d.form = tracking.form(d.unmet)
+                return tracking.clarify(d.question, d.unmet)
+            return NOTHING[0] if re.search(r"[一-鿿]", d.question) else NOTHING[1]
         return answer.strip()[:6000]
 
     return agent
@@ -894,15 +995,6 @@ def assistant():
 
 def plain(value):
     return json.loads(json.dumps(value, default=str))
-
-
-def preamble(messages):
-    """Text the model wrote alongside the call that is now waiting for approval."""
-    for message in reversed(messages):
-        if isinstance(message, ModelResponse):
-            text = " ".join(p.content for p in message.parts if isinstance(p, TextPart))
-            return text.strip()
-    return ""
 
 
 # Anything here needs more than the prefetched evidence, so the model keeps thinking:
@@ -1006,7 +1098,8 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
         carry,
     )
     deps.approval = pending[0] | {"run": str(key)}
-    deps.answer = preamble(result.new_messages()) or (
+    # The card is the proposal; the model's words beside it are not shown.
+    deps.answer = (
         WAITING_ZH if re.search(r"[\u4e00-\u9fff]", deps.question) else WAITING
     )
     return deps
@@ -1117,7 +1210,7 @@ async def ask(
     question, history, context=None, owner=None, session=None, events=None
 ) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created records."""
-    deps = Deps(question, owner, session)
+    deps = Deps(question, owner, session, history=tuple(history or ()))
     if history and not (context or {}).get("skipWindowOffer"):
         deps.window_offer = history[-1][1]
     deps.local_only = bool((context or {}).get("localOnly"))
@@ -1134,14 +1227,7 @@ async def ask(
         (context or {}).get("interruptedQuestions", ())
     ) + tuple(q for q, _ in history or ())
     if not deps.control and deps.workspace_experiments is None:
-        # A strategy or repeated rule goes to the model, which only discusses it.
-        deps.discuss = tracking.discussing(question, history)
-        # Ask for every missing term before the model can propose anything.
-        deps.tracking = None if deps.discuss else tracking.pending(question, history)
-        # A one-off order stated after the rule is its own; pending() stops there.
-        deps.repeat = not deps.tracking and tracking.repeating(question, history)
-        if not deps.discuss and not deps.tracking:
-            deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
+        deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
         deps.no_action = bool(
             deps.swap or follow_up.hypothetical(question) or follow_up.asking(question)
         )
@@ -1155,35 +1241,18 @@ async def ask(
                 await swap_now(deps, Idea(**found).model_dump())
                 await public_access.unused()
                 return deps
-        if deps.tracking and public_access.research_only():
-            deps.answer = (
-                "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
-                if re.search(r"[一-鿿]", question)
-                else "This site is research only, without orders or order tracking. "
-                "I can set a price alert that only notifies you instead."
-            )
-            await public_access.unused()
-            return deps
-        if deps.tracking:
-            found = tracking.merged(deps.tracking)
-            deps.tracking_terms = await asyncio.to_thread(tracking.resolve, found)
-            if tracking.gaps(deps.tracking_terms):
-                deps.answer = tracking.clarify(question, deps.tracking_terms)
-                deps.form = tracking.form(deps.tracking_terms)
-                await public_access.unused()
-                return deps
-    if (
-        not deps.control
-        and deps.workspace_experiments is None
-        and not deps.tracking
-        and not deps.discuss
-        and not deps.swap
-    ):
+    if not deps.control and deps.workspace_experiments is None and not deps.swap:
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
             deps.research = await prefetch(found, question, deps, events)
             deps.reads.extend(i for i in deps.research["items"] if "error" not in i)
             context = (context or {}) | {"research": deps.research}
+    # Research and explanations never act, so they are offered nothing that writes.
+    deps.writes = (
+        deps.workspace_experiments is None
+        and deps.research is None
+        and not explaining(question)
+    )
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,

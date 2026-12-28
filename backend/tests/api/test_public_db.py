@@ -199,7 +199,8 @@ def test_quota_allows_only_owner_to_decline_once(
     with TestClient(app, base_url="https://api.internal", headers=HEADERS) as other:
         other.post(P + "identity").raise_for_status()
         assert other.post(route, json=no).status_code == 404
-    (done,) = stream(web, "chat/approve", **no)
+    *shown, done = stream(web, "chat/approve", **no)
+    assert shown == [{"type": "delta", "text": "已拒绝该请求。"}]
     assert done["type"] == "done" and done["reply"]["answer"] == "已拒绝该请求。"
     assert not done["reply"]["approval"] and not done["reply"]["actions"]
     record = op(web)["items" if conditional else "trades"][0]

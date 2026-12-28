@@ -89,7 +89,7 @@ def history():
 
 
 def test_same_session_details_complete_the_order():
-    segments = tracking.pending(DETAILS, history())
+    segments = tracking.segments(DETAILS, history())
     assert segments == (QUESTION, DETAILS)
     assert not tracking.gaps(tracking.merged(segments))
     assert tracking.mismatch(tracking.merged(segments), Action(**CONTRACT)) is None
@@ -114,13 +114,20 @@ def test_any_changed_term_is_refused(override):
 
 
 def test_details_alone_carry_no_buy_instruction():
-    assert tracking.pending(DETAILS, []) is None
+    assert tracking.segments(DETAILS, []) == (DETAILS,)
     assert "side" in tracking.mismatch(tracking.merged((DETAILS,)), Action(**CONTRACT))
 
 
-@pytest.mark.parametrize("question", ["算了", "BTC 现在多少钱？"])
-def test_unrelated_follow_up_ends_the_clarification(question):
-    assert tracking.pending(question, history()) is None
+def test_only_the_servers_own_clarification_links_earlier_messages():
+    # The marker is on the server's reply, never found in the user's wording.
+    assert tracking.segments(DETAILS, [(QUESTION, "好的，还需要什么？")]) == (DETAILS,)
+    older = [(QUESTION, tracking.clarify(QUESTION, tracking.merged([QUESTION])))]
+    too_old = older + [("a", "b"), ("c", "d"), ("e", "f")]
+    assert tracking.segments(DETAILS, too_old) == (DETAILS,)
+    # Quoted words in any linked message are not the user's terms.
+    quoted = f"{DETAILS} 他说“改成30天”"
+    linked = tracking.segments(quoted, history())
+    assert "30天" not in linked[-1] and tracking.merged(linked)["lasts"] == "24h"
 
 
 def test_later_message_corrects_an_earlier_term():
@@ -230,7 +237,7 @@ def test_submitted_form_text_is_complete(monkeypatch, text, size, margin, terms)
 
     monkeypatch.setattr(tracking, "mid", lambda coin: Decimal("212.9"))
     question = text.format(size=size, margin=margin)
-    assert tracking.pending(question, []) == (question,)
+    assert tracking.segments(question, []) == (question,)
     found = tracking.resolve(tracking.merged([question]))
     assert not tracking.gaps(found) and not found["auto"]
     action = dict(CONTRACT, direction="below", lasts="7d", interval=300) | dict(

@@ -18,6 +18,7 @@ from app.main import RESEARCH, app
 from app.market.hyperliquid import info as transport
 from tests.api.test_public import HEADERS, configure
 from tests.support.http import stream
+from tests.support.models import call
 from tests.support.proposals import proposal
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
@@ -181,24 +182,22 @@ def test_chat_cannot_use_a_tool_to_trade_or_read_an_account(
 def test_conditional_order_gets_one_short_answer(
     site, exchange, monkeypatch, question, expected, streamed
 ):
-    seen = model(monkeypatch, "可以设置提醒。")
+    # The model reads the request; the server writes the research-only answer.
+    asks = call("ask_details", intent="conditional_order", side="buy", threshold=200)
+    seen = model(monkeypatch, asks, "可以设置提醒。")
     if streamed:
         reply = stream(site, "chat", session_id="s", question=question)[-1]["reply"]
     else:
         reply = post(site, "chat", session_id="s", question=question)
     assert expected in reply["answer"] and not re.search(r"[?？]", reply["answer"])
     assert not reply["approval"] and not reply["actions"] and not reply.get("alertForm")
-    assert not seen and not op(site)["items"] and not exchange[-1]
-    with database.connect() as db:  # The prepaid model unit came back.
-        assert not db.execute(
-            "SELECT 1 FROM public_usage WHERE bucket LIKE 'glm:%'"
-        ).fetchone()
+    assert len(seen) == 1 and not op(site)["items"] and not exchange[-1]
     # The offered alternative is an ordinary request, not a refused continuation.
     turn = dict(question=question, answer=reply["answer"], model="fixture")
     chat = dict(id="s", title="t", scope={"entry": "workspace"}, turns=[turn])
     post(site, "sessions", version=0, sessions=[chat], trials=[])
     follow = post(site, "chat", session_id="s", question="xyz:NVDA 到200提醒我")
-    assert follow["answer"] == "可以设置提醒。" and seen
+    assert follow["answer"] == "可以设置提醒。" and len(seen) == 2
 
 
 def test_transport_refuses_account_queries_before_the_network(monkeypatch):

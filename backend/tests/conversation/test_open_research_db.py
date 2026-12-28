@@ -9,7 +9,7 @@ import pytest
 from app.automation import signals, sources
 from app.market import market_data
 from tests.support.http import stream
-from tests.support.models import call, plan, returns
+from tests.support.models import call, plan
 from tests.support.streaming import streamed
 from tests.support.workspace import model, op, post, prepare
 
@@ -172,4 +172,5 @@ def test_concern_is_not_permission_to_start_work(clients, monkeypatch, feeds, at
     assert not reply["approval"] and not reply["actions"]
     state = op(a)
     assert not state["items"] and not state["trades"]
-    assert returns(seen)[-1]["error"] == "policy_blocked"
+    # Research is offered nothing that writes, so the attempt cannot run.
+    assert not {"prepare_action", "propose_strategy", "validate_idea"} & seen.offered[0]

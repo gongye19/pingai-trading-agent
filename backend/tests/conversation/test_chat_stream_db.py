@@ -48,22 +48,22 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     )
     *events, done = stream(a, "chat", question="Buy $20 of ETH", session_id="s")
     # The request and the rounded review have separate, typed fields.
+    # The model's words beside the card never stream; the server's text does.
     assert events == [
-        {"type": "delta", "text": "I'll buy "},
-        {"type": "delta", "text": "$20 of ETH."},
         REVIEW | {"status": "start"},
         step(1, "prepare_trade", "start")
         | {"symbol": "ETH", "detail": {"side": "buy", "usd": "20"}},
         REVIEW | {"status": "done"},
         step(1, "prepare_trade", "done")
         | {"detail": {"state": "review", "quantity": "0.0099", "price": "2010.0"}},
+        {"type": "delta", "text": agent.WAITING},
     ]
     reply = done["reply"]
     assert done["type"] == "done" and set(reply) == REPLY
     (card,) = reply["actions"]
     approval = reply["approval"]
     assert approval["id"] == card["id"] and card["state"] == "review"
-    assert reply["answer"] == "I'll buy $20 of ETH." and not submitted
+    assert reply["answer"] == agent.WAITING and not submitted
 
     decision = dict(run=approval["run"], approve=True)
     (denied,) = stream(b, "chat/approve", **decision)
@@ -77,8 +77,8 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
         REVIEW | {"status": "done"},
         step(1, "send_trade", "done")
         | {"detail": {"state": "filled", "quantity": "0.0099", "price": "1999"}},
-        {"type": "delta", "text": "Filled "},
-        {"type": "delta", "text": "on Testnet."},
+        # Held until the server checked the answer, then sent once.
+        {"type": "delta", "text": "Filled on Testnet."},
     ]
     reply = done["reply"]
     assert reply["answer"] == "Filled on Testnet." and not reply["approval"]

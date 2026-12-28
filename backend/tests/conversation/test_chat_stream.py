@@ -100,7 +100,9 @@ def test_glm_writer_streams_answer_text_without_reasoning_or_tool_arguments(
     monkeypatch.setattr(reads.tools, "quote", lambda symbol: price)
     out = []
     events = streaming.answer_text(out.append)
-    done = asyncio.run(agent.ask("ETH?", [], owner="u", session="s", events=events))
+    # A why-question is offered nothing that writes, so its text streams live.
+    question = "Why is ETH where it is?"
+    done = asyncio.run(agent.ask(question, [], owner="u", session="s", events=events))
     assert done.answer == "ETH is 2000." and done.reads == [price]
     # Each chunk arrives as its own delta; reasoning and tool arguments never do.
     assert out == ["Checking ", "ETH.", "\n\nETH is ", "2000."]
@@ -159,15 +161,14 @@ def test_streamed_approval_pauses_then_resumes_once(monkeypatch):
             events=streaming.answer_text(out.append),
         )
     )
-    # The run pauses with the dialog; the preamble streamed and nothing was sent.
+    # The run pauses with the dialog. This turn can write, so no model text streams
+    # and the answer is the server's; nothing was sent.
     assert done.approval["run"] == "run-0" and done.approval["id"] == "trade-1"
-    assert "".join(out) == done.answer == "I'll place the order." and not sent
-    assert not any("usd" in t or "size it" in t for t in out)
-    out.clear()
+    assert out == [] and done.answer == agent.WAITING and not sent
     resumed = asyncio.run(
         agent.resume("u", "run-0", True, events=streaming.answer_text(out.append))
     )
-    assert sent == ["trade-1"] and out == ["Filled ", "at 2000."]
+    assert sent == ["trade-1"] and out == []
     assert resumed.answer == "Filled at 2000." and not resumed.approval
     # Deciding the same run again is refused and sends nothing.
     try:
@@ -469,8 +470,6 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
         step(1, "check_price", "start") | eth,
         progress("market", "done"),
         step(1, "check_price", "done") | {"detail": {"price": "2000"}},
-        {"type": "delta", "text": "I'll place "},
-        {"type": "delta", "text": "the order."},
         progress("review", "start"),
         step(2, "prepare_trade", "start")
         | eth
@@ -478,7 +477,9 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
         # Paused for review: the order was prepared, nothing was sent.
         progress("review", "done"),
         step(2, "prepare_trade", "done"),
-        {"type": "done", "reply": {"answer": "I'll place the order.", "waiting": True}},
+        # The model's words beside the card are held; only the server's text shows.
+        {"type": "delta", "text": agent.WAITING},
+        {"type": "done", "reply": {"answer": agent.WAITING, "waiting": True}},
     ]
     assert not sent
     resumed = asyncio.run(

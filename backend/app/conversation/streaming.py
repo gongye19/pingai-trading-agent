@@ -4,9 +4,11 @@ A chat request with `Accept: application/x-ndjson` gets one JSON object per line
 {"type": "delta", "text": ...} for each piece of answer text and
 {"type": "progress", "stage": ..., "status": "start" | "done"} while tools run, then
 exactly one of {"type": "done", "reply": <the JSON reply>} or
-{"type": "error", "status", "detail"}. Deltas are provisional. Text written before a
-tool call, or rejected by the answer check, streams too, so the done reply is
-authoritative, approvals included.
+{"type": "error", "status", "detail"}. The done reply is authoritative, approvals
+included. On a turn offered tools that create or change something, model text is
+held: the answer the server checked arrives as one delta just before done, so a
+refusal, a clarification or a pending approval never shows the model's own words
+about what happened. Turns offered no such tool stream text as it arrives.
 
 Stage progress names only the kind of work (STAGES), never the tool, its arguments, its
 result or the model's reasoning. A stage starts when its first tool call begins and
@@ -330,10 +332,12 @@ class Steps:
         self.open.clear()
 
 
-def relay(*steps):
-    """A Pydantic AI event handler that passes every event to each step in turn."""
+def relay(*steps, text=None):
+    """A Pydantic AI event handler that passes every event to each step in turn.
+    `text` sees events only on a turn whose deps offer nothing that writes."""
 
     async def handle(ctx, events):
+        live = text is not None and not getattr(getattr(ctx, "deps", None), "writes", 0)
         async for event in events:
             # Describe the permitted notification, not an invented order. Only
             # change the progress copy, leaving the model transcript intact.
@@ -351,20 +355,23 @@ def relay(*steps):
                         event.part, args=args | {"action": action | {"side": None}}
                     )
                     event = replace(event, part=part)
+            if live:
+                text(event)
             for step in steps:
                 step(event)
 
     return handle
 
 
-def text_parts(emit):
+class TextParts:
     """Answer text only, as it arrives. A new text part starts on a new paragraph."""
-    wrote = gap = False
 
-    def step(event):
-        nonlocal wrote, gap
+    def __init__(self, emit):
+        self.emit, self.wrote, self.gap = emit, False, False
+
+    def __call__(self, event):
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-            text, gap = event.part.content, wrote
+            text, self.gap = event.part.content, self.wrote
         elif isinstance(event, PartDeltaEvent) and isinstance(
             event.delta, TextPartDelta
         ):
@@ -372,18 +379,20 @@ def text_parts(emit):
         else:
             return
         if text:
-            emit("\n\n" + text if gap else text)
-            wrote, gap = True, False
+            self.emit("\n\n" + text if self.gap else text)
+            self.wrote, self.gap = True, False
 
-    return step
+
+text_parts = TextParts
 
 
 def answer_text(emit):
-    """A Pydantic AI event handler that passes on answer text only, as it arrives.
+    """A Pydantic AI event handler that passes on answer text only, as it arrives,
+    on a turn offered nothing that writes.
 
     Reasoning, tool names, arguments and results are other event and part types, so
     they never reach `emit`."""
-    return relay(text_parts(emit))
+    return relay(text=text_parts(emit))
 
 
 class Progress:
@@ -445,12 +454,12 @@ def ndjson(work, approved=False, *, stream_text=True):
             steps = Steps(lambda line: put({"type": "progress"} | line), approved)
             text = text_parts(lambda t: put({"type": "delta", "text": t}))
             # Control wording is only authoritative after validating the entire set.
-            handler = (
-                relay(text, progress, steps) if stream_text else relay(progress, steps)
-            )
+            handler = relay(progress, steps, text=text if stream_text else None)
             reply = jsonable_encoder(await work(handler))
             progress.finish()
             steps.finish(reply)
+            if stream_text and not text.wrote and reply.get("answer"):
+                put({"type": "delta", "text": reply["answer"]})  # Checked text only.
             put({"type": "done", "reply": reply})
         except Exception as exc:
             progress.finish()

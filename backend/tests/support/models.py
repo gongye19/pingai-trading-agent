@@ -8,7 +8,7 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 
 from app.contracts import Plan
 from app.conversation import agent
@@ -83,7 +83,16 @@ def scripted(*replies):
             return ModelResponse(parts=[step])
         return ModelResponse(parts=[TextPart(step)])
 
-    return FunctionModel(respond), seen
+    async def stream(messages, info):
+        """The same script for a streamed request."""
+        for n, part in enumerate(respond(messages, info).parts):
+            if isinstance(part, TextPart):
+                yield part.content
+            else:
+                ids = dict(tool_call_id=part.tool_call_id)
+                yield {n: DeltaToolCall(part.tool_name, json.dumps(part.args), **ids)}
+
+    return FunctionModel(respond, stream_function=stream), seen
 
 
 def call(tool, **args):
