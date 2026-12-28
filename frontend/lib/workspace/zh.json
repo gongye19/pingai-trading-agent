@@ -3,6 +3,7 @@
   "This request may already have been handled or expired. Check notifications and related records.": "请求可能已处理或已过期，请核对通知和相关记录。",
   "The review result is unknown. Check notifications and related records before making another request.": "审批结果尚未确认，请先核对通知和相关记录，再决定是否重新发起。",
   "The service is busy or out of quota. Try again later.": "服务繁忙或额度不足，请稍后重试。",
+  "Workspace connection lost. Your question was not sent.": "工作区连接已断开，问题未发送。",
   "Session expired. Reload to sign in again.": "登录已过期，请刷新后重新登录。",
   "The server rejected this request. Check your message and permissions.": "服务端已拒绝此请求，请检查消息内容和权限。",
   "Trading accounts": "交易账户",

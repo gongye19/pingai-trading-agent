@@ -86,6 +86,7 @@ test("legacy JSON reuses the same POST for both chat paths", async (t) => {
 test("stream errors and truncated replies fail without retrying the decision", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");
   const bad = [
+    ['{"type":"error","status":401,"detail":"upstream"}\n', { status: 502 }],
     ['{"type":"error","status":409,"detail":"expired"}\n', { status: 409, detail: "expired" }],
     ['{"type":"delta","text":"partial"}\n', { status: 502 }],
     ['{"type":"done","reply":{}}', { status: 502 }],

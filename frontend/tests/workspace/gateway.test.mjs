@@ -140,3 +140,16 @@ test("read limits count bytes across chunks without trusting Content-Length", as
     assert.equal(await boundedBody(post([1], String(limit + 1)), path), null);
   }
 });
+
+test("loopback workspaces keep their own session when another port sets a cookie", () => {
+  const other = "pingai_user=" + "u".repeat(43);
+  const local = (port, cookie) =>
+    gateway(new Headers({ host: "127.0.0.1:" + port, "x-pingai": "workspace", cookie }), "GET", {});
+  const browser = other + "; " + session.replace("user=", "user_3100=");
+  assert.equal(local(3100, browser).headers.get("cookie"), session);
+  assert.equal(local(3102, browser).headers.get("cookie"), other);
+  assert.equal(local(3100, session).headers.get("cookie"), session);
+  assert.equal(local(3100, browser + "; pingai_user_3100=oops").status, 403);
+  assert.equal(local(3100, other + "; pingai_user_3100=bad").headers.has("cookie"), false);
+  assert.equal(access({ cookie: browser }).headers.get("cookie"), other);
+});

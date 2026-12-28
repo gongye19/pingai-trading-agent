@@ -64,9 +64,11 @@ export function syncSessions(data: Studio, onError: (failed: boolean) => void) {
       version = saved.version;
       onError(false);
     } catch (e) {
-      conflict = e instanceof Error && ["409", "401"].includes(e.message);
+      // A version conflict is permanent for this snapshot. A temporary loss of
+      // authentication can recover on the next edit, still bound to the same owner.
+      conflict = e instanceof Error && e.message === "409";
       onError(true);
-      if (conflict || previous !== next) return;
+      if (conflict || previous !== next || (e instanceof Error && e.message === "401")) return;
       // Transient failures retry the same snapshot instead of waiting for the next edit.
       previous = "";
       retry = setTimeout(() => syncSessions(data, onError), 5000);

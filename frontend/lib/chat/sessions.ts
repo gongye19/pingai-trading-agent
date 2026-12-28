@@ -247,6 +247,7 @@ export type Turn = {
   error?: boolean;
   // Only an explicit rejection of a regular chat request enables a manual retry.
   retryable?: boolean;
+  workspaceLost?: boolean;
   proposal?: import("../api/research").Proposal;
   // A paused agent run waiting for the person's decision in chat.
   approval?: import("../api/research").Approval & {
@@ -289,13 +290,17 @@ export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
     answer = "The review result is unknown. Check notifications and related records before making another request.";
   else if (retryable) {
     if (status === 429) answer = "The service is busy or out of quota. Try again later.";
-    else if (status === 401) answer = "Session expired. Reload to sign in again.";
+    else if (status === 401)
+      return { ...turn, pending: undefined, error: true, retryable, workspaceLost: true,
+        answer: "Workspace connection lost. Your question was not sent." };
     else answer = "The server rejected this request. Check your message and permissions.";
   }
   return { ...turn, pending: undefined, error: true, retryable, answer };
 }
 
 export function restoreChatTurn(turn: Turn): Turn {
+  if (turn.error && turn.retryable && turn.answer === "Session expired. Reload to sign in again.")
+    return failedChatTurn(turn, 401);
   if (turn.steps !== undefined) {
     const steps = Array.isArray(turn.steps) ? turn.steps.map(progressStep).filter(s => !!s) : [];
     turn = { ...turn, steps };

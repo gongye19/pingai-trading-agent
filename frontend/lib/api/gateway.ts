@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 
 type Env = Record<string, string | undefined>;
 type Gateway =
-  | { base: string; headers: Headers; publicSite: boolean }
+  | { base: string; headers: Headers; publicSite: boolean; portCookie?: string; migrate?: boolean }
   | { status: 403 | 503; publicSite: boolean };
 
 function origin(value: string | undefined) {
@@ -86,22 +86,31 @@ export function gateway(input: Headers, method: string, env: Env = process.env):
     )
       return denied;
   }
+  // Browsers share cookies across ports. Preserve the original loopback
+  // workspace while another local build signs in against its own database.
+  const port = publicSite ? undefined : host.split(":")[1];
+  const portCookie = port && /^[0-9]{1,5}$/.test(port) ? "pingai_user_" + port : undefined;
+  let migrate = false;
   if (method !== "page") {
     if (input.get("x-pingai") !== "workspace") return denied;
     headers.set("Content-Type", "application/json");
-    const session = (input.get("cookie") ?? "")
-      .split(";")
-      .map((s) => s.trim())
-      .filter((s) => s.startsWith("pingai_user="));
+    const cookies = (input.get("cookie") ?? "").split(";").map((s) => s.trim());
+    const scoped = portCookie ? cookies.filter((s) => s.startsWith(portCookie + "=")) : [];
+    const name = "pingai_user";
+    const session = scoped.length ? scoped : cookies.filter((s) => s.startsWith(name + "="));
     if (session.length > 1) return denied;
-    if (session[0] && /^pingai_user=[\w-]{43}$/.test(session[0])) headers.set("Cookie", session[0]);
+    const token = session[0]?.slice(session[0].indexOf("=") + 1);
+    if (token && /^[\w-]{43}$/.test(token)) {
+      headers.set("Cookie", name + "=" + token);
+      migrate = !!portCookie && !scoped.length;
+    }
     const workspace = input.get("x-workspace-id");
     if (workspace !== null) {
       if (!/^[\w-]{1,80}$/.test(workspace)) return denied;
       headers.set("X-Workspace-Id", workspace);
     }
   }
-  return { base: base.origin, headers, publicSite };
+  return { base: base.origin, headers, publicSite, portCookie, migrate };
 }
 
 export function guestCookie(raw: string, secure: boolean) {

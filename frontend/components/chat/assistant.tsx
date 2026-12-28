@@ -12,7 +12,7 @@ import { ChatOperation, useOps } from "../operations/operations";
 import { IdentityContext, MemoryEvidence } from "../knowledge/memory";
 import { useContext, useLayoutEffect, useState, useRef, useSyncExternalStore } from "react";
 import { RecordCard } from "./record-card";
-import type { Approval } from "../../lib/api/research";
+import { research, ApiError, type Approval } from "../../lib/api/research";
 import { ApprovalCard } from "./approval-dialog";
 import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
 import type { Data } from "../../lib/local/demo";
@@ -321,7 +321,11 @@ export function Assistant({
                           {error &&
                             !pending &&
                             (retryable === true && !decision && !approval ? (
-                              i === turns.length - 1 && (
+                              i === turns.length - 1 && (turns[i].workspaceLost ? (
+                                <Reconnect key={session.id + i} question={question}
+                                  disabled={busy || !model}
+                                  retry={() => ask(question, turns[i].priorQuestions)} />
+                              ) : (
                                 <button
                                   className="subtle"
                                   disabled={busy || !model}
@@ -329,7 +333,7 @@ export function Assistant({
                                 >
                                   {tr("Retry", "重试")}
                                 </button>
-                              )
+                              ))
                             ) : (
                               <button className="subtle" onClick={() => go("notifications")}>
                                 {tr("View notifications", "查看通知")} <ArrowUpRight size={15} />
@@ -418,6 +422,55 @@ export function Assistant({
           send={ask}
         />
       </section>
+    </div>
+  );
+}
+
+// Probe the original workspace with its X-Workspace-Id. Calling /identity
+// here could silently create a different guest. Never replay the POST.
+function Reconnect({ question, disabled, retry }: {
+  question: string;
+  disabled: boolean;
+  retry: () => void;
+}) {
+  const tr = useText();
+  const [state, setState] = useState<"idle" | "checking" | "ready" | "lost" | "offline">("idle");
+  const [copied, setCopied] = useState<boolean>();
+  async function check() {
+    setState("checking");
+    try {
+      await research("sessions");
+      setState("ready");
+    } catch (e) {
+      setState(e instanceof ApiError && [401, 409].includes(e.status) ? "lost" : "offline");
+    }
+  }
+  return (
+    <div className="chat-reconnect" role="status">
+      {state === "lost" && <p>{tr(
+        "Copy your question before reloading. You may need to sign in again.",
+        "请先复制问题再重新加载，可能需要重新登录。"
+      )}</p>}
+      {state === "offline" && <p>{tr("Cannot reach the server yet.", "暂时无法连接服务器。")}</p>}
+      {state === "ready" ? (
+        <button className="subtle" disabled={disabled} onClick={retry}>
+          {tr("Reconnected · Resend question", "已重新连接 · 重新发送问题")}
+        </button>
+      ) : (
+        <button className="subtle" disabled={state === "checking"} onClick={check}>
+          {state === "checking" ? tr("Checking…", "正在检查…") : tr("Reconnect", "重新连接")}
+        </button>
+      )}
+      <button className="subtle" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(question);
+          setCopied(true);
+        } catch { setCopied(false); }
+      }}>{copied ? tr("Copied", "已复制") : tr("Copy question", "复制问题")}</button>
+      {copied === false && <p>{tr("Select the question above to copy it.", "请选中上方问题手动复制。")}</p>}
+      {state === "lost" && <button className="subtle" onClick={() => location.reload()}>
+        {tr("Reload workspace", "重新加载工作区")}
+      </button>}
     </div>
   );
 }

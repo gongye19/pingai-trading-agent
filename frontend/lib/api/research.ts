@@ -155,6 +155,10 @@ async function chat(
           continue;
         }
         if (event?.type === "done") return checkedReply(event.reply);
+        // Workspace authentication precedes the stream. A downstream 401
+        // after HTTP 200 cannot safely authorize a second chat request.
+        if (event?.type === "error" && event.status === 401)
+          throw new ApiError(502, "Upstream authentication failed");
         if (event?.type === "error" && Number.isInteger(event.status))
           throw new ApiError(event.status, typeof event.detail === "string" ? event.detail : "");
         if (event?.type !== "delta" || typeof event.text !== "string")

@@ -25,6 +25,23 @@ globalThis.fetch = async (url, init) => {
 };
 const studio = (sessions) => ({ sessions, trials: [] });
 
+test("a temporary 401 does not permanently disable saving to the original owner", async (t) => {
+  const { history } = await bootstrap();
+  hydrate(studio([]), history);
+  const errors = [];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    calls.push(init.headers["X-Workspace-Id"]);
+    return Response.json({ version: 6 }, { status: calls.length === 1 ? 401 : 200 });
+  });
+  syncSessions(studio([]), error => errors.push(error));
+  await flushSessions();
+  syncSessions(studio(history.sessions), error => errors.push(error));
+  await flushSessions();
+  assert.deepEqual(calls, ["u", "u"]);
+  assert.deepEqual(errors, [true, false]);
+});
+
 test("a remount that reuses the startup snapshot cannot overwrite newer chats", async () => {
   const { history } = await bootstrap();
   const first = hydrate(studio([]), history);

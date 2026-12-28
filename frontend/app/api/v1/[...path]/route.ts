@@ -4,7 +4,7 @@ import { boundedBody, gateway, guestCookie, railwayResearch, researchPreparation
 async function forward(req: NextRequest) {
   const access = gateway(req.headers, req.method);
   if ("status" in access) return new Response(null, { status: access.status });
-  const { base, headers, publicSite } = access;
+  const { base, headers, publicSite, portCookie, migrate } = access;
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
     !/^(operations|strategy\/performance|advanced\/(?:list|preview|confirm|cancel)|alert-replay|account(?:\/(?:controls|inspect|prepare|confirm))?|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
@@ -84,8 +84,18 @@ async function forward(req: NextRequest) {
     if (["identity", "register", "login", "logout"].includes(path) && res.ok) {
       for (const raw of res.headers.getSetCookie()) {
         const cookie = guestCookie(raw, publicSite);
-        if (cookie) out.set("set-cookie", cookie);
+        if (cookie) {
+          out.set("set-cookie", cookie);
+          if (portCookie) out.append("set-cookie", portCookie + cookie.slice(cookie.indexOf("=")));
+        }
       }
+    }
+    // Adopt a legacy token only after the API has authenticated it. Never
+    // refresh the lifetime on polls or copy an unverified identity request.
+    if (migrate && portCookie && res.ok && req.method === "GET" &&
+        (path === "sessions" || path === "operations")) {
+      const cookie = guestCookie(headers.get("cookie") ?? "", false);
+      if (cookie) out.set("set-cookie", portCookie + cookie.slice(cookie.indexOf("=")));
     }
     return new Response(res.body, { status: res.status, headers: out });
   } catch {

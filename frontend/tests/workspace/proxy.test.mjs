@@ -160,3 +160,35 @@ test("any Railway marker disables identity changes and execution without disabli
     assert.equal((await send("prepare", "POST", JSON.stringify({ kind }))).status, 200, kind);
   assert.equal(calls.length, 16);
 });
+
+test("port sessions migrate only after a verified read and clear on logout", async (t) => {
+  for (const k of Object.keys(config)) delete process.env[k];
+  t.after(() => Object.assign(process.env, config));
+  const token = "p".repeat(43);
+  const cookie = "pingai_user=" + token;
+  const scoped = "pingai_user_3100=" + token;
+  const local = (path, cookies = cookie, port = 3100) => send(path,
+    path === "operations" ? "GET" : "POST", undefined,
+    { host: "localhost:" + port, origin: "http://localhost:" + port, cookie: cookies });
+  let code = 200;
+  const received = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    received.push(init.headers.get("cookie"));
+    const output = new Headers();
+    if (url.pathname.endsWith("/login")) output.set("set-cookie", cookie + "; Max-Age=90");
+    if (url.pathname.endsWith("/logout")) output.set("set-cookie", 'pingai_user=""; Max-Age=0');
+    return Response.json({}, { headers: output, status: code });
+  });
+  code = 401;
+  assert.equal((await local("operations")).headers.has("set-cookie"), false);
+  code = 200;
+  assert.equal((await local("operations")).headers.get("set-cookie"),
+    scoped + "; Path=/api; HttpOnly; SameSite=Strict");
+  assert.equal((await local("operations", scoped + "; pingai_user=" + "q".repeat(43)))
+    .headers.has("set-cookie"), false);
+  assert.equal(received.at(-1), cookie);
+  assert.match((await local("login")).headers.getSetCookie()[1], /pingai_user_3100=.*Max-Age=90/);
+  const cleared = (await local("logout")).headers.getSetCookie();
+  assert.equal(cleared.length, 2);
+  assert.ok(cleared.every(c => c.endsWith("Max-Age=0")));
+});

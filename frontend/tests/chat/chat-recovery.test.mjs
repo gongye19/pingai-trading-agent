@@ -44,3 +44,13 @@ test("legacy interruption prompts use the current inbox", () => {
   };
   assert.match(reload(old).answer, /notifications/);
 });
+
+test("an unauthenticated chat needs a workspace check, never an automatic resend", () => {
+  const rejected = reload(failedChatTurn(turn, 401));
+  assert.equal(rejected.workspaceLost, true);
+  assert.equal(reload({ ...turn, pending: undefined, error: true, retryable: true,
+    answer: "Session expired. Reload to sign in again." }).workspaceLost, true);
+  assert.equal(failedChatTurn(turn, 401, true).workspaceLost, undefined);
+  assert.equal(failedChatTurn({ ...turn, decision: "unconfirmed" }, 401).workspaceLost, undefined);
+  assert.equal(failedChatTurn(turn, 429).workspaceLost, undefined);
+});
