@@ -1,6 +1,7 @@
 import { QuoteStatus, QuoteTime } from "./quote-age";
 import { Landscape } from "../shared/art";
-import { Sparkles } from "lucide-react";
+import { useState } from "react";
+import { MarketNews } from "./market-news";
 import { entryLabel, movers, percent, quoteProvider, testnet, type Chart } from "../../lib/api/market";
 import { useText } from "../shared/language";
 import { Composer } from "./overview";
@@ -24,11 +25,15 @@ const market = {
 // The largest 1D moves on the person's watchlist, each with its own source and basis.
 export function MarketUpdates({
   daily,
+  analyze,
+  symbol,
   symbols,
   initializing,
   select,
   ask,
 }: {
+  symbol?: string;
+  analyze: (symbol: string, question: string) => void;
   daily: ReturnType<typeof useCharts>;
   symbols: string[];
   initializing: boolean;
@@ -36,6 +41,7 @@ export function MarketUpdates({
   ask: (question: string) => void;
 }) {
   const tr = useText();
+  const [news, setNews] = useState(true);
   const { data, loading: reading, retry } = daily;
   const loading = reading || initializing;
   const charts = Object.values(data).flatMap((s) => (s.chart ? [s.chart] : []));
@@ -45,11 +51,18 @@ export function MarketUpdates({
     <section className="card brief market-feed contra-feed">
       <div className="brief-art">
         <Landscape />
-        <h2>
-          <Sparkles size={18} />
-          {tr("Market updates", "市场资讯")}
-        </h2>
+        <div className="feed-switch" role="group" aria-label={tr("Market updates", "市场资讯")}>
+          <button type="button" data-feed="news" aria-pressed={news} onClick={() => setNews(true)}>
+            {tr("News", "新闻")}
+          </button>
+          <button type="button" data-feed="movers" aria-pressed={!news} onClick={() => setNews(false)}>
+            {tr("Movers", "涨跌榜")}
+          </button>
+        </div>
       </div>
+      {news ? (
+        <MarketNews key={symbol} symbol={symbol} initializing={initializing} analyze={analyze} />
+      ) : (
       <div className="brief-content">
         <div className="headlines">
           {top.map((c) => {
@@ -104,6 +117,7 @@ export function MarketUpdates({
         </div>
         <Composer ask={ask} placeholder={tr("Ask about these updates…", "就这些资讯提问…")} />
       </div>
+      )}
     </section>
   );
 }

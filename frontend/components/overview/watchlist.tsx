@@ -1,5 +1,5 @@
 import { QuoteStatus, QuoteTime } from "./quote-age";
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -27,13 +27,15 @@ import {
   WATCH_LIMIT,
   type Chart,
   type ChartRange,
-  type Listing,
 } from "../../lib/api/market";
 import { Coin } from "../shared/art";
 import { useText } from "../shared/language";
 import { Sheet } from "../workspace/panels";
 import { Plot } from "../shared/performance";
-import { failure, useCharts, type ChartState } from "./use-market";
+import { workspaceScope } from "../../lib/api/research";
+import { cryptoTicker, publicCoin, searchSymbols, SYMBOL_QUERY, watchKey } from "../../lib/api/market-content";
+import { fallbackText } from "../../lib/api/sources";
+import { failure, useCharts, useMarketRead, type ChartState } from "./use-market";
 
 const since: Record<ChartRange, [string, string]> = {
   "1D": ["since previous close", "较前收盘"],
@@ -79,7 +81,7 @@ export function Watchlist({
   daily,
   symbols,
   initializing,
-  choice,
+  symbol,
   select,
   save,
   ask,
@@ -87,7 +89,7 @@ export function Watchlist({
   daily: ReturnType<typeof useCharts>;
   symbols: string[];
   initializing: boolean;
-  choice?: string;
+  symbol?: string;
   select: (symbol: string) => void;
   save: (change: ReturnType<typeof watchChange>) => void;
   ask: (question: string) => void;
@@ -95,7 +97,6 @@ export function Watchlist({
   const tr = useText();
   const [range, setRange] = useState<ChartRange>("1D");
   const [editing, edit] = useState(false);
-  const symbol = choice && symbols.includes(choice) ? choice : symbols[0];
   const history = useCharts(symbol && range !== "1D" ? [symbol] : [], range);
   const { data, retry } = range === "1D" ? daily : history;
   const state = symbol ? data[symbol] : undefined;
@@ -261,10 +262,8 @@ export function Watchlist({
   );
 }
 
-type Option = { id: string; label: string; detail: string; listing?: Listing };
+type Option = { id: string; label: string; detail: string; source: string; fallback?: string | null };
 
-// Search Hyperliquid Testnet as the person types and add a result with a click or Enter.
-// A public ticker is checked only when the user picks the last row.
 function WatchEditor({
   symbols,
   quotes,
@@ -279,37 +278,33 @@ function WatchEditor({
   const tr = useText();
   const list = useId();
   const [value, set] = useState("");
-  const [found, setFound] = useState<{ q: string; markets?: Listing[]; more?: number }>({ q: "" });
-  const [active, setActive] = useState(-1);
-  const [attempt, retry] = useState(0);
+  const [active, setActive] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const full = symbols.length >= WATCH_LIMIT;
-  const q = value.trim();
-  const valid = !q || SEARCH_TEXT.test(q);
-  useEffect(() => {
-    if (!q || !valid || full) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      searchMarkets(q).then(
-        (r) => live && setFound({ q, markets: r.markets, more: r.more }),
-        () => live && setFound({ q }),
-      );
-    }, 250);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [q, valid, full, attempt]);
-  const current = found.q === q && q ? found : undefined;
-  const searching = !!q && valid && !full && !current;
+  const q = full ? "" : value.trim();
+  const testQuery = q.replace(/^hl:/, "");
+  const markets = useMarketRead(SEARCH_TEXT.test(testQuery) ? testQuery : "", searchMarkets, 260);
+  const securities = useMarketRead(SYMBOL_QUERY.test(q) ? q : "", searchSymbols, 260);
+  const coin = publicCoin(q);
   const symbol = ticker(q);
-  const options: Option[] = [
-    ...(current?.markets ?? []).map((m) => ({
+  const options: Option[] = [];
+  if (coin) {
+    const [id, name] = coin;
+    options.push({ id, label: id, detail: name + " · USD", source: tr("Crypto", "加密资产") });
+  }
+  if (securities.data) {
+    for (const row of securities.data.results)
+      options.push({ id: row.symbol, label: row.symbol, detail: row.name,
+        source: securities.data.source, fallback: securities.data.fallbackReason });
+  }
+  for (const m of markets.data?.markets ?? []) {
+    options.push({
       id: m.id,
       label: m.name,
-      listing: m,
+      source: "Hyperliquid Testnet",
       detail: [
         m.kind === "perp" ? tr("Perp", "永续") : tr("Spot", "现货"),
         m.kind === "spot" && m.coin !== m.name ? m.coin : "",
@@ -317,112 +312,93 @@ function WatchEditor({
         m.quote,
         m.maxLeverage ? m.maxLeverage + "×" : "",
         m.isolatedOnly ? tr("isolated only", "仅逐仓") : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    })),
-    ...(symbol && !searching
-      ? [{ id: symbol, label: symbol, detail: tr("Check public prices", "核对公开行情") }]
-      : []),
-  ];
-  const open = !full && !!q && options.length > 0;
-  const shown = active < options.length ? active : -1;
+      ].filter(Boolean).join(" · "),
+    });
+  }
+  if (symbol && !coin && !securities.loading && !markets.loading && !options.some(o => o.id === symbol))
+    options.push({ id: symbol, label: symbol, detail: tr("Check exact ticker", "核对手输代码"),
+      source: tr("Public", "公开行情") });
+
+  const open = options.length > 0;
+  const shown = options.findIndex(o => o.id === active);
   useEffect(() => {
     if (shown >= 0)
       document.getElementById(list + "-" + shown)?.scrollIntoView({ block: "nearest" });
   }, [list, shown]);
 
+  function clear(text = "") {
+    set(text);
+    setActive("");
+    setError("");
+    setNote("");
+  }
+
   async function pick(option: Option) {
-    const label =
-      option.label === entryLabel(option.id)
-        ? option.label
-        : `${option.label} (${entryLabel(option.id)})`;
-    if (symbols.includes(option.id))
+    if (busy) return;
+    const label = option.label === entryLabel(option.id)
+      ? option.label : option.label + " (" + entryLabel(option.id) + ")";
+    if (symbols.some(s => watchKey(s) === watchKey(option.id)))
       return setError(tr("Already on your watchlist.", "已在自选中。"));
     setError("");
-    if (!option.listing) {
-      // Share this check with the dashboard when the watchlist updates.
+    if (!testnet(option.id)) {
+      const scope = workspaceScope();
       setBusy(true);
       try {
-        await overviewQuote(option.id, "1D");
+        const { chart } = await overviewQuote(option.id, "1D");
+        if (!input.current || scope !== workspaceScope()) return;
+        if (chart.symbol !== option.id || chart.venue === "hyperliquid-testnet" ||
+            !chart.points?.length || !(Number(chart.price) > 0) ||
+            (cryptoTicker(option.id) && chart.market !== "crypto"))
+          return setError(tr("Could not verify this ticker.", "无法核实该代码。"));
       } catch (e) {
         const error = failure(e);
-        return setError(
-          error === "empty"
-            ? tr(
-                `No public prices for ${label}.`,
-                `没有 ${label} 的价格。`,
-              )
-            : chartProblem({ error }, tr),
-        );
+        return setError(error === "empty"
+          ? tr(`No public prices for ${label}.`, `没有 ${label} 的价格。`)
+          : chartProblem({ error }, tr));
       } finally {
         setBusy(false);
       }
     }
     save(watchChange(option.id, true));
-    set("");
-    setActive(-1);
+    clear();
     setNote(tr(`Added ${label}.`, `已添加 ${label}。`));
+    input.current?.focus();
   }
 
   function keys(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing) return;
+    if (busy && e.key !== "Escape") return;
     const n = options.length;
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && open) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setActive(shown < 0 ? (step > 0 ? 0 : n - 1) : (shown + step + n) % n);
+      const index = shown < 0 ? (step > 0 ? 0 : n - 1) : (shown + step + n) % n;
+      setActive(options[index].id);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      // Never select the public ticker on an early Enter or a failed Testnet lookup.
-      if (open && !busy && (shown >= 0 || current?.markets)) void pick(options[Math.max(shown, 0)]);
-    } else if (e.key === "Escape" && value) {
-      // Clear the search first; a second Escape closes the sheet.
+      // Company names may also be tickers. Always require a deliberate selection.
+      if (shown >= 0) void pick(options[shown]);
+    } else if (e.key === "Escape" && value && !busy) {
       e.preventDefault();
       e.stopPropagation();
-      set("");
-      setActive(-1);
+      clear();
     }
   }
 
   function status() {
-    if (full)
-      return tr(
-        `Up to ${WATCH_LIMIT} entries. Remove one to add another.`,
-        `最多 ${WATCH_LIMIT} 个，先移除一个再添加。`,
-      );
-    if (busy) return tr("Checking…", "正在核对…");
-    if (!q)
-      return (
-        note ||
-        tr(
-          "Type a ticker or market, e.g. BTC, NVDA or xyz:.",
-          "输入代码或市场，例如 BTC、NVDA 或 xyz:。",
-        )
-      );
-    if (!valid)
-      return tr(
-        "Use letters, digits, spaces or . : / @ _ -",
-        "只能使用字母、数字、空格或 . : / @ _ -",
-      );
-    if (searching) return tr("Searching Hyperliquid Testnet…", "正在搜索 Hyperliquid Testnet…");
-    if (!current?.markets)
-      return tr("Hyperliquid Testnet search unavailable.", "Hyperliquid Testnet 搜索暂不可用。");
-    const { markets, more } = current;
-    if (!markets.length)
-      return tr(
-        `No Hyperliquid Testnet market matches “${q}”.`,
-        `Hyperliquid Testnet 没有匹配“${q}”的市场。`,
-      );
-    return more
-      ? tr(
-          `${markets.length} Testnet markets shown, ${more} more. Keep typing to narrow.`,
-          `显示 ${markets.length} 个 Testnet 市场，另有 ${more} 个，继续输入可缩小范围。`,
-        )
-      : tr(
-          markets.length === 1 ? "1 Testnet market." : `${markets.length} Testnet markets.`,
-          `${markets.length} 个 Testnet 市场。`,
-        );
+    if (full) return tr(`Up to ${WATCH_LIMIT} entries. Remove one to add another.`,
+      `最多 ${WATCH_LIMIT} 个，先移除一个再添加。`);
+    if (busy) return tr("Checking prices…", "正在核对行情…");
+    if (!q) return note || tr("Search by company, ticker or crypto name.", "搜索公司名称、代码或加密资产。");
+    if (!SYMBOL_QUERY.test(q) && !SEARCH_TEXT.test(testQuery) && !symbol)
+      return tr("Use an English company name or ticker, e.g. Nvidia or NVDA.", "请输入英文公司名或代码，例如 Nvidia 或 NVDA。");
+    if (securities.loading || markets.loading)
+      return tr("Searching ", "正在搜索 ") + [securities.loading && tr("public prices", "公开行情"),
+        markets.loading && "Testnet"].filter(Boolean).join(" · ") + "…";
+    if (!open) return tr("No matching markets.", "没有匹配的市场。");
+    if (!securities.data?.results.length && !markets.data?.markets.length && !coin)
+      return tr("No matches. Check the exact ticker below.", "没有匹配结果，可核对下方手输代码。");
+    return tr("Select a result or use ↑ ↓ and Enter.", "点击结果，或用 ↑ ↓ 选择后回车。");
   }
   return (
     <Sheet title={tr("Edit watchlist")} close={close}>
@@ -436,33 +412,28 @@ function WatchEditor({
             aria-controls={list}
             aria-autocomplete="list"
             aria-activedescendant={open && shown >= 0 ? list + "-" + shown : undefined}
-            placeholder={tr("BTC, NVDA, xyz:NVDA", "BTC、NVDA、xyz:NVDA")}
+            ref={input}
+            placeholder={tr("Nvidia, Bitcoin, xyz:NVDA…", "Nvidia、Bitcoin、xyz:NVDA…")}
             value={value}
             maxLength={40}
             autoComplete="off"
             spellCheck={false}
-            disabled={busy || full}
-            onChange={(e) => {
-              set(e.target.value);
-              setActive(-1);
-              setError("");
-              setNote("");
-            }}
+            readOnly={busy}
+            disabled={full}
+            onChange={(e) => clear(e.target.value)}
             onKeyDown={keys}
           />
         </div>
         <div className="watch-search-state">
           <small role="status">{status()}</small>
-          {q && valid && current && !current.markets && (
-            <button
-              className="subtle"
-              onClick={() => {
-                setFound({ q: "" });
-                setActive(-1);
-                retry((n) => n + 1);
-              }}
-            >
-              {tr("Retry", "重试")}
+          {securities.failed && (
+            <button className="subtle" onClick={securities.retry}>
+              {tr("Public search unavailable · Retry", "公开行情搜索暂不可用 · 重试")}
+            </button>
+          )}
+          {markets.failed && (
+            <button className="subtle" onClick={markets.retry}>
+              {tr("Testnet unavailable · Retry", "Testnet 搜索暂不可用 · 重试")}
             </button>
           )}
         </div>
@@ -475,16 +446,16 @@ function WatchEditor({
             aria-label={tr("Matching markets", "匹配的市场")}
           >
             {options.map((o, i) => {
-              const added = symbols.includes(o.id);
+              const added = symbols.some(s => watchKey(s) === watchKey(o.id));
               return (
                 <li
                   key={o.id}
+                  data-symbol={o.id}
                   id={list + "-" + i}
                   role="option"
                   aria-selected={i === shown}
                   aria-disabled={added || undefined}
                   onMouseDown={(e) => e.preventDefault()}
-                  onMouseMove={() => setActive(i)}
                   onClick={() => !busy && void pick(o)}
                 >
                   <Coin asset={entryAsset(o.id)} size={24} />
@@ -493,8 +464,8 @@ function WatchEditor({
                     <small>{o.detail}</small>
                   </span>
                   {added && <small>{tr("Added", "已添加")}</small>}
-                  <span className="tag venue-tag">
-                    {o.listing ? "Hyperliquid Testnet" : tr("Public", "公开行情")}
+                  <span className="tag venue-tag" title={o.fallback ? fallbackText(o.fallback, tr) : o.source}>
+                    {o.source}
                   </span>
                 </li>
               );
@@ -509,6 +480,7 @@ function WatchEditor({
               <Venue entry={s} chart={quotes[s]?.chart} />
               <button
                 className="icon-btn"
+                disabled={busy}
                 aria-label={tr("Remove " + entryLabel(s), "移除 " + entryLabel(s))}
                 onClick={() => save(watchChange(s, false))}
               >
@@ -517,12 +489,6 @@ function WatchEditor({
             </li>
           ))}
         </ul>
-        <small>
-          {tr(
-            "Choose a Hyperliquid Testnet market or check a public ticker in the last row.",
-            "选择 Hyperliquid Testnet 市场，或在末行核对公开行情代码。",
-          )}
-        </small>
       </div>
     </Sheet>
   );

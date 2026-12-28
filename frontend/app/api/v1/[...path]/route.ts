@@ -7,7 +7,7 @@ async function forward(req: NextRequest) {
   const { base, headers, publicSite, portCookie, migrate } = access;
   const path = req.nextUrl.pathname.slice("/api/v1/".length);
   if (
-    !/^(operations|strategy\/performance|advanced\/(?:list|preview|confirm|cancel)|alert-replay|account(?:\/(?:controls|inspect|prepare|confirm))?|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/chart|market\/search)$/.test(
+    !/^(operations|strategy\/performance|advanced\/(?:list|preview|confirm|cancel)|alert-replay|account(?:\/(?:controls|inspect|prepare|confirm))?|wallet(?:\/agent(?:\/(?:prepare|confirm|disable))?)?|prepare|command|trade|read|identity|register|login|logout|sessions|memories|memories\/(?:search|delete|[a-f0-9-]{36})|model|chat|chat\/approve|chat\/stop|runs\/[a-f0-9-]{36}|market\/(?:chart|search|symbols|news))$/.test(
       path,
     )
   )
@@ -43,6 +43,16 @@ async function forward(req: NextRequest) {
     )
       return new Response(null, { status: 422 });
     query = "?" + new URLSearchParams({ symbol, range });
+  } else if (path === "market/news" || path === "market/symbols") {
+    if (req.method !== "GET") return new Response(null, { status: 405 });
+    const news = path === "market/news";
+    const key = news ? "symbol" : "q";
+    const params = req.nextUrl.searchParams;
+    const value = params.get(key) ?? "";
+    const allowed = news ? /^\^?[A-Za-z0-9][A-Za-z0-9.=-]{0,14}$/ : /^[a-zA-Z0-9 .&'-]{1,40}$/;
+    if (params.size !== 1 || !value.trim() || !allowed.test(value))
+      return new Response(null, { status: 422 });
+    query = "?" + new URLSearchParams({ [key]: value });
   } else if (path === "market/search") {
     const q = req.nextUrl.searchParams.get("q") ?? "";
     if (req.method !== "GET" || !q.trim() || !/^[A-Za-z0-9 .:/@_-]{1,40}$/.test(q))

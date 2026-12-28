@@ -225,3 +225,116 @@
   padding: 2px 4px;
   width: auto;
 }
+
+.watch-results li:not([aria-disabled]):hover {
+  background: var(--faint);
+}
+.watch-results .venue-tag {
+  max-width: 43%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.watch-results small {
+  line-height: 1.4;
+}
+.feed-switch {
+  position: absolute;
+  top: 18px;
+  left: var(--inner);
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid #dde3ec;
+  background: #edf2f9eb;
+  border-radius: 10px;
+}
+.feed-switch button {
+  padding: 6px 15px;
+  border-radius: 7px;
+  color: #535e70;
+  font-weight: 550;
+  font-size: 13px;
+}
+.feed-switch button[aria-pressed="true"] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 4px #15213b1c;
+}
+.market-feed .market-news {
+  gap: 10px;
+  min-width: 0;
+}
+.news-source {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.news-source b {
+  font-size: 15px;
+  letter-spacing: -.02em;
+}
+.news-list {
+  flex: 1 1 244px;
+  min-height: 210px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.news-list a {
+  display: grid;
+  gap: 5px;
+  padding: 12px 1px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.news-list a + a {
+  border-top: 1px solid var(--hair);
+}
+.news-list small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.news-list small span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.news-list strong {
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.news-list a:focus-visible {
+  outline-offset: -2px;
+}
+.news-list a:is(:hover,:focus-visible) strong,
+.news-list a:is(:hover,:focus-visible) svg,
+.market-news .secondary svg {
+  color: var(--blue);
+}
+.market-news .secondary {
+  justify-content: center;
+  gap: 7px;
+}
+.news-empty {
+  margin: auto;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
+  text-wrap: balance;
+}
+.news-empty button {
+  margin: 8px auto;
+}

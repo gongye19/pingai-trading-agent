@@ -119,7 +119,7 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
   );
 }
 
-export type DraftTemplate = { key: "experiment" | "guide"; text: string };
+export type DraftTemplate = { key: "experiment" | "guide" | `news-${string}`; text: string };
 
 export function ChatComposer({
   drafts,
