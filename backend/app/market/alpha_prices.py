@@ -512,7 +512,8 @@ def intraday(symbol, period):
         )
         return {"zone": NEW_YORK.key, "rows": rows}
 
-    found = remembered(f"alpha:INTRADAY:{symbol}:{interval}", seconds, load)
+    shut = kind == "stock" and not session_open(now())
+    found = remembered(f"alpha:INTRADAY:{symbol}:{interval}:{shut}", seconds, load)
     zone = ZoneInfo(found["zone"])
     current = now(zone)
     rows = [(t.replace(tzinfo=zone), r) for t, r in found["rows"]]
@@ -649,7 +650,8 @@ def quote(symbol):
             raise Fallback("no_data", f"{SOURCE} has no quote for {symbol}.")
         return row
 
-    key = f"alpha:QUOTE{':DELAYED' if delayed else ''}:{symbol}"
+    # A price read while trading is never kept as the close, nor the reverse.
+    key = f"alpha:QUOTE{':DELAYED' if delayed else ''}:{trading}:{symbol}"
     row = remembered(key, 60 if trading else KEEP["quote"], load)
     if meta_value(row, "symbol") != symbol:
         raise Fallback("unsupported_symbol", f"{SOURCE} quoted another symbol.")
