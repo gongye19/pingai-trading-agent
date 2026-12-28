@@ -260,3 +260,39 @@ def test_discussion_note_keeps_the_rule_and_assumes_nothing():
         "name only the details still missing",
     ):
         assert phrase in note
+
+
+NO_BACKTEST = "帮我创建一个策略 每当nvidia价格跌3%买1张，先不回测"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "每隔3%下跌就买1张NVDA合约",
+        NO_BACKTEST,
+        "不要回测，每跌3%买一张",
+        "每跌3%买一张，暂不模拟",
+        "buy one ETH contract every 3% drop, no backtest yet",
+        "buy one ETH contract each time it falls 3%, don't backtest it",
+    ],
+)
+def test_spaced_rules_and_declined_backtests_are_still_held(question):
+    assert tracking.discussing(question, [])
+    assert tracking.pending(question, []) is None
+
+
+def test_declined_backtest_releases_no_tools(monkeypatch):
+    seen = use(monkeypatch, "先确认基准价？")
+    deps = asyncio.run(agent.ask(NO_BACKTEST, [], owner="u", session="s"))
+    assert deps.discuss and seen.offered == [set()]
+
+
+def test_declining_a_backtest_keeps_a_one_off_order_on_its_questions():
+    question = "ETH跌到3000买一张合约，先不回测"
+    assert tracking.research(question) is False
+    assert tracking.pending(question, []) == (question,)
+
+
+def test_a_check_cadence_is_not_a_repeated_rule():
+    assert not tracking.strategy("每隔60秒检查一次，英伟达到200就买一张合约")
+    assert tracking.research("回测：每跌3%买一张，不要模拟")
