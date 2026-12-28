@@ -228,11 +228,14 @@ _ORDER = re.compile(
     r"\b(?:buy|sell|trade|order|long|short|close|reduce|enter|exit)\b",
     re.I,
 )
+# A negation covers the order verbs it joins: 不要买卖, do not buy or sell.
+_ZH_ORDER = r"(?:买|卖|交易|下单|开仓|平仓|加仓|减仓|做多|做空|止盈|止损)"
+_EN_ORDER = r"(?:buy|sell|trad(?:e|ing)|orders?)"
 _NEGATED_ORDER = re.compile(
     r"(?:不(?:要|用|需要|必|想)?|别|无需|勿)(?:再|自动|帮我|替我|给我|直接|\s)*"
-    r"(?:买|卖|交易|下单|开仓|平仓|加仓|减仓|做多|做空|止盈|止损)|"
+    rf"{_ZH_ORDER}(?:\s*(?:或者|或|、|/)?\s*{_ZH_ORDER})*|"
     r"\b(?:do not|don['’]t|never|no)\s+(?:place an? )?"
-    r"(?:buy|sell|trad(?:e|ing)|orders?)\b",
+    rf"{_EN_ORDER}(?:\s*(?:/|\bor\b|\bnor\b)\s*{_EN_ORDER})*\b",
     re.I,
 )
 

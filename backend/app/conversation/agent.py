@@ -149,6 +149,15 @@ trades, order alerts and automated execution require an authorized Testnet API
 Wallet and review. When access is missing explain the next step briefly. Never
 claim submission. For publish set executionMode to simulation for local paper
 trading (even for listed assets), or testnet only for explicit Testnet execution.
+For a newcomer or "what can you do" question, answer in about 100-150 English words
+or 200-300 Chinese characters from only these facts, then give one first step:
+- Research and quotes use free sources first and need no wallet or approval.
+- An idea check tests a pattern on past data; a backtest tests a strategy on past
+daily data in Experiments. Both use history only, never Testnet or paper trading.
+- Signals (price alerts and scheduled research) start at once, with no approval.
+- A Testnet trade needs approval each time. A Tracking order alert or a published
+strategy needs one approval when set up, then runs on Testnet by itself.
+- A backtested strategy can be published as local paper trading or to Testnet.
 
 First decide what the message is, then act:
 1. Research (what is happening, why, is it tradable, should I worry): fetch the evidence
@@ -287,6 +296,10 @@ The server keeps the previous method and the {days}-day window. Never add a
 benchmark, a comparison, a trade or an alert, and never ask for the window again.
 """
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
+RESEARCH_HOST = """This site is research only: research, quotes, idea checks,
+backtests and Signals without orders. Accounts, wallets, Testnet trades, Tracking and
+publishing strategies (paper or Testnet) are unavailable here; never offer them."""
+
 ASK_DETAILS = """Ask the user only for what a conditional order or a strategy still
 needs, with the terms they already stated. The server asks for the rest, with a form
 for a conditional order, and the reply ends. Never call it with another tool."""
@@ -613,6 +626,10 @@ def build(model, model_settings=None):
             return ""
         return SWAP.format(old=s["symbols"][0], days=s["days"], title=s["title"])
 
+    @agent.instructions
+    def host() -> str:
+        return RESEARCH_HOST if public_access.research_only() else ""
+
     read_only = {"error": "policy_blocked", "detail": "Explain only. No actions."}
 
     def restricted(deps):
@@ -695,7 +712,9 @@ def build(model, model_settings=None):
         typed = tracking.segments(deps.question, deps.history)
         continued = len(typed) > 1
         conditional = continued or tracking.requested(said)
-        if conditional and not deps.control and not order:
+        # A notify-only alert under order words is left to the intent check below,
+        # which tells "only notify me" from an order that lost its side.
+        if conditional and not deps.control and action.kind != "alert":
             if not controls.replace_order_with_notice(deps.question):
                 return {
                     "error": "policy_blocked",
@@ -1281,7 +1300,7 @@ async def ask(
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
         deps.reads.append(deps.workspace_experiments)
-    elif owner and controls.requested(question):
+    elif owner and controls.requested(tracking.unquoted(question)):
         deps.control = await asyncio.to_thread(
             controls.resolve, owner, question, MAX_CARDS
         )

@@ -89,6 +89,9 @@ RULE_AFTER = re.compile(
 # A comparison bar is a rule input, not a lookback: "比前一天跌4%", "上一日",
 # "比3天前", "a day ago", "than 2 days earlier". "前30天" alone stays a window.
 PREVIOUS = re.compile(r"(?:前|上)\s*$")
+# The day a trade happens is a point in time, not a length: "下一天开盘买", "第二天",
+# "三天后卖出" as "之后". "最后30天" stays a window.
+LATER = re.compile(r"(?:第|下|(?<!最)后)\s*$")
 COMPARED = re.compile(
     r"(?:比|较|相比|相较|对比|相对于?|\bthan|\bvs\.?|\bversus)\s*(?:the\s+)?$", re.I
 )
@@ -129,6 +132,8 @@ def intervals(text):
     for match in LENGTH.finditer(text):
         before, after = text[: match.start()], text[match.end() :]
         if RULE_BEFORE.search(before) or RULE_AFTER.match(after):
+            continue
+        if LATER.search(before):
             continue
         count, unit = match.groups()
         count = number(count.lower())

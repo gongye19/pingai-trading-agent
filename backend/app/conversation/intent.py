@@ -22,7 +22,8 @@ trade, an alert, a scheduled research task or a strategy going live. A message t
 answers the assistant's question about this same request counts.
 An alert with a side buys or sells automatically when it triggers. It is true only
 when the user asked for that trade. A request only to be notified or reminded is
-false for an alert with a side.
+false for an alert with a side. An alert without a side only notifies: it is false
+when the user asked to buy or sell when it triggers.
 A symbol, side, amount, price or direction different from what the user asked is
 false. Defaults the user left open, such as how long it lasts or how often it
 checks, are fine.
