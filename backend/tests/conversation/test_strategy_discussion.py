@@ -220,6 +220,8 @@ def test_prompt_routes_by_meaning_and_keeps_repetition_and_size():
         "stays from the last buy price, never the first",
         "never ask for capital or a dollar amount when a size is given",
         "The question never says anything will be executed, started or run",
+        "is prepare_action kind alert, symbol ETH, basis utc_open, threshold 3",
+        "Never turn a percent into a price",
     ):
         assert phrase in note
 
@@ -304,6 +306,48 @@ def test_converted(value, texts, expected):
 
 
 def test_a_price_equal_to_a_stated_percentage_is_that_percentage():
-    texts = ["If ETH drops 3% today, buy $3 of it."]
+    texts = [EN.replace("$100", "$3")]
     assert tracking.converted(3, texts, price=True)
     assert not tracking.converted(3, texts)  # As the amount, $3 is what they wrote.
+
+
+EN = "If ETH drops 3% today, buy $100 of it."
+ZH = "ETH 今天跌百分之三就买 100 美元"
+
+
+@pytest.mark.parametrize(
+    "texts,basis,threshold,usd,expected",
+    [
+        ([EN], "price", 100, 100, True),
+        ([EN], "utc_open", 5, 100, True),
+        ([EN], "utc_open", 3, 3, True),
+        ([EN], "utc_open", 3, 100, False),
+        ([EN.replace("$100", "$3")], "utc_open", 3, 3, False),
+        (["When ETH hits 100, buy $100"], "price", 100, 100, False),
+        (["If ETH drops to 1,940, buy $100"], "price", 1940.0, 100, False),
+        (["If ETH drops, buy $100"], "price", 100, 100, True),
+        ([ZH], "utc_open", 3, 100, False),
+        ([ZH], "utc_open", 5, 100, True),
+        ([ZH.replace("百分之三", "三个点")], "utc_open", 3, 100, False),
+        ([ZH.replace("三", "三点五")], "utc_open", 3.5, 100, False),
+        ([EN], "price", None, None, False),
+    ],
+)
+def test_each_figure_keeps_its_role(texts, basis, threshold, usd, expected):
+    assert tracking.misread(texts, basis, threshold=threshold, usd=usd) is expected
+
+
+@pytest.mark.parametrize(
+    "again",
+    [dict(threshold=3), dict(threshold=1940), dict(usd=3), dict(threshold=None)],
+)
+def test_asking_wrong_twice_ends_with_the_servers_note(monkeypatch, again):
+    created = written(monkeypatch)
+    first = call("ask_details", intent="conditional_order", symbol="ETH", threshold=3)
+    terms = dict(symbol="ETH", side="buy", usd=100, threshold=1900) | again
+    second = call("ask_details", intent="conditional_order", **terms)
+    use(monkeypatch, first, second)
+    deps = ask(PERCENT)
+    # No error reaches the user: the server's note, no form, nothing written.
+    assert deps.answer == agent.NOTHING[1] and deps.form is None
+    assert not created and not deps.actions and deps.approval is None

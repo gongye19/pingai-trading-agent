@@ -237,6 +237,24 @@ def converted(value, texts, price=False):
     return value not in plain or (price and value in shares)
 
 
+def misread(texts, basis="price", **figures):
+    """A figure is not in the role the user wrote it in: a percentage or a figure
+    worked out from it used as a price or an amount, a daily move other than the
+    percentage they wrote, or one number they wrote once filling two terms."""
+    joined = re.sub(r"(?<=\d),(?=\d{3})", "", " ".join(texts))
+    shares = [number(a or b) for a, b in PERCENT.findall(joined)]
+    plain = [Decimal(n) for n in NUMBER.findall(PERCENT.sub(" ", joined))]
+    figures = {k: Decimal(str(v)) for k, v in figures.items() if v is not None}
+    if basis == "utc_open" and "threshold" in figures:
+        move = figures.pop("threshold")
+        if shares and None not in shares and move not in shares:
+            return True
+    if any(converted(v, texts, price=k == "threshold") for k, v in figures.items()):
+        return True
+    values = list(figures.values())
+    return any(values.count(v) > plain.count(v) > 0 for v in values)
+
+
 def repeating(question, history):
     """A repeated rule is in play, stated now or in the recent turns of this session.
     An order alert would drop its repetition, so none is proposed for it."""
