@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight, Globe2, ShieldCheck } from "lucide-react";
 import { ProductPreview } from "./product-preview";
-import { Mark, Wordmark } from "../shared/art";
+import { Wordmark } from "../shared/art";
 import "./landing.css";
 
 export function Landing({ researchOnly }: { researchOnly: boolean }) {
@@ -24,7 +24,6 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
     <div data-landing="" lang={zh ? "zh-CN" : "en"}>
       <header className="lp-head">
         <span className="lp-brand" role="img" aria-label="PingAI">
-          <Mark size={34} />
           <Wordmark width={103} />
         </span>
         <nav aria-label={tr("Homepage", "首页")}>

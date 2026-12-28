@@ -46,16 +46,19 @@
   color: #ac432d;
 }
 .chat-layout .chat-room {
-  --chat-gutter: clamp(16px, 3vw, 48px);
+  --chat-gutter: clamp(16px, 4vw, 64px);
+  container-type: size;
   --reply-card-width: 52%;
   padding-inline: var(--chat-gutter);
   font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   letter-spacing: normal;
 }
 .chat-room .question {
-  margin: 18px 0 20px auto;
-  padding: 10px 15px;
-  background: #f2f5fa;
+  margin: 26px 0 24px auto;
+  padding: 10px 16px;
+  border-radius: 22px;
+  background: #eaf3ff;
+  color: #163458;
   line-height: 1.65;
   font-size: 15px;
 }
@@ -64,14 +67,11 @@
   font-size: 15px;
   gap: 12px;
 }
-.chat-room .reply[data-continuation="true"] > .mark {
-  visibility: hidden;
-}
 .chat-room .reply :is(h2, h3, h4, strong) {
   font-weight: 600;
 }
 .chat-room .write-area {
-  max-width: max(890px, 87%);
+  max-width: 100%;
   margin-top: 10px;
 }
 .chat-room .chat-box {
@@ -182,19 +182,20 @@
   /* The viewport reaches the room edge. Only the transcript is width-limited. */
   width: calc(100% + 2 * var(--chat-gutter));
   margin-inline: calc(-1 * var(--chat-gutter));
-  padding-inline: var(--chat-gutter);
+  padding-inline: 0;
   scrollbar-gutter: stable both-edges;
-  container-type: size;
   overflow-anchor: none;
 }
-.chat-room .thread-content {
-  max-width: max(1120px, 90%);
+.chat-room :is(.thread-content, .write-area) {
+  /* Both columns measure the room, independent of the transcript scrollbar. */
+  width: min(100cqi, clamp(820px, 60vw, 1024px));
   margin-inline: auto;
+}
+.chat-room .thread-content {
   padding-block: 6px clamp(64px, 12cqh, 104px);
 }
-/* Keep prose readable while tables and code can use the full transcript. */
-.chat-room .answer > :is(p, ol, ul, blockquote) {
-  max-width: 80em;
+.thread-content > article + article {
+  padding-top: 12px;
 }
 /* Keep room for the first reply even at the tail of a long thread. */
 .thread-content > article:last-child[data-pending="true"] {
@@ -477,7 +478,7 @@
   height: 14px;
 }
 .chat-room .background-tasks {
-  margin: 0 6px 7px;
+  margin: 0 0 7px;
   font-size: 13px;
   color: var(--muted);
   line-height: 1.6;
