@@ -107,7 +107,8 @@ def test_glm_writer_streams_answer_text_without_reasoning_or_tool_arguments(
     # Each chunk arrives as its own delta; reasoning and tool arguments never do.
     assert out == ["Checking ", "ETH.", "\n\nETH is ", "2000."]
     assert all(r["stream"] is True for r in sent)
-    assert sent[0]["thinking"] == {"type": "enabled"} and "quote" in str(sent[0])
+    # The first request only picks tools, so it skips thinking too.
+    assert sent[0]["thinking"] == {"type": "disabled"} and "quote" in str(sent[0])
     # The streamed answer request takes Writer's path: no thinking, none sent back.
     assert sent[1]["thinking"] == {"type": "disabled"}
     assert "private plan" not in json.dumps(sent[1])
