@@ -30,7 +30,11 @@ import {
 import { useText } from "../shared/language";
 import { useOps } from "../operations/operations";
 
-export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Studio>>) {
+export function useResearch(
+  trials: Trial[],
+  write: Dispatch<SetStateAction<Studio>>,
+  active: boolean,
+) {
   const tr = useText(),
     { trades, items, refresh } = useOps();
   const [requests] = useState(() => new ChatRequests());
@@ -38,6 +42,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
   const submitted = useRef(new Set<string>());
   const [model, setModel] = useState<string | null>();
   useEffect(() => {
+    if (!active || model !== undefined) return;
     // A brief API hiccup must not silently switch the workspace to the local demo.
     let stopped = false,
       timer: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +60,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       stopped = true;
       clearTimeout(timer);
     };
-  }, []);
+  }, [active, model]);
   const keys = trials
     .filter((t) => t.remote && t.state === "Running")
     .map((t) => t.id)

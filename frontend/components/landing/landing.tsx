@@ -30,8 +30,8 @@ function Trace() {
   );
 }
 
-export function Landing({ chinese, researchOnly }: { chinese: boolean; researchOnly: boolean }) {
-  const [zh, setZh] = useState(chinese);
+export function Landing({ researchOnly }: { researchOnly: boolean }) {
+  const [zh, setZh] = useState(false);
   const tr = (en: string, cn: string) => zh ? cn : en;
   const [index, select] = useState(0);
   const preview = useRef<HTMLElement>(null);

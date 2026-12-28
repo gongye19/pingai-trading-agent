@@ -3,6 +3,7 @@ import { NotebookBadge } from "../knowledge/notebook-badge";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 import {
+  House,
   FlaskConical,
   PanelLeftClose,
   PanelLeftOpen,
@@ -224,6 +225,16 @@ export function SideNav({
             </nav>
           </>
         )}
+        <button
+          type="button"
+          className="return-home"
+          data-return-home=""
+          title={tr("Back to homepage", "返回首页")}
+          onClick={() => { location.hash = ""; }}
+        >
+          <House size={17} />
+          <span className="nav-label">{tr("Back to homepage", "返回首页")}</span>
+        </button>
         <div className="sidebar-account" ref={area}>
           {pop && (
             <div

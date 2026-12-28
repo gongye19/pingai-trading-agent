@@ -8,6 +8,7 @@ export function useRoute(openSearch: () => void, closeMenu: () => void) {
   const [settings, setSettings] = useState<SettingsTab>();
   useEffect(() => {
     const sync = () => {
+      if (!location.hash) return;
       let path = parseRoute(location.hash);
       if (path.split("/")[0] === "activity") {
         history.replaceState(history.state, "", "#overview");
@@ -24,6 +25,7 @@ export function useRoute(openSearch: () => void, closeMenu: () => void) {
     const wide = window.matchMedia("(min-width:1051px)");
     wide.addEventListener("change", closeMenu);
     const keys = (e: KeyboardEvent) => {
+      if (!location.hash) return;
       if (e.key === "Escape") closeMenu();
       if (
         e.key === "/" &&
