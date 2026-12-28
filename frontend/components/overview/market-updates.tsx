@@ -1,14 +1,14 @@
-import { QuoteAge } from "./quote-age";
+import { QuoteStatus } from "./quote-age";
 import { Landscape } from "../shared/art";
 import { Sparkles } from "lucide-react";
-import { entryLabel, movers, percent, type Chart } from "../../lib/api/market";
+import { entryLabel, movers, percent, quoteProvider, testnet, type Chart } from "../../lib/api/market";
 import { useText } from "../shared/language";
 import { Composer } from "./overview";
 import type { useCharts } from "./use-market";
 
-// What each move is measured against. Yahoo and Testnet rows can sit side by side.
+// What each move is measured against. Public and Testnet rows can sit side by side.
 function basis(c: Chart, tr: ReturnType<typeof useText>) {
-  if (c.venue === "hyperliquid-testnet") return tr("over 24 hours", "24 小时内");
+  if (testnet(c.symbol) || c.venue === "hyperliquid-testnet") return tr("over 24 hours", "24 小时内");
   return c.previousClose
     ? tr("since previous close", "较前收盘")
     : tr("in the latest session", "最近交易时段");
@@ -57,8 +57,7 @@ export function MarketUpdates({
             const move = Math.abs(c.changePct).toFixed(2) + "%";
             const since = basis(c, tr);
             const kind: readonly [string, string] = market[c.market] ?? market.crypto;
-            const source =
-              c.venue === "hyperliquid-testnet" ? "Hyperliquid Testnet" : "Yahoo Finance";
+            const source = quoteProvider(c.symbol, c) ?? tr("Public", "公开行情");
             return (
               <button key={c.symbol} onClick={() => select(c.symbol)}>
                 <small>
@@ -71,7 +70,7 @@ export function MarketUpdates({
                     })}
                   </time>{" "}
                   <span className={up ? "pos" : "neg"}>{percent(c.changePct)}</span>
-                  <QuoteAge chart={c} />
+                  <QuoteStatus chart={c} inButton />
                 </small>
                 <b>
                   {c.changePct === 0
@@ -84,6 +83,12 @@ export function MarketUpdates({
               </button>
             );
           })}
+          {!!top.length && failed && (
+            <div className="quote-partial">
+              {tr("Some prices unavailable", "部分行情暂不可用")}{" "}
+              <button className="subtle" onClick={() => retry()}>{tr("Retry", "重试")}</button>
+            </div>
+          )}
           {!top.length && (
             <p className="empty" role={loading ? "status" : undefined}>
               {!symbols.length && !initializing

@@ -7,7 +7,8 @@ export function Progress({ trial: t }: { trial: Trial }) {
   return (
     <span className="run-progress" role="status">
       <small>
-        {dataName(t.remote.plan)} · {tr("Calculating backtest", "正在回放历史行情")}
+        {tr("Calculating backtest", "正在回放历史行情")}
+        {t.remote.plan.source && " · " + dataName(t.remote.plan)}
       </small>
       <progress />
     </span>

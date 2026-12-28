@@ -136,7 +136,7 @@ export function TrialReport({ t }: { t: Trial }) {
     [tr("S · Sells", "S · 卖出"), sells, "neg"],
     [tr("Open lots", "未平仓"), run.open],
     [tr("Period", "区间"), dates, undefined, true],
-    [tr("Data source", "行情来源"), t.remote ? dataName(t.remote.plan) : "—", undefined, true],
+    [tr("Data source", "行情来源"), t.remote ? dataName(t.remote.plan, t.reportData) : "—", undefined, true],
     [tr("Skipped for cash", "资金不足跳过"), run.skipped ?? "—"],
     [
       tr("Entry pending", "入场挂起"),

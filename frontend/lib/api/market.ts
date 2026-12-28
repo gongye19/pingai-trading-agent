@@ -1,13 +1,15 @@
+import { sourceName, type PriceVenue } from "./sources";
 import { research, workspaceScope } from "./research";
 
 // Read-only charts from GET /api/v1/market/chart. Money stays a decimal string.
-// Watchlist entries are Yahoo Finance tickers or hl:<exact Hyperliquid Testnet coin>.
+// Watchlist entries are public tickers or hl:<exact Hyperliquid Testnet coin>.
 export const chartRanges = ["1D", "7D", "30D", "90D", "5Y"] as const;
 export type ChartRange = (typeof chartRanges)[number];
 export type Chart = {
   symbol: string;
   name: string;
-  venue?: "yahoo" | "hyperliquid-testnet";
+  venue?: PriceVenue;
+  fallbackReason?: string | null;
   market: "stocks" | "crypto" | "perp" | "spot";
   range: ChartRange;
   interval: string;
@@ -110,13 +112,20 @@ export function ticker(raw: string) {
 
 export const testnet = (entry: string) => entry.startsWith("hl:");
 
+// The provider can change with the range. Never infer it from a plain ticker.
+export function quoteProvider(symbol: string, chart?: Chart) {
+  if (testnet(symbol) || chart?.venue === "hyperliquid-testnet") return "Hyperliquid Testnet";
+  if (chart?.venue) return sourceName(chart.venue);
+  return chart?.source?.trim() || undefined;
+}
+
 // A saved entry: Testnet ids keep their exact case, tickers are upper-cased.
 export function entry(raw: string) {
   const value = raw.trim();
   return testnet(value) ? (TESTNET.test(value) ? value : null) : ticker(value);
 }
 
-// How an entry reads on screen: the exact coin for Testnet, the ticker for Yahoo.
+// How an entry reads on screen: the exact coin for Testnet, the ticker for public quotes.
 export const entryLabel = (entry: string) => (testnet(entry) ? entry.slice(3) : entry);
 
 // The asset an icon depicts: xyz:NVDA and PURR/USDC show NVDA and PURR.

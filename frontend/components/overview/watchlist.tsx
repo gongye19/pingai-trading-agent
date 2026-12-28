@@ -1,4 +1,4 @@
-import { QuoteAge } from "./quote-age";
+import { QuoteStatus } from "./quote-age";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
@@ -14,7 +14,8 @@ import {
   chartRanges,
   entryAsset,
   entryLabel,
-  marketChart,
+  overviewQuote,
+  quoteProvider,
   money,
   percent,
   SEARCH_TEXT,
@@ -44,16 +45,20 @@ const since: Record<ChartRange, [string, string]> = {
 
 // Testnet trades around the clock, so its 1D compares with 24 hours ago.
 export function sinceText(chart: Chart, tr: ReturnType<typeof useText>) {
-  if (chart.venue === "hyperliquid-testnet" && chart.range === "1D")
+  if ((testnet(chart.symbol) || chart.venue === "hyperliquid-testnet") && chart.range === "1D")
     return tr("past 24 hours", "过去 24 小时");
   return chart.range === "1D" && !chart.previousClose
-    ? tr("today", "今日")
+    ? tr("latest session", "最近交易时段")
     : tr(...since[chart.range]);
 }
 
-// Which source an entry reads from, so BTC on Yahoo and hl:BTC never look alike.
-export function Venue({ entry }: { entry: string }) {
-  return <span className="tag venue-tag">{testnet(entry) ? "Testnet" : "Yahoo"}</span>;
+function Venue({ entry, chart }: { entry: string; chart?: Chart }) {
+  const tr = useText();
+  return (
+    <span className="tag venue-tag">
+      {testnet(entry) ? "Testnet" : quoteProvider(entry, chart) ?? tr("Public", "公开行情")}
+    </span>
+  );
 }
 
 export function chartProblem(
@@ -70,8 +75,6 @@ export function chartProblem(
       : tr("Market data unavailable", "行情暂不可用");
 }
 
-// The person's own entries with Yahoo Finance or Hyperliquid Testnet prices. Nothing is
-// shown without data.
 export function Watchlist({
   daily,
   symbols,
@@ -98,7 +101,10 @@ export function Watchlist({
   const state = symbol ? data[symbol] : undefined;
   const loading = !state;
   const chart = state?.chart;
-  const editor = editing && <WatchEditor symbols={symbols} save={save} close={() => edit(false)} />;
+  const provider = (s: string) => quoteProvider(s, data[s]?.chart);
+  const editor = editing && (
+    <WatchEditor symbols={symbols} quotes={data} save={save} close={() => edit(false)} />
+  );
   if (initializing)
     return (
       <section className="card performance quotes" aria-busy="true">
@@ -143,7 +149,7 @@ export function Watchlist({
           <label className="symbol-picker">
             <Coin asset={spot ? chart.name.replace(/\/.*$/, "") : entryAsset(symbol)} size={24} />
             <b title={label}>{label}</b>
-            <Venue entry={symbol} />
+            <Venue entry={symbol} chart={chart} />
             <ChevronDown size={15} />
             <select
               aria-label={tr("Select asset", "选择标的")}
@@ -152,7 +158,7 @@ export function Watchlist({
             >
               {symbols.map((s) => (
                 <option value={s} key={s}>
-                  {entryLabel(s)} · {testnet(s) ? "Hyperliquid Testnet" : "Yahoo Finance"}
+                  {entryLabel(s)} · {provider(s) ?? tr("Public", "公开行情")}
                 </option>
               ))}
             </select>
@@ -201,14 +207,14 @@ export function Watchlist({
           </div>
           {chart && (
             <small className="quote-source">
-              <QuoteAge chart={chart} />
-              {chart.source} · {chart.interval} ·{" "}
+              <span>{chart.source || quoteProvider(symbol, chart)} · {chart.interval}</span>
               <time dateTime={chart.asOf}>
                 {new Date(chart.asOf).toLocaleString(tr("en-US", "zh-CN"), {
                   dateStyle: "short",
                   timeStyle: "short",
                 })}
               </time>
+              <QuoteStatus chart={chart} />
             </small>
           )}
         </div>
@@ -263,13 +269,15 @@ export function Watchlist({
 type Option = { id: string; label: string; detail: string; listing?: Listing };
 
 // Search Hyperliquid Testnet as the person types and add a result with a click or Enter.
-// A plain ticker can still be checked against Yahoo Finance from the last row.
+// A public ticker is checked only when the user picks the last row.
 function WatchEditor({
   symbols,
+  quotes,
   save,
   close,
 }: {
   symbols: string[];
+  quotes: Record<string, ChartState>;
   save: (change: ReturnType<typeof watchChange>) => void;
   close: () => void;
 }) {
@@ -301,7 +309,7 @@ function WatchEditor({
   }, [q, valid, full, attempt]);
   const current = found.q === q && q ? found : undefined;
   const searching = !!q && valid && !full && !current;
-  const yahoo = ticker(q);
+  const symbol = ticker(q);
   const options: Option[] = [
     ...(current?.markets ?? []).map((m) => ({
       id: m.id,
@@ -318,8 +326,8 @@ function WatchEditor({
         .filter(Boolean)
         .join(" · "),
     })),
-    ...(yahoo && !searching
-      ? [{ id: yahoo, label: yahoo, detail: tr("Check on Yahoo Finance", "向 Yahoo Finance 核对") }]
+    ...(symbol && !searching
+      ? [{ id: symbol, label: symbol, detail: tr("Check public prices", "核对公开行情") }]
       : []),
   ];
   const open = !full && !!q && options.length > 0;
@@ -338,17 +346,17 @@ function WatchEditor({
       return setError(tr("Already on your watchlist.", "已在自选中。"));
     setError("");
     if (!option.listing) {
-      // Only tickers Yahoo Finance can price are saved.
+      // Share this check with the dashboard when the watchlist updates.
       setBusy(true);
       try {
-        await marketChart(option.id, "1D");
+        await overviewQuote(option.id, "1D");
       } catch (e) {
         const error = failure(e);
         return setError(
           error === "empty"
             ? tr(
-                `Yahoo Finance has no prices for ${label}.`,
-                `Yahoo Finance 没有 ${label} 的价格。`,
+                `No public prices for ${label}.`,
+                `没有 ${label} 的价格。`,
               )
             : chartProblem({ error }, tr),
         );
@@ -371,7 +379,7 @@ function WatchEditor({
       setActive(shown < 0 ? (step > 0 ? 0 : n - 1) : (shown + step + n) % n);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      // Never fall back to Yahoo on an early Enter or a failed Testnet lookup.
+      // Never select the public ticker on an early Enter or a failed Testnet lookup.
       if (open && !busy && (shown >= 0 || current?.markets)) void pick(options[Math.max(shown, 0)]);
     } else if (e.key === "Escape" && value) {
       // Clear the search first; a second Escape closes the sheet.
@@ -491,7 +499,7 @@ function WatchEditor({
                   </span>
                   {added && <small>{tr("Added", "已添加")}</small>}
                   <span className="tag venue-tag">
-                    {o.listing ? "Hyperliquid Testnet" : "Yahoo Finance"}
+                    {o.listing ? "Hyperliquid Testnet" : tr("Public", "公开行情")}
                   </span>
                 </li>
               );
@@ -503,7 +511,7 @@ function WatchEditor({
             <li key={s}>
               <Coin asset={entryAsset(s)} size={24} />
               <b>{entryLabel(s)}</b>
-              <Venue entry={s} />
+              <Venue entry={s} chart={quotes[s]?.chart} />
               <button
                 className="icon-btn"
                 aria-label={tr("Remove " + entryLabel(s), "移除 " + entryLabel(s))}
@@ -516,8 +524,8 @@ function WatchEditor({
         </ul>
         <small>
           {tr(
-            "Search lists live Hyperliquid Testnet markets. A ticker checked on the last row uses Yahoo Finance.",
-            "搜索列出 Hyperliquid Testnet 实际可用市场，末行核对的代码使用 Yahoo Finance。",
+            "Choose a Hyperliquid Testnet market or check a public ticker in the last row.",
+            "选择 Hyperliquid Testnet 市场，或在末行核对公开行情代码。",
           )}
         </small>
       </div>

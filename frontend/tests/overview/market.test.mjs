@@ -221,3 +221,35 @@ test("stale Overview quotes keep source time and receive just one early recheck"
   assert.deepEqual(a, b);
   assert.equal(fetch.mock.callCount(), 2);
 });
+
+test("sources follow the requested range and quote, not the ticker or a default provider", async () => {
+  const { fallbackText } = await import("../../lib/api/sources.ts");
+  const { dataName } = await import("../../lib/api/research.ts");
+  const alpha = chart("NVDA", 2, { venue: "alpha-vantage", source: "Alpha Vantage", range: "90D" });
+  assert.equal(m.quoteProvider("NVDA"), undefined);
+  assert.equal(m.quoteProvider("NVDA", alpha), "Alpha Vantage");
+  assert.equal(m.quoteProvider("NVDA", chart("NVDA", 1)), "Yahoo Finance");
+  assert.equal(m.quoteProvider("hl:BTC"), "Hyperliquid Testnet");
+  assert.equal(m.quoteProvider("hl:xyz:NVDA", { venue: "hyperliquid-testnet" }), "Hyperliquid Testnet");
+  assert.equal(dataName({ source: "yahoo" }, { source: "Hyperliquid Testnet" }), "Hyperliquid Testnet");
+  assert.equal(dataName({ source: "yahoo" }), "Yahoo Finance");
+  assert.equal(dataName({}), "—");
+  const codes = ["no_access", "limit", "unavailable", "out_of_date", "incomplete", "split", "unsupported_symbol", "no_data"];
+  for (const tr of [(en) => en, (_, zh) => zh]) {
+    assert.equal(new Set(codes.map((code) => fallbackText(code, tr))).size, codes.length);
+    assert.doesNotMatch(fallbackText("raw upstream error", tr), /raw upstream error/);
+  }
+});
+
+test("research sources retain distinct public read labels and omit private Testnet records", async () => {
+  const { marketSources } = await import("../../lib/api/sources.ts");
+  const labels = [
+    "Alpha Vantage · TIME_SERIES_DAILY · completed daily bars",
+    "Alpha Vantage · GLOBAL_QUOTE close 2026-12-24",
+    "Yahoo Finance · 2026-12-24 21:00 UTC",
+    "Hyperliquid Testnet · mid",
+  ];
+  assert.deepEqual(marketSources([...labels, ...labels, "Hyperliquid Testnet · fills",
+    "Hyperliquid Testnet · account", "Yahoo Finance · https://example.invalid", null]), labels);
+  assert.equal(marketSources(undefined), undefined);
+});

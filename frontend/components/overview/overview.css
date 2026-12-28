@@ -173,6 +173,14 @@
 }
 .quote-range .quote-source {
   margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 8px;
+  align-items: center;
+}
+.quote-source > time {
+  white-space: nowrap;
 }
 .quote-age {
   display: inline-block;
@@ -184,6 +192,36 @@
   font-weight: 540;
   white-space: nowrap;
 }
-.quote-source .quote-age {
-  margin-right: 7px;
+.quote-fallback {
+  cursor: help;
+  color: var(--blue);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.quote-source, .headlines small {
+  position: relative;
+}
+.quote-fallback:focus-visible::after,
+.headlines button:focus-visible .quote-fallback::after {
+  content: attr(title);
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: calc(100% + 4px);
+  max-width: 100%;
+  white-space: normal;
+  background: var(--ink);
+  color: white;
+  padding: 5px 9px;
+  border-radius: 6px;
+}
+.quote-partial {
+  color: var(--muted);
+  font-size: 12px;
+}
+.headlines .quote-partial button {
+  display: inline;
+  padding: 2px 4px;
+  width: auto;
 }

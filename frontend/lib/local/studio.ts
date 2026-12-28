@@ -5,6 +5,7 @@ export type Basis = "Previous close" | "5 sessions ago" | "20-session high" | "S
 export type Trial = {
   remote?: import("../api/research").Proposal;
   snapshot?: string;
+  reportData?: import("../api/research").RunReport["data"];
   sessionId?: string;
   signalSource?: { id: string; version?: number; title: string; stamp?: string; run?: number };
   noteId?: string;
