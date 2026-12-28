@@ -6,7 +6,7 @@
 - 行情：`quote`、`price_history`（标明日线来源和被丢弃的行）、`search_symbols`。
 - Hyperliquid Testnet：`find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`，以及账户相关的 `testnet_account`、`testnet_history`（成交、资金费、历史订单、挂单、手续费、净值）和 `order_status`。
 - 工作区与计算：`workspace_records`、回测账本 `experiment_ledger`，以及在 Monty 沙箱中计算的 `analyze`。
-- 研究工具包括 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`。本机 `fundamentals(ticker)` 与个股 `news` 可用 Alpha Vantage。行情和历史研究扩展见[选源与回退](../sources/README.md#选源与回退)。
+- 研究工具包括 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`。本机 `fundamentals(ticker)` 与个股 `news` 可用 Alpha Vantage。`quote`、`price_history` 和 `search_symbols` 的行情扩展见[选源与回退](../sources/README.md#选源与回退)。
 - `web_search`、`news_search`、`x_posts`、`search_trends` 和 `fundamentals` 的 treg 路径可能计费，每轮最多 5 次，每次上限 0.02 美元。与 Alpha Vantage 的每进程请求上限分开计算。
 
 写工具：

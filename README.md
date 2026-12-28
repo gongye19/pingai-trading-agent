@@ -72,7 +72,7 @@ make db
 
 **数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（本机）**　首次启动无需 Alpha Vantage。如需启用，仅在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`，不要在聊天、网页或仓库中填写密钥。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 仅查询季度 EPS。扩展行情与历史研究仍在[分项验收](docs/development/todo.md#alpha-vantage-优先接入)，详见[实测接口与选源限制](docs/modules/sources/README.md#研究来源与交易依据)。收盘价不能当实时价，研究数据不能用于 Testnet 交易核价。公网禁用 Alpha Vantage。
+**可选研究来源（本机）**　首次启动无需 Alpha Vantage。如需启用，仅在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`，不要在聊天、网页或仓库中填写密钥。候选版另用 `ALPHA_VANTAGE_PRICES=1` 启用研究行情优先选源。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 限制公司与新闻查询，仅向 Alpha 获取季度 EPS，不控制行情开关。扩展行情与历史研究仍在[分项验收](docs/development/todo.md#alpha-vantage-优先接入)，详见[实测接口与选源限制](docs/modules/sources/README.md#研究来源与交易依据)。收盘价不能当实时价，研究数据不能用于 Testnet 交易核价。公网禁用 Alpha Vantage。
 
 ## 体验工作区
 

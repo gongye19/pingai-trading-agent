@@ -4,7 +4,7 @@
 
 ## 当前接入与费用
 
-[日线](../../../backend/app/market/market_data.py)可选 Yahoo Finance 或 Hyperliquid Testnet。[研究工具](../../../backend/app/conversation/reads.py)还覆盖市场快照、账户、新闻、恐惧贪婪指数、DefiLlama 和美国国债收益率。定时检索 X 使用按账号配置的令牌，独立于研究 Agent 的 treg 搜索。
+[策略回测日线](../../../backend/app/market/market_data.py)可选 Yahoo Finance 或 Hyperliquid Testnet。[研究工具](../../../backend/app/conversation/reads.py)还覆盖市场快照、账户、新闻、恐惧贪婪指数、DefiLlama 和美国国债收益率。定时检索 X 使用按账号配置的令牌，独立于研究 Agent 的 treg 搜索。
 
 **Watchlist 标识。** 普通代码如 `NVDA` 表示公开行情，`hl:` 前缀指定 Hyperliquid Testnet。`hl:xyz:NVDA` 中的 `xyz` 是 Hyperliquid 的 [HIP-3 DEX 名称](../../reference/hyperliquid/api/info-endpoint.md)，属于合约标识。 `GET /api/v1/market/search?q=BTC` 搜索 Hyperliquid Testnet 标的。点选后用完整标识请求 `GET /api/v1/market/chart?symbol=hl:BTC` 或 `GET /api/v1/market/chart?symbol=hl:xyz:NVDA`。Testnet 涨跌以所选区间第一根 K 线的开盘价为基准。普通代码 `NVDA` 与 `hl:xyz:NVDA` 分别取价，可同时保存。行情可见不代表可交易。精确命中多个同名合约时优先展示近一天成交额较高的市场。成交额读取最多等待 1.5 秒，缺数据时仍可按完整代码选取。
 
@@ -29,20 +29,24 @@
 
 ### 选源与回退
 
-先核对用户指定的来源和已冻结的实验输入，不能悄悄换源。自动选源才按标的、币种、粒度、时点和覆盖范围选择本机可用数据。遇到超时、限额、拒绝、错标的或样本不足时，改查满足同一要求的备选来源。备选也不满足时说明缺口，不用示例或更粗粒度补数。
+`price_history` 默认 `source="auto"`，启用时先试 Alpha。明确指定 `yahoo` 或 `hyperliquid` 只读对应来源。自动选源时单次查询只取一个来源，不拼接。Alpha 行情请求连接超时 2 秒、读取超时 4 秒。超时、限流、无权限、无有效数据、标的或币种不符、过期、覆盖不足或疑似拆股时，整段改查 Yahoo Finance。无可靠结果时说明缺口。
 
 | 场景 | 选源与验收重点 |
 | --- | --- |
-| Agent 查价与历史研究 | 比对报价日期和抓取时间。短日线能覆盖时优先使用，另测 180 天日线缺样，不能将 100 点当成完整区间。保留实验的实际来源和原始时间窗口 |
-| Overview 普通代码 | 分开核对盘中、日线与周线。中英文桌面均显示实际来源，区分收盘、延迟和刷新失败保留的旧值。部分失败可重试，成功项不清空 |
+| Agent 查价与搜索 | `quote` 精确命中 Testnet 合约时取其中间价。普通美股在纽约周一至周五 09:30（含）至 16:15（不含）走 Yahoo，其他时段仅接受最近已结束工作日的 `GLOBAL_QUOTE` 收盘，标 `priceType=close` 和 `asOf`。`search_symbols` 优先取美国市场、美元计价的 `SYMBOL_SEARCH` 结果 |
+| Agent 与想法验证的 `price_history` | 普通美股和 ETF 取 `compact` 日线，加密资产取美元日线。美股按纽约时间、加密资产按 UTC 排除当天。窗口前须有样本，重复日期、异常 OHLC 或间隔过大时整段回退。用 30 天和 180 天对照，100 点不够时不得缩短区间 |
+| 策略回测、提醒、自动策略 | 不走新选源。回测按计划选 Yahoo 或 Testnet，重开[冻结报告](../backtesting.md)不得重取或替换数据。提醒和执行沿用原核价路径 |
+| Overview 普通代码 | `1D / 7D / 30D` 需要盘中数据，直接走 Yahoo。`90D` 尝试美股、ETF 或加密资产美元日线。`5Y` 美股尝试 `TIME_SERIES_WEEKLY_ADJUSTED`，展示原始 OHLC，复权收盘仅辅助识别拆股。Alpha 图表涨跌对比首根收盘 |
 | 公司与新闻 | `fundamentals(ticker)` 有季度数据时列出至多四季 EPS、预期和报告日，缺公司概况时明示。两项均不可用时，仅在 treg 凭据和预算允许时回退 Finnhub，可能计费。个股 `news` 回退 Yahoo Finance 时保留标题、链接与发布时间，注明无 Alpha 情绪评分 |
 | `hl:xyz:NVDA`、触发与成交 | 仅用 Hyperliquid Testnet 精确市场、中间价、委托与成交回执。交易所不可用时禁止用研究报价替代触发、风控、签名下单或对账依据。无精确合约不得送单，模拟须标明 |
 
-**桌面契约（03 草稿）。** 图表按区间读取 `venue`（`alpha-vantage`、`yahoo` 或 `hyperliquid-testnet`），旧响应可读 `source`。`fallbackReason` 说明回退原因，`stale` 标记旧值。核对 `asOf` 报价时间与 `fetchedAt` 读取时间，重试不能把旧报价标成新成交。见[桌面验收](../../design/ui-references.md#交互验收)。
+**只测到接口可读。** 普通周线、BTC 兑换报价、外汇日线和 Alpha 国债收益率未用于上述选源。`treasury_yields` 沿用美国财政部数据。
 
-**配置和限额。** 本机后端优先读取进程中的 `ALPHA_VANTAGE_API_KEY`，其次为 `backend/.env`。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求。运行版设置 `ALPHA_VANTAGE_EARNINGS_ONLY=1` 时只查季度 EPS，见[原有抽查](../../development/todo.md#研究来源与工作区入口)。
+**展示与追溯。** 查价和日线进度保留来源与已知回退原因。图表按区间读取 `venue`（`alpha-vantage`、`yahoo` 或 `hyperliquid-testnet`），旧响应可读 `source`。Alpha 标收盘，非旧值的 Yahoo 标可能延迟。Yahoo 返回 `fallbackReason` 才标回退，悬停或用读屏查看原因。`stale` 单独标记旧值。核对 `asOf` 报价时间与 `fetchedAt` 读取时间，重试不能把旧报价标成新成交。见[桌面验收](../../design/ui-references.md#交互验收)。
 
-每进程按实际外发请求计数，过去 60 秒 5 次、每 UTC 日 25 次，缓存命中不计。API 与 Worker 分开计数。明确提示端点需 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
+**配置和限额。** 本机后端优先读取进程中的 `ALPHA_VANTAGE_API_KEY`，其次为 `backend/.env`。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求。候选版 `ALPHA_VANTAGE_PRICES=1` 单独开启研究行情。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 只约束基本面与新闻，跳过 `OVERVIEW` 和 `NEWS_SENTIMENT`，见[原有抽查](../../development/todo.md#研究来源与工作区入口)。
+
+每进程按实际外发请求计数，缓存命中不计。`ALPHA_VANTAGE_PER_MINUTE` 与 `ALPHA_VANTAGE_PER_DAY` 只接受正整数，缺省或无效时分别按过去 60 秒 5 次、每 UTC 日 25 次限制。API 与 Worker 分开计数。明确提示端点需 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
 
 **隔离验收。** 用[固定响应](../../../backend/tests/automation/test_alpha_vantage.py)核对成功、并发、超时、额度耗尽、人工示例与空结果。无密钥、公网误配、指定 Testnet 与订单核对均应有零次 Alpha 请求。不得向上游发送账户、钱包或私人会话，密钥不进入前端、模型上下文、引用链接或日志。
 
