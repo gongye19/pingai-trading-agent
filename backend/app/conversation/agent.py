@@ -964,6 +964,10 @@ def build(model, model_settings=None):
         if isinstance(answer, DeferredToolRequests):
             return answer
         if ctx.deps.stream_protocol:
+            if not ctx.deps.actions and answer.lstrip().startswith(
+                answer_stream.PREFIX
+            ):
+                answer_stream.check_receipt(answer)
             answer = answer_stream.final_text(answer)
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")

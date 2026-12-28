@@ -73,3 +73,16 @@ def test_rejected_action_cannot_reopen_text_channel(monkeypatch):
     out = []
     done = ask(out)
     assert not out and done.answer == agent.NOTHING[1]
+
+
+def test_invalid_frame_never_streams_and_receipts_require_server(monkeypatch):
+    for chunks in [["已", "成", "交。"], ["Order ", "fill", "ed."], ["已**下", "单**"]]:
+        out = []
+        streamed(monkeypatch, ["[[answer]]\n", *chunks])
+        assert ask(out).answer == agent.NOTHING[1]
+        assert chunks[-1] not in out
+    for invalid in [" ", ".", "x", ""]:
+        out = []
+        streamed(monkeypatch, ["[[answer]]", invalid + "Incorrect delimiter."])
+        assert ask(out).answer.endswith("Incorrect delimiter.")
+        assert not out
