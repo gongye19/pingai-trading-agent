@@ -46,6 +46,8 @@ def alpha_reply(action, symbol, when):
         "feed": [
             row | dict(ticker_sentiment=[dict(ticker="ZZZZ")], url=URL + "other"),
             row | dict(url="javascript:void(0)"),
+            row | dict(url="https://["),
+            row | dict(url="https://example.invalid:wrong/article"),
             row
             | dict(
                 url=URL + "future",
@@ -113,10 +115,14 @@ def feed(monkeypatch):
             return httpx.Response(429, request=req)
         if action == "rss":
             body = "<rss><channel/></rss>" if mode == "empty" else rss(name, when)
+            if mode == "wrong":
+                body = rss("MSFT", when)
             return httpx.Response(200, text=body, request=req)
         payload = alpha_reply(action, name, when) if url == av.URL else yahoo_search()
         if mode == "empty":
             payload = dict.fromkeys(payload, [])
+        elif mode == "malformed":
+            payload = dict.fromkeys(payload, "unreadable")
         return httpx.Response(200, json=payload, request=req)
 
     monkeypatch.setattr(httpx, "get", get)
@@ -184,31 +190,69 @@ def test_distinguish_no_matches_from_provider_failure(
         assert data["results"] and data["venue"] == "yahoo" and data["fallbackReason"]
 
 
-def test_burst_keeps_news_separate_by_symbol(clients, feed):
+@pytest.mark.parametrize("route,value", [("symbols", "Nvidia"), ("news", "NVDA")])
+@pytest.mark.parametrize("alpha", ["empty", "malformed"])
+def test_fallback_timeout_preserves_only_valid_empty_results(
+    clients, feed, route, value, alpha
+):
+    feed.alpha, feed.yahoo = alpha, "timeout"
+    if alpha == "empty":
+        data = read(clients[0], route, value)
+        assert data["venue"] == "alpha-vantage" and data["results"] == []
+        assert "Alpha Vantage" in data["source"]
+    else:
+        read(clients[0], route, value, 503)
+    assert len(feed.calls) == 2
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_burst_keeps_news_separate_by_symbol(clients, feed, timeout):
     gate = Barrier(8, timeout=10)
+    if timeout:
+        feed.alpha = "timeout"
 
     def request(i):
         gate.wait()
-        check_story(clients[i % 2], "NVDA" if i % 2 else "SPY", "alpha-vantage")
+        check_story(
+            clients[i % 2],
+            "NVDA" if i % 2 else "SPY",
+            "yahoo" if timeout else "alpha-vantage",
+        )
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(request, range(8)))
-    assert Counter(feed.calls) == Counter(
-        [("NEWS_SENTIMENT", "NVDA"), ("NEWS_SENTIMENT", "SPY")]
-    )
+    expected = [("NEWS_SENTIMENT", "NVDA"), ("NEWS_SENTIMENT", "SPY")]
+    if timeout:
+        expected += [("rss", "NVDA"), ("rss", "SPY")]
+    assert Counter(feed.calls) == Counter(expected)
+
+
+def test_wrong_yahoo_channel_cannot_supply_coin_news(clients, feed):
+    feed.alpha, feed.yahoo = "limit", "wrong"
+    data = read(clients[0], "news", "BTC")
+    assert feed.calls == [("NEWS_SENTIMENT", "CRYPTO:BTC"), ("rss", "BTC-USD")]
+    assert data["venue"] == "yahoo" and data["symbol"] == "BTC"
+    assert data["results"] == []
 
 
 def test_rate_limit_and_recovery_across_symbols(clients, feed, monkeypatch):
     seconds = [av.time.monotonic()]
-    monkeypatch.setattr(av, "time", SimpleNamespace(monotonic=lambda: seconds[0]))
+    clock = SimpleNamespace(monotonic=lambda: seconds[0])
+    monkeypatch.setattr(av, "time", clock)
+    monkeypatch.setattr(alpha_prices, "clock", clock)
     feed.alpha = "limit"
     check_story(clients[0], "NVDA", "yahoo")
     feed.alpha = "ok"
     seconds[0] += 59
     check_story(clients[1], "AAPL", "yahoo")
     seconds[0] += 2
-    check_story(clients[0], "SPY", "alpha-vantage")
-    assert [s for fn, s in feed.calls if fn == "NEWS_SENTIMENT"] == ["NVDA", "SPY"]
+    check_story(clients[0], "NVDA", "alpha-vantage")
+    assert feed.calls == [
+        ("NEWS_SENTIMENT", "NVDA"),
+        ("rss", "NVDA"),
+        ("rss", "AAPL"),
+        ("NEWS_SENTIMENT", "NVDA"),
+    ]
 
 
 def test_testnet_lookup_is_not_public_news(clients, feed):
