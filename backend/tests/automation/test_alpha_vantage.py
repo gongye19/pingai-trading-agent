@@ -544,8 +544,15 @@ def test_earnings_only_prompt_promises_no_valuation_or_sentiment(monkeypatch):
 
 
 def test_news_drops_articles_dated_in_the_future(alpha):
-    ahead = (datetime.now(UTC) + timedelta(days=10)).strftime("%Y%m%dT%H%M%S")
-    alpha.replies["NEWS_SENTIMENT"] = {
-        "feed": [article("Kept"), article("From the future", when=ahead)]
-    }
+    now = datetime.now(UTC)
+    ahead = [
+        now + timedelta(hours=23),
+        now + timedelta(hours=1),
+        now + timedelta(days=10),
+    ]
+    feed = [
+        article(f"Future {n}", when=t.strftime("%Y%m%dT%H%M%S"))
+        for n, t in enumerate(ahead)
+    ]
+    alpha.replies["NEWS_SENTIMENT"] = {"feed": [article("Kept"), *feed]}
     assert [r["title"] for r in av.news("NVDA")["results"]] == ["Kept"]
