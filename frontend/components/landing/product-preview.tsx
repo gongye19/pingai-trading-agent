@@ -1,0 +1,101 @@
+import {
+  ChevronLeft, ChevronRight, ChartCandlestick, LayoutGrid, Lightbulb, Maximize2, Sparkles, X,
+} from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+const screens = [
+  ["research", Sparkles, "Deep research", "深度研究", "NVDA, SOXX and QQQ analysis", "NVDA、SOXX 与 QQQ 对比分析"],
+  ["backtest", ChartCandlestick, "Backtests", "策略回测", "180-day ETH backtest with P&L and trade markers", "ETH 180 天回测的盈亏与成交标记"],
+  ["ideas", Lightbulb, "Ideas", "想法验证", "Questions and findings", "研究问题与验证结果"],
+  ["overview", LayoutGrid, "Overview", "首页", "Watchlist, market updates and signals", "自选行情、市场资讯与信号"],
+] as const;
+
+export function ProductPreview({ zh, ref }: { zh: boolean; ref: RefObject<HTMLElement | null> }) {
+  const [index, select] = useState(0);
+  const [visible, reveal] = useState(false);
+  // The first screen and hash deep links do not need full-resolution screenshots.
+  useEffect(() => {
+    if (!ref.current || !("IntersectionObserver" in window)) {
+      reveal(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio >= 0.01) {
+        reveal(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0.01 });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref]);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const tr = (en: string, cn: string) => zh ? cn : en;
+  const label = (i: number) => screens[i][zh ? 3 : 2];
+  const offset = (delta: number) => (index + delta + screens.length) % screens.length;
+  const previous = offset(-1);
+  const next = offset(1);
+
+  function image(i: number, decorative = false) {
+    if (!visible) return null;
+    return (
+      <img
+        key={screens[i][0]}
+        src={`/landing/${screens[i][0]}.webp`}
+        width={2160}
+        height={1350}
+        loading="lazy"
+        decoding="async"
+        alt={decorative ? "" : screens[i][zh ? 5 : 4]}
+      />
+    );
+  }
+
+  return (
+    <section
+      ref={ref}
+      className="lp-showcase"
+      tabIndex={-1}
+      aria-label={tr("Product preview", "产品预览")}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const i = event.key === "ArrowLeft" ? previous : next;
+        select(i);
+        if (!viewer.current?.open)
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(".lp-switch button")[i]?.focus();
+      }}
+    >
+      <div className="lp-switch" role="group" aria-label={tr("Choose a screen", "选择界面")}>
+        {screens.map(([id, Icon], i) => (
+          <button key={id} aria-pressed={index === i} onClick={() => select(i)}>
+            <Icon size={17} />{label(i)}
+          </button>
+        ))}
+      </div>
+      <figure>
+        <button className="lp-neighbor" aria-label={label(previous)} onClick={() => select(previous)}>
+          {image(previous, true)}<span><ChevronLeft /></span>
+        </button>
+        <button
+          className="lp-shot"
+          aria-label={tr("Enlarge preview", "放大预览") + " · " + label(index)}
+          onClick={() => viewer.current?.showModal()}
+        >
+          {image(index)}<span><Maximize2 size={17} /></span>
+        </button>
+        <button className="lp-neighbor" aria-label={label(next)} onClick={() => select(next)}>
+          {image(next, true)}<span><ChevronRight /></span>
+        </button>
+      </figure>
+      <dialog ref={viewer} aria-label={label(index)} onClick={(e) => {
+        if (e.target === e.currentTarget) viewer.current?.close();
+      }}>
+        <button aria-label={tr("Close", "关闭")} onClick={() => viewer.current?.close()}>
+          <X size={20} />
+        </button>
+        {image(index)}
+      </dialog>
+    </section>
+  );
+}

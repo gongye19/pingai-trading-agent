@@ -149,3 +149,33 @@ test("the landing page defaults to English and waits for a workspace entry", () 
   assert.equal(landing.type, Landing);
   assert.equal(Landing(landing.props).props.lang, "en");
 });
+
+test("English and Chinese product previews use the same four local screens in either direction", () => {
+  for (const zh of [false, true]) {
+    let index = 0;
+    const { ProductPreview } = component("landing/product-preview.tsx", {
+      useRef: () => ({ current: null }),
+      useEffect: () => {},
+      useState: (init) => typeof init === "number"
+        ? [index, (next) => { index = next; }]
+        : [true, () => {}],
+    });
+    const render = () => ProductPreview({ zh });
+    const shot = () => render().props.children[1].props.children[1].props.children[0].props.src;
+    for (const [i, name] of ["research", "backtest", "ideas", "overview"].entries()) {
+      const tabs = render().props.children[0].props.children;
+      tabs[i].props.onClick();
+      assert.equal(shot(), "/landing/" + name + ".webp");
+      assert.ok(readFileSync(new URL("../../public" + shot(), import.meta.url)).length > 0);
+    }
+    const key = (key) => render().props.onKeyDown({
+      key,
+      currentTarget: { querySelectorAll: () => Array(4).fill({ focus() {} }) },
+      preventDefault() {},
+    });
+    key("ArrowRight");
+    assert.equal(index, 0);
+    key("ArrowLeft");
+    assert.equal(index, 3);
+  }
+});
