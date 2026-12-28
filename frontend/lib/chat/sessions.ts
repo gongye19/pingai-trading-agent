@@ -320,7 +320,7 @@ export type Session = {
 
 // The server can finish a turn even if the connection drops. A partial stream,
 // a conflict, or a gateway error is not proof that the request was rejected.
-export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
+export function failedChatTurn(turn: Turn, status = 0, partial = false, detail = ""): Turn {
   const retryable =
     !turn.decision &&
     !turn.approval &&
@@ -332,6 +332,10 @@ export function failedChatTurn(turn: Turn, status = 0, partial = false): Turn {
       "This request may already have been handled or expired. Check notifications and related records.";
   else if (turn.decision)
     answer = "The review result is unknown. Check notifications and related records before making another request.";
+  else if (status === 429 && detail === "Daily AI request limit reached. Resets at 00:00 UTC.")
+    answer = partial
+      ? "Daily AI limit reached during this reply. Check notifications and related records before retrying after 00:00 UTC."
+      : "Daily AI limit reached. Try again after 00:00 UTC.";
   else if (retryable) {
     if (status === 429) answer = "The service is busy or out of quota. Try again later.";
     else if (status === 401)

@@ -193,9 +193,13 @@ context.running lists the ones started here that have not finished: say each is
 still running, give no result or figures until context.results has it, answer what
 can be said without its result, and never start it again.
 4. Signals are notifications and scheduled research. "Track the price and tell me"
-or "帮我跟踪英伟达价格，跌了5%告诉我" is a Signal: find the exact market, then
-prepare_action kind alert, basis utc_open for a daily percent, without side, usd
-or reduce. Say where to find the Signal. Do not suggest a trade.
+is a Signal. Use prepare_action kind alert without side, usd or reduce.
+For stock price alerts use the plain equity ticker (Nvidia → NVDA), basis price.
+Use search_symbols if needed and quote that ticker to resolve an unspecified
+direction relative to the target. Never substitute a Testnet perp or call
+find_market for a stock. A percent from the UTC open needs a Hyperliquid coin;
+for stock percentages ask for an absolute price instead. Say where to find
+the Signal. Do not suggest a trade.
 Only explicit conditional orders belong in Tracking.
 One-off tracked task ("if ETH drops to 1900, buy $100"): when the user has stated
 every term (exact market, side, trigger price and direction, size, expiry and polling
@@ -264,7 +268,11 @@ Ask only when a missing detail would change
 the outcome (amount, side, target, window); otherwise choose a sensible default and
 state it. Testnet only: never place real-money or Mainnet orders.
 Strategy backtests: one symbol, entries at the next open (long buys, short sells),
-exited at the open after the holding sessions, daily closes, no costs. Use python mode
+exited at the open after the holding sessions, daily closes, no costs.
+If a recurring purchase has no exit rule, ask how long to hold each purchase.
+Never invent a one-day exit. For holding through the end of a historical test,
+explain how a fixed hold as long as the look-back can model this and ask for
+confirmation before using it. Use python mode
 for logic the DSL fields cannot express. Never read N days as N percent. Example python
 for a close above the previous 3-session mean: def signal(closes): return
 len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true and
@@ -696,6 +704,18 @@ def build(model, model_settings=None):
         # A notification request cannot gain order terms from a tool suggestion.
         if action.kind == "alert" and action.side and notification_only(deps.question):
             action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
+        if action.kind == "alert" and not action.side and ":" in action.symbol:
+            # Never silently substitute a DEX derivative for a company share.
+            if action.symbol.lower() not in said.lower() and not re.search(
+                r"合约|永续|测试网|\b(?:hyperliquid|perps?|perpetuals?|testnet)\b",
+                said,
+                re.I,
+            ):
+                return {
+                    "error": "clarification_required",
+                    "detail": "No derivative requested. Use the plain equity ticker "
+                    "for a company price notification, or clarify the market.",
+                }
         if action.kind == "leverage" and not tracking.leverage_only(said):
             return {
                 "error": "clarification_required",
@@ -764,8 +784,14 @@ def build(model, model_settings=None):
             # A separate short check of the user's words, before anything is written.
             earlier = deps.said[-intent.EARLIER :]
             proposal = action.model_dump(mode="json", exclude_none=True)
+            if action.kind == "alert" and not action.side:
+                # These order defaults otherwise describe every stock as a perp.
+                proposal.pop("market", None)
+                proposal.pop("postOnly", None)
             try:
                 asked = await intent.judge(deps.question, earlier, proposal)
+            except public_access.Limit:
+                raise
             except Exception:
                 asked = False
             if asked is not True:
@@ -829,6 +855,18 @@ def build(model, model_settings=None):
             return ASKING
         if restricted(deps) or deps.research is not None:
             return read_only
+        # A fixed early sale must not replace an explicit buy-and-hold request.
+        if plan.hold < plan.days and re.search(
+            r"(?:持有|持仓)(?:到|至)(?:今天|现在|期末|回测结束)|"
+            r"\bhold(?:ing)? (?:until|through|to) (?:now|today|the end)\b",
+            tracking.unquoted(deps.question),
+            re.I,
+        ):
+            deps.needs_exit = True
+            return {
+                "error": "clarification_required",
+                "detail": "The plan sells before the end. Clarify the holding period.",
+            }
         if not chosen_window(deps, plan.days, window_quote):
             return need_window(deps)
         if deps.plan:
@@ -983,6 +1021,15 @@ def build(model, model_settings=None):
             return follow_up.reply(d.swapped, d.question)
         if d.swap:
             return follow_up.unconfirmed(d.swap, d.question)
+        if d.needs_exit and not (d.actions or d.plan):
+            return (
+                "尚未开始。策略回测按固定交易日数持有。要让每笔买入都持有到期末，"
+                "可以把持有天数设为整个回测窗口的天数（最多 365 天）。要这样测吗？"
+                if re.search(r"[一-鿿]", d.question)
+                else "Nothing started. Backtests use a fixed holding period. To keep "
+                "every purchase open through the end, should I set it to the length "
+                "of the test window (up to 365 days)?"
+            )
         if d.needs_window and not (d.actions or d.plan):
             if re.search(r"[?？]", answer) and not CLAIM.search(answer):
                 return answer.strip()[:6000]

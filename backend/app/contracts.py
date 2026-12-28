@@ -324,8 +324,9 @@ class Action(Strict):
         Symbol | Annotated[str, StringConstraints(pattern=r"^@[0-9]{1,5}$")] | None
     ) = Field(
         default=None,
-        description="Exact Hyperliquid coin from find_market for orders and live "
-        "alerts (ETH, xyz:NVDA); otherwise a Yahoo ticker",
+        description="Use a plain stock ticker (NVDA) for company price notifications. "
+        "Use the exact Hyperliquid coin for orders, crypto or explicitly "
+        "requested perpetuals (ETH, xyz:NVDA).",
     )
     direction: Literal["above", "below"] | None = None
     basis: Literal["price", "utc_open"] = "price"

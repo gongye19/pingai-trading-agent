@@ -112,12 +112,19 @@ export function ledgerNet(item: WorkItem) {
   return net != null && net.trim() && Number.isFinite(Number(net)) ? Number(net) : undefined;
 }
 
+// A simulation has its own ledger and never contributes to Testnet P&L.
+export function simulationNet(item: WorkItem) {
+  const net = item.spec.executionMode === "simulation" ? item.result?.net : null;
+  return net != null && net.trim() && Number.isFinite(Number(net)) ? Number(net) : undefined;
+}
+
 // Keep all published source IDs reserved, even when their historical ledger is hidden.
-export function testnetBoard(board: ReturnType<typeof strategyBoard>) {
+export function managementBoard(board: ReturnType<typeof strategyBoard>) {
   const testnet = (item: WorkItem) => item.spec.executionMode === "testnet";
   return {
     experiments: board.experiments,
     current: board.current.filter(testnet),
-    archived: board.archived.filter(testnet),
+    simulations: board.current.filter((item) => item.spec.executionMode === "simulation"),
+    archived: board.archived.filter((item) => testnet(item) || item.spec.executionMode === "simulation"),
   };
 }

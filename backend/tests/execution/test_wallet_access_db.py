@@ -108,7 +108,16 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
         ]
     ):
         model(monkeypatch, prepare(**alert, side="buy", usd=20), "OK")
-        reply = post(a, "chat", question=question, session_id=f"notice-{i}")
+        # A Testnet derivative must not silently stand in for the stock.
+        refused = post(a, "chat", question=question, session_id=f"stock-{i}")
+        assert not refused["approval"] and not refused.get("access")
+        assert not refused["actions"] and len(op(a)["items"]) == i
+
+        # An explicitly chosen perpetual still creates a notification only.
+        model(monkeypatch, prepare(**alert, side="buy", usd=20), "OK")
+        reply = post(
+            a, "chat", question="xyz:NVDA " + question, session_id=f"notice-{i}"
+        )
         assert not reply["approval"] and not reply.get("access")
         (card,) = reply["actions"]
         assert card["state"] == "active" and card["kind"] == "alert"

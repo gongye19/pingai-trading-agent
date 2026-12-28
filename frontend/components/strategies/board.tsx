@@ -7,7 +7,8 @@ import { Coin } from "../shared/art";
 import { TicketValue } from "../shared/trend";
 import {
   ledgerNet,
-  testnetBoard,
+  managementBoard,
+  simulationNet,
   reviewBlock,
   strategyBoard,
 } from "../../lib/strategies/strategy-board";
@@ -73,11 +74,14 @@ function StrategyTicket({
         : workStates[state]
           ? tr(...workStates[state])
           : state;
+  const simulated = spec?.executionMode === "simulation";
   const modeLabel = trial
     ? tr("Backtest", "回测")
-    : spec?.account === null
-      ? tr("Observation only", "仅观察")
-      : "Testnet";
+    : simulated
+      ? tr("Simulation", "模拟")
+      : spec?.account === null
+        ? tr("Observation only", "仅观察")
+        : "Testnet";
   return (
     <button
       type="button"
@@ -107,8 +111,14 @@ function StrategyTicket({
       </span>
       <strong className="ticket-name">{spec?.name || plan?.name || symbol}</strong>
       <TicketValue
-        label={trial ? tr("Backtest P&L", "回测盈亏") : tr("Testnet gross P&L", "测试网毛盈亏")}
-        net={item ? ledgerNet(item) : trial?.result?.net}
+        label={
+          trial
+            ? tr("Backtest P&L", "回测盈亏")
+            : simulated
+              ? tr("Simulated P&L", "模拟盈亏")
+              : tr("Testnet gross P&L", "测试网毛盈亏")
+        }
+        net={item ? (simulated ? simulationNet(item) : ledgerNet(item)) : trial?.result?.net}
         points={trial?.result?.points}
       />
       <span className="ticket-meta">
@@ -144,10 +154,10 @@ export function StrategyBoard({
   const [view, setView] = useState<"manage" | "running">("manage");
   const [moving, move] = useState<string>();
   const board = strategyBoard(trials, ops.items, query);
-  const { experiments, current, archived } = testnetBoard(board);
+  const { experiments, current, simulations, archived } = managementBoard(board);
   const unavailable = !ops.enabled || ops.offline || ops.loading;
   const trial = board.experiments.find((t) => t.id === moving);
-  const strategy = [...current, ...archived].find((i) => i.id === selected);
+  const strategy = [...current, ...simulations, ...archived].find((i) => i.id === selected);
   const cards = (items: WorkItem[]) =>
     items.map((item) => <StrategyTicket key={item.id} item={item} open={() => select(item.id)} />);
   const noMatch = tr("No matches", "没有匹配的记录");
@@ -261,6 +271,16 @@ export function StrategyBoard({
               </Lane>
             </section>
             <section className="strategy-lane">
+              {simulations.length > 0 && (
+                <Lane
+                  icon={<FlaskConical size={16} />}
+                  title={tr("Local simulation", "本地模拟")}
+                  count={simulations.length}
+                  empty={noMatch}
+                >
+                  {cards(simulations)}
+                </Lane>
+              )}
               <Lane
                 icon={<Archive size={16} />}
                 title={tr("Archived", "已归档")}

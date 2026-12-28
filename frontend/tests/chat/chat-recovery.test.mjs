@@ -54,3 +54,14 @@ test("an unauthenticated chat needs a workspace check, never an automatic resend
   assert.equal(failedChatTurn({ ...turn, decision: "unconfirmed" }, 401).workspaceLost, undefined);
   assert.equal(failedChatTurn(turn, 429).workspaceLost, undefined);
 });
+
+test("daily AI cap survives reload and partial replies never offer blind retry", () => {
+  const detail = "Daily AI request limit reached. Resets at 00:00 UTC.";
+  const rejected = reload(failedChatTurn(turn, 429, false, detail));
+  assert.match(rejected.answer, /00:00 UTC/);
+  assert.equal(rejected.retryable, true);
+  const interrupted = reload(failedChatTurn(turn, 429, true, detail));
+  assert.match(interrupted.answer, /notifications.*00:00 UTC/);
+  assert.equal(interrupted.retryable, false);
+  assert.doesNotMatch(failedChatTurn(turn, 429, false, "Too many requests").answer, /00:00/);
+});

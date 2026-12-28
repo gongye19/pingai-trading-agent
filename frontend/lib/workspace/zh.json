@@ -1,4 +1,6 @@
 {
+  "Daily AI limit reached. Try again after 00:00 UTC.": "今日 AI 额度已用完，请在 UTC 00:00 重置后重试。",
+  "Daily AI limit reached during this reply. Check notifications and related records before retrying after 00:00 UTC.": "回复期间 AI 额度已用完。请先核对通知和相关记录，避免重复创建。额度于 UTC 00:00 重置。",
   "Reply interrupted. The request may still complete. Check notifications and related records.": "回复中断，请求可能仍在执行。请先核对通知和相关记录。",
   "This request may already have been handled or expired. Check notifications and related records.": "请求可能已处理或已过期，请核对通知和相关记录。",
   "The review result is unknown. Check notifications and related records before making another request.": "审批结果尚未确认，请先核对通知和相关记录，再决定是否重新发起。",

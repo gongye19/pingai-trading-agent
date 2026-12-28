@@ -142,3 +142,19 @@ def test_question_on_idea_is_the_user_text_not_the_generated_title(
     (row,) = op(a)["items"]
     assert row["id"] == results[0]["id"] == reply["actions"][0]["id"]
     assert row["question"] == question and row["spec"]["days"] == 60
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "过去90天 GOOGL 收盘每跌3%买100美元，一直持有到现在，不要改成持有一天。",
+        "Backtest GOOGL over 90 days, buy $100 on 3% dips and hold until today.",
+    ],
+)
+def test_reject_early_exit_instead_of_asking_for_the_window(
+    clients, monkeypatch, question
+):
+    a, _ = clients
+    reply, results, read = attempt(a, monkeypatch, "backtest", question, 90)
+    no_start(a, reply, results, read)
+    assert "365" in reply["answer"]

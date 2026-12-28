@@ -9,7 +9,7 @@ register(
     ),
   import.meta.url,
 );
-const { testnetBoard, ledgerNet } = await import("../../lib/strategies/strategy-board.ts");
+const { managementBoard, ledgerNet, simulationNet } = await import("../../lib/strategies/strategy-board.ts");
 const { validBudget, hasPerpetual, publishTestnet } =
   await import("../../lib/strategies/testnet-publication.ts");
 const { setWorkspace } = await import("../../lib/api/research.ts");
@@ -52,7 +52,7 @@ const draft = {
 };
 const simulated = { ...draft, spec: { ...draft.spec, executionMode: "simulation" } };
 
-test("management hides simulation and unverified ledgers while retaining all Testnet results", () => {
+test("management separates simulations from Testnet and hides unverified ledgers", () => {
   const active = { ...draft, state: "active", result: { net: "1000" }, testnet: { net: "-1.23" } };
   const archived = { ...active, state: "cancelled", testnet: { net: null } };
   const legacy = { ...active, spec: {} };
@@ -61,12 +61,15 @@ test("management hides simulation and unverified ledgers while retaining all Tes
     current: [active, simulated, legacy],
     archived: [archived, simulated, legacy],
   };
-  assert.deepEqual(testnetBoard(all), {
+  assert.deepEqual(managementBoard(all), {
     experiments: [trial],
     current: [active],
-    archived: [archived],
+    simulations: [simulated],
+    archived: [archived, simulated],
   });
   assert.equal(ledgerNet(active), -1.23);
+  assert.equal(simulationNet(active), undefined);
+  assert.equal(simulationNet({ ...simulated, result: { net: "-2.5" } }), -2.5);
   for (const row of [archived, simulated, legacy]) assert.equal(ledgerNet(row), undefined);
 });
 

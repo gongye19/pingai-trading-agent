@@ -171,3 +171,51 @@ def test_unresolved_contract_units_never_ask_for_a_price_for_a_daily_move(
     reply = post(a, "chat", session_id="s", question=question)
     assert not reply.get("alertForm") and "触发价格" not in reply["answer"]
     assert not seen and not reply["approval"] and not op(a)["items"]
+
+
+@pytest.mark.parametrize("symbol", ["xyz:NVDA", "x:NVDA", "z:NVDA"])
+def test_company_notice_cannot_switch_to_a_derivative(clients, monkeypatch, symbol):
+    a, _ = clients
+    seen = verdict(monkeypatch, True)
+    notice = dict(kind="alert", direction="above", threshold=200)
+    model(monkeypatch, prepare(symbol=symbol, **notice), "已设置")
+    reply = post(a, "chat", session_id="s", question="帮我盯着nvidia，价格到200提醒我")
+    assert not seen and not reply["actions"] and not op(a)["items"]
+
+
+@pytest.mark.parametrize(
+    ("question", "symbol"),
+    [
+        ("帮我盯着nvidia，价格到200提醒我", "NVDA"),
+        ("请创建美股 NVDA 的价格提醒，股价涨到 200 美元通知我。", "NVDA"),
+        ("Alert me when xyz:NVDA rises to $200", "xyz:NVDA"),
+    ],
+)
+def test_unbound_signal_keeps_the_market(clients, monkeypatch, question, symbol):
+    a, b = clients
+    seen = verdict(monkeypatch, True)
+    model(
+        monkeypatch,
+        prepare(kind="alert", symbol=symbol, direction="above", threshold=200),
+        "OK",
+    )
+    reply = post(a, "chat", session_id="s", question=question)
+    (call,) = seen
+    assert "market" not in call[2] and "postOnly" not in call[2]
+    assert call[2]["symbol"] == symbol and call[2]["threshold"] == 200
+    (record,) = op(a)["items"]
+    assert record["spec"]["symbol"] == symbol and record["state"] == "active"
+    assert not reply["approval"] and not op(b)["items"] and not op(a)["trades"]
+
+
+def test_daily_limit_during_confirmation_is_not_an_intent_refusal(clients, monkeypatch):
+    a, _ = clients
+    detail = "Daily AI request limit reached. Resets at 00:00 UTC."
+    verdict(monkeypatch, agent.public_access.Limit(detail))
+    model(
+        monkeypatch,
+        prepare(kind="alert", symbol="NVDA", direction="above", threshold=200),
+    )
+    r = a.post("/api/v1/chat", json={"question": "NVDA 到 200 提醒我"})
+    assert r.status_code == 429 and r.json()["detail"] == detail
+    assert not op(a)["items"]

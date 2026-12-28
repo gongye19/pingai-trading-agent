@@ -11,6 +11,8 @@ import logging
 
 from pydantic_ai import Agent
 
+from app import public_access
+
 log = logging.getLogger(__name__)
 
 EARLIER = 2
@@ -24,6 +26,10 @@ An alert with a side buys or sells automatically when it triggers. It is true on
 when the user asked for that trade. A request only to be notified or reminded is
 false for an alert with a side. An alert without a side only notifies: it is false
 when the user asked to buy or sell when it triggers.
+A company price notification uses its plain stock ticker, e.g. NVDA for Nvidia.
+A prefixed contract such as xyz:NVDA is a different market and requires a request
+for that derivative. A price alert may use above or below to reach a target when
+the user specified no direction.
 A symbol, side, amount, price or direction different from what the user asked is
 false. Defaults the user left open, such as how long it lasts or how often it
 checks, are fine.
@@ -61,6 +67,8 @@ async def judge(question: str, earlier: tuple[str, ...], proposal: dict) -> bool
         if result.response.finish_reason != "stop":
             return False
         return result.output.strip().lower() in ("true", "true.")
+    except public_access.Limit:
+        raise
     except Exception as exc:
         # Diagnosable without logging the question or credentials.
         log.warning("Intent check failed: %s", type(exc).__name__)

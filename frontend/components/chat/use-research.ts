@@ -181,7 +181,8 @@ export function useResearch(
   }
   function chatFailure(turn: Turn, error: unknown, partial = false) {
     const status = error instanceof ApiError ? error.status : 0;
-    const failure = failedChatTurn(turn, status, partial);
+    const detail = error instanceof ApiError ? error.detail : "";
+    const failure = failedChatTurn(turn, status, partial, detail);
     const refusal =
       error instanceof ApiError ? publicationRefusal(status, error.detail, tr) : undefined;
     return refusal

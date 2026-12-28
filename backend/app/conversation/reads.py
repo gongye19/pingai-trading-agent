@@ -78,6 +78,7 @@ class Deps:
     seen: dict[tuple, dict] = field(default_factory=dict)
     window_offer: str = ""
     needs_window: bool = False
+    needs_exit: bool = False
     # The user's messages for a conditional order in this session, if any.
     # This session's earlier (question, answer) turns, oldest first.
     history: tuple = ()
