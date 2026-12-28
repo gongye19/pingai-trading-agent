@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 from typing import Annotated, Literal, NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -463,6 +464,40 @@ class Action(Strict):
             raise ValueError("Give leverage together with cross or isolated margin")
         if self.leverage is not None and reduce_only(self.side, self.reduce):
             raise ValueError("A reduce-only alert cannot change leverage")
+
+
+class Details(Strict):
+    """What the user stated for a request that still misses details. Only their own
+    values; leave every unstated term empty, never a default or a guess."""
+
+    intent: Literal["conditional_order", "strategy"] = Field(
+        description="conditional_order: one order placed once when a price "
+        "condition is met. strategy: a repeatable rule or a strategy to build."
+    )
+    symbol: Symbol | None = Field(
+        default=None, description="Exact Hyperliquid Testnet coin, e.g. xyz:NVDA"
+    )
+    side: Literal["buy", "sell"] | None = None
+    threshold: Decimal | None = Field(default=None, gt=0, description="Trigger price")
+    direction: Literal["above", "below"] | None = Field(
+        default=None, description="Only when the user said rises to or falls to"
+    )
+    quantity: Decimal | None = Field(default=None, gt=0, description="Base quantity")
+    usd: Decimal | None = Field(default=None, gt=0, description="USD notional")
+    contracts: Decimal | None = Field(default=None, gt=0, description="Contracts")
+    leverage: int | None = Field(default=None, ge=1, le=50)
+    cross: StrictBool | None = Field(
+        default=None, description="true cross, false isolated"
+    )
+    lasts: Literal["today", "24h", "7d", "30d"] | None = None
+    interval: int | None = Field(default=None, ge=60, le=604800, description="Seconds")
+    reduce: StrictBool | None = Field(default=None, description="true reduce only")
+    question: str | None = Field(
+        default=None,
+        max_length=400,
+        description="strategy only: one short question for only the missing details, "
+        "keeping the stated repetition and size",
+    )
 
 
 class Idea(Strict):

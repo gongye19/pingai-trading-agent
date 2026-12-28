@@ -79,12 +79,11 @@ class Deps:
     window_offer: str = ""
     needs_window: bool = False
     # The user's messages for a conditional order in this session, if any.
-    tracking: tuple[str, ...] | None = None
+    # This session's earlier (question, answer) turns, oldest first.
+    history: tuple = ()
     tracking_checked: bool = False
-    # A turn stating a strategy or repeated rule: analyze and ask, write nothing.
-    discuss: bool = False
-    # A repeated rule in this session's recent turns: never one order alert.
-    repeat: bool = False
+    # The reply is an ask_details question; the server wrote it.
+    asked: bool = False
     # The previous single-symbol check this message asks again for another symbol.
     swap: dict | None = None
     # The swapped check this reply started or found running.
@@ -93,8 +92,7 @@ class Deps:
     swap_claimed: bool = False
     # A past buy's return or a swap: a question, so no trade, alert or task.
     no_action: bool = False
-    # The user's terms with the market-resolved direction, and the missing-term form.
-    tracking_terms: dict | None = None
+    # The missing-term form for an ask_details conditional order.
     form: dict | None = None
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
@@ -478,8 +476,8 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
-    # A strategy discussion or a symbol swap needs no reads; none also skips thinking.
-    if ctx.deps.discuss or ctx.deps.swap:
+    # A symbol swap needs no reads; none also skips thinking.
+    if ctx.deps.swap:
         return False
     if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False

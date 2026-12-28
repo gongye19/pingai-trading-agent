@@ -288,6 +288,7 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "propose_strategy",
         "validate_idea",
         "suggest_memory",
+        "ask_details",
     }
     # GLM-5.4 thinks while it still reads; once reads are spent the answer skips it.
     built = agent.build(model, agent.settings("glm-5.4"))

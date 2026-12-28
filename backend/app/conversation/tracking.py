@@ -1,9 +1,11 @@
 """Conditional orders keep their own terms until the user has stated every one.
 
+The model decides whether a message asks for one and calls ask_details with the
+terms the user stated; the server works out what is missing and asks only that.
 Terms are read from the user's own words in this session only to compare them with
 the tool proposal. Never build an order from chat and never fill a gap with a
 default or the leverage. The Testnet mid may only set a direction the user left
-unstated; it never overrides a stated one.
+unstated; it never overrides a stated one. Quoted text is never the user's request.
 """
 
 import re
@@ -36,13 +38,6 @@ ZH = "请确认这笔条件单"
 EN = "Please confirm this conditional order"
 # A clarification stays open for a short exchange in the same session only.
 TURNS = 3
-DROP = re.compile(
-    r"算了|不用了|取消|不要了|换个话题|\b(?:never ?mind|forget it|cancel)\b", re.I
-)
-ASKING = re.compile(
-    r"[?？]|吗|呢|多少|什么|怎么|为什么|是否|\b(?:how|what|why|which|when)\b", re.I
-)
-AGREE = re.compile(r"^\s*(?:是|对|好|可以|确认|没错|行|yes|ok|okay|confirm\w*)", re.I)
 # A repeated rule ("每跌3%就买一张", "buy one for every 3% drop") or a strategy the
 # user asks to build is a Strategy for the model to clarify, never one tracked order.
 REPEAT = re.compile(
@@ -57,12 +52,6 @@ BUILD = re.compile(
     r"[^，。,.;；!！?？\n]{0,10}?策略|"
     r"\b(?:create|build|make|set up|design|write)\b[^,.;!?\n]{0,24}?"
     r"\bstrateg(?:y|ies)\b",
-    re.I,
-)
-# Asking which conditions are still missing, while a repeated rule is open.
-MISSING = re.compile(
-    r"缺(?:哪些|什么|啥|少|了)|还(?:需要|差|要)(?:哪些|什么|啥|补)|(?:哪些|什么)条件|"
-    r"\bmissing\b|\bwhat else\b|\bwhat (?:do|would) you (?:still )?need\b",
     re.I,
 )
 TRADE = re.compile(
@@ -213,55 +202,56 @@ def asked_terms(answer):
     return (answer or "").startswith((ZH, EN))
 
 
-def discussing(question, history):
-    """A reply to a strategy or repeated rule only analyzes and asks.
+# Text the user quotes (a translation, someone else's words) is never a request.
+QUOTED = re.compile(r"“[^”]*”|\"[^\"]*\"|「[^」]*」|『[^』]*』|‘[^’]*’")
 
-    That is every turn stating one, a second strategy or the same words again
-    included, a question about what is still missing for a recent one, and a reply
-    to the fixed order questions an older build asked about one. Only an explicit
-    backtest request goes ahead; a reply with just the missing details or a
-    confirmation is not held."""
-    if research(question):
-        return False
-    if rule(question):
-        return True
-    turns = list(history or ())[-TURNS:]
-    if MISSING.search(question) and any(rule(q) for q, _ in turns):
-        return True
-    return bool(turns) and rule(turns[-1][0]) and asked_terms(turns[-1][1])
+
+def unquoted(text):
+    return QUOTED.sub(" ", text or "")
 
 
 def repeating(question, history):
     """A repeated rule is in play, stated now or in the recent turns of this session.
     An order alert would drop its repetition, so none is proposed for it."""
-    return rule(question) or any(rule(q) for q, _ in list(history or ())[-TURNS:])
+    recent = [q for q, _ in list(history or ())[-TURNS:]]
+    return any(rule(unquoted(q)) for q in (question, *recent))
 
 
-def pending(question, history):
-    """The user's messages for the conditional order this turn asks for or continues.
-
-    A clarification stays open for a few turns of the same session. Other sessions
-    and unrelated follow-ups never inherit its buy or sell instruction. A strategy
-    or repeated rule, stated now or since, is never completed as one order."""
-    if DROP.search(question) or strategy(question):
-        return None
+def segments(question, history):
+    """The user's messages for the conditional order this turn may complete: when a
+    recent reply was the server's own clarification, the question it clarified and
+    every message since, else this message alone. Found by the server's marker on
+    its reply, never by the user's wording; quoted text is left out."""
     turns = list(history or ())[-TURNS:]
     for i in range(len(turns) - 1, -1, -1):
-        asked, answer = turns[i][0], turns[i][1] or ""
-        if strategy(asked):
-            break
-        if extended(asked) and asked_terms(answer):
-            given, empty = merged([question]), merged([""])
-            stated = any(given[k] != empty[k] for k in given if k != "symbol")
-            if (
-                extended(question)
-                or AGREE.search(question)
-                or stated
-                or (given["symbol"] and not ASKING.search(question))
-            ):
-                return (asked, *(q for q, _ in turns[i + 1 :]), question)
-            return None
-    return (question,) if extended(question) else None
+        if asked_terms(turns[i][1]):
+            asked = (turns[i][0], *(q for q, _ in turns[i + 1 :]), question)
+            return tuple(unquoted(q) for q in asked)
+    return (unquoted(question),)
+
+
+def stated(details):
+    """Terms from the model's ask_details call, in the shape terms() returns. Only
+    what the call states is set; nothing is defaulted."""
+
+    def flag(value, yes, no):
+        return None if value is None else yes if value else no
+
+    return dict(
+        symbol=frozenset([details.symbol]) if details.symbol else None,
+        side=details.side,
+        direction=details.direction,
+        source=None,
+        threshold=details.threshold,
+        usd=details.usd,
+        contracts=details.contracts,
+        quantity=details.quantity,
+        leverage=details.leverage,
+        cross=flag(details.cross, "cross", "isolated"),
+        lasts=details.lasts,
+        interval=details.interval,
+        reduce=flag(details.reduce, "reduce", "open"),
+    )
 
 
 def number(text):

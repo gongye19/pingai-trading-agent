@@ -4,6 +4,7 @@ import pytest
 
 from app.conversation import agent
 from tests.support.http import stream
+from tests.support.models import call
 from tests.support.nvda import (
     COIN,
     CONTRACT,
@@ -53,7 +54,8 @@ def test_incomplete_condition_has_no_review(clients, nvda, monkeypatch, actions)
     model(monkeypatch, *(prepare(**step) for step in actions), "已执行。")
     reply = post(a, "chat", session_id="nvda", question=QUESTION)
     assert_no_review(a, reply, nvda)
-    assert reply["answer"] and "已执行" not in reply["answer"]
+    # The server, not the model, says what happened.
+    assert reply["answer"].startswith(agent.NOTHING[0])
 
 
 def test_stream_does_not_claim_an_immediate_leverage_change(clients, nvda, monkeypatch):
@@ -69,8 +71,9 @@ def test_stream_does_not_claim_an_immediate_leverage_change(clients, nvda, monke
     assert last["type"] == "done"
     reply = last["reply"]
     assert_no_review(a, reply, nvda)
-    text = "".join(e["text"] for e in events if e["type"] == "delta") + reply["answer"]
-    assert "杠杆已调整" not in text and "已启动" not in text
+    # Deltas are provisional; the done reply is authoritative.
+    assert reply["answer"].startswith(agent.NOTHING[0])
+    assert "杠杆已调整" not in reply["answer"]
 
 
 def test_explicit_immediate_leverage_remains_separate(clients, nvda, monkeypatch):
@@ -96,9 +99,11 @@ def test_explicit_immediate_leverage_remains_separate(clients, nvda, monkeypatch
 def clarified(clients, signed_exchange, nvda, monkeypatch):
     a, _ = clients
     signed_exchange[1]["maxOrderUsd"] = 300
-    model(monkeypatch, "请确认市场、数量单位、中间价方向、杠杆模式、期限和频率。")
+    stated = dict(symbol=COIN, side="buy", threshold=200, contracts=1, leverage=5)
+    model(monkeypatch, call("ask_details", intent="conditional_order", **stated))
     reply = post(a, "chat", session_id="nvda", question=QUESTION)
     assert_no_review(a, reply, nvda)
+    assert reply["answer"].startswith("请确认这笔条件单") and reply["alertForm"]
     turn = dict(question=QUESTION, answer=reply["answer"], model=reply["model"])
     chat = dict(id="nvda", title="NVDA", scope=dict(entry="workspace"), turns=[turn])
     post(a, "sessions", version=0, sessions=[chat], trials=[])

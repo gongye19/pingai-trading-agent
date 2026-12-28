@@ -2,7 +2,9 @@
 
 import pytest
 
+from app.conversation import agent
 from tests.support.http import stream
+from tests.support.models import call
 from tests.support.nvda import COIN, configure
 from tests.support.workspace import model, op, post, prepare
 
@@ -18,7 +20,13 @@ def remember(a, reply):
     post(a, "sessions", version=0, sessions=[chat], trials=[])
 
 
-def ask(a, venue, monkeypatch, mid, question, proposed, *, streaming=False):
+def details(**stated):
+    """The model asks with only the terms the user stated."""
+    terms = dict(symbol=COIN, side="buy", threshold=200) | stated
+    return call("ask_details", intent="conditional_order", **terms)
+
+
+def ask(a, venue, monkeypatch, mid, question, proposed, *, streaming=False, first=()):
     sent = configure(venue, monkeypatch)
     venue[2]["allMids"][COIN] = mid
     action = prepare(
@@ -32,7 +40,7 @@ def ask(a, venue, monkeypatch, mid, question, proposed, *, streaming=False):
         lasts="24h",
         interval=60,
     )
-    seen = model(monkeypatch, action, "请确认。")
+    seen = model(monkeypatch, *first, action, "请确认。")
     body = dict(session_id="conditional", question=question)
     if streaming:
         *events, done = stream(a, "chat", **body)
@@ -86,7 +94,7 @@ def test_no_direction_without_distinct_mid(clients, signed_exchange, monkeypatch
         clients[0], signed_exchange, monkeypatch, mid, QUESTION + TERMS, "above"
     )
     assert not items and not reply["approval"] and not reply["actions"]
-    assert not seen and reply["answer"]
+    assert reply["answer"].startswith(agent.NOTHING[0])
 
 
 @pytest.mark.parametrize("mid,direction", [("212.9", "below"), ("191.5", "above")])
@@ -96,9 +104,18 @@ def test_form_quotes_the_exact_market_without_inventing_size(
 ):
     a, _ = clients
     reply, items, seen = ask(
-        a, signed_exchange, monkeypatch, mid, QUESTION, direction, streaming=streaming
+        a,
+        signed_exchange,
+        monkeypatch,
+        mid,
+        QUESTION,
+        direction,
+        streaming=streaming,
+        first=[details()],
     )
-    assert not seen and not items and not reply["approval"] and not reply["actions"]
+    assert len(seen) == 1 and not items
+    assert not reply["approval"] and not reply["actions"]
+    assert reply["answer"].startswith("请确认这笔条件单")
     form = reply["alertForm"]
     expected = dict(
         symbol=COIN,
@@ -139,10 +156,29 @@ def test_already_met_direction_is_not_reversed(
     text = QUESTION.replace("到200", word + "200")
     reply, items, _ = ask(clients[0], signed_exchange, monkeypatch, mid, text, opposite)
     assert not items and not reply["approval"] and not reply["actions"]
-    if form := reply.get("alertForm"):
-        assert form["direction"] == wanted
-    else:
-        assert word in reply["answer"]
+    assert reply["answer"].startswith(agent.NOTHING[0])
+
+
+@pytest.mark.parametrize(
+    "word,mid,wanted", [("跌到", "191.5", "below"), ("涨到", "212.9", "above")]
+)
+def test_asking_keeps_an_already_met_direction(
+    clients, signed_exchange, monkeypatch, word, mid, wanted
+):
+    text = QUESTION.replace("到200", word + "200")
+    reply, items, _ = ask(
+        clients[0],
+        signed_exchange,
+        monkeypatch,
+        mid,
+        text,
+        wanted,
+        first=[details(direction=wanted)],
+    )
+    assert not items and not reply["approval"] and not reply["actions"]
+    form = reply["alertForm"]
+    assert form["direction"] == wanted and form["price"] == mid
+    assert "trigger" in form["missing"]
 
 
 @pytest.mark.parametrize(
@@ -158,10 +194,22 @@ def test_recheck_form_submission(
     clients, signed_exchange, monkeypatch, mid, terms, interval, lasts, gap
 ):
     a, _ = clients
+    stated = dict(direction="below", usd=20, lasts=lasts, interval=interval)
+    if gap == "cadence":
+        del stated["interval"]
+    if gap == "expiry":
+        del stated["lasts"]
     reply, items, seen = ask(
-        a, signed_exchange, monkeypatch, "212.9", QUESTION, "below"
+        a,
+        signed_exchange,
+        monkeypatch,
+        "212.9",
+        QUESTION,
+        "below",
+        first=[details(), details(**stated)],
     )
-    assert not seen and not items and not reply["approval"] and not reply["actions"]
+    assert len(seen) == 1 and not items
+    assert not reply["approval"] and not reply["actions"]
     remember(a, reply)
     signed_exchange[2]["allMids"][COIN] = mid
     text = "Hyperliquid Testnet xyz:NVDA 永续合约，中间价跌到或低于200美元就买" + terms
@@ -169,7 +217,7 @@ def test_recheck_form_submission(
     state = op(a)
     assert not signed_exchange[-1] and not state["trades"]
     assert not result["approval"] and not result["actions"] and not state["items"]
-    assert not seen and result["answer"]
+    assert len(seen) == 2 and result["answer"]
     form = result["alertForm"]
     assert form["price"] == mid and form["direction"] == "below"
     assert form["usd"] == 20 and form["symbol"] == COIN
