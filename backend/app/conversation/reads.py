@@ -26,11 +26,13 @@ SOFT_SECONDS = 45  # GLM can take 50 s to write a long answer; the run limit is 
 PAID_BUDGET = 5
 BUDGET = {
     "error": "policy_blocked",
+    "reason": "budget",
     "detail": "Tool or time budget for this reply is used up. Answer now with what "
     "you have and say what is missing.",
 }
 PAID = {
     "error": "policy_blocked",
+    "reason": "limited",
     "detail": f"Paid search limit ({PAID_BUDGET} per reply) reached. Use free tools "
     "or answer with what you have.",
 }

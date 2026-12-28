@@ -19,8 +19,9 @@ ACTIONS, never a tool name or argument; `symbol` is present only when a structur
 ticker argument passes the ticker filter. Optional detail contains only validated
 facts, never search queries or raw tool output. A failed read, a blocked call
 and one cut off by the time limit are "failed"; a trade, publish or armed alert
-paused for the person's review is "done". In a stream that continues an approved
-run, the approved call is "send" or "start" instead of "prepare".
+paused for the person's review is "done". A failed line carries one `reason` from
+REASONS, never the error text. In a stream that continues an approved run, the
+approved call is "send" or "start" instead of "prepare".
 
 The turn runs in its own task. A client that disconnects does not cancel it half-way:
 tools run once, a paused approval is saved and the account lock is released when the
@@ -231,6 +232,28 @@ def described(call, approved):
     return key, " · ".join(dict.fromkeys(shown))
 
 
+# Why a step failed: the reply's time or call budget, the call's arguments or
+# permissions, a service, the data, or the paid-search limit.
+REASONS = ("budget", "invalid", "unavailable", "data_issue", "limited")
+
+
+def reason(part):
+    """The REASONS word for a failed result. Never the error text."""
+    if isinstance(part, RetryPromptPart):
+        return "invalid"
+    outcome = getattr(part, "outcome", "success")
+    if outcome != "success":
+        return {"interrupted": "budget", "failed": "unavailable"}.get(
+            outcome, "invalid"
+        )
+    content = getattr(part, "content", None)
+    content = content if isinstance(content, dict) else {}
+    if content.get("reason") in REASONS:
+        return content["reason"]
+    kind = content.get("error")
+    return kind if kind in ("unavailable", "data_issue") else "invalid"
+
+
 def failed(part):
     """A retry, a failed or interrupted call, or a tool that answered with an error
     kind. A call the person declined is not a failure."""
@@ -270,10 +293,13 @@ class Steps:
                 line = {"step": step[0], "action": step[1], "status": status}
                 if status == "done":
                     line.update(details.completed(step[1], event.part.content))
+                else:
+                    line["reason"] = reason(event.part)
                 self.emit(line)
 
     def finish(self, reply=None, *, interrupted=False):
-        """A call paused for review was prepared; any other open call was cut off."""
+        """A call paused for review was prepared; any other open call was cut off,
+        by the reply's time or usage limit, or by an error that ended the turn."""
         for call_id, (number, key) in self.open.items():
             ready = not interrupted and key.startswith("prepare_")
             line = {
@@ -281,6 +307,8 @@ class Steps:
                 "action": key,
                 "status": "done" if ready else "failed",
             }
+            if not ready:
+                line["reason"] = "unavailable" if interrupted else "budget"
             if ready and key == "prepare_trade" and reply:
                 pending = reply.get("approval") or {}
                 for card in reply.get("actions", []):
