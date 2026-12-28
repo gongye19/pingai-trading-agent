@@ -37,6 +37,7 @@ BELL = time(16)  # A regular session's last bar ends here.
 KEEP = {"daily": 3600, "weekly": 21600, "search": 86400, "quote": 900}
 FAILED = 60  # Seconds a failed read is answered from memory instead of asked again.
 KEPT = 100  # Most replies and failures held at once; the oldest goes first.
+LISTS = 300  # The same for searches and headline lists.
 HISTORY = 2000  # Days of a full daily series kept: 5Y charts and 1095-day reads.
 PLACES = Decimal("0.000001")
 # Widest gap between neighbouring bars: a long weekend with a holiday for US
@@ -74,6 +75,9 @@ class Fallback(Exception):
 # keeps only its code and text, never the exception.
 _kept: OrderedDict[str, tuple[float, tuple]] = OrderedDict()
 _gates: dict[str, Lock] = {}
+# Searches and headline lists, one per query, apart so typing never evicts prices.
+_lists: OrderedDict[str, tuple[float, tuple]] = OrderedDict()
+_list_gates: dict[str, Lock] = {}
 _kept_lock = Lock()
 
 
@@ -85,6 +89,7 @@ def reset():
     """Forget kept replies, failures, calls and pauses. Tests only."""
     with _kept_lock:
         _kept.clear()
+        _lists.clear()
     alpha_vantage.reset()
 
 
@@ -94,17 +99,19 @@ def opened(entry):
     return entry[1]
 
 
-def remembered(key, seconds, load):
+def remembered(key, seconds, load, lists=False):
     """load() once however many callers miss together. A reply is kept `seconds`,
-    a failure FAILED seconds, so a failing source is asked once, not per caller."""
+    a failure FAILED seconds, so a failing source is asked once, not per caller.
+    `lists` keeps searches and headlines apart from prices."""
+    kept, gates, size = (_lists, _list_gates, LISTS) if lists else (_kept, _gates, KEPT)
     with _kept_lock:
-        hit = _kept.get(key)
+        hit = kept.get(key)
         if hit and hit[0] > clock.monotonic():
             return opened(hit[1])
-        gate = _gates.setdefault(key, Lock())
+        gate = gates.setdefault(key, Lock())
     with gate:
         with _kept_lock:
-            hit = _kept.get(key)
+            hit = kept.get(key)
         if hit and hit[0] > clock.monotonic():
             return opened(hit[1])
         try:
@@ -112,11 +119,11 @@ def remembered(key, seconds, load):
         except Fallback as exc:
             entry, keep = ("failed", exc.reason, exc.detail), FAILED
         with _kept_lock:
-            _kept.pop(key, None)
-            _kept[key] = (clock.monotonic() + keep, entry)
-            while len(_kept) > KEPT:
-                gone, _ = _kept.popitem(last=False)
-                _gates.pop(gone, None)
+            kept.pop(key, None)
+            kept[key] = (clock.monotonic() + keep, entry)
+            while len(kept) > size:
+                gone, _ = kept.popitem(last=False)
+                gates.pop(gone, None)
         return opened(entry)
 
 
@@ -406,7 +413,8 @@ def weekly(symbol, days):
 
 
 # Chart range: bar size, look-back days and seconds a reply is kept.
-INTRADAY = {"1D": ("5min", 1, 60), "7D": ("30min", 7, 300), "30D": ("60min", 30, 300)}
+# A 5-minute bar changes every 5 minutes: asking more often only spends calls.
+INTRADAY = {"1D": ("5min", 1, 300), "7D": ("30min", 7, 300), "30D": ("60min", 30, 300)}
 DELAY = timedelta(minutes=40)  # 15 minutes' delay, a bar's length and some slack.
 LATE = timedelta(minutes=15)  # Premium stock bars and quotes are this far behind.
 
@@ -690,7 +698,8 @@ def search(query):
         rows = data.get("bestMatches")
         return rows if isinstance(rows, list) else []
 
-    rows = remembered(f"alpha:SEARCH:{text.casefold()}", KEEP["search"], load)
+    key = f"alpha:SEARCH:{text.casefold()}"
+    rows = remembered(key, KEEP["search"], load, lists=True)
     matches = [
         {
             "symbol": str(field(r, "symbol")).strip(),
@@ -707,9 +716,13 @@ def search(query):
     ][:8]
     if not matches:
         raise Fallback("no_data", f"{SOURCE} has no US ticker matching {text}.")
-    return {
-        "query": text,
-        "source": f"{SOURCE} · SYMBOL_SEARCH",
-        "venue": VENUE,
-        "matches": matches,
-    }
+    # A name echoing the key never reaches a client or the model.
+    return alpha_vantage.scrubbed(
+        {
+            "query": text,
+            "source": f"{SOURCE} · SYMBOL_SEARCH",
+            "venue": VENUE,
+            "matches": matches,
+        },
+        alpha_vantage.api_key(),
+    )

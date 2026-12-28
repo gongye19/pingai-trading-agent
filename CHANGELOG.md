@@ -6,6 +6,28 @@
 
 ## 2026-12-28
 
+### 自选公开标的与新闻接口，Alpha Vantage 优先并优化限流（OV-01，team/core）
+
+- 改了什么：
+  - 新增 `GET /api/v1/market/symbols?q=` 与 `GET /api/v1/market/news?symbol=`，返回 `source`、`venue`、`fallbackReason` 和 `results`，新闻另带 `symbol`（保持请求拼写）。
+  - 搜索：本机开 `ALPHA_VANTAGE_PRICES=1` 时先查 Alpha，否则查 Yahoo。按图表可读格式去重（BRK.B 记为 BRK-B），去掉与 BTC、ETH 等币代码重名的证券、境外后缀和期货。
+  - 新闻：开 Premium 时先查 NEWS_SENTIMENT（币种用 `CRYPTO:BTC` 且只留该标签），否则或失败时读 Yahoo RSS。仅保留 https 原文与带时区且不晚于当前的时间，Alpha 时间按 UTC 解读；频道写明其他标的时返回空。
+  - 两个路径对 Railway 访客开放，只走 Yahoo。
+  - 限流：分钟或秒级限流只退避 60 或 5 秒，日限、密钥与套餐拒绝仍停一小时。同时在途至多 2 个请求，取得名额后才复查暂停并计费，读完回复后才释放。
+  - 搜索与新闻列表另设缓存，失败短暂记忆，并发只问一次。
+  - 1D 分钟线缓存改为 5 分钟。
+  - 对话 `news` 的 BTC、ETH 改查币种新闻，与接口共用缓存。
+  - Yahoo 搜索超时缩短为 4 秒。
+- 为什么：00 要求自选能搜索并添加公开标的、Overview 显示当前标的新闻，同时不能因一次短限流停用一小时，也不能让排队请求在暂停后继续发出。
+- 验证：
+  - `ruff check`、单测 836 passed。
+  - 定向数据库测试（tests/market、tests/api、Alpha、研究预取）411 passed。
+  - 00 的离线脚本 pause.py、plan.py 各例只发出 1 次请求；negative.py 无 500、无密钥回显、无坏链接。
+- 剩余限制：
+  - Alpha 新闻时间无时区，按约定读作 UTC。
+  - 1D 分钟线仍取 full。
+  - 前端由 03 接入。
+
 ### OV-04 · 自选搜索与新闻验收范围
 
 - 核对 `0c6f73e`，现有搜索只返回 Testnet，市场资讯按自选涨跌排序。补充[可验收任务](docs/development/todo.md#自选搜索与新闻)，代码及联调待验。

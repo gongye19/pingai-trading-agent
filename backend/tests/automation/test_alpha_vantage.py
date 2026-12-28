@@ -85,7 +85,7 @@ def alpha(monkeypatch):
     monkeypatch.setattr(markets, "_cache", {})
     monkeypatch.setattr(av, "_calls", deque())
     monkeypatch.setattr(av, "_day", [None, 0])
-    monkeypatch.setattr(av, "_paused", [0.0])
+    monkeypatch.setattr(av, "_paused", [0.0, "limit"])
     monkeypatch.setattr(av, "_premium", {})
     replies = {"OVERVIEW": OVERVIEW, "EARNINGS": EARNINGS, "NEWS_SENTIMENT": NEWS}
     seen = []
@@ -480,7 +480,7 @@ def test_a_premium_endpoint_pauses_only_that_function(alpha, monkeypatch):
     out = av.fundamentals("NVDA")
     assert out["source"] == "Alpha Vantage · EARNINGS"
     assert out["missing"] == ["OVERVIEW: Alpha Vantage OVERVIEW needs a premium plan."]
-    assert av.news("NVDA")["results"] and av._paused == [0.0]
+    assert av.news("NVDA")["results"] and av._paused[0] == 0.0
     # Within the hour OVERVIEW is refused here without a call or a counted request.
     markets._cache.clear()
     asked = len(alpha.seen)
