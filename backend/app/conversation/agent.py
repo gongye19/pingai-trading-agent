@@ -48,7 +48,7 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
 from app import public_access
-from app.automation import work
+from app.automation import alpha_vantage, work
 from app.contracts import (
     Action,
     Idea,
@@ -150,8 +150,9 @@ yourself without waiting to be asked, in one round of parallel calls where you c
 then answer. Prices first, Hyperliquid data only for a coin or market listed there or
 a question about trading it; free news, sentiment, yields and DeFi tools for context.
 A company, stock or valuation question never needs find_market. web_search,
-news_search, x_posts, search_trends and fundamentals are paid: use them only when
-free tools cannot answer, at most 5 per reply.
+news_search, x_posts and search_trends are paid, and so is fundamentals unless
+Alpha Vantage is configured: use paid tools only when free tools cannot answer, at
+most 5 per reply.
 2. Testnet operation now (buy, sell, short, close, take-profit or stop-loss, modify,
 cancel, cancel all, leverage): call prepare_action. The run pauses for the user's
 approval in chat and resumes with the result; report the state the tool returned
@@ -249,6 +250,14 @@ most, such as the reference price each drop is measured from and the most adds
 allowed. When the user asks what is missing, name only the details still missing.
 """
 # Added only when a message asks the previous check again for another symbol.
+ALPHA = """Alpha Vantage is configured: free but limited to a few calls a day, so use
+it once per stock. For one US stock's company profile, valuation, margins, analyst
+targets or recent quarterly EPS against estimates, call fundamentals. For one US
+stock's recent news with per-article relevance and sentiment, call news with
+source "Alpha Vantage" and the ticker as the query. Use Yahoo Finance headlines for
+themes, crypto, indices or non-US names. Cite the source, symbol and dates each
+result returns, and name any missing part instead of estimating it."""
+
 SWAP = """This message asks the previous check in this conversation again for another
 symbol. Previous check: "{title}" on {old}, {days} days. Call validate_idea once right
 away: symbols holds only the new symbol the user named, as its exact ticker; title and
@@ -477,6 +486,12 @@ def build(model, model_settings=None):
     @agent.instructions
     def discussion(ctx: RunContext[Deps]) -> str:
         return DISCUSS if ctx.deps.discuss else ""
+
+    @agent.instructions
+    def alpha(ctx: RunContext[Deps]) -> str:
+        if ctx.deps.discuss or ctx.deps.swap or not alpha_vantage.configured():
+            return ""
+        return ALPHA
 
     @agent.instructions
     def swapping(ctx: RunContext[Deps]) -> str:

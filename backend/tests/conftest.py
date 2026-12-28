@@ -12,6 +12,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import database
+from app.automation import alpha_vantage
 from app.execution import testnet
 from app.main import app
 from app.market import hyperliquid, markets
@@ -40,6 +41,13 @@ def offline_markets(request, monkeypatch):
         for c in PERPS
     ]
     monkeypatch.setattr(markets, "directory", lambda: rows)
+
+
+@pytest.fixture(autouse=True)
+def no_alpha_vantage_key(monkeypatch):
+    """No test reads a real Alpha Vantage key from the environment or backend/.env."""
+    monkeypatch.delenv("ALPHA_VANTAGE_API_KEY", raising=False)
+    monkeypatch.setattr(alpha_vantage, "local_env", lambda: {})
 
 
 headers = {"x-pingai": "workspace"}

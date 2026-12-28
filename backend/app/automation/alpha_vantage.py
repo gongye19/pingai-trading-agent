@@ -1,0 +1,366 @@
+"""Optional Alpha Vantage research for US stocks: company overview, quarterly
+earnings and per-ticker news sentiment, for the agent's read tools only.
+
+The key comes from ALPHA_VANTAGE_API_KEY, in the process environment or this
+backend's .env, read at call time. Public and Railway hosts never use it. It is
+sent only in the request query, never logged, returned, or put in an error.
+Calls are capped at the free tier's 5 a minute and 25 a day per process, and a
+rate-limit or plan reply pauses all calls for an hour. Results are cached and
+carry their function, the source's own dates and when they were fetched.
+"""
+
+import logging
+import os
+import re
+import time
+from collections import deque
+from datetime import UTC, datetime
+from threading import Lock
+from urllib.parse import urlsplit
+
+import httpx
+from dotenv import dotenv_values
+
+from app import public_access
+from app.database import ROOT
+from app.errors import DataIssue, NotFound, Problem, Unavailable
+from app.market import markets
+
+SOURCE = "Alpha Vantage"
+URL = "https://www.alphavantage.co/query"
+TIMEOUT = httpx.Timeout(6.0, connect=3.0)
+PER_MINUTE = 5
+PER_DAY = 25
+PAUSE = 3600  # After a rate-limit or plan reply, no calls for this many seconds.
+# Cache seconds per function.
+KEEP = {"OVERVIEW": 86400, "EARNINGS": 43200, "NEWS_SENTIMENT": 1800}
+TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+EMPTY = {"", "None", "none", "-", "N/A"}
+PROFILE = {
+    "Name": "name",
+    "Exchange": "exchange",
+    "Currency": "currency",
+    "Country": "country",
+    "Sector": "sector",
+    "Industry": "industry",
+    "FiscalYearEnd": "fiscalYearEnd",
+    "LatestQuarter": "latestQuarter",
+}
+METRICS = {
+    "MarketCapitalization": "marketCapitalization",
+    "RevenueTTM": "revenueTTM",
+    "PERatio": "peRatio",
+    "ForwardPE": "forwardPE",
+    "PEGRatio": "pegRatio",
+    "PriceToSalesRatioTTM": "priceToSalesTTM",
+    "PriceToBookRatio": "priceToBook",
+    "EPS": "epsTTM",
+    "ProfitMargin": "profitMargin",
+    "OperatingMarginTTM": "operatingMarginTTM",
+    "ReturnOnEquityTTM": "returnOnEquityTTM",
+    "QuarterlyRevenueGrowthYOY": "quarterlyRevenueGrowthYOY",
+    "QuarterlyEarningsGrowthYOY": "quarterlyEarningsGrowthYOY",
+    "DividendYield": "dividendYield",
+    "Beta": "beta",
+    "52WeekHigh": "52WeekHigh",
+    "52WeekLow": "52WeekLow",
+    "AnalystTargetPrice": "analystTargetPrice",
+    "AnalystRatingStrongBuy": "analystStrongBuy",
+    "AnalystRatingBuy": "analystBuy",
+    "AnalystRatingHold": "analystHold",
+    "AnalystRatingSell": "analystSell",
+    "AnalystRatingStrongSell": "analystStrongSell",
+}
+EARNINGS = (
+    "fiscalDateEnding",
+    "reportedDate",
+    "reportedEPS",
+    "estimatedEPS",
+    "surprisePercentage",
+)
+_calls: deque[float] = deque()
+_day: list = [None, 0]  # UTC date, calls made that day.
+_paused = [0.0]  # Monotonic time calls may resume.
+_lock = Lock()
+
+
+class Redact(logging.Filter):
+    """httpx logs each request URL at INFO; never let the key reach a log."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(redacted(a) for a in record.args)
+        record.msg = redacted(record.msg)
+        return True
+
+
+HIDDEN = re.compile(r"(apikey=)[^&\s\"'<>]*", re.IGNORECASE)
+
+
+def redacted(value):
+    if isinstance(value, httpx.URL | str) and "apikey=" in str(value).lower():
+        return HIDDEN.sub(r"\1[hidden]", str(value))
+    return value
+
+
+def scrubbed(data, secret=None):
+    """Data with every apikey= value, and the key itself when given, hidden. Any
+    source might echo a request URL; none of it may reach the model or a client."""
+    if isinstance(data, str):
+        text = redacted(data)
+        return text.replace(secret, "[hidden]") if secret and len(secret) > 7 else text
+    if isinstance(data, dict):
+        return {k: scrubbed(v, secret) for k, v in data.items()}
+    if isinstance(data, list):
+        return [scrubbed(v, secret) for v in data]
+    if isinstance(data, tuple):
+        return tuple(scrubbed(v, secret) for v in data)
+    return data
+
+
+logging.getLogger("httpx").addFilter(Redact())
+
+
+def local_env():
+    return dotenv_values(ROOT / ".env", interpolate=False)
+
+
+def api_key():
+    """The configured key, or None. Public and Railway hosts never have one."""
+    if public_access.enabled():
+        return None
+    value = os.getenv("ALPHA_VANTAGE_API_KEY")
+    if value is None:
+        value = local_env().get("ALPHA_VANTAGE_API_KEY")
+    return (value or "").strip() or None
+
+
+def configured():
+    return api_key() is not None
+
+
+def spend():
+    """Count one call against the per-minute and per-day caps, or refuse it."""
+    now, today = time.monotonic(), datetime.now(UTC).date()
+    with _lock:
+        if now < _paused[0]:
+            raise Unavailable(f"{SOURCE} is paused after a rate-limit or plan reply.")
+        while _calls and _calls[0] <= now - 60:
+            _calls.popleft()
+        if _day[0] != today:
+            _day[:] = [today, 0]
+        if _day[1] >= PER_DAY:
+            raise Unavailable(f"{SOURCE} daily limit of {PER_DAY} calls reached.")
+        if len(_calls) >= PER_MINUTE:
+            raise Unavailable(f"{SOURCE} limit of {PER_MINUTE} calls a minute reached.")
+        _calls.append(now)
+        _day[1] += 1
+
+
+def pause():
+    with _lock:
+        _paused[0] = time.monotonic() + PAUSE
+
+
+def call(function, **params):
+    """One Alpha Vantage reply as a dict. Errors never carry the key or the URL."""
+    key = api_key()
+    if not key:
+        raise Unavailable(f"{SOURCE} is not configured.")
+    spend()
+    try:
+        response = httpx.get(
+            URL,
+            params={"function": function, **params, "apikey": key},
+            timeout=TIMEOUT,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError:
+        raise Unavailable(f"{SOURCE} unreachable.") from None
+    if response.status_code == 429:
+        pause()
+        raise Unavailable(f"{SOURCE} rate limit reached.")
+    if response.is_error:
+        raise Unavailable(f"{SOURCE} returned HTTP {response.status_code}.")
+    try:
+        data = response.json()
+    except ValueError:
+        raise DataIssue(f"{SOURCE} returned an unreadable reply.") from None
+    if not isinstance(data, dict):
+        raise DataIssue(f"{SOURCE} returned an unreadable reply.")
+    notice = " ".join(
+        str(data[k]) for k in ("Note", "Information", "Error Message") if k in data
+    ).casefold()
+    # The free tier's limit reply also mentions premium plans: test it first.
+    if any(w in notice for w in ("rate limit", "per minute", "per day", "frequency")):
+        pause()
+        raise Unavailable(f"{SOURCE} rate limit reached.")
+    if any(w in notice for w in ("apikey", "api key", "premium", "subscription")):
+        pause()
+        raise Unavailable(f"{SOURCE} refused the configured key or plan.")
+    if "Error Message" in data:
+        raise NotFound(f"{SOURCE} has no {function} data for this request.")
+    return data
+
+
+def value(raw):
+    return None if raw is None or str(raw).strip() in EMPTY else str(raw).strip()
+
+
+def picked(row, names):
+    out = {}
+    for source, name in names.items():
+        if (v := value(row.get(source))) is not None:
+            out[name] = v
+    return out
+
+
+def symbol_of(ticker):
+    """The ticker to ask for, only while this host still has a key: cached answers
+    are never served once the key is gone or the host turned public."""
+    if not configured():
+        raise Unavailable(f"{SOURCE} is not configured.")
+    symbol = str(ticker).strip().upper()
+    if not TICKER.match(symbol):
+        raise NotFound(f"{SOURCE} needs one US stock ticker such as NVDA.")
+    return symbol
+
+
+def same(symbol, returned, what):
+    """Refuse a reply about another company."""
+    if str(returned or "").strip().upper() != symbol:
+        raise DataIssue(f"{SOURCE} returned {what} for another symbol, not {symbol}.")
+
+
+def stamp():
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def overview(symbol):
+    def load():
+        data = call("OVERVIEW", symbol=symbol)
+        if value(data.get("Symbol")) is None:
+            raise NotFound(f"{SOURCE} has no company overview for {symbol}.")
+        same(symbol, data.get("Symbol"), "a company overview")
+        return {
+            "profile": picked(data, PROFILE),
+            "metrics": picked(data, METRICS),
+            "fetchedAt": stamp(),
+        }
+
+    return markets.cached(f"alpha:OVERVIEW:{symbol}", KEEP["OVERVIEW"], load)
+
+
+def earnings(symbol):
+    def load():
+        data = call("EARNINGS", symbol=symbol)
+        rows = data.get("quarterlyEarnings")
+        if rows:
+            same(symbol, data.get("symbol"), "earnings")
+        if not isinstance(rows, list) or not rows:
+            raise NotFound(f"{SOURCE} has no quarterly earnings for {symbol}.")
+        quarters = [
+            {k: v for k in EARNINGS if (v := value(r.get(k))) is not None}
+            for r in rows[:4]
+            if isinstance(r, dict)
+        ]
+        return {"quarters": quarters, "fetchedAt": stamp()}
+
+    return markets.cached(f"alpha:EARNINGS:{symbol}", KEEP["EARNINGS"], load)
+
+
+def fundamentals(ticker):
+    """Company overview and the last four quarters' EPS against estimates. Either part
+    alone is returned with the other listed as missing; both failing raises."""
+    symbol = symbol_of(ticker)
+    parts, missing = {}, []
+    for name, read in (("OVERVIEW", overview), ("EARNINGS", earnings)):
+        try:
+            parts[name] = read(symbol)
+        except Problem as exc:
+            missing.append(f"{name}: {exc.detail}")
+            last = exc
+    if not parts:
+        raise type(last)("; ".join(missing))
+    result = {
+        "source": f"{SOURCE} · " + ", ".join(parts),
+        "symbol": symbol,
+        "fetchedAt": {k: v["fetchedAt"] for k, v in parts.items()},
+        "units": "Money in the listed currency; margins, growth and yield as "
+        "fractions (0.25 is 25%); surprisePercentage in percent.",
+    }
+    if "OVERVIEW" in parts:
+        result |= {k: parts["OVERVIEW"][k] for k in ("profile", "metrics")}
+    if "EARNINGS" in parts:
+        result["quarterlyEarnings"] = parts["EARNINGS"]["quarters"]
+    if missing:
+        result["missing"] = missing
+    return scrubbed(result, api_key())
+
+
+def published(raw):
+    """Alpha Vantage sends time_published as 20241227T153000, without a time zone."""
+    try:
+        return datetime.strptime(str(raw), "%Y%m%dT%H%M%S").isoformat()
+    except ValueError:
+        return None
+
+
+def link(raw):
+    url = value(raw)
+    parts = urlsplit(url or "")
+    return url if parts.scheme in ("http", "https") and parts.netloc else None
+
+
+def news(ticker, limit=10):
+    """Recent articles about one ticker with that ticker's relevance and sentiment."""
+    symbol = symbol_of(ticker)
+
+    def load():
+        data = call("NEWS_SENTIMENT", tickers=symbol, sort="LATEST", limit=50)
+        feed = data.get("feed")  # Absent when no article matched.
+        items = []
+        for row in feed if isinstance(feed, list) else []:
+            if not isinstance(row, dict):
+                continue
+            mine = next(
+                (
+                    t
+                    for t in row.get("ticker_sentiment") or []
+                    if isinstance(t, dict) and t.get("ticker") == symbol
+                ),
+                None,
+            )
+            title, url = value(row.get("title")), link(row.get("url"))
+            when = published(row.get("time_published"))
+            if not (mine and title and url and when):
+                continue
+            items.append(
+                {
+                    "title": title[:200],
+                    "url": url,
+                    "publisher": value(row.get("source")),
+                    "published": when,
+                    "summary": (value(row.get("summary")) or "")[:300],
+                    "relevance": value(mine.get("relevance_score")),
+                    "sentiment": value(mine.get("ticker_sentiment_score")),
+                    "sentimentLabel": value(mine.get("ticker_sentiment_label")),
+                }
+            )
+            if len(items) >= limit:
+                break
+        return {
+            "source": f"{SOURCE} · NEWS_SENTIMENT",
+            "symbol": symbol,
+            "fetchedAt": stamp(),
+            "results": items,
+            "notes": "published has no time zone from the source. sentiment runs "
+            "from -1 (bearish) to 1 (bullish); relevance from 0 to 1, for this "
+            "ticker only.",
+        }
+
+    found = markets.cached(f"alpha:NEWS:{symbol}", KEEP["NEWS_SENTIMENT"], load)
+    # An empty answer stays cached, so asking again spends no call.
+    if not found["results"]:
+        raise NotFound(f"{SOURCE} has no recent article about {symbol} with a link.")
+    return scrubbed(found, api_key())
