@@ -25,6 +25,11 @@
 - 身份确认后并行加载会话和工作记录，写入仍等会话快照，未变更的快照跳过回写。加载期间展示骨架。行情逐项到达即显示，同一工作区在刷新周期内复用成功行情，切换身份隔离迟到响应。
 - make check、make smoke 通过，覆盖历史版本冲突及行情缓存隔离。隔离中英 Chrome 固定延迟验证，会话和工作记录并行发起，首条行情资讯由约 3.2–3.3 秒缩至约 0.9–1.5 秒，短时回访五个标的均未重复请求。仅为替身对比，未测真实上游。
 
+### Alpha Vantage 空壳回复算作缺失
+
+- 修正 `57c6fa2`：OVERVIEW 只有 Symbol、概况和指标全为空时不再算成功；EARNINGS 先剔除没有 reportedEPS 的空行再取最近 4 季，剔除后为空也算缺失。两部分都是空壳时回到原 treg Finnhub 路径，无 treg 则明确说明缺口。
+- 验证：ruff、后端单测 668 通过（新增 6 项）。04 的 test_alpha_qa.py 以临时副本运行 15 项全过（含 test_partial 末两项和 test_shells），运行后已删除。未调用真实服务，未跑数据库测试。
+
 ### 研究可选接入 Alpha Vantage 美股基本面和个股新闻
 
 - 新增 `app/automation/alpha_vantage.py`，复用 Agent 现有 `fundamentals` 和 `news` 入口。配置后 `fundamentals` 免费返回 OVERVIEW 公司概况、估值、利润率、分析师目标价和 EARNINGS 最近 4 季 EPS 与预期；`news` 选 "Alpha Vantage" 时返回单一美股的最新文章及该股相关度和情绪分。结果带来源、函数、标的、fetchedAt 和来源日期。

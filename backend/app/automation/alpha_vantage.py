@@ -242,11 +242,10 @@ def overview(symbol):
         if value(data.get("Symbol")) is None:
             raise NotFound(f"{SOURCE} has no company overview for {symbol}.")
         same(symbol, data.get("Symbol"), "a company overview")
-        return {
-            "profile": picked(data, PROFILE),
-            "metrics": picked(data, METRICS),
-            "fetchedAt": stamp(),
-        }
+        profile, metrics = picked(data, PROFILE), picked(data, METRICS)
+        if not (profile or metrics):  # A shell with only the symbol is no answer.
+            raise NotFound(f"{SOURCE} has no company overview for {symbol}.")
+        return {"profile": profile, "metrics": metrics, "fetchedAt": stamp()}
 
     return markets.cached(f"alpha:OVERVIEW:{symbol}", KEEP["OVERVIEW"], load)
 
@@ -261,9 +260,13 @@ def earnings(symbol):
             raise NotFound(f"{SOURCE} has no quarterly earnings for {symbol}.")
         quarters = [
             {k: v for k in EARNINGS if (v := value(r.get(k))) is not None}
-            for r in rows[:4]
+            for r in rows
             if isinstance(r, dict)
         ]
+        # A quarter without its reported EPS carries no earnings.
+        quarters = [q for q in quarters if "reportedEPS" in q][:4]
+        if not quarters:
+            raise NotFound(f"{SOURCE} has no quarterly earnings for {symbol}.")
         return {"quarters": quarters, "fetchedAt": stamp()}
 
     return markets.cached(f"alpha:EARNINGS:{symbol}", KEEP["EARNINGS"], load)
