@@ -161,17 +161,27 @@ test("Back restores the footer preview per history entry, a new homepage starts 
     replaceState(state) { this.state = state; },
   };
   const window = { scrollY: 0, scrollTo(x, y) { this.scrollY = y; } };
+  const refs = [];
+  let cursor = 0;
   const mocks = {
     useEffect() {},
     useLayoutEffect(fn) { restore = fn; },
-    useRef: () => ({ current: null }),
+    useRef: (current) => refs[cursor++] ??= { current },
     useState: (v) => typeof v === "number" ? [index, (i) => { index = i; }] : [v, () => {}],
   };
   const { screens } = component("landing/product-preview.tsx", mocks);
   const { Landing } = component("landing/landing.tsx", { ...mocks, screens }, {
     window, history, location: { hash: "" },
   });
-  const render = () => Landing({}).props.children[1].props.children;
+  const render = () => {
+    cursor = 0;
+    return Landing({}).props.children[1].props.children;
+  };
+  render();
+  restore();
+  // The sidebar's hash-only return creates a fresh entry without router metadata.
+  history.state = null;
+  restore();
   render()[1].props.select(2);
   window.scrollY = 1032;
   render()[2].props.children.at(-1).props.onClick();

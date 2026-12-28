@@ -9,10 +9,15 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
   const tr = (en: string, cn: string) => zh ? cn : en;
   const preview = useRef<HTMLElement>(null);
   const [index, select] = useState(0);
+  const pageState = useRef<Record<string, unknown> | null>(null);
   function rememberPreview() {
-    history.replaceState({ ...history.state, landing: { index, y: window.scrollY } }, "");
+    const state = history.state ?? pageState.current;
+    history.replaceState({ ...state, landing: { index, y: window.scrollY } }, "");
   }
   useLayoutEffect(() => {
+    // Hash-only entries can have null state. Keep this document's router
+    // metadata so Back doesn't reload the page before restoring the preview.
+    pageState.current ??= history.state;
     if (location.hash) return;
     // Activity has made the full landing page measurable again. An explicit
     // return from the sidebar creates a new entry without a saved position.
