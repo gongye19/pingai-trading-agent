@@ -63,7 +63,7 @@ flowchart TD
 
 ## 产品目标
 
-**工作区行为。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Hyperliquid Testnet 或 Yahoo Finance 行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。基线仅本机使用。
+**工作区行为。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Testnet 或公开行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。基线仅本机使用。
 
 [产品范围](../development/delivery-scope.md)按用户想完成的事区分研究、历史检验、一次性跟踪、持续策略和即时交易。它们可以独立发起。查询与研究不需要先建策略，直接交易无需先做回测。只有持续策略的发布依赖已完成且有成交的历史实验。
 
