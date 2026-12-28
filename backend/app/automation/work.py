@@ -510,7 +510,8 @@ def findings(owner, session):
     one has no result."""
     with connect() as db:
         return db.execute(
-            """SELECT id,kind,state,spec,error,created,CASE WHEN state='active'
+            """SELECT id,kind,state,spec,error,created,idea_question,
+              CASE WHEN state='active'
               THEN NULL WHEN kind='idea' THEN result-'reads'
               ELSE jsonb_build_object('exits', run->'exits',
                 'net', run->'net', 'drawdown', run->'drawdown', 'fills',

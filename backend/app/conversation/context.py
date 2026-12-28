@@ -3,9 +3,9 @@
 import json
 import re
 
-from app.accounts import conversation, receipt
+from app.accounts import conversation, receipt, session_turns
 from app.automation.work import experiments, findings, session_jobs
-from app.conversation import explanations, library
+from app.conversation import explanations, follow_up, library
 from app.knowledge.memory import active_versions, recall, terms
 
 RECENT = 6
@@ -218,7 +218,8 @@ def assemble(owner, query):
     jobs = session_jobs(owner, query.session_id)
     if jobs:
         context["jobs"] = jobs
-    turns = conversation(owner, query.session_id)
+    raw = session_turns(owner, query.session_id)
+    turns = conversation(owner, query.session_id, raw)
     # Result receipts are not questions the person asked; their text is the
     # browser's. Follow-ups read the stored results instead, receipt or not.
     runs = findings(owner, query.session_id)
@@ -226,6 +227,9 @@ def assemble(owner, query):
         context["results"] = done
     if running := [started(r) for r in runs if r["state"] == "active"]:
         context["running"] = running
+    # The turn that started a check is not in history; the raw turns link it.
+    if check := follow_up.latest(runs, raw):
+        context["latestCheck"] = check
     turns = [guided(t) for t in turns if not receipt(t)]
     if not turns:
         return context, refs, []

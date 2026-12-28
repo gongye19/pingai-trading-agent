@@ -232,7 +232,8 @@ def save_sessions(body: Snapshot, owner: Owner):
     return row
 
 
-def conversation(owner, session_id):
+def session_turns(owner, session_id):
+    """Every synced turn of this account's conversation, as the browser saved it."""
     with database.connect() as db:
         row = db.execute(
             """SELECT s FROM workspaces w,
@@ -241,14 +242,18 @@ def conversation(owner, session_id):
                 LIMIT 1""",
             (owner, session_id),
         ).fetchone()
-    if not row:
-        return []
-    return [
-        t
-        for t in row["s"]["turns"]
-        if (t.get("model") or receipt(t))
-        and not any(
-            t.get(k)
-            for k in ("error", "interrupted", "pending", "tool", "tools", "toolRead")
-        )
-    ]
+    return row["s"]["turns"] if row else []
+
+
+def answered(turn):
+    """A finished model reply or a result receipt, not one that created cards."""
+    return bool(turn.get("model") or receipt(turn)) and not any(
+        turn.get(k)
+        for k in ("error", "interrupted", "pending", "tool", "tools", "toolRead")
+    )
+
+
+def conversation(owner, session_id, turns=None):
+    if turns is None:
+        turns = session_turns(owner, session_id)
+    return [t for t in turns if answered(t)]
