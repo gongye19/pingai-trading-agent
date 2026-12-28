@@ -323,5 +323,5 @@ def test_search_is_local_only_and_documented(venue):
         spec = c.get("/openapi.json").json()
     assert "/api/v1/market/search" in spec["paths"]
     chart = spec["components"]["schemas"]["Chart"]["properties"]
-    assert chart["venue"]["enum"] == ["yahoo", "hyperliquid-testnet"]
+    assert chart["venue"]["enum"] == ["yahoo", "alpha-vantage", "hyperliquid-testnet"]
     assert not calls

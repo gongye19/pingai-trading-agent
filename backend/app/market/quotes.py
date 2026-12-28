@@ -1,6 +1,9 @@
 """Read-only price charts and market search for the Overview watchlist.
 
-Plain tickers chart from Yahoo Finance's free chart. Entries named hl:<coin> chart from
+Plain tickers chart from Yahoo Finance's free chart. When this host prefers Alpha
+Vantage (ALPHA_VANTAGE_PRICES=1), 90D and 5Y charts of plain US tickers, and 90D of
+USD crypto, come from it instead whenever it covers the whole range; any other case
+is Yahoo's, with fallbackReason saying why. Entries named hl:<coin> chart from
 Hyperliquid Testnet candles and are found through its cached market directory.
 A Yahoo chart past its refresh time is served at once, flagged when it is stale, while
 one background read renews it, so one slow ticker never holds up the page.
@@ -14,6 +17,7 @@ import time
 from collections import OrderedDict, deque
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
+from datetime import time as clock_time
 from decimal import Decimal, InvalidOperation
 from threading import Lock
 from typing import Annotated, Literal
@@ -31,7 +35,7 @@ from app.errors import (
     Unavailable,
     VenueUnsupported,
 )
-from app.market import markets
+from app.market import alpha_prices, markets
 
 router = APIRouter()
 SOURCE = "Yahoo Finance"
@@ -95,7 +99,7 @@ class Point(BaseModel):
 class Chart(BaseModel):
     symbol: str  # As requested: a Yahoo ticker or hl:<coin>.
     name: str
-    venue: Literal["yahoo", "hyperliquid-testnet"]
+    venue: Literal["yahoo", "alpha-vantage", "hyperliquid-testnet"]
     market: Literal["stocks", "crypto", "perp", "spot"]
     range: Range
     interval: str  # Bar size: 5m, 30m, 60m, 1d or 1wk; Testnet 5m, 1h, 4h, 1d or 1w.
@@ -117,6 +121,9 @@ class Chart(BaseModel):
     # True when this is an older Yahoo copy served while a fresh read is pending
     # or failing: show it as not current. asOf stays the source's own time.
     stale: bool = False
+    # Why a host preferring Alpha Vantage shows Yahoo here: no_access, limit,
+    # unavailable, out_of_date, incomplete, split, unsupported_symbol or no_data.
+    fallbackReason: str | None = None
 
 
 class Listing(BaseModel):
@@ -330,8 +337,15 @@ def chart(symbol: str, period: str) -> Chart:
         raise Invalid("Use a Yahoo Finance ticker such as NVDA, BTC or ^NDX")
     interval, days, seconds = WINDOWS[period]
     ticker = symbol + "-USD" if symbol in CRYPTO else symbol
+    alpha = alpha_prices.enabled()
 
     def load():
+        missed = None
+        if alpha:
+            try:
+                return alpha_chart(symbol, period)
+            except alpha_prices.Fallback as exc:
+                missed = exc.reason
         window = {"interval": interval}
         if days is None:
             window["range"] = "1d"
@@ -339,9 +353,64 @@ def chart(symbol: str, period: str) -> Chart:
             now = int(time.time())
             window |= {"period1": now - days * 86400, "period2": now}
         chart = parse(symbol, period, fetch(ticker, window))
-        return chart.model_copy(update={"fetchedAt": datetime.now(UTC)})
+        return chart.model_copy(
+            update={"fetchedAt": datetime.now(UTC), "fallbackReason": missed}
+        )
 
-    return kept_chart(symbol, f"{ticker}:{period}", seconds, load)
+    # A host that prefers Alpha Vantage keeps its own copies.
+    key = f"{ticker}:{period}" + (":alpha" if alpha else "")
+    return kept_chart(symbol, key, seconds, load)
+
+
+def alpha_chart(symbol, period):
+    """A 90D or 5Y chart wholly from Alpha Vantage, or Fallback."""
+    if period == "90D":
+        data = alpha_prices.bars(symbol, WINDOWS[period][1])
+        zone, rows = data["zone"], data["bars"]
+    elif period == "5Y":
+        data = alpha_prices.weekly(symbol, WINDOWS[period][1])
+        zone, rows = alpha_prices.NEW_YORK.key, data["bars"]
+    else:
+        raise alpha_prices.Fallback(
+            "no_access", f"{alpha_prices.SOURCE} has no intraday bars on this key."
+        )
+    local = alpha_prices.ZoneInfo(zone)
+
+    def start(day):
+        return datetime.combine(day, clock_time(), local).astimezone(UTC)
+
+    last = rows[-1][0]
+    # A US session closes at 16:00 New York; a crypto day at the next UTC midnight.
+    close = (
+        datetime.combine(last + timedelta(days=1), clock_time(), local)
+        if zone == "UTC"
+        else datetime.combine(last, clock_time(16), local)
+    )
+    price, base = rows[-1][4], rows[0][4]
+    return Chart(
+        symbol=symbol,
+        name=symbol,
+        venue=alpha_prices.VENUE,
+        market="crypto" if alpha_prices.asset(symbol) in CRYPTO else "stocks",
+        range=period,
+        interval=WINDOWS[period][0],
+        currency="USD",
+        source=alpha_prices.SOURCE,
+        asOf=close.astimezone(UTC),
+        price=price,
+        previousClose=None,
+        change=price - base,
+        changePct=round(float((price - base) * 100 / base), 2),
+        open=rows[0][1],
+        high=max(r[2] for r in rows),
+        low=min(r[3] for r in rows),
+        points=[
+            Point(t=start(r[0]), open=r[1], high=r[2], low=r[3], price=r[4])
+            for r in rows
+        ],
+        dropped=len(data["dropped"]),
+        fetchedAt=datetime.now(UTC),
+    )
 
 
 def again(exc):
@@ -520,6 +589,12 @@ def market_chart(
     the previous close, other ranges compare with their first close. fetchedAt is
     when this server read it; stale is true for an older copy served while a fresh
     read is pending or failing, at most 15 minutes past its refresh time.
+    A local host with ALPHA_VANTAGE_PRICES=1 charts 90D and 5Y of plain US tickers,
+    and 90D of USD crypto (BTC or BTC-USD), from Alpha Vantage (venue alpha-vantage)
+    when it covers the whole range: price is the last completed close, asOf its
+    close time and previousClose null. Otherwise the chart is Yahoo's with
+    fallbackReason: no_access, limit, unavailable, out_of_date, incomplete, split,
+    unsupported_symbol or no_data.
     hl:<coin> charts from Hyperliquid Testnet candles and compares with the range's
     first open.
     Errors: 422 for an unsupported ticker, currency or market, 404 when the source has
