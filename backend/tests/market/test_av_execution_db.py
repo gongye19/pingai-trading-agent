@@ -15,6 +15,7 @@ def test_testnet_price_chart_and_approval_ignore_research_key(
     owner, other = clients
     _, _, info, sent = signed_exchange
     monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "offline-fixture-only")
+    monkeypatch.setenv("ALPHA_VANTAGE_PRICES", "1")
     monkeypatch.setattr(markets, "_cache", {})
     calls = []
 
