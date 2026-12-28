@@ -81,6 +81,10 @@ class Deps:
     # The user's messages for a conditional order in this session, if any.
     tracking: tuple[str, ...] | None = None
     tracking_checked: bool = False
+    # A turn stating a strategy or repeated rule: analyze and ask, write nothing.
+    discuss: bool = False
+    # A repeated rule in this session's recent turns: never one order alert.
+    repeat: bool = False
     # The user's terms with the market-resolved direction, and the missing-term form.
     tracking_terms: dict | None = None
     form: dict | None = None

@@ -35,6 +35,27 @@ ASKING = re.compile(
     r"[?？]|吗|呢|多少|什么|怎么|为什么|是否|\b(?:how|what|why|which|when)\b", re.I
 )
 AGREE = re.compile(r"^\s*(?:是|对|好|可以|确认|没错|行|yes|ok|okay|confirm\w*)", re.I)
+# A repeated rule ("每跌3%就买一张", "buy one for every 3% drop") or a strategy the
+# user asks to build is a Strategy for the model to clarify, never one tracked order.
+REPEAT = re.compile(
+    r"每\s*(?:次|当|一次|回|天|日)?\s*(?:下跌|跌|上涨|涨|漲|回撤|回调|下挫|反弹|升|降)|"
+    r"每\s*(?:\d+(?:\.\d+)?\s*%|百分之)|每当|逢\s*(?:跌|涨|低|高)|"
+    r"\b(?:every|each)\s+(?:time\b|\d+(?:\.\d+)?\s*(?:%|percent\b|pct\b)|"
+    r"(?:drop|fall|dip|decline|rise|gain)s?\b)|\bwhenever\b",
+    re.I,
+)
+BUILD = re.compile(
+    r"(?:创建|新建|建立|设计|制定|搭建|生成|(?:建|写|做|弄|搞|设)(?:一个|一套|个|套))"
+    r"[^，。,.;；!！?？\n]{0,10}?策略|"
+    r"\b(?:create|build|make|set up|design|write)\b[^,.;!?\n]{0,24}?"
+    r"\bstrateg(?:y|ies)\b",
+    re.I,
+)
+TRADE = re.compile(
+    r"买|買|卖|賣|下单|开仓|開倉|加仓|加倉|做多|做空|开多|开空|"
+    r"\b(?:buy|sell|long|short|order)\b",
+    re.I,
+)
 
 NUM = r"(\d+(?:\.\d+)?)"
 CN = "零一二两三四五六七八九十"
@@ -161,17 +182,54 @@ def leverage_only(question):
     return True
 
 
+def strategy(text):
+    return bool(REPEAT.search(text) or BUILD.search(text))
+
+
+def rule(text):
+    """A strategy or repeated rule that trades."""
+    return strategy(text) and bool(TRADE.search(_NEGATED_ORDER.sub(" ", text)))
+
+
+def asked_terms(answer):
+    return (answer or "").startswith((ZH, EN))
+
+
+def discussing(question, history):
+    """A reply to a strategy or repeated rule only analyzes and asks.
+
+    That is every turn stating one, a second strategy or the same words again
+    included, and a reply to the fixed order questions an older build asked about
+    one. Only an explicit backtest request goes ahead; a reply with just the missing
+    details or a confirmation is not held."""
+    if RESEARCH.search(question):
+        return False
+    if rule(question):
+        return True
+    turns = list(history or ())[-TURNS:]
+    return bool(turns) and rule(turns[-1][0]) and asked_terms(turns[-1][1])
+
+
+def repeating(question, history):
+    """A repeated rule is in play, stated now or in the recent turns of this session.
+    An order alert would drop its repetition, so none is proposed for it."""
+    return rule(question) or any(rule(q) for q, _ in list(history or ())[-TURNS:])
+
+
 def pending(question, history):
     """The user's messages for the conditional order this turn asks for or continues.
 
     A clarification stays open for a few turns of the same session. Other sessions
-    and unrelated follow-ups never inherit its buy or sell instruction."""
-    if DROP.search(question):
+    and unrelated follow-ups never inherit its buy or sell instruction. A strategy
+    or repeated rule, stated now or since, is never completed as one order."""
+    if DROP.search(question) or strategy(question):
         return None
     turns = list(history or ())[-TURNS:]
     for i in range(len(turns) - 1, -1, -1):
         asked, answer = turns[i][0], turns[i][1] or ""
-        if extended(asked) and answer.startswith((ZH, EN)):
+        if strategy(asked):
+            break
+        if extended(asked) and asked_terms(answer):
             given, empty = merged([question]), merged([""])
             stated = any(given[k] != empty[k] for k in given if k != "symbol")
             if (
