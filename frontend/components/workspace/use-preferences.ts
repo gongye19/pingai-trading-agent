@@ -15,7 +15,7 @@ export function usePreferences(identity?: AccountData) {
             JSON.parse(
               localStorage.getItem(key) ??
                 (identity.legacy ? localStorage.getItem(preferenceKey) : null) ??
-                "null",
+                JSON.stringify({ language: localStorage.getItem("pingai-landing-language") }),
             ),
           ),
         );

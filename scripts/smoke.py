@@ -5,8 +5,8 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
-from urllib.error import URLError
-from urllib.request import ProxyHandler, build_opener
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
 
 http = build_opener(ProxyHandler({}))
 
@@ -26,6 +26,9 @@ def wait_for(url, proc, marker):
             with http.open(url, timeout=5) as response:
                 if marker in response.read().decode():
                     return
+        except HTTPError as error:
+            if error.code == 503 and marker in error.read().decode():
+                return
         except (URLError, TimeoutError):
             pass
         time.sleep(0.25)
@@ -55,8 +58,13 @@ if __name__ == "__main__":
         command = ["node", "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1"]
         with service("frontend", command, PORT=web_port, API_BASE_URL=origin) as web:
             page = f"http://127.0.0.1:{web_port}/"
-            wait_for(page, web, 'data-state="ready"')
+            wait_for(page, web, "data-landing")
+            wait_for(page + "health", web, '"ok":true')
+            probe = Request(page + "api/status", headers={"X-PingAI": "workspace"})
+            wait_for(probe, web, '"api":"ready"')
             api.terminate()
             api.wait(timeout=5)
-            wait_for(page, web, 'data-state="offline"')
+            wait_for(page, web, "data-landing")
+            wait_for(page + "health", web, '"ok":true')
+            wait_for(probe, web, '"api":"offline"')
     print("Connected and offline states verified.")

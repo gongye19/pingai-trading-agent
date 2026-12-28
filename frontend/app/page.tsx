@@ -1,9 +1,8 @@
 import { headers } from "next/headers";
+import { Entry } from "../components/landing/entry";
 import { railwayResearch } from "../lib/api/gateway";
-import { checkApi } from "../lib/api/status";
-import { Workspace } from "../components/workspace/workspace";
 
-export const dynamic = "force-dynamic";
 export default async function Home() {
-  return <Workspace {...await checkApi(await headers())} researchOnly={railwayResearch()} />;
+  const language = (await headers()).get("accept-language") ?? "";
+  return <Entry chinese={/^zh/i.test(language)} researchOnly={railwayResearch()} />;
 }

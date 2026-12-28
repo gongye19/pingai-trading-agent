@@ -1,0 +1,208 @@
+[data-landing] {
+  --navy: #112341;
+  --content: min(81vw, 1560px);
+  --horizon: clamp(630px, 46vw, 992px);
+  isolation: isolate;
+  position: relative;
+  color: var(--navy);
+  background: linear-gradient(#eff8ff, #f4f8fc var(--horizon), #fff);
+  padding-bottom: 80px;
+}
+[data-landing] main { margin: 0; container: none }
+[data-landing] a,
+[data-landing] button,
+.lp-brand {
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-decoration: none;
+  font-weight: 540;
+  transition: background-color .18s, box-shadow .18s, transform .18s;
+}
+.lp-horizon {
+  z-index: -1;
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--horizon);
+  overflow: hidden;
+  background: url(/landing/alpine.webp) center / 100% 100% no-repeat;
+}
+.lp-trace {
+  position: absolute;
+  width: 24%;
+  top: 61%;
+  color: white;
+  opacity: .65;
+  mask-image: linear-gradient(to right, transparent, black 30%, black 78%, transparent);
+}
+.lp-trace:first-child { left: -3%; transform: scale(-1,1) }
+.lp-trace:last-child { right: -2%; top: 61% }
+.lp-head {
+  width: min(90%, 1980px);
+  height: clamp(86px, 6vw, 118px);
+  margin: auto;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: clamp(14px, .86vw, 17px);
+}
+.lp-brand { margin-right: auto; font-size: 24px; font-weight: 680; letter-spacing: -.055em }
+.lp-head a {
+  padding: 10px 18px;
+  background: #ffffffa8;
+  border-radius: 24px;
+  box-shadow: 0 0 0 1px #1b3d611a, 0 2px 4px #0e2c5110;
+}
+.lp-language:hover { color: #1261a0 }
+.lp-intro {
+  text-align: center;
+  padding-top: clamp(44px, 4.2vw, 96px);
+}
+.lp-intro h1 {
+  font-size: clamp(62px, 5.65vw, 128px);
+  font-weight: 565;
+  letter-spacing: -.069em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+.lp-intro em {
+  color: #235384;
+  font: italic 1.08em/1 Georgia, "Times New Roman", serif;
+  letter-spacing: -.068em;
+}
+[data-landing]:lang(zh) .lp-intro h1 { letter-spacing: -.035em; font-weight: 630 }
+.lp-intro p {
+  width: min(90%, 31em);
+  margin: 1em auto 1.55em;
+  color: #324a63;
+  font-size: clamp(18px, 1.28vw, 26px);
+  line-height: 1.55;
+  text-wrap: balance;
+  letter-spacing: -.025em;
+}
+[data-landing]:lang(zh) .lp-intro p { width: min(90%, 22em); letter-spacing: .01em }
+.lp-intro div { display: flex; justify-content: center; gap: 12px }
+.lp-intro button, [data-landing] .lp-primary {
+  font-size: clamp(15px, 1vw, 19px);
+  border-radius: 99px;
+  padding: 0 1.5em;
+  height: 3.4em;
+  background: #ffffffd9;
+  box-shadow: 0 0 0 1px #162f491a, 0 3px 7px #152b450e;
+  white-space: nowrap;
+}
+[data-landing] .lp-primary {
+  background: var(--navy);
+  color: white;
+  box-shadow: inset 0 1px 2px #ffffff40, 0 4px 10px #19365426;
+}
+.lp-head a:hover, .lp-intro button:hover { background: white; transform: translateY(-2px) }
+[data-landing] .lp-primary:hover { background: #203e65; transform: translateY(-2px) }
+.lp-showcase {
+  width: var(--content);
+  margin: clamp(85px, 6.4vw, 170px) auto 0;
+  text-align: center;
+  scroll-margin-top: 24px;
+  outline: 0;
+}
+.lp-switch {
+  display: inline-flex;
+  gap: 3px;
+  border-radius: 99px;
+  padding: 5px;
+  background: #eaf4ffed;
+  box-shadow: 0 4px 22px #0b203828, inset 0 0 0 1px #fff9;
+}
+.lp-switch button {
+  padding: .75em 1.35em;
+  border-radius: 99px;
+  font-size: clamp(14px, .95vw, 18px);
+  color: #395572;
+}
+.lp-switch button:hover { background: #ffffff82 }
+.lp-switch button[aria-pressed=true] {
+  background: white;
+  color: var(--navy);
+  box-shadow: 0 1px 4px #194f7d33;
+}
+.lp-showcase figure { margin: clamp(20px, 1.6vw, 30px) 0 0 }
+.lp-showcase .lp-shot {
+  width: 100%;
+  display: block;
+  position: relative;
+  border-radius: 24px;
+  padding: clamp(7px, .7vw, 14px);
+  background: #ffffff80;
+  border: 1px solid #ffffffc4;
+  box-shadow: 0 16px 68px #1a4d7e20, 0 4px 15px #11355c12;
+  cursor: zoom-in;
+}
+.lp-showcase img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 15px;
+  box-shadow: 0 0 0 1px #233d561c, 0 4px 8px #1f3d5814;
+}
+.lp-shot span, .lp-showcase dialog button {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  background: white;
+  padding: 10px;
+  border-radius: 50%;
+  box-shadow: 0 1px 8px #1a375933;
+}
+.lp-showcase dialog {
+  width: min(96vw, 154vh);
+  border: 0;
+  padding: 0;
+  border-radius: 16px;
+  background: white;
+}
+.lp-showcase dialog button { top: 8px; right: 8px; bottom: auto }
+.lp-showcase dialog::backdrop { background: #091b34ca }
+.lp-showcase figcaption {
+  margin: 28px auto 0;
+  font-size: clamp(15px, 1vw, 19px);
+  color: #3b5772;
+}
+.lp-showcase figcaption span { font-weight: 620; margin-right: 14px; color: var(--navy) }
+.lp-boundary {
+  width: var(--content);
+  display: flex;
+  align-items: center;
+  margin: 58px auto 0;
+  padding-top: 44px;
+  border-top: 1px solid #dce5ed;
+  gap: 22px;
+}
+.lp-boundary h2 { font-size: 23px }
+.lp-boundary p { margin-top: 6px; color: #465d74; font-size: 16px; max-width: 66ch; text-wrap: pretty }
+.lp-boundary a { margin-left: auto }
+@media (prefers-reduced-motion:no-preference) {
+  .lp-intro, .lp-shot img { animation: lp-reveal .45s ease-out }
+  .lp-trace { animation: lp-pulse 7s ease-in-out infinite alternate }
+  @keyframes lp-reveal { from { opacity: .4; translate: 0 5px } }
+  @keyframes lp-pulse { to { opacity: .36; translate: 0 -5px } }
+}
+@media (prefers-reduced-motion:reduce) {
+  [data-landing] :is(button,a):hover { transition: none; transform: none }
+}
+@media (max-width: 1050px) {
+  [data-landing] { --content: 92vw; --horizon: 595px }
+  .lp-horizon { background-size: auto 100% }
+  .lp-trace { top: 64% }
+}
+@media (max-width: 700px) {
+  .lp-head { gap: 12px; height: 72px }
+  .lp-head a { display: none }
+  .lp-intro h1 { font-size: 11vw; max-width: 94%; margin: auto }
+  .lp-intro p { font-size: 16px }
+  .lp-intro :is(a.lp-primary,button), .lp-switch button { font-size: 13px; padding-inline: 10px; gap: 4px }
+  .lp-switch button svg, .lp-shot span, .lp-trace { display: none }
+  .lp-boundary { flex-direction: column; align-items: start }
+  .lp-boundary a { margin-left: 0 }
+}

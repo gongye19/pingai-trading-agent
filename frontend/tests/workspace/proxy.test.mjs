@@ -192,3 +192,32 @@ test("port sessions migrate only after a verified read and clear on logout", asy
   assert.equal(cleared.length, 2);
   assert.ok(cleared.every(c => c.endsWith("Max-Age=0")));
 });
+
+test("workspace probe requires same-site headers and never forwards a visitor or workspace", async (t) => {
+  const { GET } = await import("../../app/api/status/route.ts");
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url.pathname, "/api/v1/status");
+    assert(!init.headers.has("cookie"));
+    assert(!init.headers.has("x-workspace-id"));
+    return Response.json({ status: "ok", network: "testnet", trading_enabled: false });
+  });
+  const probe = (extra) => GET(new Request(origin + "/api/status", {
+    headers: { ...headers, ...extra },
+  }));
+  assert.equal((await probe({ "X-PingAI": "" })).status, 403);
+  assert.equal((await probe({ "Sec-Fetch-Site": "cross-site" })).status, 403);
+  assert.equal(fetch.mock.callCount(), 0);
+  const response = await probe({ cookie: "pingai_user=" + "a".repeat(43), "X-Workspace-Id": "owner" });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { publicSite: true, api: "ready" });
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("failed or malformed workspace probes cannot open an offline demo", async (t) => {
+  const { workspaceStatus } = await import("../../lib/api/workspace-status.ts");
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ api: "ready" }));
+  const unavailable = { api: "offline", publicSite: true, failure: 503 };
+  assert.deepEqual(await workspaceStatus(), unavailable);
+  fetch.mock.mockImplementation(async () => { throw new TypeError("offline"); });
+  assert.deepEqual(await workspaceStatus(), unavailable);
+});
