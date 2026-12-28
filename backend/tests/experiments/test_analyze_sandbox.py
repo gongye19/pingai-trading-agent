@@ -1,6 +1,7 @@
 """analyze: GLM's usual calculation code runs, and every failure says what to change."""
 
 import asyncio
+import statistics as stats
 from types import SimpleNamespace
 
 import pytest
@@ -94,3 +95,44 @@ def test_price_history_names_its_variable_and_keeps_the_closes(monkeypatch):
     assert data["closes"] == closes and deps.series == {"s__GSPC": closes}
     assert "variable s__GSPC" in data["analyze"]
     assert "series=['s__GSPC']" in data["analyze"]
+
+
+X = [1.0, 2.0, 4.0, 3.0, 5.0]
+Y = [2.0, 1.0, 5.0, 4.0, 6.0]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # 3100: statistics.correlation raised AttributeError in Monty.
+        "import statistics\nstatistics.correlation(a, b)",
+        "import statistics as st\nst.correlation(a, b)",
+        "from statistics import correlation as c, mean\nc(a, b)",
+        "import statistics\nstatistics.correlation(a, b, method='linear')",
+    ],
+)
+def test_statistics_correlation_matches_cpython(code):
+    assert run(code, a=X, b=Y)["result"] == pytest.approx(stats.correlation(X, Y))
+
+
+def test_other_statistics_functions_are_untouched():
+    assert run("from statistics import mean\nmean(b)", b=Y)["result"] == stats.mean(Y)
+    with pytest.raises(Invalid, match="no attribute 'covariance'"):
+        run("import statistics\nstatistics.covariance(a, b)", a=X, b=Y)
+
+
+@pytest.mark.parametrize(
+    "call,reason",
+    [
+        ("a, b[:3]", "same length"),
+        # The float mean of 0.1s leaves noise; equal values are caught exactly.
+        ("a[:3], [0.1, 0.1, 0.1]", "one is constant"),
+        ("[1.0], [2.0]", "at least two points"),
+        ("a, [1.0, 2.0, float('nan'), 3.0, 4.0]", "finite numbers"),
+        ("a, ['1'] * 5", "needs numbers"),
+        ("a, b, method='ranked'", "linear' only"),
+    ],
+)
+def test_bad_correlation_inputs_are_refused_as_invalid(call, reason):
+    with pytest.raises(Invalid, match=reason):
+        run(f"import statistics\nstatistics.correlation({call})", a=X, b=Y)

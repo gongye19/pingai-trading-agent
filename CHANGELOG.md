@@ -4,6 +4,12 @@
 
 ## 2026-12-28
 
+### analyze 支持 statistics.correlation
+
+GLM 在 `ecd0bf8` 实测中正确传了 series，但在 `import statistics` 之后调用 `statistics.correlation` 时报 AttributeError，因为 Monty 的 statistics 没有这个函数，模块也不允许追加属性。现在把 `statistics.correlation`、`import statistics as st` 加 `st.correlation`、`from statistics import correlation as c` 都改写到沙箱内的纯 Python 实现，在同一个 Monty 会话中先定义再运行，不经宿主，权限不增加。只支持 `method='linear'`。以下输入会被拒绝，报 invalid：长度不一、少于两个点、非数字、NaN 或无穷大、常量序列。常量用「所有值相同」精确判定，因为 [0.1,0.1,0.1] 的浮点均值有误差。其他 statistics 函数不改写，协方差、回归等暂不添加。
+
+`test_analyze_sandbox.py` 增至 23 项，结果与 CPython 一致。无 DB 单测 511 项通过，research 与窗口单测 152 项通过。未跑全库。
+
 ### 失败步骤带原因
 
 3100 上取数、计算和新闻搜索失败时，进度只显示 failed，前端分不清是超时、参数错误、服务不可用、数据问题还是付费额度用完。现在每个 failed 进度行都带顶层 `reason`，只取以下 5 个值之一，绝不包含原始错误：

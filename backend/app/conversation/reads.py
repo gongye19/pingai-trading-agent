@@ -301,7 +301,8 @@ async def analyze(
     """Run a short Python calculation in a sandbox. Each price_history result is a
     variable named by its seriesName (GOOGL, s__GSPC): list it in `series` and use
     the name in code. Never copy fetched prices into code; pass other short number
-    lists in data. Only math and statistics can be imported; no files or network.
+    lists in data. Pure Python only: import math or statistics (correlation
+    included); no numpy, pandas, files or network.
     The last expression, or a final assignment, is returned with any print output.
     Use it for returns, volatility, drawdown, correlation or comparisons instead
     of mental arithmetic."""
