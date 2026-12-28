@@ -6,7 +6,8 @@
 - 行情：`quote`、`price_history`（Yahoo 或 Hyperliquid 日线，附被丢弃的行）、`search_symbols`。
 - Hyperliquid Testnet：`find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`，以及账户相关的 `testnet_account`、`testnet_history`（成交、资金费、历史订单、挂单、手续费、净值）和 `order_status`。
 - 工作区与计算：`workspace_records`、回测账本 `experiment_ledger`，以及在 Monty 沙箱中计算的 `analyze`。
-- 研究：免费的 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`；按 treg 计费的 `web_search`、`news_search`、`x_posts`、`search_trends`、`fundamentals`，每轮最多 5 次，每次上限 0.02 美元。
+- 研究工具包括 `news`、`crypto_sentiment`、`defi_overview`、`treasury_yields`。本机候选复用 `fundamentals(ticker)` 和个股 `news`，见 [Alpha Vantage 来源与回退](../sources/README.md#研究来源与交易依据)。历史实验不使用该来源。
+- `web_search`、`news_search`、`x_posts`、`search_trends` 和 `fundamentals` 的 treg 路径可能计费，每轮最多 5 次，每次上限 0.02 美元。与 Alpha Vantage 的每进程请求上限分开计算。
 
 写工具：
 - `prepare_action`：危险操作（下单、平仓、止盈止损、改单、撤单、全部撤单、调杠杆、带下单的跟踪任务、发布策略）会暂停本轮运行，在原对话中请求审批。用户批准后执行并继续回答。其他卡片直接返回。
