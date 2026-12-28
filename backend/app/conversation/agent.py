@@ -848,28 +848,29 @@ def build(model, model_settings=None):
         question = original_question(deps)
         if deps.swap:
             # Only the new symbol comes from the call; the check is the previous one.
-            # Parallel calls run concurrently: the first one claims the swap.
             if deps.swapped or deps.swap_claimed:
                 return {"status": "already_started", "note": "One check per swap."}
-            deps.swap_claimed = True
             symbol = follow_up.new_symbol(deps.swap, idea.symbols)
             if not symbol or not await asyncio.to_thread(
                 follow_up.confirmed, deps.swap, symbol, market_data.search
             ):
-                deps.swap_claimed = False
                 return {
                     "error": "clarification_required",
                     "detail": "Pass only the ticker of the symbol the user named, "
                     f"not {deps.swap['symbols'][0]}. Nothing started.",
                 }
             if not (spec := follow_up.spec(deps.swap, symbol, idea)):
-                deps.swap_claimed = False
                 return {
                     "error": "clarification_required",
                     "detail": f"Ask the previous question for {symbol} only: no "
                     "benchmark, comparison or other symbol in the title or "
                     "hypothesis. Nothing started.",
                 }
+            # Parallel calls run concurrently. Only a confirmed call may claim the
+            # swap, so a wrong ticker never blocks the right one; the first wins.
+            if deps.swapped or deps.swap_claimed:
+                return {"status": "already_started", "note": "One check per swap."}
+            deps.swap_claimed = True
             idea = Idea(**spec)
             question = follow_up.asked(deps.swap, deps.question)
         elif not chosen_window(deps, idea.days, window_quote):
@@ -1217,22 +1218,6 @@ async def prefetch(found, question, deps, events=None):
         await shown
 
 
-async def swap_now(deps, spec):
-    """Start the swapped check the server built, and say so."""
-    row, started = await chat_turns.write(
-        work.start_idea,
-        deps.owner,
-        spec,
-        deps.session,
-        follow_up.asked(deps.swap, deps.question),
-    )
-    deps.actions.append(work.public(row))
-    deps.swapped = dict(
-        id=str(row["id"]), symbol=spec["symbols"][0], days=spec["days"], started=started
-    )
-    deps.answer = follow_up.reply(deps.swapped, deps.question)
-
-
 def swap_steps(events, swap):
     """Progress names only the symbol a swap can start, never a proposed extra.
     The model's transcript is unchanged."""
@@ -1249,7 +1234,13 @@ def swap_steps(events, swap):
                         args = part.args_as_dict()
                         idea = idea_object(args.get("idea"))
                         symbol = follow_up.new_symbol(swap, idea["symbols"])
-                        idea = idea | {"symbols": [symbol] if symbol else []}
+                        typed = swap["ticker"]
+                        base = follow_up.base
+                        if typed and symbol and base(symbol) != base(typed):
+                            symbol = None  # Not the ticker the user named.
+                        # The server keeps the previous check's window.
+                        shown = [symbol] if symbol else []
+                        idea = idea | {"symbols": shown, "days": swap["days"]}
                         event = FunctionToolCallEvent(
                             replace(part, args=args | {"idea": idea})
                         )
@@ -1294,12 +1285,6 @@ async def ask(
             deps.answer = follow_up.out_of_range(question)
             await public_access.unused()
             return deps
-        if deps.swap and deps.swap["ticker"]:
-            # A well-known name or a typed ticker needs no model call at all.
-            if found := follow_up.spec(deps.swap, deps.swap["ticker"]):
-                await swap_now(deps, Idea(**found).model_dump())
-                await public_access.unused()
-                return deps
     if not deps.control and deps.workspace_experiments is None and not deps.swap:
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.

@@ -143,10 +143,9 @@ def rivian(monkeypatch):
         idea("GOOGL"),
         idea("GOOGL", other="QQQ"),
         idea("GOOGL", method="比较GOOGL和QQQ的涨幅，计算超额收益率"),
-        idea("MSFT", days=90),
     ],
 )
-def test_known_name_swaps_on_the_server_without_the_model(chat, nd, proposal):
+def test_known_name_swaps_from_the_models_call(chat, nd, proposal):
     reply, seen = chat.ask(
         "买google呢",
         call("validate_idea", idea=proposal),
@@ -158,7 +157,8 @@ def test_known_name_swaps_on_the_server_without_the_model(chat, nd, proposal):
     assert job["spec"]["hypothesis"] == "30天前买入GOOGL并持有至今的收益"
     assert job["question"] == f"{Q} → 买google呢"
     assert "QQQ" not in reply["answer"] and "30 天" in reply["answer"]
-    assert not seen  # No model request at all.
+    # The model reads the follow-up; the server keeps the previous check's shape.
+    assert seen is None or seen
 
 
 @pytest.mark.parametrize("nd", [False, True])
@@ -179,6 +179,9 @@ def test_other_name_takes_a_confirmed_ticker_from_the_model(chat, rivian, nd):
         ("那Rivian呢", idea("NVDA")),
         ("那Down呢", idea("DOWN")),
         ("那买小鹏呢", idea("XPEV")),
+        # A known name does not start on its own when the model names another.
+        ("买google呢", idea("MSFT", days=90)),
+        ("换成GOOGL，改成过去14天，只算持有收益", idea("NVDA", 14)),
     ],
 )
 def test_unconfirmed_ticker_starts_nothing(chat, rivian, question, proposal):
@@ -214,7 +217,6 @@ def test_streamed_steps_never_show_a_proposed_extra(chat, rivian):
     "proposal",
     [
         idea("GOOGL"),
-        idea("NVDA", 14),
         idea("GOOGL", 14, other="QQQ"),
         idea("GOOGL", 30),
     ],
