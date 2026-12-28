@@ -72,3 +72,17 @@ def test_timeout_is_no(glm, monkeypatch):
     replies.append("true")
     monkeypatch.setattr(intent, "SECONDS", 0)
     assert ask() is False
+
+
+def test_check_tells_an_order_alert_from_a_reminder():
+    from app.conversation import intent
+
+    words = " ".join(intent.CHECK.split())
+    for phrase in (
+        "An alert with a side buys or sells automatically when it triggers.",
+        "A request only to be notified or reminded is false for an alert with a side.",
+        "A symbol, side, amount, price or direction different from what the user "
+        "asked is false.",
+        "When unsure, reply false.",
+    ):
+        assert phrase in words
