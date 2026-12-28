@@ -1,31 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, FlaskConical, Globe2, Maximize2, Radio, ShieldCheck,
+  ArrowDown, ArrowUpRight, FlaskConical, Globe2, Maximize2, Radio, ShieldCheck,
   Sparkles, X,
 } from "lucide-react";
 import { Mark } from "../shared/art";
 import "./landing.css";
 
 function Brand() {
-  return <span className="lp-brand"><Mark size={36} />PingAI</span>;
+  return <span className="lp-brand"><Mark size={34} />PingAI</span>;
 }
 
-// Decorative price trace. It has no price scale and represents no instrument.
-function Trace() {
-  const points = [72, 68, 81, 65, 61, 40, 51, 44, 52, 34, 22, 39, 58, 48, 55, 36, 21, 28, 11];
+// Custom display lettering. Keep the accessible heading independent of the artwork.
+function Wordmark() {
   return (
-    <svg className="lp-trace" viewBox="0 0 305 105" aria-hidden="true">
-      <path d="M0 34H305M151 0V105" stroke="currentColor" strokeDasharray="2 5" />
-      {points.slice(1).map((y, i) => {
-        const prev = points[i];
-        return (
-          <g key={i} transform={`translate(${8 + 17 * i},0)`} stroke="currentColor">
-            <path d={`M0 ${Math.min(prev, y) - 6}V${Math.max(prev, y) + 6}`} />
-            <rect x="-3" y={Math.min(prev, y)} width="6" height={Math.abs(prev - y)}
-              fill={prev > y ? "currentColor" : "transparent"} rx="1" />
-          </g>
-        );
-      })}
+    <svg viewBox="0 0 674 126" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+      <path d="M0 3H84Q134 3 134 49Q134 95 84 95H49V123H0ZM49 36V62H69Q85 62 85 49Q85 36 69 36Z" />
+      <path d="M139 3H188V123H139Z" />
+      <path d="M196 3H245L286 61V3H332V123H284L242 65V123H196Z" />
+      <path d="M484 56H411V81H433Q430 93 413 93Q389 93 389 63Q389 33 413 33Q430 33 433 47H483Q477 0 413 0Q338 0 338 63Q338 126 413 126Q484 126 484 62Z" />
+      <path d="M474 123L515 3H581L619 123H568L564 106H528L523 123ZM535 76H557L546 35Z" />
+      <path d="M625 3H674V123H625Z" />
     </svg>
   );
 }
@@ -45,7 +39,7 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
   useEffect(() => {
     if (location.hash) return;
     document.documentElement.lang = zh ? "zh-CN" : "en";
-    document.title = zh ? "PingAI · 用 AI 研究市场" : "PingAI · Market research with AI";
+    document.title = "PingAI";
   }, [zh]);
   const views = [
     {
@@ -74,30 +68,27 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
   );
   return (
     <div data-landing="" lang={zh ? "zh-CN" : "en"}>
-      <div className="lp-horizon" aria-hidden="true"><Trace /><Trace /></div>
       <header className="lp-head">
         <Brand />
-        <button className="lp-language" onClick={() => {
-          setZh(!zh);
-          try { localStorage.setItem("pingai-landing-language", zh ? "en" : "zh-CN"); } catch {}
-        }}><Globe2 size={17} />{tr("中文", "English")}</button>
-        <a href="#overview">{open}<ArrowUpRight size={16} /></a>
+        <nav aria-label={tr("Homepage", "首页")}>
+          <button className="lp-language" onClick={() => {
+            setZh(!zh);
+            try { localStorage.setItem("pingai-landing-language", zh ? "en" : "zh-CN"); } catch {}
+          }}><Globe2 size={17} />{tr("中文", "English")}</button>
+          <button className="lp-explore" onClick={() => {
+            preview.current?.focus({ preventScroll: true });
+            preview.current?.scrollIntoView({
+              behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+            });
+          }}>{tr("Product preview", "产品预览")}<ArrowDown size={16} /></button>
+        </nav>
       </header>
       <main>
         <section className="lp-intro">
-          <h1>{zh ? <>用 <em>AI</em> 研究市场</> : <>Explore markets <em>with AI.</em></>}</h1>
-          <p>{zh
-            ? <>从一个问题开始，跟踪价格变化，<br />用历史数据验证策略。</>
-            : "Ask a question, track price moves and test strategies against historical data. All in one workspace."}</p>
-          <div>
-            <a className="lp-primary" href="#overview" data-enter-workspace="">{open}<ArrowRight size={18} /></a>
-            <button onClick={() => {
-              preview.current?.focus({ preventScroll: true });
-              preview.current?.scrollIntoView({
-                behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-              });
-            }}>{tr("Explore product", "产品预览")}<ArrowDown size={16} /></button>
-          </div>
+          <h1 aria-label="PingAI"><Wordmark /></h1>
+          <a className="lp-primary" href="#overview" data-enter-workspace="">
+            {open}<ArrowUpRight />
+          </a>
         </section>
         <section ref={preview} className="lp-showcase" tabIndex={-1} aria-label={sample}>
           <div className="lp-switch" role="group" aria-label={tr("Product preview", "产品预览")}>
@@ -120,7 +111,7 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
             {shot}
           </dialog>
         </section>
-        <section className="lp-boundary">
+        <footer className="lp-boundary">
           <ShieldCheck size={28} />
           <div>
             <h2>{researchOnly ? tr("Research only", "仅限研究") : tr("Testnet only", "仅限测试网")}</h2>
@@ -130,8 +121,8 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
               : tr("Backtests use historical data. Tracking and automated strategies start only after you confirm. Orders go to Hyperliquid Testnet only.",
                 "回测使用历史数据。条件跟踪和自动策略仅在你确认后启动，订单只发送至 Hyperliquid 测试网。")}</p>
           </div>
-          <a className="lp-primary" href="#overview">{open}<ArrowRight size={18} /></a>
-        </section>
+          <a className="lp-primary" href="#overview">{open}<ArrowUpRight size={18} /></a>
+        </footer>
       </main>
     </div>
   );
