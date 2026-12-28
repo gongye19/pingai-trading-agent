@@ -24,6 +24,11 @@ jobs:
       - run: make install
       - run: make check
       - run: make smoke
+      - name: Check first-run configuration without starting services
+        run: |
+          python3 scripts/test_setup.py
+          make setup
+          docker compose config -q
       - run: bash scripts/test-railway-release.sh
 
   deploy:

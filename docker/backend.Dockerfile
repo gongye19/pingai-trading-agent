@@ -32,7 +32,10 @@ COPY migrations ./migrations
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
+# A checkout under umask 077 can contain owner-only source and migration files.
+RUN chmod -R a+rX app migrations
 USER pingai
+RUN python -c "import app.database" && test -r migrations/001_workspace.sql
 # Loopback only: the web container shares this network namespace and is the
 # single entry point. The API rejects workspace requests from other addresses.
 CMD ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"]
