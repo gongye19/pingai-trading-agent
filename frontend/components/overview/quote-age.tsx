@@ -1,6 +1,15 @@
-import { quoteProvider, type Chart } from "../../lib/api/market";
-import { fallbackText } from "../../lib/api/sources";
+import { chartPriceType, quoteProvider, type Chart } from "../../lib/api/market";
+import { fallbackText, priceLabel, quoteTime } from "../../lib/api/sources";
 import { useText } from "../shared/language";
+
+export function QuoteTime({ chart }: { chart: Chart }) {
+  const tr = useText();
+  return (
+    <time dateTime={chart.asOf} title={tr("Market time", "行情时间") + " · " + chart.asOf}>
+      {quoteTime(chart.asOf, tr)}
+    </time>
+  );
+}
 
 export function QuoteAge({ chart }: { chart: Chart }) {
   const tr = useText();
@@ -22,14 +31,12 @@ export function QuoteAge({ chart }: { chart: Chart }) {
 export function QuoteStatus({ chart, inButton }: { chart: Chart; inButton?: boolean }) {
   const tr = useText();
   const source = quoteProvider(chart.symbol, chart);
+  const type = chartPriceType(chart);
   const fallback = source === "Yahoo Finance" && chart.fallbackReason
     ? fallbackText(chart.fallbackReason, tr) : undefined;
   return (
     <>
-      {source === "Alpha Vantage" && <span>{tr("Closing price", "收盘价")}</span>}
-      {source === "Yahoo Finance" && !chart.stale && (
-        <span>{tr("May be delayed", "可能延迟")}</span>
-      )}
+      {type && <span>{priceLabel(type, tr)}</span>}
       {fallback && (
         <span className="quote-fallback" role="note" tabIndex={inButton ? undefined : 0}
           title={fallback} aria-label={fallback}>

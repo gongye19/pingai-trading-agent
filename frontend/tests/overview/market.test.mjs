@@ -253,3 +253,26 @@ test("research sources retain distinct public read labels and omit private Testn
     "Hyperliquid Testnet · account", "Yahoo Finance · https://example.invalid", null]), labels);
   assert.equal(marketSources(undefined), undefined);
 });
+
+test("intraday pricing and completed closes are distinct even for one provider", async () => {
+  const { priceLabel, quoteTime, marketLabel } = await import("../../lib/api/sources.ts");
+  const alpha = (extra) => chart("NVDA", 2, { venue: "alpha-vantage", source: "Alpha Vantage", ...extra });
+  assert.equal(m.chartPriceType(alpha({ priceType: "delayed", stale: true })), "delayed");
+  assert.equal(m.chartPriceType(alpha({ priceType: "latest", market: "crypto" })), "crypto-intraday");
+  assert.equal(m.chartPriceType(alpha({ priceType: "close" })), "close");
+  assert.equal(m.chartPriceType(alpha({ range: "90D", interval: "1d" })), "close");
+  assert.equal(m.chartPriceType(alpha({ range: "5Y", interval: "1wk" })), "close");
+  assert.equal(m.chartPriceType(alpha({})), undefined);
+  assert.equal(m.chartPriceType(chart("BTC", 1, { fallbackReason: "split" })), "latest");
+  assert.equal(m.chartPriceType(chart("hl:BTC", 1, { venue: "hyperliquid-testnet", priceType: "latest" })), undefined);
+  for (const tr of [en => en, (_, zh) => zh]) {
+    assert.match(marketLabel("Alpha Vantage · GLOBAL_QUOTE delayed 15 min 2026-12-24", tr), /15 .*2026-12-24$/);
+    assert.match(marketLabel("Alpha Vantage · TIME_SERIES_DAILY_ADJUSTED · split-adjusted completed daily bars", tr), /split-adjusted|仅调整拆股/);
+    assert.match(priceLabel("delayed", tr), /15/);
+    assert.match(priceLabel("crypto-intraday", tr), /Crypto|加密/);
+    assert.match(priceLabel("close", tr), /Closing|收盘/);
+    assert.equal(quoteTime("2026-12-24", tr), "2026-12-24");
+    assert.equal(quoteTime("2026-12-24T15:45:00-05:00", tr), quoteTime("2026-12-24T20:45:00Z", tr));
+    assert.equal(quoteTime("bad", tr), "—");
+  }
+});

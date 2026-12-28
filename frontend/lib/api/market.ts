@@ -1,4 +1,4 @@
-import { sourceName, type PriceVenue } from "./sources";
+import { sourceName, type PriceType, type PriceVenue } from "./sources";
 import { research, workspaceScope } from "./research";
 
 // Read-only charts from GET /api/v1/market/chart. Money stays a decimal string.
@@ -9,6 +9,7 @@ export type Chart = {
   symbol: string;
   name: string;
   venue?: PriceVenue;
+  priceType?: PriceType | null;
   fallbackReason?: string | null;
   market: "stocks" | "crypto" | "perp" | "spot";
   range: ChartRange;
@@ -117,6 +118,18 @@ export function quoteProvider(symbol: string, chart?: Chart) {
   if (testnet(symbol) || chart?.venue === "hyperliquid-testnet") return "Hyperliquid Testnet";
   if (chart?.venue) return sourceName(chart.venue);
   return chart?.source?.trim() || undefined;
+}
+
+// The first Alpha Vantage API returned only completed daily and weekly closes.
+export function chartPriceType(chart: Chart) {
+  const provider = quoteProvider(chart.symbol, chart);
+  if (provider === "Hyperliquid Testnet") return;
+  if (provider === "Yahoo Finance") return "latest";
+  if (provider !== "Alpha Vantage") return;
+  if (chart.priceType === "latest")
+    return chart.market === "crypto" ? "crypto-intraday" : undefined;
+  if (chart.priceType === "close" || chart.priceType === "delayed") return chart.priceType;
+  if (chart.range === "90D" || chart.range === "5Y") return "close";
 }
 
 // A saved entry: Testnet ids keep their exact case, tickers are upper-cased.

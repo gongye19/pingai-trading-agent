@@ -1,4 +1,4 @@
-import { QuoteStatus } from "./quote-age";
+import { QuoteStatus, QuoteTime } from "./quote-age";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
@@ -208,12 +208,7 @@ export function Watchlist({
           {chart && (
             <small className="quote-source">
               <span>{chart.source || quoteProvider(symbol, chart)} · {chart.interval}</span>
-              <time dateTime={chart.asOf}>
-                {new Date(chart.asOf).toLocaleString(tr("en-US", "zh-CN"), {
-                  dateStyle: "short",
-                  timeStyle: "short",
-                })}
-              </time>
+              <QuoteTime chart={chart} />
               <QuoteStatus chart={chart} />
             </small>
           )}
