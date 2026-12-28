@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { overviewQuote, quoteInterval, type Chart, type ChartRange } from "../../lib/api/market";
 import { ApiError, workspaceScope } from "../../lib/api/research";
 
@@ -15,7 +15,7 @@ export function useCharts(symbols: string[], range: ChartRange) {
   const key = symbols.join(",") + "|" + range;
   const scope = workspaceScope();
   const [state, set] = useState<{ key: string; scope: object; data: Record<string, ChartState> }>();
-  const [attempt, retry] = useState(0);
+  const reload = useRef<(symbol: string) => void>(undefined);
   useEffect(() => {
     if (!symbols.length) return;
     let live = true;
@@ -51,22 +51,36 @@ export function useCharts(symbols: string[], range: ChartRange) {
         if (!timers.has(symbol)) void load(symbol);
       }
     }
+    reload.current = (symbol) => {
+      if (!symbols.includes(symbol) || scope !== workspaceScope()) return;
+      clearTimeout(timers.get(symbol));
+      timers.delete(symbol);
+      set((prev) => {
+        if (prev?.key !== key || prev.scope !== scope) return prev;
+        const data = { ...prev.data };
+        delete data[symbol];
+        return { ...prev, data };
+      });
+      void load(symbol);
+    };
     resume();
     document.addEventListener("visibilitychange", resume);
     return () => {
       live = false;
+      reload.current = undefined;
       timers.forEach(clearTimeout);
       document.removeEventListener("visibilitychange", resume);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, scope, attempt]);
+  }, [key, scope]);
   const data = state?.key === key && state.scope === scope ? state.data : {};
   return {
     loading: symbols.some((symbol) => !data[symbol]),
     data,
-    retry: () => {
-      set(undefined);
-      retry((n) => n + 1);
+    retry: (target?: string) => {
+      for (const symbol of target ? [target] : symbols) {
+        if (data[symbol]?.error === "unavailable") reload.current?.(symbol);
+      }
     },
   };
 }

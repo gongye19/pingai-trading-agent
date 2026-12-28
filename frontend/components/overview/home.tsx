@@ -8,6 +8,7 @@ import { HomeStrategies } from "./home-strategies";
 import { useText } from "../shared/language";
 import { MarketUpdates } from "./market-updates";
 import { useOps } from "../operations/operations";
+import { useCharts } from "./use-market";
 import { Watchlist } from "./watchlist";
 import "./overview.css";
 
@@ -37,6 +38,7 @@ export function HomeOverview({
     ],
     ops.loading,
   );
+  const daily = useCharts(symbols, "1D");
   const initializing = data.watchlist === undefined && ops.loading;
   const choose = (watchSymbol: string) => save(() => ({ watchSymbol }));
   const [failed, fail] = useState(false);
@@ -73,6 +75,7 @@ export function HomeOverview({
       )}
       <div className="dashboard home-grid">
         <Watchlist
+          daily={daily}
           initializing={initializing}
           symbols={symbols}
           choice={data.watchSymbol}
@@ -80,7 +83,13 @@ export function HomeOverview({
           save={(change) => save((prev) => ({ watchlist: change(prev.watchlist ?? symbols) }))}
           ask={ask}
         />
-        <MarketUpdates initializing={initializing} symbols={symbols} select={choose} ask={ask} />
+        <MarketUpdates
+          daily={daily}
+          initializing={initializing}
+          symbols={symbols}
+          select={choose}
+          ask={ask}
+        />
       </div>
       <div className="dashboard home-bottom">
         <HomeStrategies open={(x) => openServer(x.kind, x.id)} viewAll={() => go("strategies")} />

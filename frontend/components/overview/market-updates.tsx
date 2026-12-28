@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react";
 import { entryLabel, movers, percent, type Chart } from "../../lib/api/market";
 import { useText } from "../shared/language";
 import { Composer } from "./overview";
-import { useCharts } from "./use-market";
+import type { useCharts } from "./use-market";
 
 // What each move is measured against. Yahoo and Testnet rows can sit side by side.
 function basis(c: Chart, tr: ReturnType<typeof useText>) {
@@ -23,18 +23,20 @@ const market = {
 
 // The largest 1D moves on the person's watchlist, each with its own source and basis.
 export function MarketUpdates({
+  daily,
   symbols,
   initializing,
   select,
   ask,
 }: {
+  daily: ReturnType<typeof useCharts>;
   symbols: string[];
   initializing: boolean;
   select: (symbol: string) => void;
   ask: (question: string) => void;
 }) {
   const tr = useText();
-  const { data, loading: reading, retry } = useCharts(symbols, "1D");
+  const { data, loading: reading, retry } = daily;
   const loading = reading || initializing;
   const charts = Object.values(data).flatMap((s) => (s.chart ? [s.chart] : []));
   const failed = Object.values(data).some((s) => s.error === "unavailable");
@@ -93,7 +95,7 @@ export function MarketUpdates({
                   ? tr("Loading prices…", "正在加载行情…")
                   : tr("Market data unavailable", "行情暂不可用")}{" "}
               {!loading && failed && (
-                <button className="subtle" onClick={retry}>
+                <button className="subtle" onClick={() => retry()}>
                   {tr("Retry", "重试")}
                 </button>
               )}
