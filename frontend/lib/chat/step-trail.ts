@@ -27,10 +27,20 @@ export function resultCount(step: StepProgress, tr: (en: string, zh: string) => 
 }
 
 export function failureLabel(step: StepProgress, tr: (en: string, zh: string) => string) {
+  // The same limits also protect approvals and workspace writes.
+  const write = /^(start_|send_|prepare_|control_|save_)/.test(step.action);
   switch (step.reason) {
-    case "budget": return tr("Research limit reached", "本轮查询已达上限");
-    case "unavailable": return tr("Source unavailable", "数据源暂不可用");
-    case "invalid": return tr("Invalid inputs", "输入参数有误");
+    case "budget":
+      return write ? tr("Action limit reached", "本轮操作已达上限")
+        : tr("Research limit reached", "本轮查询已达上限");
+    case "unavailable":
+      return write || step.action === "compute"
+        ? tr("Service unavailable", "服务暂不可用")
+        : tr("Source unavailable", "数据源暂不可用");
+    case "invalid":
+      return write ? tr("Request not accepted", "请求未获受理")
+        : step.action === "compute" ? tr("Invalid calculation", "计算式或输入有误")
+        : tr("Invalid inputs", "输入参数有误");
     case "data_issue": return tr("Insufficient data", "数据不足");
     case "limited": return tr("Search quota reached", "搜索额度已用完");
     default: return tr("Failed", "失败");

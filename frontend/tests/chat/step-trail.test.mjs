@@ -59,5 +59,8 @@ test("no market is distinct from an interrupted or rejected research step", () =
     assert.notEqual(failureLabel({ reason }, en), "Failed");
     assert.notEqual(failureLabel({ reason }, zh), "失败");
   }
+  assert.equal(failureLabel({ action: "send_trade", reason: "budget" }, zh), "本轮操作已达上限");
+  assert.equal(failureLabel({ action: "compute", reason: "invalid" }, en), "Invalid calculation");
+  assert.equal(failureLabel({ action: "prepare_trade", reason: "invalid" }, zh), "请求未获受理");
   assert.equal(failureLabel({}, en), "Failed");
 });
