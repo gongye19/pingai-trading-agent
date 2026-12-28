@@ -691,16 +691,22 @@ def build(model, model_settings=None):
         question = original_question(deps)
         if deps.swap:
             # Only the new symbol comes from the call; the check is the previous one.
-            if deps.swapped:
-                return {"status": "already_started", "id": deps.swapped["id"]}
+            # Parallel calls run concurrently: the first one claims the swap.
+            if deps.swapped or deps.swap_claimed:
+                return {"status": "already_started", "note": "One check per swap."}
+            deps.swap_claimed = True
             symbol = follow_up.new_symbol(deps.swap, idea.symbols)
-            if not symbol:
+            if not symbol or not await asyncio.to_thread(
+                follow_up.confirmed, deps.swap, symbol, market_data.search
+            ):
+                deps.swap_claimed = False
                 return {
                     "error": "clarification_required",
-                    "detail": "Pass only the one new symbol the user named, not "
-                    f"{deps.swap['symbols'][0]}. Nothing started.",
+                    "detail": "Pass only the ticker of the symbol the user named, "
+                    f"not {deps.swap['symbols'][0]}. Nothing started.",
                 }
             if not (spec := follow_up.spec(deps.swap, symbol, idea)):
+                deps.swap_claimed = False
                 return {
                     "error": "clarification_required",
                     "detail": f"Ask the previous question for {symbol} only: no "
@@ -774,6 +780,8 @@ def build(model, model_settings=None):
         if d.swapped:
             # The server chose the check, so the server says what started.
             return follow_up.reply(d.swapped, d.question)
+        if d.swap:
+            return follow_up.unconfirmed(d.swap, d.question)
         if d.needs_window and not (d.actions or d.plan):
             if re.search(r"[?？]", answer) and not CLAIM.search(answer):
                 return answer.strip()[:6000]
@@ -1038,6 +1046,51 @@ async def prefetch(found, question, deps, events=None):
         await shown
 
 
+async def swap_now(deps, spec):
+    """Start the swapped check the server built, and say so."""
+    row, started = await chat_turns.write(
+        work.start_idea,
+        deps.owner,
+        spec,
+        deps.session,
+        follow_up.asked(deps.swap, deps.question),
+    )
+    deps.actions.append(work.public(row))
+    deps.swapped = dict(
+        id=str(row["id"]), symbol=spec["symbols"][0], days=spec["days"], started=started
+    )
+    deps.answer = follow_up.reply(deps.swapped, deps.question)
+
+
+def swap_steps(events, swap):
+    """Progress names only the symbol a swap can start, never a proposed extra.
+    The model's transcript is unchanged."""
+
+    async def handle(ctx, stream):
+        async def shown():
+            async for event in stream:
+                part = getattr(event, "part", None)
+                if (
+                    isinstance(event, FunctionToolCallEvent)
+                    and part.tool_name == "validate_idea"
+                ):
+                    try:
+                        args = part.args_as_dict()
+                        idea = idea_object(args.get("idea"))
+                        symbol = follow_up.new_symbol(swap, idea["symbols"])
+                        idea = idea | {"symbols": [symbol] if symbol else []}
+                        event = FunctionToolCallEvent(
+                            replace(part, args=args | {"idea": idea})
+                        )
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        pass
+                yield event
+
+        await events(ctx, shown())
+
+    return handle
+
+
 async def ask(
     question, history, context=None, owner=None, session=None, events=None
 ) -> Deps:
@@ -1067,7 +1120,19 @@ async def ask(
         deps.repeat = not deps.tracking and tracking.repeating(question, history)
         if not deps.discuss and not deps.tracking:
             deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
-        deps.no_action = bool(deps.swap) or follow_up.hypothetical(question)
+        deps.no_action = bool(
+            deps.swap or follow_up.hypothetical(question) or follow_up.asking(question)
+        )
+        if deps.swap and deps.swap["invalid"]:
+            deps.answer = follow_up.out_of_range(question)
+            await public_access.unused()
+            return deps
+        if deps.swap and deps.swap["ticker"]:
+            # A well-known name or a typed ticker needs no model call at all.
+            if found := follow_up.spec(deps.swap, deps.swap["ticker"]):
+                await swap_now(deps, Idea(**found).model_dump())
+                await public_access.unused()
+                return deps
         if deps.tracking and public_access.research_only():
             deps.answer = (
                 "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
@@ -1101,6 +1166,8 @@ async def ask(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
     )
+    if deps.swap and events:
+        events = swap_steps(events, deps.swap)
     try:
         done = await run(deps, prompt, events=events)
         if done.control:
