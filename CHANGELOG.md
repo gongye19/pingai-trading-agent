@@ -42,6 +42,11 @@
 估值观点或市场忧虑的预取证据状态为 `ok` 时，仅该回合对 GLM-5.4 关闭 thinking，温度、输出上限、超时、工具和答案校验不变。证据为 `partial` 或 `unavailable`，或问题超过 120 字、问原因、要求深入研究或对比、涉及买卖和仓位、指定本月以外的时段时，仍保留 thinking。其他模型不受影响。
 
 在真实 GLM 客户端上用替身传输核对请求体，普通与流式新增 27 项通过，相关用例 188 项通过，未跑全库。限制：未实测真实 GLM 的耗时和回答质量。名称匹配的股票没有有效报价时状态为 `partial`。00 从公开来源实际核对到 Anthropic 股票 ANT 及日期，另见 [Nasdaq 上市公告](https://www.nasdaq.com/newsroom/anthropic-marks-ipo-at-nasdaq)。公司上市不能用来直接证明估值合理。
+### analyze 支持 statistics.correlation
+
+GLM 在 `ecd0bf8` 实测中正确传了 series，但在 `import statistics` 之后调用 `statistics.correlation` 时报 AttributeError，因为 Monty 的 statistics 没有这个函数，模块也不允许追加属性。现在把 `statistics.correlation`、`import statistics as st` 加 `st.correlation`、`from statistics import correlation as c` 都改写到沙箱内的纯 Python 实现，在同一个 Monty 会话中先定义再运行，不经宿主，权限不增加。只支持 `method='linear'`。以下输入会被拒绝，报 invalid：长度不一、少于两个点、非数字、NaN 或无穷大、常量序列。常量用「所有值相同」精确判定，因为 [0.1,0.1,0.1] 的浮点均值有误差。其他 statistics 函数不改写，协方差、回归等暂不添加。
+
+`test_analyze_sandbox.py` 增至 23 项，结果与 CPython 一致。无 DB 单测 511 项通过，research 与窗口单测 152 项通过。未跑全库。
 
 ### 失败步骤带原因
 

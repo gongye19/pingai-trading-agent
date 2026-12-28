@@ -1,8 +1,9 @@
 """Model-written Python runs only in fresh, bounded Monty interpreters, never on host.
 
 Signals must stay simple so replays match the DSL. Analyses may use any Python Monty
-supports plus its built-in math and statistics; Monty itself has no files or network,
-and no host call is ever served.
+supports plus its built-in math and statistics, with statistics.correlation added as
+sandboxed Python. Monty itself has no files or network, and no host call is ever
+served.
 """
 
 import ast
@@ -172,6 +173,89 @@ def returned(tree, code):
     return code + "\n" + target.id if isinstance(target, ast.Name) else code
 
 
+# CPython's statistics.correlation, which Monty lacks, as sandboxed plain Python. It
+# refuses unequal lengths, too few points, non-numbers and a constant series (all
+# values equal, checked exactly since a float mean leaves rounding noise).
+STATISTICS = ("correlation",)
+EXTRA = """
+import math as _pingai_math
+
+
+def _pingai_correlation(x, y, /, *, method="linear"):
+    if method != "linear":
+        raise ValueError("correlation supports method='linear' only")
+    x, y = list(x), list(y)
+    if len(x) != len(y):
+        raise ValueError("correlation needs two series of the same length")
+    if len(x) < 2:
+        raise ValueError("correlation needs at least two points")
+    for v in x + y:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise ValueError("correlation needs numbers")
+        if not _pingai_math.isfinite(v):
+            raise ValueError("correlation needs finite numbers")
+    if all(v == x[0] for v in x) or all(v == y[0] for v in y):
+        raise ValueError("correlation needs both series to vary; one is constant")
+    n = len(x)
+    mx, my = sum(x) / n, sum(y) / n
+    sxx = sum((a - mx) ** 2 for a in x)
+    syy = sum((b - my) ** 2 for b in y)
+    sxy = sum((a - mx) * (b - my) for a, b in zip(x, y))
+    return sxy / (sxx * syy) ** 0.5
+"""
+
+
+class Statistics(ast.NodeTransformer):
+    """Point statistics.correlation, however imported, at EXTRA."""
+
+    def __init__(self, tree):
+        self.modules = {
+            alias.asname or alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if alias.name == "statistics"
+        }
+        self.used = False
+
+    def visit_Attribute(self, node):
+        self.generic_visit(node)
+        value = node.value
+        if (
+            isinstance(value, ast.Name)
+            and value.id in self.modules
+            and node.attr in STATISTICS
+        ):
+            self.used = True
+            return ast.copy_location(ast.Name("_pingai_" + node.attr, node.ctx), node)
+        return node
+
+    def visit_ImportFrom(self, node):
+        if node.module != "statistics" or node.level:
+            return node
+        extra = [a for a in node.names if a.name in STATISTICS]
+        if not extra:
+            return node
+        self.used = True
+        rest = [a for a in node.names if a.name not in STATISTICS]
+        kept = [ast.ImportFrom("statistics", rest, 0)] if rest else []
+        bound = [
+            ast.Assign(
+                [ast.Name(a.asname or a.name, ast.Store())],
+                ast.Name("_pingai_" + a.name, ast.Load()),
+            )
+            for a in extra
+        ]
+        return [ast.copy_location(n, node) for n in kept + bound]
+
+
+def extended(tree):
+    """The code with the EXTRA statistics wired in, or None when it uses none."""
+    rewrite = Statistics(tree)
+    changed = ast.fix_missing_locations(rewrite.visit(tree))
+    return ast.unparse(changed) if rewrite.used else None
+
+
 def analyze(code: str, data: dict[str, list[float]], require_series: bool = False):
     """Run one calculation over numbers the agent already fetched; return its value."""
     if len(code) > 4000:
@@ -203,6 +287,9 @@ def analyze(code: str, data: dict[str, list[float]], require_series: bool = Fals
             "or statistics."
         )
     printed = CollectString()
+    wired = extended(tree)
+    if wired is not None:
+        code, tree = wired, ast.parse(wired)
     try:
         with (
             Monty(max_processes=1, checkout_timeout=3, request_timeout=5) as pool,
@@ -215,6 +302,8 @@ def analyze(code: str, data: dict[str, list[float]], require_series: bool = Fals
                 }
             ) as vm,
         ):
+            if wired is not None:
+                vm.feed_run(EXTRA, inputs={})
             value = vm.feed_run(
                 returned(tree, code), inputs=data, print_callback=printed
             )
