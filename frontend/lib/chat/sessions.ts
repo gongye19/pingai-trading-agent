@@ -556,7 +556,8 @@ export function backgroundTasks(sessionId: string | undefined, items: WorkItem[]
     .map((i) => ({
       kind: "idea" as const,
       id: i.id,
-      title: i.spec.title || i.spec.symbols?.join(", "),
+      title: i.spec.title || i.spec.symbols?.join(", ") || i.spec.hypothesis || i.question,
+      days: i.spec.days,
     }));
   const runs = trials
     .filter(
@@ -567,9 +568,17 @@ export function backgroundTasks(sessionId: string | undefined, items: WorkItem[]
         t.sessionId === sessionId &&
         t.state === "Running",
     )
-    .map((t) => ({ kind: "trial" as const, id: t.id, title: t.remote!.plan.name, trial: t }));
+    .map((t) => ({
+      kind: "trial" as const,
+      id: t.id,
+      title: t.remote!.plan.name || t.idea,
+      days: t.remote!.plan.days ?? t.window,
+      trial: t,
+    }));
   return [...ideas, ...runs];
 }
+
+export type BackgroundTask = ReturnType<typeof backgroundTasks>[number];
 
 // Chat entry points get only the strategy facts they are allowed to use.
 // A notebook handoff already contains the selected text as its first turn.

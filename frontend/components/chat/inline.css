@@ -480,7 +480,8 @@
   max-height: 92px;
   overflow-y: auto;
 }
-.background-tasks > div {
+.background-tasks > div,
+.background-tasks .task-open {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -490,7 +491,19 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.background-tasks button,
+.background-tasks .task-open {
+  min-width: 0;
+  color: var(--blue);
+  text-align: left;
+  border-radius: 4px;
+}
+.background-tasks .task-open:hover {
+  text-decoration: underline;
+}
+.background-tasks .task-open:focus-visible {
+  outline-offset: -2px;
+}
+.background-tasks .subtle,
 .background-tasks svg {
   flex: none;
 }

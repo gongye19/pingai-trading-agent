@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { IdeaDetail } from "../experiments/ideas";
 import { LoaderCircle } from "lucide-react";
-import { backgroundTasks, ideaReceipt, type Turn } from "../../lib/chat/sessions";
+import { type BackgroundTask, ideaReceipt, type Turn } from "../../lib/chat/sessions";
 import type { Trial } from "../../lib/local/studio";
 import { usd } from "../../lib/api/market";
 import { Mark } from "../shared/art";
@@ -11,27 +11,28 @@ import { receiptState } from "../../lib/accounts/execution";
 import { useOps, verdicts } from "../operations/operations";
 
 export function TaskStatus({
-  sessionId,
-  trials,
+  tasks,
+  open,
   stop,
 }: {
-  sessionId: string;
-  trials: Trial[];
+  tasks: BackgroundTask[];
+  open: (task: BackgroundTask) => void;
   stop: (trial: Trial) => void;
 }) {
   const tr = useText();
-  const { items, offline } = useOps();
-  const tasks = backgroundTasks(sessionId, items, trials);
+  const { offline } = useOps();
   if (!tasks.length) return null;
   return (
     <div className="background-tasks" role="status">
       {tasks.map((task) => (
         <div key={task.kind + task.id}>
-          <LoaderCircle size={14} aria-hidden="true" />
-          <span title={task.title}>
-            {task.kind === "idea" ? tr("Checking idea", "验证想法") : tr("Backtesting", "正在回测")}{" "}
-            · {task.title}
-          </span>
+          <button className="task-open" type="button" title={task.title} onClick={() => open(task)}>
+            <LoaderCircle size={14} aria-hidden="true" />
+            <span>
+              {task.kind === "idea" ? tr("Checking idea", "验证想法") : tr("Backtesting", "正在回测")}
+              {task.title && " · " + task.title}
+            </span>
+          </button>
           {task.kind === "trial" && (
             <button className="subtle" type="button" onClick={() => stop(task.trial)}>
               {tr("Cancel run", "取消回测")}

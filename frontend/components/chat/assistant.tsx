@@ -17,7 +17,14 @@ import { research, ApiError, type Approval } from "../../lib/api/research";
 import { ApprovalCard } from "./approval-dialog";
 import { ArrowUpRight, Bookmark, BookOpen, PanelLeft, SquarePen } from "lucide-react";
 import type { Data } from "../../lib/local/demo";
-import { approvalState, preview, type Session, type Turn } from "../../lib/chat/sessions";
+import {
+  approvalState,
+  backgroundTasks,
+  preview,
+  type BackgroundTask,
+  type Session,
+  type Turn,
+} from "../../lib/chat/sessions";
 import { alertPrompt } from "../../lib/chat/alert-form";
 import { AlertEditor } from "./alert-form";
 import { Answer, Steps } from "./answer";
@@ -85,6 +92,27 @@ export function Assistant({
     lastTop = useRef(0),
     input = useRef<HTMLTextAreaElement>(null);
   const workspace = !session || session.scope.entry === "workspace";
+  const tasks = backgroundTasks(session?.id, items, trials);
+  function openTask(task: BackgroundTask) {
+    if (task.kind === "trial") go("experiment/" + task.id);
+    else openServer("idea", task.id);
+  }
+  function runningCard(kind: BackgroundTask["kind"], id: string) {
+    const task = tasks.find((t) => t.kind === kind && t.id === id);
+    if (!task) return null;
+    return (
+      <RecordCard
+        key={kind + id}
+        kind={kind === "trial" ? "backtest" : "idea"}
+        state="active"
+        status={tr("Running", "运行中")}
+        title={task.title || (kind === "idea" ? tr("Idea", "想法") : tr("Backtest", "回测"))}
+        open={() => openTask(task)}
+      >
+        {task.days ? task.days + " " + tr("days", "天") : null}
+      </RecordCard>
+    );
+  }
   const empty = workspace && turns.length === 0;
   const activeReply = turns.find((t) => t.pending);
   const canGuide = activeReply && !activeReply.decision && !activeReply.stopping;
@@ -346,7 +374,8 @@ export function Assistant({
                               (link.kind === "trade" || link.kind === "strategy" || link.tracking)
                             )
                               return null;
-                            if (link.kind === "idea" || repeatedReview(turns, i, link)) return null;
+                            if (repeatedReview(turns, i, link)) return null;
+                            if (link.kind === "idea") return runningCard("idea", link.id);
                             if (approval?.id === link.id && statusOf(approval, i) === "ready")
                               return null;
                             // Older drafts must not expose manual start or direct trade buttons here.
@@ -366,22 +395,7 @@ export function Assistant({
                           )}
                           {proposal &&
                             !turns.some((t) => t.trialResult === proposal.id) &&
-                            trials.some(
-                              (t) =>
-                                t.id === proposal.id &&
-                                t.sessionId === session.id &&
-                                t.state === "Running",
-                            ) && (
-                              <RecordCard
-                                kind="backtest"
-                                state="active"
-                                status={tr("Running", "运行中")}
-                                title={proposal.plan.name}
-                                open={() => go("experiment/" + proposal.id)}
-                              >
-                                {proposal.plan.days} {tr("days", "天")}
-                              </RecordCard>
-                            )}
+                            runningCard("trial", proposal.id)}
                           {i === turns.length - 1 && !pending && !error && !suggestion && (
                             <div className="chat-actions">
                               <button
@@ -410,8 +424,7 @@ export function Assistant({
           experimentDraft={experimentDraft}
           ref={input}
           background={
-            session &&
-            workspace && <TaskStatus sessionId={session.id} trials={trials} stop={stopRun} />
+            workspace && <TaskStatus tasks={tasks} open={openTask} stop={stopRun} />
           }
           notes={notes}
           sessionId={session?.id}

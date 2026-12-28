@@ -297,9 +297,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.signal-history {
-  --inner: 0px;
-}
 .signal-message {
   display: flex;
   width: 100%;

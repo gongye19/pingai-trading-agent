@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import * as jsx from "react/jsx-runtime";
+import ts from "typescript";
+import { signalUpdates } from "../../lib/signals/monitors.ts";
+import { backgroundTasks } from "../../lib/chat/sessions.ts";
+
+// Exercise the actual button handlers with fixed workspace records and no network.
+function component(path, mocks) {
+  const file = new URL("../../components/" + path, import.meta.url);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+    fileName: path,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const exports = {};
+  runInNewContext(outputText, {
+    exports,
+    require: (id) => (id === "react/jsx-runtime" ? jsx : mocks),
+  });
+  return exports;
+}
+
+test("Signals View all always navigates, only a message opens its own record", async () => {
+  const item = { id: "s", kind: "task", state: "active", spec: {} };
+  const event = { id: 7, ref: item.id, kind: item.kind, title: "Report" };
+  const ops = { items: [item], notifications: [] };
+  const mocks = {
+    useText: () => (en) => en,
+    useOps: () => ops,
+    useState: (v) => [v, () => {}],
+    shownWatchlist: () => [],
+    delivery: () => ({ title: event.title }),
+    signalUpdates,
+  };
+  const { Heading } = component("overview/overview.tsx", mocks);
+  const { HomeSignals } = component("overview/home-signals.tsx", { ...mocks, Heading });
+  const { HomeOverview } = component("overview/home.tsx", { ...mocks, HomeSignals });
+  const calls = [];
+  for (const notifications of [[], [event]]) {
+    ops.notifications = notifications;
+    const home = HomeOverview({
+      data: { trials: [] },
+      go: (page) => calls.push(page),
+      openServer: (...args) => calls.push(args),
+    });
+    const preview = home.props.children.at(-1).props.children.find((el) => el.type === HomeSignals);
+    const [heading, feed] = HomeSignals(preview.props).props.children;
+    const button = Heading(heading.props).props.children.find((el) => el.type === "button");
+    assert.ok(button && !button.props.disabled);
+    button.props.onClick();
+    if (notifications.length) await feed.props.children.flat().find((el) => el.type === "button").props.onClick();
+  }
+  assert.deepEqual(calls, ["signals", "signals", ["task", "s", 7]]);
+});
+
+test("opening a running task never cancels it, even with identical titles", () => {
+  const { TaskStatus } = component("chat/background-tasks.tsx", {
+    useText: () => (en) => en,
+    useOps: () => ({}),
+  });
+  const idea = { id: "i", session_id: "s", kind: "idea", state: "active", spec: { title: "BTC" } };
+  const trial = { id: "r", sessionId: "s", state: "Running", remote: { id: "r", plan: { name: "BTC" } } };
+  const calls = [];
+  const status = TaskStatus({
+    tasks: backgroundTasks("s", [idea], [trial]),
+    open: (task) => calls.push([task.kind, task.id]),
+    stop: (t) => calls.push(["cancel", t.id]),
+  });
+  const [ideaButtons, runButtons] = status.props.children[0].map((row) =>
+    row.props.children.filter((el) => el.type === "button"),
+  );
+  assert.equal(ideaButtons.length, 1);
+  assert.equal(runButtons.length, 2);
+  ideaButtons[0].props.onClick();
+  runButtons[0].props.onClick();
+  assert.deepEqual(calls, [["idea", "i"], ["trial", "r"]]);
+  runButtons[1].props.onClick();
+  assert.deepEqual(calls.at(-1), ["cancel", "r"]);
+});
