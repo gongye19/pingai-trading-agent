@@ -1,3 +1,4 @@
+import { QuoteAge } from "./quote-age";
 import { Landscape } from "../shared/art";
 import { Sparkles } from "lucide-react";
 import { entryLabel, movers, percent, type Chart } from "../../lib/api/market";
@@ -68,6 +69,7 @@ export function MarketUpdates({
                     })}
                   </time>{" "}
                   <span className={up ? "pos" : "neg"}>{percent(c.changePct)}</span>
+                  <QuoteAge chart={c} />
                 </small>
                 <b>
                   {c.changePct === 0

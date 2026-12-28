@@ -174,3 +174,16 @@
 .quote-range .quote-source {
   margin-top: 8px;
 }
+.quote-age {
+  display: inline-block;
+  color: #895007;
+  background: #fff3d8;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 540;
+  white-space: nowrap;
+}
+.quote-source .quote-age {
+  margin-right: 7px;
+}
