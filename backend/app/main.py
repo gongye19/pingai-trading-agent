@@ -97,7 +97,7 @@ def group(path, method):
     return "workspace"
 
 
-# Anonymous research on Railway. A new route stays closed until it is listed here.
+# In research mode a new route stays closed until it is listed here.
 # chat/approve only ever decides trades, conditional orders and publication.
 RESEARCH = re.compile(
     r"/api/v1/(?:identity|logout|sessions|memories(?:/[^/]+)?|operations|read|"

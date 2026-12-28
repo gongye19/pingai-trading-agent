@@ -244,3 +244,26 @@ test("public watchlist discovery and news accept only a single scoped GET parame
     assert.equal(init.cache, "no-store");
   }
 });
+
+test("Railway Testnet forwards the local workspace routes with the public gateway intact", async (t) => {
+  process.env.RAILWAY_PROJECT_ID = "test";
+  t.after(() => {
+    delete process.env.RAILWAY_PROJECT_ID;
+    delete process.env.PINGAI_WORKSPACE_MODE;
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ url, ...init });
+    return Response.json({ ok: true });
+  });
+  process.env.PINGAI_WORKSPACE_MODE = "other";
+  assert.equal((await send("account", "GET", undefined, { "X-Workspace-Mode": "testnet" })).status, 403);
+  process.env.PINGAI_WORKSPACE_MODE = "testnet";
+  for (const path of ["account", "wallet/agent", "account/controls", "advanced/list"])
+    assert.equal((await send(path, "GET")).status, 200);
+  for (const path of ["wallet", "wallet/agent/prepare", "chat/approve", "strategy/performance", "trade", "prepare"])
+    assert.equal((await send(path, "POST", '{"kind":"order"}')).status, 200);
+  assert.equal((await send("account", "GET", undefined, { origin: "https://other.example" })).status, 403);
+  assert.equal(calls.length, 10);
+  for (const c of calls) assert.equal(c.headers.get("x-pingai-service"), config.PINGAI_SERVICE_TOKEN);
+});

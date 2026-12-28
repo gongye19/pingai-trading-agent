@@ -80,7 +80,7 @@ export function Workspace({
         .then(setIdentity)
         .catch((e) => fail(e instanceof ApiError ? e.status : 503));
   }, [active, api, publicSite]);
-  const operations = useOperations(active && !!verified?.enabled && !unavailable, verified?.id, researchOnly);
+  const operations = useOperations(active && !!verified?.enabled && !unavailable, verified?.id, researchOnly, publicSite);
   const { prefs, update, storageError } = usePreferences(identity, active);
   if (!active && !identity) return null;
   if (!identity)

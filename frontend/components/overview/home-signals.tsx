@@ -27,7 +27,7 @@ export function HomeSignals({
     i.kind === "alert" && i.state === "active" && monitorPage(i) === "signals" &&
     !i.execution && !i.id.startsWith("sample-") && i.spec.symbol && i.spec.threshold != null &&
     (i.spec.direction === "above" || i.spec.direction === "below")).slice(0, 5) : [];
-  if (verified && ops.researchOnly && !messages.length && !monitoring.length)
+  if (verified && (ops.publicSite || ops.researchOnly) && !messages.length && !monitoring.length)
     return (
       <section className="card signal-preview">
         <Heading title={tr("Signals")} action={viewAll} />

@@ -105,3 +105,17 @@ def test_service_and_source_required_before_parsing(monkeypatch):
     )
     for action in ("prepare", "confirm"):
         assert group(f"wallet/agent/{action}", "POST") == "authorize"
+
+
+def test_railway_testnet_needs_explicit_mode_and_separate_wallet_storage(monkeypatch):
+    configure(monkeypatch)
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "test")
+    monkeypatch.setenv("DATABASE_URL", "unused")
+    monkeypatch.delenv("PINGAI_AGENT_KEY", raising=False)
+    for flag in ("", "1", "mainnet", "TESTNET"):
+        monkeypatch.setenv("PINGAI_WORKSPACE_MODE", flag)
+        assert access.enabled() and access.research_only()
+    monkeypatch.setenv("PINGAI_WORKSPACE_MODE", "testnet")
+    assert access.enabled() and not access.research_only()
+    with pytest.raises(Unavailable, match="wallet storage"):
+        access.ready()

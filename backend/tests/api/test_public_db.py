@@ -1,5 +1,7 @@
 """Public API and worker use the same PostgreSQL counters, no provider traffic."""
 
+import os
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
@@ -20,8 +22,12 @@ from tests.support.http import stream
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
-@pytest.fixture
-def web(clients, monkeypatch):
+@pytest.fixture(params=["public", "railway-testnet"])
+def web(clients, monkeypatch, request):
+    if request.param == "railway-testnet":
+        monkeypatch.setenv("RAILWAY_PROJECT_ID", "fixture")
+        monkeypatch.setenv("PINGAI_WORKSPACE_MODE", "testnet")
+        monkeypatch.setenv("PINGAI_AGENT_KEY", b64encode(os.urandom(32)).decode())
     configure(monkeypatch)
     monkeypatch.setattr(agent, "config", lambda: ("fixture", "fixture", ""))
     with TestClient(app, base_url="https://api.internal", headers=HEADERS) as client:
@@ -284,3 +290,26 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
     assert model_usage() == [3, 3, 3]
     assert web.post(P + "chat", json=dict(question="extra")).status_code == 429
     assert len(seen) == 3 and not submitted
+
+
+def test_wallet_and_tracking_are_scoped_to_the_verified_workspace(web, exchange):
+    address, _, _, submitted = exchange
+    owner = web.post(P + "identity").json()["id"]
+    state = op(web)
+    assert not state["researchOnly"] and not state["signing"] and not state["address"]
+    post(web, "wallet", address=address)
+    assert op(web)["address"].lower() == address.lower()
+    assert not op(web)["signing"]
+    if os.getenv("RAILWAY_PROJECT_ID"):
+        assert web.get(P + "wallet/agent").json()["available"]
+        draft = post(web, "wallet/agent/prepare", address=address)
+        assert draft["typedData"]["domain"]["chainId"] == 421614
+        assert draft["typedData"]["message"]["hyperliquidChain"] == "Testnet"
+        assert not op(web)["signing"]
+    web.cookies.clear()
+    assert web.post(P + "identity").json()["id"] != owner
+    assert (
+        web.get(P + "operations", headers={"x-workspace-id": owner}).status_code == 409
+    )
+    assert op(web)["address"] is None and not op(web)["items"]
+    assert not submitted

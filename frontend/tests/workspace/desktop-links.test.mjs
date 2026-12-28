@@ -333,3 +333,14 @@ test("Published examples pair a historical threshold with a matching 90-day P&L"
     assert.ok(row.entries >= row.exits && row.exits > 0);
   }
 });
+
+test("Testnet visitors keep historical examples on Overview without replacing the workspace", () => {
+  const ops = { enabled: true, items: [], notifications: [], researchOnly: false, publicSite: true };
+  function MarketExamples() {}
+  const mocks = { MarketExamples, useText: () => en => en, useOps: () => ops, signalUpdates,
+    publishedStrategy: () => false, serverTrial: () => false };
+  const { HomeSignals } = component("overview/home-signals.tsx", mocks);
+  const { HomeStrategies } = component("overview/home-strategies.tsx", mocks);
+  for (const section of [HomeSignals({}), HomeStrategies({ trials: [] })])
+    assert.equal(section.props.children[1].type, MarketExamples);
+});

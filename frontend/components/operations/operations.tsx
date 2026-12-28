@@ -53,7 +53,7 @@ const empty: Ops = {
   unread: 0,
   signing: false,
 };
-export function useOperations(enabled: boolean, owner?: string, restricted = false) {
+export function useOperations(enabled: boolean, owner?: string, restricted = false, publicSite = false) {
   const [data, set] = useState(empty),
     [offline, fail] = useState(false);
   const account = useMemo(
@@ -122,11 +122,12 @@ export function useOperations(enabled: boolean, owner?: string, restricted = fal
   // Keep local deep links intact while the first capabilities request is pending.
   const loading = enabled && data.researchOnly === undefined && !offline;
   const researchOnly = restricted || (enabled && data.researchOnly !== false);
-  return { ...data, researchOnly, enabled, offline, loading, refresh, account, forgetAccount };
+  return { ...data, researchOnly, publicSite, enabled, offline, loading, refresh, account, forgetAccount };
 }
 export const OpsContext = createContext<ReturnType<typeof useOperations>>({
   ...empty,
   researchOnly: true,
+  publicSite: false,
   account: undefined,
   forgetAccount: () => {},
   enabled: false,

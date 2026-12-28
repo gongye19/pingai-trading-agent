@@ -17,8 +17,12 @@ function origin(value: string | undefined) {
 }
 
 // Set by Railway at runtime. Never take this capability from browser headers.
-export function railwayResearch(env: Env = process.env) {
+function onRailway(env: Env) {
   return Object.keys(env).some((k) => k.startsWith("RAILWAY_"));
+}
+
+export function railwayResearch(env: Env = process.env) {
+  return onRailway(env) && env.PINGAI_WORKSPACE_MODE !== "testnet";
 }
 
 // "prepare" is shared with pure notifications and research jobs. The API must
@@ -44,7 +48,7 @@ export function gateway(input: Headers, method: string, env: Env = process.env):
   const publicSite =
     env.PINGAI_PUBLIC_ORIGIN !== undefined ||
     env.PINGAI_SERVICE_TOKEN !== undefined ||
-    railwayResearch(env);
+    onRailway(env);
   const denied = { status: 403, publicSite } as const;
   const missing = { status: 503, publicSite } as const;
   const host = input.get("host") ?? "";

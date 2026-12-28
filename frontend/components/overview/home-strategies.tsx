@@ -33,7 +33,7 @@ export function HomeStrategies({
   if (verified && !rows.length) {
     const reports = trials.filter(t => serverTrial(t) && !t.archived &&
       t.state === "Completed" && Number.isFinite(t.result?.net)).slice(0, 5);
-    if (ops.researchOnly && !reports.length)
+    if ((ops.publicSite || ops.researchOnly) && !reports.length)
       return (
         <section className="card">
           <Heading title={tr("Strategies")} action={() => go("strategies")} />

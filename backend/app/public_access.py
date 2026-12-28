@@ -49,9 +49,11 @@ def enabled():
 
 
 def research_only():
-    """Railway hosts anonymous research. No setting can turn accounts, wallets or
-    orders back on there; other public and local hosts are unchanged."""
-    return any(name.startswith("RAILWAY_") for name in os.environ)
+    """Railway stays research-only unless explicitly deployed for Testnet."""
+    return (
+        any(name.startswith("RAILWAY_") for name in os.environ)
+        and os.getenv("PINGAI_WORKSPACE_MODE") != "testnet"
+    )
 
 
 def require_accounts():
@@ -87,6 +89,11 @@ def config():
 def ready():
     if enabled():
         config()
+        if not research_only() and os.getenv("PINGAI_WORKSPACE_MODE") == "testnet":
+            from app.execution import agent_keys
+
+            if agent_keys.key() is None:
+                raise Unavailable("Testnet wallet storage is not configured")
         with database.connect() as db:
             db.execute("SELECT 1 FROM public_usage,public_job_sources LIMIT 0")
 
