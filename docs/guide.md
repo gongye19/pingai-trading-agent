@@ -1,6 +1,6 @@
 # 使用指南
 
-[快速部署](../README.md#快速部署docker-compose) · [文档索引](README.md) · [数据库维护](development/database.md)
+[快速部署](../README.zh-CN.md#快速部署docker-compose) · [文档索引](README.md) · [数据库维护](development/database.md)
 
 ## 部署与维护
 
@@ -36,7 +36,7 @@ curl -fsS -H 'X-PingAI: workspace' http://localhost:3000/api/status
 
 ## 本地账号与记忆
 
-Docker Compose 部署自带 PostgreSQL 17、pgvector 和本地 E5 模型，数据在卷 `pingai_pgdata`，见 [README](../README.md#快速部署docker-compose)。以下为源码开发：全新克隆使用 `make db` 启动 PostgreSQL 17 和 pgvector，执行迁移并校验本地多语言 E5 模型。首次运行需要下载镜像和模型。新建实例默认监听 127.0.0.1:55437。卷名为 `pingai-postgres17`，连接配置和模型在未跟踪的 `backend/.local/`。保留连接配置，勿提交、分享或删除数据卷。
+Docker Compose 部署自带 PostgreSQL 17、pgvector 和本地 E5 模型，数据在卷 `pingai_pgdata`，见 [README](../README.zh-CN.md#快速部署docker-compose)。以下为源码开发：全新克隆使用 `make db` 启动 PostgreSQL 17 和 pgvector，执行迁移并校验本地多语言 E5 模型。首次运行需要下载镜像和模型。新建实例默认监听 127.0.0.1:55437。卷名为 `pingai-postgres17`，连接配置和模型在未跟踪的 `backend/.local/`。保留连接配置，勿提交、分享或删除数据卷。
 
 同一浏览器请固定使用同一主机名。首次访问自动创建访客，登录凭证有效期 30 天。未注册访客清除 Cookie 后无法恢复。切换工作区不合并账号数据。设置页只显示连接与偏好，服务端继续隔离不同工作区。
 

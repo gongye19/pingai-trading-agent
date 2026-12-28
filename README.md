@@ -1,14 +1,16 @@
 # PingAI Trading Agent
 
-用自然语言研究市场、验证交易想法，并把通过回测的规则交给策略管理。默认使用 **Yahoo Finance**，启动后就能看行情和新闻。交易仅支持 **Hyperliquid Testnet**，默认关闭。
+**English** · [简体中文](README.zh-CN.md)
 
-[快速部署](#快速部署docker-compose) · [配置](#配置) · [功能](#功能) · [代码架构](#代码架构) · [本地开发](#本地开发)
+Research markets in plain language, test ideas against historical data, and manage strategies built from backtested rules. **Yahoo Finance** provides market data and news out of the box. Trading is disabled by default and limited to **Hyperliquid Testnet**.
 
-## 快速部署（Docker Compose）
+[Quick start](#quick-start) · [Configuration](#configuration) · [Features](#features) · [Architecture](#architecture) · [Local development](#local-development)
 
-准备好 Git、Docker 和 Compose v2 或更高版本、Python 3、Make。容器构建时会安装前后端依赖，首次构建还会下载约 120 MB 的本地语义检索模型。
+## Quick start
 
-**1. 克隆仓库并初始化配置**
+Install Git, Docker with Compose v2 or later, Python 3, and Make. Docker installs the application dependencies during the build. The first build also downloads a 120 MB model for local semantic search.
+
+**1. Clone the repository and create your configuration**
 
 ```sh
 git clone https://github.com/gongye19/pingai-trading-agent.git
@@ -16,39 +18,41 @@ cd pingai-trading-agent
 make setup
 ```
 
-**2. 选择要启用的功能**
+**2. Choose what to enable**
 
-只看行情和新闻可跳到第 3 步。需要 AI 对话时，先在根目录 `.env` 填写 `LLM_API_KEY`。其他选项见[配置](#配置)。
+For charts and news, skip to step 3. For AI chat, set `LLM_API_KEY` in the root `.env` file. See [Configuration](#configuration) for other options.
 
-**3. 启动并检查服务**
+**3. Start the services with Docker Compose**
 
 ```sh
 make up
 make ps
 ```
 
-等数据库、API 和 Web 就绪后，打开 [工作台](http://localhost:3000/#overview)。`migrate` 完成迁移后退出属于正常现象。可以用以下命令检查 API，响应中的 `api` 应为 `ready`。
+Once the database, API, and web service are ready, open the [workspace](http://localhost:3000/#overview). The `migrate` container exits after applying database migrations. To check the API, run the following command and look for `"api":"ready"` in the response.
 
 ```sh
 curl -fsS -H 'X-PingAI: workspace' http://localhost:3000/api/status
 ```
 
-排查启动问题时用 `make logs` 查看日志。停止服务用 `make down`，数据卷会保留。没有 Make、端口被占用或需要备份数据时，参见[部署与维护](docs/guide.md#部署与维护)。
+Use `make logs` to troubleshoot startup and `make down` to stop the services while keeping the data volume. The [setup and maintenance guide](docs/guide.md#部署与维护) covers running without Make, changing ports, and backing up data.
 
-## 配置
+## Configuration
 
-`make setup` 根据 [`.env.example`](.env.example) 生成根目录 `.env`，保留已有值。修改后重新运行 `make up`。
+`make setup` creates `.env` in the repository root from [`.env.example`](.env.example) and preserves existing values. Run `make up` again after editing the file.
 
-| 需求 | 配置位置 | 默认行为 |
+| Feature | Where to configure it | Default behavior |
 | --- | --- | --- |
-| 行情、搜索、新闻 | 无需密钥 | Yahoo Finance |
-| AI 对话与研究 | `LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL` | 预设智谱 GLM，未填密钥时 AI 离线 |
-| Alpha Vantage | `ALPHA_VANTAGE_API_KEY` 和下方开关 | 可选，补充财报、行情和新闻 |
-| Treg | `TREG_TOKEN`，按需填写 `TREG_ORG` | 可选，为研究补充网页搜索 |
-| 测试网账户 | 网页「设置 → 连接」 | 可选，填写主账户公开地址即可只读查询 |
-| Web 端口 | `WEB_PORT` | 仅监听本机 `127.0.0.1:3000` |
+| Prices, symbol search, and news | No API key required | Yahoo Finance |
+| AI chat and research | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Zhipu GLM preset. AI stays offline without a key. |
+| Alpha Vantage | `ALPHA_VANTAGE_API_KEY` and the options below | Optional earnings, prices, and news |
+| Treg | `TREG_TOKEN` and optionally `TREG_ORG` | Optional web search for research |
+| Testnet account | Settings → Connections | Optional. Enter your main account’s public address for read-only access. |
+| Web port | `WEB_PORT` | Local access only at `127.0.0.1:3000` |
 
-**AI 模型**　使用预设模型时只填密钥即可。更换端点或模型时，请确认支持流式响应、工具调用和当前 GLM 请求参数。
+**AI model**
+
+The default model only needs an API key. If you change the endpoint or model, check that it supports streaming, tool calls, and the GLM request parameters used by PingAI.
 
 ```dotenv
 LLM_API_KEY=
@@ -56,87 +60,96 @@ LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4
 LLM_MODEL=glm-4.7-flash
 ```
 
-**可选数据源**　在 `.env` 中取消所需行的注释并填入自己的凭据。开启 Alpha Vantage 行情后，支持的公开标的优先从该源读取，超时、限流或区间不足时回退到 Yahoo Finance。模型和第三方查询可能产生费用。
+**Optional data sources**
+
+Uncomment the relevant lines in `.env` and supply your own credentials. When Alpha Vantage pricing is enabled, PingAI tries it first for supported public symbols. It falls back to Yahoo Finance on timeouts, rate limits, or gaps in the requested date range. Model and data providers may charge for requests.
 
 ```dotenv
-# Alpha Vantage 基础权限
+# Basic Alpha Vantage access
 ALPHA_VANTAGE_API_KEY=
 ALPHA_VANTAGE_PRICES=1
 ALPHA_VANTAGE_EARNINGS_ONLY=1
 
-# 有相应订阅时，把上方 ALPHA_VANTAGE_EARNINGS_ONLY 改为 0，再开启分钟行情和新闻
+# For intraday prices and news with an eligible subscription,
+# set ALPHA_VANTAGE_EARNINGS_ONLY above to 0 and uncomment the next line.
 # ALPHA_VANTAGE_PREMIUM=1
 
-# Treg 网页搜索
+# Treg web search
 TREG_TOKEN=
 # TREG_ORG=
 ```
 
-**钱包与密钥**　研究和回测无需钱包。测试网交易需要单独[授权 API Wallet](docs/modules/execution.md#浏览器钱包授权)并按操作审批。即时交易逐笔复核，条件单和策略获批后可按规则自动执行。请勿提交 `.env`，也不要向网页或聊天发送私钥或助记词。自动生成的 `POSTGRES_PASSWORD` 用于数据库，`PINGAI_AGENT_KEY` 用于加密测试网代理密钥，两者都要随数据妥善备份。
+**Wallets and secrets**
 
-## 功能
+Research and backtesting work without a wallet. To trade on Testnet, [authorize an API Wallet](docs/modules/execution.md#浏览器钱包授权) and review the proposed action. Immediate orders require individual approval. Once approved, conditional orders and strategies can execute automatically under their rules.
 
-| 工作区 | 用途 |
+Keep `.env` out of Git. Never enter a private key or recovery phrase in the web app or chat. Back up the generated `POSTGRES_PASSWORD` and `PINGAI_AGENT_KEY` securely with your data. The first protects database access. The second encrypts Testnet agent keys.
+
+## Features
+
+| Workspace | What you can do |
 | --- | --- |
-| Overview | 按公司名或代码添加自选，切换图表周期，阅读标的新闻并查看来源 |
-| AI Workspace | 用自然语言提问，查看流式回答、工具进度和引用 |
-| Signals / Tracking | 创建定时研究和价格提醒，单独管理获批后可触发订单的一次性条件任务 |
-| Experiments / Strategies | 用历史数据验证假设，比较回测、盈亏和回撤，管理策略与运行记录 |
-| Trading Account | 查看余额、持仓和订单，复核测试网交易 |
+| Overview | Add companies or tickers to your watchlist, switch chart ranges, and read news with source links. |
+| AI Workspace | Ask questions in plain language and follow streamed answers, tool progress, and citations. |
+| Signals / Tracking | Schedule research, set price alerts, and manage one-time conditional orders that can trigger after approval. |
+| Experiments / Strategies | Test hypotheses, compare backtest returns and drawdowns, and review strategies and run history. |
+| Trading Account | Check balances, positions, and orders. Review proposed Testnet trades. |
 
-启用 AI 后，可以在 [AI Workspace](http://localhost:3000/#ai) 试问「过去 90 天，BTC 的涨幅是否超过 ETH？」。在 Experiments 中查看结果和数据来源。
+With AI enabled, try asking [AI Workspace](http://localhost:3000/#ai) “Did BTC outperform ETH over the past 90 days?” Open Experiments to inspect the result and its data sources.
 
-## 代码架构
+## Architecture
 
-浏览器通过 Next.js 同源代理访问 FastAPI。API 将任务写入 PostgreSQL，Worker 在后台执行提醒、实验和订单对账。pgvector 用于检索工作区记忆。
+The browser reaches FastAPI through a same-origin Next.js proxy. The API stores jobs in PostgreSQL. A background worker runs alerts and experiments and reconciles orders. PingAI uses pgvector to retrieve workspace memories.
 
 ```text
 pingai-trading-agent/
 ├── frontend/               Next.js · TypeScript
-│   ├── app/                页面入口与同源 API 代理
-│   ├── components/         工作台界面与交互
-│   └── lib/                HTTP 客户端、类型与共享逻辑
+│   ├── app/                Pages and same-origin API proxy
+│   ├── components/         Workspace UI and interactions
+│   └── lib/                HTTP clients, types, and shared logic
 ├── backend/                Python · uv
 │   ├── app/
-│   │   ├── main.py         FastAPI 入口
-│   │   ├── worker.py       后台任务入口
-│   │   ├── api/            HTTP 路由
-│   │   ├── conversation/   对话、工具调用与审批
-│   │   ├── market/         行情与标的查询
-│   │   ├── automation/     研究、提醒与策略调度
-│   │   ├── experiments/    想法验证与历史回测
-│   │   ├── execution/      测试网授权、风控与订单
-│   │   └── knowledge/      记忆与语义检索
-│   ├── migrations/         数据库迁移
-│   └── tests/              后端测试
-├── docker/                 应用镜像构建文件
-├── docker-compose.yml      本地服务编排
-├── scripts/                环境初始化与冒烟检查
-└── docs/                   使用指南与设计说明
+│   │   ├── main.py         FastAPI entry point
+│   │   ├── worker.py       Background worker entry point
+│   │   ├── api/            HTTP routes
+│   │   ├── conversation/   Chat, tool calls, and approvals
+│   │   ├── market/         Market data and symbol lookup
+│   │   ├── automation/     Research, alerts, and strategy scheduling
+│   │   ├── experiments/    Hypothesis testing and historical backtests
+│   │   ├── execution/      Testnet authorization, risk checks, and orders
+│   │   └── knowledge/      Memory and semantic search
+│   ├── migrations/         Database migrations
+│   └── tests/              Backend tests
+├── docker/                 Application Dockerfiles
+├── docker-compose.yml      Local service configuration
+├── scripts/                Environment setup and smoke tests
+└── docs/                   User guides and design notes
 ```
 
-## 本地开发
+## Local development
 
-需要在容器外开发时，单独安装应用依赖。准备 Node.js 24、npm、Python 3.13、uv、Docker、Make 和 curl。以下步骤适用于新克隆，开发数据库与 Compose 数据卷独立。
+To run the application outside containers, install Node.js 24, npm, Python 3.13, uv, Docker, Make, and curl. These steps assume a fresh clone. The development database uses a separate volume from the Compose stack.
 
 ```sh
-make install     # 后端 uv sync --locked，前端 npm ci
-make db          # 启动 PostgreSQL 17 + pgvector，迁移并安装 E5
+make install     # Run uv sync --locked for the backend and npm ci for the frontend
+make db          # Start PostgreSQL 17 with pgvector, apply migrations, and install E5
 ```
 
-在仓库根目录打开三个终端，分别启动以下服务。若已使用 Compose，请先运行 `make down` 释放端口，数据卷会保留。
+If the Compose stack is running, use `make down` to free its ports and keep its data. Open three terminals in the repository root and run one command in each.
 
 ```sh
-make api         # 终端 1 · http://127.0.0.1:8000/docs
-make worker      # 终端 2 · 后台任务
-make web         # 终端 3 · http://localhost:3000
+make api         # Terminal 1 · http://127.0.0.1:8000/docs
+make worker      # Terminal 2 · background jobs
+make web         # Terminal 3 · http://localhost:3000
 ```
 
-停止开发 Web 后运行检查。
+Stop the development web server before running the checks.
 
 ```sh
-make check       # 静态检查、默认测试与前端构建
-make smoke       # 冒烟测试
+make check       # Static checks, default tests, and frontend build
+make smoke       # Smoke tests
 ```
 
-[使用指南](docs/guide.md) · [数据源与回退](docs/modules/sources/README.md#选源与回退) · [架构设计](docs/design/architecture.md) · [文档与分支历史](docs/README.md) · [变更记录](CHANGELOG.md)
+**Further reading in Chinese**
+
+[User guide](docs/guide.md) · [Data sources and fallbacks](docs/modules/sources/README.md#选源与回退) · [Architecture](docs/design/architecture.md) · [Documentation and branch history](docs/README.md) · [Changelog](CHANGELOG.md)
