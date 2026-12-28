@@ -398,3 +398,44 @@ def test_empty_replies_count_as_missing(alpha, function):
     out = av.fundamentals("NVDA")
     (gap,) = out["missing"]
     assert gap.startswith(function + ": Alpha Vantage has no")
+
+
+@pytest.mark.parametrize(
+    ("function", "reply"),
+    [
+        ("OVERVIEW", {"Symbol": "NVDA"}),
+        ("OVERVIEW", {"Symbol": "NVDA", "PERatio": "None", "Name": "-"}),
+        ("EARNINGS", {"symbol": "NVDA", "quarterlyEarnings": [{}]}),
+        (
+            "EARNINGS",
+            {"symbol": "NVDA", "quarterlyEarnings": [{"reportedEPS": "None"}]},
+        ),
+    ],
+)
+def test_a_shell_reply_counts_as_missing(alpha, others, function, reply):
+    alpha.replies[function] = reply
+    out, deps = run(reads.fundamentals, "NVDA")
+    (gap,) = out["missing"]
+    assert gap.startswith(function + ": Alpha Vantage has no")
+    assert list(out["fetchedAt"]) == [
+        {"OVERVIEW", "EARNINGS"}.difference([function]).pop()
+    ]
+    assert deps.paid == 0 and not others
+
+
+def test_quarters_skip_rows_without_reported_eps(alpha):
+    rows = [{"fiscalDateEnding": "2026-12-31"}, {}] + EARNINGS["quarterlyEarnings"]
+    alpha.replies["EARNINGS"] = EARNINGS | {"quarterlyEarnings": rows}
+    quarters = av.fundamentals("NVDA")["quarterlyEarnings"]
+    assert len(quarters) == 4 and all("reportedEPS" in q for q in quarters)
+
+
+def test_two_shells_fall_back_to_the_original_paid_path(alpha, others, monkeypatch):
+    monkeypatch.setattr(sources, "treg_credentials", lambda: ("u", "t", None))
+    alpha.replies.update(
+        OVERVIEW={"Symbol": "NVDA"},
+        EARNINGS={"symbol": "NVDA", "quarterlyEarnings": [{}]},
+    )
+    out, deps = run(reads.fundamentals, "NVDA")
+    assert out["source"].startswith("treg") and "OVERVIEW:" in out["gap"]
+    assert deps.paid == 1 and others == [("finnhub", "NVDA")]
