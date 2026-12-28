@@ -24,7 +24,7 @@
 
 两个新接口均返回 `source`、`venue`（`alpha-vantage` 或 `yahoo`）、`results`，回退时可附 `fallbackReason`。有效查询没有匹配时返回 `200` 和空数组。参数无效或传入 `hl:` 返回 `422`。没有可用来源时返回 `503`，显示可重试的错误。行情、搜索和新闻分别核对实际来源，不能从同一标的的图表推断新闻来源。
 
-**选源。** 开启研究行情时，公开搜索优先查 `SYMBOL_SEARCH`。新闻还须启用 Premium 且关闭仅 EPS 模式，优先查 `NEWS_SENTIMENT` 的对应标的。比特币分别按 `CRYPTO:BTC` 和 `BTC-USD` 查 Alpha 与 Yahoo。Alpha 禁用、受限、超时或无有效匹配时，分别使用 Yahoo 搜索或 Yahoo Finance RSS，单次结果不混源。Railway 未授权使用 Alpha 时，这两项直接查 Yahoo。Alpha 新闻核对标的标签，Yahoo RSS 明示其他代码时不展示。按 HTTPS 原文链接去重，按发布时间从新到旧最多 20 条，过滤未来新闻和无效链接。
+**选源。** 开启研究行情时，公开搜索优先查 `SYMBOL_SEARCH`。新闻还须启用 Premium 且关闭仅 EPS 模式，优先查 `NEWS_SENTIMENT` 的对应标的。比特币分别按 `CRYPTO:BTC` 和 `BTC-USD` 查 Alpha 与 Yahoo。Alpha 禁用、受限、超时或无有效匹配时，分别使用 Yahoo 搜索或 Yahoo Finance RSS，单次结果不混源。Alpha 新闻核对标的标签，Yahoo RSS 明示其他代码时不展示。按 HTTPS 原文链接去重，按发布时间从新到旧最多 20 条，过滤未来新闻和无效链接。
 
 **00 的来源抽查。** Alpha Vantage 与 Yahoo 搜索「英伟达」「苹果」均未命中。建议用英文名或代码，不能承诺中文名称匹配。Alpha 搜索 `Apple` 同时返回 `APLE` 和 `AAPL`，应核对名称和代码后选择。公开目录有同名股票 `BTC`，工作台 `BTC` 仍指比特币，不列出该同名股票。Alpha 的 `time_published` 按 UTC 解释，Yahoo RSS 按原时区换算。
 
@@ -63,7 +63,7 @@
 
 ### 选源与回退
 
-**本机启用条件。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。[生产环境](../../development/railway.md#网络与变量)在测试网模式下单独开启 `PINGAI_HOSTED_ALPHA_VANTAGE=1` 和 `PINGAI_HOSTED_TREG=1`，分别从 API 与 Worker 环境读取。缺少授权时沿用公开行情回退。Web 不持有供应商密钥。Alpha 的限额按进程计算，共用订阅仍受上游总额限制。
+**本机启用条件。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。Web 不持有供应商密钥。Alpha 的限额按进程计算，共用订阅仍受上游总额限制。
 
 | 场景 | Premium 选源与验收重点 |
 | --- | --- |

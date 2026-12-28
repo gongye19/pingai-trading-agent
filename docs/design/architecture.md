@@ -29,7 +29,7 @@
 | 聊天与进度 | [聊天客户端](../../frontend/lib/api/research.ts) → [聊天路由](../../backend/app/api/research.py) → [对话编排](../../backend/app/conversation/agent.py) → [增量响应](../../backend/app/conversation/streaming.py) | [客户端](../../frontend/tests/chat) · [对话](../../backend/tests/conversation) |
 | 操作提案与批准 | [条款核对](../../backend/app/conversation/tracking.py) · [意图复核](../../backend/app/conversation/intent.py) · [审批](../../backend/app/conversation/approvals.py) · [执行](../../backend/app/execution/orders.py) | [审批与执行](../../backend/tests/execution) |
 | 后台任务与历史实验 | [Worker](../../backend/app/worker.py) → [任务领取](../../backend/app/automation/work.py) → [实验](../../backend/app/experiments) | [调度](../../backend/tests/automation) · [实验](../../backend/tests/experiments) |
-| 身份与存储 | [账号](../../backend/app/accounts.py) · [公网限制](../../backend/app/public_access.py) · [迁移脚本](../../backend/migrations) | [接口](../../backend/tests/api) · [升级与恢复](../development/railway.md#迁移与回退) |
+| 身份与存储 | [账号](../../backend/app/accounts.py) · [公网限制](../../backend/app/public_access.py) · [迁移脚本](../../backend/migrations) | [接口](../../backend/tests/api) · [升级与恢复](../development/database.md#迁移与回退) |
 
 [根目录命令](../../Makefile)调用[本地脚本](../../scripts)。根目录的 [experiments](../../experiments/agent-selection) 只保留框架选型实验，运行中的历史实验由后端负责。[参考资料](../reference/README.md)保留外部文档和来源说明，当前功能范围以[交付验收](../development/delivery-scope.md)为准。
 
@@ -63,7 +63,7 @@ flowchart TD
 
 ## 产品目标
 
-**工作区行为。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Testnet 或公开行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。托管环境还需核对[工作台模式](../development/railway.md#网络与变量)。
+**工作区行为。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Testnet 或公开行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。
 
 [产品范围](../development/delivery-scope.md)按用户想完成的事区分研究、历史检验、一次性跟踪、持续策略和即时交易。它们可以独立发起。查询与研究不需要先建策略，直接交易无需先做回测。只有持续策略的发布依赖已完成且有成交的历史实验。
 
@@ -116,7 +116,7 @@ flowchart LR
 
 当前 Web、API、Worker 独立启动，PostgreSQL 保存会话、审批、任务和回执。API 直接处理即时交易审批，Worker 按到期时间领取任务并定期对账。Worker 内一个独立线程串行处理想法验证，主循环继续检查条件和对账。其他任务仍共享主循环。
 
-**公网工作台。** Railway 边缘只接 Web。Web 校验来源并携服务凭据访问私网 API。API 从浏览器会话确定工作区。来源 IP 用于额度控制。API 和 Worker 共用站主模型与持久额度账本。Railway 默认限研究，显式启用测试网后复用本机的服务端审批、授权和撤权路径。部署和迁移见[生产手册](../development/railway.md)。
+**工作区隔离。** API 从浏览器会话确定工作区。共享实例按来源、用户与全站核算用量，API 和 Worker 共用额度账本。仅研究模式拒绝账户访问与交易。见[访问控制](../../backend/app/public_access.py)。
 
 目标是让长研究不占用交易检查与对账时间，业务写入与待投递事件同事务提交，消费者按事件 ID 去重。
 

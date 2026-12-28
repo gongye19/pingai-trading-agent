@@ -56,7 +56,6 @@
 | PostgreSQL 17、[pgvector](https://github.com/pgvector/pgvector) | 本地 Docker 运行，保存账号、会话、历史实验、记忆修订和向量。独立 Worker 待实现 |
 | [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small)、[Xenova ONNX](https://huggingface.co/Xenova/multilingual-e5-small) | 本地 CPU 生成记忆向量，固定模型版本并校验文件摘要。检索不调用外部向量服务 |
 | [GitHub](https://github.com/gongye19/pingai-trading-agent)、GitHub Actions | 已使用私有仓库，已配置[提交和 PR 检查](../../.github/workflows/checks.yml)。自动定时推送已暂停 |
-| [Railway](../development/railway.md) | 已准备 Web、API 独立部署配置。尚未创建云服务 |
 
 ## OpenBB
 
@@ -98,7 +97,7 @@
 
 **上线前验证**
 
-- **边界**　单独定义允许处理明文的环境。当前 GLM 会接收问题、部分历史、相关记忆、方案摘要及可能包含账户信息的工具结果，行情请求也会透露标的。严格私有模式应使用边界内的模型和行情缓存，外部模型、行情、日志和备份默认关闭。若边界仅限用户设备，Railway 不能接收明文。此模式尚未实现。
+- **边界**　单独定义允许处理明文的环境。当前 GLM 会接收问题、部分历史、相关记忆、方案摘要及可能包含账户信息的工具结果，行情请求也会透露标的。严格私有模式应使用边界内的模型和行情缓存，外部模型、行情、日志和备份默认关闭。若边界仅限用户设备，外部服务不能接收明文。此模式尚未实现。
 - **网络**　控制接口限内网，Embed 原生 HTTP 需加密认证通道。预置锁定依赖的镜像。执行时默认拒绝外网、DNS、宿主、内网服务和云元数据访问。分开验证执行环境与控制面流量，关闭外部日志、追踪和[用量上报](https://github.com/e2b-dev/runtime/blob/main/embed/docs/REFERENCE.md#usage-report)（Compose 在首次启动前设 `E2B_USAGE_REPORT=off`）。
 - **数据与销毁**　每次实验独立实例和临时文件。仅传获准的脚本及必要数据，不注入聊天、记忆、数据库口令、交易签名或宿主 Docker 套接字。限制时间、资源和输出。验证异常退出与取消后的销毁、快照清理、日志脱敏和跨账号隔离。
 - **回测可信度**　一个实验一次批处理，避免逐交易日远程调用。返回按时间排列的信号，由本地校验并统一计算成交和盈亏。能看见完整区间的脚本可能偷看未来，先标为仅研究。用历史前缀重跑检查信号稳定性，不能据此保证无未来数据。发布前仍须在严格逐时点可见的执行环境中复验。
