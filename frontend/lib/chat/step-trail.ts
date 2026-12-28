@@ -15,7 +15,24 @@ export function resultCount(step: StepProgress, tr: (en: string, zh: string) => 
     const count = requested && requested !== n ? n + "/" + requested : String(n);
     return tr(count + (n === 1 && !requested ? " bar" : " bars"), count + " 根");
   }
-  if (step.action === "read_news" || step.action === "search_news")
+  if (n === 0 && step.action === "find_hyperliquid_market")
+    return tr("No matching market", "未找到匹配的市场");
+  if (n === 0 && step.action === "search_tickers")
+    return tr("No matching ticker", "未找到匹配的代码");
+  if (step.action === "read_news" || step.action === "search_news") {
+    if (n === 0) return tr("No matching articles", "未找到相关新闻");
     return tr(n === 1 ? "1 article" : n + " articles", n + " 篇");
+  }
   return tr(n === 1 ? "1 result" : n + " results", n + " 条");
+}
+
+export function failureLabel(step: StepProgress, tr: (en: string, zh: string) => string) {
+  switch (step.reason) {
+    case "budget": return tr("Research limit reached", "本轮查询已达上限");
+    case "unavailable": return tr("Source unavailable", "数据源暂不可用");
+    case "invalid": return tr("Invalid inputs", "输入参数有误");
+    case "data_issue": return tr("Insufficient data", "数据不足");
+    case "limited": return tr("Search quota reached", "搜索额度已用完");
+    default: return tr("Failed", "失败");
+  }
 }

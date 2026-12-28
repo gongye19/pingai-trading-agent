@@ -80,7 +80,9 @@ export type StageProgress = {
   status: "start" | "done";
 };
 // One call: start, then done or failed. Servers before 2026-12-27 send stages only.
+const failureReasons = ["invalid", "unavailable", "data_issue", "budget", "limited"] as const;
 export type StepProgress = {
+  reason?: (typeof failureReasons)[number];
   step: number;
   action: (typeof actions)[number];
   status: "start" | "done" | "failed";
@@ -155,7 +157,7 @@ function stepDetail(value: unknown) {
 // Use the same allowlist for the stream and saved history. Never carry raw tool payloads.
 export function progressStep(value: unknown): Progress | undefined {
   if (!value || typeof value !== "object") return;
-  const { stage, step, action, status, symbol, detail } = value as Record<string, unknown>;
+  const { stage, step, action, status, symbol, detail, reason } = value as Record<string, unknown>;
   if ("step" in value) {
     if (
       typeof step !== "number" ||
@@ -167,6 +169,7 @@ export function progressStep(value: unknown): Progress | undefined {
       return;
     const symbols = typeof symbol === "string" ? symbol.split(" · ") : [];
     const safe = stepDetail(detail);
+    const issue = status === "failed" && failureReasons.find((key) => reason === key);
     return {
       step,
       action: action as StepProgress["action"],
@@ -175,6 +178,7 @@ export function progressStep(value: unknown): Progress | undefined {
         ? { symbol: symbols.join(" · ") }
         : {}),
       ...(safe ? { detail: safe } : {}),
+      ...(issue ? { reason: issue } : {}),
     };
   }
   if (stages.includes(stage as never) && (status === "start" || status === "done"))

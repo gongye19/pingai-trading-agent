@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stepTrail, resultCount } from "../../lib/chat/step-trail.ts";
+import { failureLabel, stepTrail, resultCount } from "../../lib/chat/step-trail.ts";
 
 test("parallel news calls keep their own status in start order, ignoring legacy stage echoes", () => {
   const stage = { stage: "research", status: "done" };
@@ -24,11 +24,11 @@ test("parallel news calls keep their own status in start order, ignoring legacy 
   );
   assert.equal(
     resultCount(rows[2], (en) => en),
-    "0 articles",
+    "No matching articles",
   );
   assert.equal(
     resultCount(rows[2], (_, zh) => zh),
-    "0 篇",
+    "未找到相关新闻",
   );
 });
 test("short counts preserve the difference between requested bars and returned bars", () => {
@@ -45,4 +45,19 @@ test("short counts preserve the difference between requested bars and returned b
     resultCount({ ...bars, detail: { bars: 24 } }, (en) => en),
     "",
   );
+});
+
+test("no market is distinct from an interrupted or rejected research step", () => {
+  const en = x => x;
+  const zh = (_, x) => x;
+  const market = { step: 1, action: "find_hyperliquid_market", status: "done", detail: { count: 0 } };
+  assert.equal(resultCount(market, en), "No matching market");
+  assert.equal(resultCount({ ...market, action: "search_news" }, zh), "未找到相关新闻");
+  assert.equal(resultCount({ ...market, status: "failed" }, en), "");
+  assert.equal(stepTrail([market]).failed, 0);
+  for (const reason of ["budget", "limited", "invalid", "data_issue", "unavailable"]) {
+    assert.notEqual(failureLabel({ reason }, en), "Failed");
+    assert.notEqual(failureLabel({ reason }, zh), "失败");
+  }
+  assert.equal(failureLabel({}, en), "Failed");
 });

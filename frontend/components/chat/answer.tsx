@@ -1,5 +1,5 @@
 import { Check, ChevronRight, Clock3, Minus, X } from "lucide-react";
-import { resultCount, stepTrail } from "../../lib/chat/step-trail";
+import { failureLabel, resultCount, stepTrail } from "../../lib/chat/step-trail";
 import {
   useRef,
   useLayoutEffect,
@@ -359,8 +359,8 @@ export function Steps({
             ? tr("In progress", "进行中")
             : status === "done"
               ? tr("Finished", "已结束")
-              : status === "failed"
-                ? tr("Failed", "失败")
+              : status === "failed" && "step" in s
+                ? failureLabel(s, tr)
                 : tr("Unfinished", "未完成");
         const Icon = status === "done" ? Check : status === "failed" ? X : Minus;
         const facts = "step" in s && stepFacts(s, tr);

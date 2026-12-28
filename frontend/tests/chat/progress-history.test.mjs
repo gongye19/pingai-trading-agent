@@ -72,3 +72,23 @@ test("older stage-only and interrupted turns remain distinguishable after reload
   assert.ok(lost.error && !lost.pending && !lost.retryable);
   assert.deepEqual(lost.steps, steps);
 });
+
+test("only allowlisted explanations survive a stream and a reload", async (t) => {
+  const events = ["budget", "invalid", "limited", "unavailable", "data_issue", secret].map(
+    (reason, i) => ({type: "progress", action: "compute", step: i+1, status:"failed",
+      reason, detail: { error: secret }})
+  );
+  events.push({ ...events[0], step: 7, status: "done" });
+  const reply = { answer:"ok", actions:[], sources:[], model:"fixture" };
+  const body = [...events, { type:"done", reply }].map(e => JSON.stringify(e)).join("\n");
+  t.mock.method(globalThis, "fetch", async () =>
+    new Response(body, { headers: {"Content-Type":"application/x-ndjson"} }));
+  const preview = createPreview();
+  await askModel({id:"test"}, "check", undefined, preview.progress);
+  for (const steps of [events, preview.steps()]) {
+    const restored = restoreChatTurn({ ...history, steps });
+    assert.deepEqual(restored.steps.map(s => s.reason),
+      ["budget", "invalid", "limited", "unavailable", "data_issue", undefined, undefined]);
+    assert.ok(!JSON.stringify(restored).includes(secret));
+  }
+});
