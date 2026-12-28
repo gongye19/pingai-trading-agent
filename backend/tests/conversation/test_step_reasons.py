@@ -84,10 +84,10 @@ def test_calls_left_open_were_cut_by_the_budget_or_by_an_error():
 
 
 def test_spent_time_and_paid_limits_reach_the_step(monkeypatch):
-    monkeypatch.setattr(reads.sources, "news_search", lambda query: {"results": []})
+    monkeypatch.setattr(reads.sources, "web_search", lambda query: {"results": []})
     late = reads.Deps("q", soft=0)
     ctx = SimpleNamespace(deps=late)
-    assert ended(asyncio.run(reads.news_search(ctx, "a")))["reason"] == "budget"
+    assert ended(asyncio.run(reads.web_search(ctx, "a")))["reason"] == "budget"
     paid = reads.Deps("q", paid=reads.PAID_BUDGET)
     ctx = SimpleNamespace(deps=paid)
-    assert ended(asyncio.run(reads.news_search(ctx, "b")))["reason"] == "limited"
+    assert ended(asyncio.run(reads.web_search(ctx, "b")))["reason"] == "limited"

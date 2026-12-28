@@ -47,6 +47,18 @@
 估值观点或市场忧虑的预取证据状态为 `ok` 时，仅该回合对 GLM-5.4 关闭 thinking，温度、输出上限、超时、工具和答案校验不变。证据为 `partial` 或 `unavailable`，或问题超过 120 字、问原因、要求深入研究或对比、涉及买卖和仓位、指定本月以外的时段时，仍保留 thinking。其他模型不受影响。
 
 在真实 GLM 客户端上用替身传输核对请求体，普通与流式新增 27 项通过，相关用例 188 项通过，未跑全库。限制：未实测真实 GLM 的耗时和回答质量。名称匹配的股票没有有效报价时状态为 `partial`。00 从公开来源实际核对到 Anthropic 股票 ANT 及日期，另见 [Nasdaq 上市公告](https://www.nasdaq.com/newsroom/anthropic-marks-ipo-at-nasdaq)。公司上市不能用来直接证明估值合理。
+### 无匹配算完成，临近预算不再开新搜索，新闻降级到免费源
+
+3100 `81009f3` 上用户问 Anthropic 估值并要求深度研究，出现 Finding Hyperliquid markets 失败和 News search 失败。另一轮在第 33 秒已算完，GLM 却在第 52 秒才发起 news，被 45 秒预算拦截。
+
+现在：
+1. Hyperliquid 目录已应答但没有在线市场（含只剩已下架的）时，find_market 返回空的 matches 和说明，进度为 done，`detail.count=0`。目录或网络不可用仍为 failed，reason 为 unavailable。Yahoo 代码搜索不可用从 data_issue 改为 unavailable，空结果为 done，count 为 0。
+2. 预算剩余不足 20 秒时，不再把联网读取工具提供给模型，analyze 在 45 秒内仍可用。预算本身不变：已经发起的读取照旧在 45 秒前执行。
+3. news_search 在 treg 未配置时直接改用免费的 Yahoo Finance 头条，不计付费次数。付费搜索不可用或本回复额度用完时同样降级，只取一次，不重试付费。来源标为「Yahoo Finance · free headlines (paid news search unavailable / used up)」。时间预算用完时仍报 budget，不降级。
+4. SYSTEM 和 find_market 说明写明：公司、股票和估值研究不需要 find_market，Hyperliquid 数据只用于在那里上市的币或市场，或用户问到能否交易时。
+
+新增 `test_search_outcomes.py` 10 项，`test_markets.py` 的无匹配用例改为空结果，`test_step_reasons.py` 的付费额度用例改用 web_search。无 DB 单测 521 项通过。在 55438 临时 schema 中，conversation、experiments 与 market 用例 640 项通过。未跑全库。模型是否少查合约，需要在 3100 用真实 GLM 复测。
+
 ### analyze 支持 statistics.correlation
 
 GLM 在 `ecd0bf8` 实测中正确传了 series，但在 `import statistics` 之后调用 `statistics.correlation` 时报 AttributeError，因为 Monty 的 statistics 没有这个函数，模块也不允许追加属性。现在把 `statistics.correlation`、`import statistics as st` 加 `st.correlation`、`from statistics import correlation as c` 都改写到沙箱内的纯 Python 实现，在同一个 Monty 会话中先定义再运行，不经宿主，权限不增加。只支持 `method='linear'`。以下输入会被拒绝，报 invalid：长度不一、少于两个点、非数字、NaN 或无穷大、常量序列。常量用「所有值相同」精确判定，因为 [0.1,0.1,0.1] 的浮点均值有误差。其他 statistics 函数不改写，协方差、回归等暂不添加。

@@ -23,6 +23,10 @@ from app.market import market_data, markets
 
 TOOL_BUDGET = 20
 SOFT_SECONDS = 45  # GLM can take 50 s to write a long answer; the run limit is 110 s.
+# A GLM step took 19 s to ask for news on 3100, so a search offered with less time
+# left lands past SOFT_SECONDS. Local tools stay offered until the limit itself.
+HEADROOM = 20
+LOCAL = frozenset({"analyze", "workspace_experiments"})
 PAID_BUDGET = 5
 BUDGET = {
     "error": "policy_blocked",
@@ -97,10 +101,11 @@ def outside(deps, days):
     }
 
 
-def spent(deps):
-    """Read budget used up: by count, or by time so the answer can still be written."""
+def spent(deps, headroom=0):
+    """Read budget used up: by count, or by time so the answer can still be written.
+    With `headroom`, also when less than that many seconds of it remain."""
     soft = SOFT_SECONDS if deps.soft is None else deps.soft
-    late = time.monotonic() - deps.started > soft
+    late = time.monotonic() - deps.started > soft - headroom
     return deps.calls >= (deps.budget or TOOL_BUDGET) or late
 
 
@@ -194,7 +199,9 @@ async def search_symbols(ctx: RunContext[Deps], query: str) -> dict:
 async def find_market(ctx: RunContext[Deps], query: str) -> dict:
     """Hyperliquid Testnet markets for a ticker: main perps, builder-deployed
     perps such as xyz:NVDA (stocks, indices, commodities) and spot, most traded
-    first, with leverage, size decimals, isolated-only flag, mark and volume."""
+    first, with leverage, size decimals, isolated-only flag, mark and volume. Only
+    to trade, track or quote there, or when asked whether it is listed; company
+    research and valuation never need it. No match is an empty list."""
     return await read(ctx, markets.find, query)
 
 
@@ -378,8 +385,21 @@ async def web_search(ctx: RunContext[Deps], query: str) -> dict:
 
 @TOOLS.tool
 async def news_search(ctx: RunContext[Deps], query: str) -> dict:
-    """Paid (treg): recent news articles across publishers for a topic."""
-    return await read(ctx, sources.news_search, query, paid=True)
+    """Paid (treg): recent news articles across publishers for a topic. When paid
+    search is unavailable or used up, free Yahoo Finance headlines come back
+    instead, labelled as such; do not retry it."""
+    paid = None
+    credentials = await asyncio.to_thread(sources.treg_credentials)
+    if credentials and credentials[1]:
+        paid = await read(ctx, sources.news_search, query, paid=True)
+        if paid is not PAID and paid.get("error") != "unavailable":
+            return paid
+    # No paid search here or it failed: the free source, never a paid retry.
+    free = await read(ctx, sources.headlines, query, "Yahoo Finance")
+    if "error" in free:
+        return free
+    why = "used up" if paid is PAID else "unavailable"
+    return free | {"source": f"Yahoo Finance · free headlines (paid news search {why})"}
 
 
 @TOOLS.tool
@@ -403,7 +423,7 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
-    if spent(ctx.deps):
+    if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False
     if ctx.deps.local_only and tool.name in {
         "workspace_records",
