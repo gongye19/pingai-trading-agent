@@ -6,6 +6,19 @@
 
 ## 2026-12-28
 
+### Alpha Vantage 正常回复无结果时保留其空列表（OV-01，team/core）
+
+- 改了什么：
+  - 新闻或搜索时，Alpha Vantage 正常回复但没有可展示的条目，且 Yahoo 同时失败，接口返回 200 空列表并标明 Alpha 来源，不再返回 503。
+  - 结构异常、示例数据、拒绝或超时都不算空回复，两源都失败时仍返回 503。正常空回复包括：新闻 `feed` 为空列表，或无 `feed` 但 `items` 为 "0"；搜索 `bestMatches` 为空列表。
+  - 新闻 `feed` 不是列表、搜索 `bestMatches` 不是列表时，按不可读回退。
+- 为什么：04 复现 `feed=[]` 加 Yahoo 超时返回 503。00 确认只有两源都不可用才返回 503，结构异常不能当作空回复。
+- 验证：
+  - `ruff check`、单测 849 passed。
+  - 定向数据库测试（tests/market、tests/api、Alpha、研究预取）420 passed。
+  - 新增新闻五例、搜索五例正反用例。
+- 剩余限制：对话 `news` 遇到 `{}` 时，缺口说明改为 "returned no article list"，仍回退 Yahoo。
+
 ### 自选公开标的与新闻接口，Alpha Vantage 优先并优化限流（OV-01，team/core）
 
 - 改了什么：
