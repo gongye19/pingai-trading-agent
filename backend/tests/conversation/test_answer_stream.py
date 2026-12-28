@@ -99,3 +99,29 @@ def test_status_fragments_wait_for_the_definition(monkeypatch):
         streamed(monkeypatch, ["[[answer]]\n", *example])
         out = []
         assert ask(out).answer == example == "".join(out)
+
+
+def test_general_order_terms_stream_like_the_final_answer(monkeypatch):
+    for chunks in [
+        ["A limit order is placed at your price and filled when the market is there."],
+        ["A market ord", "er is exec", "uted now. ", "An order is ", "filled later."],
+        ["Once a stop-loss order is **filled**, the position is closed."],
+    ]:
+        out = []
+        streamed(monkeypatch, ["[[answer]]\n", *chunks])
+        done = ask(out)
+        assert done.answer == "".join(chunks) == "".join(out)
+
+
+def test_specific_or_past_order_receipts_still_stop(monkeypatch):
+    for text in [
+        "Your order is filled.",
+        "The order is placed.",
+        "A buy order was placed.",
+        "An order has been filled.",
+        "This is a limit order. Order filled.",
+    ]:
+        out = []
+        streamed(monkeypatch, ["[[answer]]\n", *text])
+        assert ask(out).answer == agent.NOTHING[1]
+        assert "filled" not in "".join(out) and "placed" not in "".join(out)

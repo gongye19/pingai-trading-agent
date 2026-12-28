@@ -34,14 +34,29 @@ RECEIPT = re.compile(
     r"(?:i|we)(?:have)?(?:bought|sold|(?:placed|executed|submitted)(?:the|your|an)order)"
 )
 DEFINITION = re.compile(r'^[”’"\x27]?(?:means?|refersto|表示|指的是|是指|的意思)')
+# What any order of a kind does: "a limit order is filled at ...". Present tense
+# after an indefinite article only; "your order is filled" is still a receipt.
+GENERAL = re.compile(
+    r"(?<![a-z])an? (?:[a-z-]+ ){0,3}(?:order|trade) is "
+    r"(?:placed|filled|executed|submitted)$"
+)
 
 
-def check_receipt(text):
-    compact = re.sub(r"[\s*_\u200b]+", "", text.casefold())
+def check_receipt(text, seen=0):
+    """Return the tail for the next chunk. Matches ending in its first `seen`
+    characters were checked before, when their preceding words were present."""
+    spaced = re.sub(r"\s+", " ", re.sub(r"[*_\u200b]+", "", text.casefold()))
+    where = [i for i, c in enumerate(spaced) if c != " "]
+    compact = "".join(spaced[i] for i in where)
     for match in RECEIPT.finditer(compact):
-        if not DEFINITION.match(compact[match.end() :]):
+        end = where[match.end() - 1] + 1
+        if (
+            end > seen
+            and not DEFINITION.match(compact[match.end() :])
+            and not GENERAL.search(spaced[:end])
+        ):
             raise MixedReply
-    return compact[-64:]
+    return spaced[-96:]
 
 
 def final_text(answer):
@@ -112,7 +127,7 @@ def channel(handler, deps, read_tools):
                 ):
                     continue
                 chunk, pending = pending, ""
-                tail = check_receipt(tail + chunk)
+                tail = check_receipt(tail + chunk, len(tail))
                 if not started:
                     chunk = chunk.lstrip()
                     if not chunk:
@@ -124,7 +139,7 @@ def channel(handler, deps, read_tools):
                 else:
                     yield replace(event, part=TextPart(chunk))
             if pending:
-                check_receipt(tail + pending)
+                check_receipt(tail + pending, len(tail))
                 if started:
                     yield PartDeltaEvent(index=0, delta=TextPartDelta(pending))
                 else:
