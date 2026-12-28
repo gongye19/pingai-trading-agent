@@ -1,4 +1,4 @@
-import type { FallbackReason, PriceVenue } from "../api/sources";
+import type { FallbackReason, PriceType, PriceVenue } from "../api/sources";
 import type { Trial } from "../local/studio";
 import type { Asset, Market, Data } from "../local/demo";
 import type { Op, OpLink, WorkItem } from "../api/operations";
@@ -105,6 +105,9 @@ const counts = [
 const amounts = ["price", "bid", "ask", "usd", "quantity", "threshold"] as const;
 type StepDetail = {
   venue?: PriceVenue;
+  asOf?: string;
+  tradingDay?: string;
+  priceType?: PriceType;
   fallbackReason?: FallbackReason;
   leverage?: number;
   cross?: boolean;
@@ -127,9 +130,22 @@ function stepDetail(value: unknown, priceRead: boolean) {
   const input = value as Record<string, unknown>;
   const out: StepDetail = {};
   if (priceRead) {
-    const { venue, fallbackReason } = input;
+    const { venue, fallbackReason, asOf, priceType, tradingDay } = input;
     if (venue === "alpha-vantage" || venue === "yahoo" || venue === "hyperliquid-testnet")
       out.venue = venue;
+    if (
+      (out.venue && priceType === "close") ||
+      (venue === "alpha-vantage" && priceType === "delayed") ||
+      (venue === "yahoo" && priceType === "latest") ||
+      (venue === "hyperliquid-testnet" && priceType === "mid")
+    ) out.priceType = priceType;
+    if (out.venue && typeof asOf === "string" &&
+        /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(asOf) &&
+        Number.isFinite(Date.parse(asOf)))
+      out.asOf = asOf;
+    if (out.venue && typeof tradingDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(tradingDay) &&
+        Number.isFinite(Date.parse(tradingDay)))
+      out.tradingDay = tradingDay;
     if (venue === "yahoo" && typeof fallbackReason === "string" &&
         /^(no_access|limit|unavailable|out_of_date|incomplete|split|unsupported_symbol|no_data)$/.test(fallbackReason))
       out.fallbackReason = fallbackReason as FallbackReason;

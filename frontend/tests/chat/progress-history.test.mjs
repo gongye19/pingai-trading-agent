@@ -108,3 +108,30 @@ test("price steps preserve only known providers and Yahoo fallback codes in hist
     undefined, { venue: "yahoo" }, undefined,
   ]);
 });
+
+test("stream and history keep public quote types and market times without raw upstream text", async (t) => {
+  const delayed = { venue: "alpha-vantage", priceType: "delayed", tradingDay: "2026-12-24" };
+  const close = { venue: "alpha-vantage", priceType: "close", asOf: "2026-12-24T16:00:00-05:00" };
+  const events = [
+    price(1, "done", delayed),
+    price(2, "done", close),
+    price(3, "done", { venue: "yahoo", priceType: "latest", asOf: secret, fallbackReason: "split" }),
+    price(4, "done", { venue: "alpha-vantage", priceType: secret, asOf: "2026-12-24T20:45:00" }),
+    price(5, "failed", delayed),
+    { step: 6, action: "read_price_history", status: "done",
+      detail: { venue: "yahoo", priceType: "close", fallbackReason: "incomplete" } },
+  ];
+  const lines = events.map(e => JSON.stringify({ type: "progress", ...e }));
+  lines.push(JSON.stringify({ type: "done", reply: { answer: "ok", sources: [], actions: [] } }));
+  t.mock.method(globalThis, "fetch", async () => new Response(lines.join("\n"), {
+    headers: { "Content-Type": "application/x-ndjson" },
+  }));
+  const preview = createPreview();
+  await askModel({ id: "test" }, "check", undefined, preview.progress);
+  for (const steps of [preview.steps(), restoreChatTurn({ ...history, steps: events }).steps]) {
+    assert.deepEqual(steps.map(s => s.detail), [delayed, close,
+      { venue: "yahoo", priceType: "latest", fallbackReason: "split" },
+      { venue: "alpha-vantage" }, undefined,
+      { venue: "yahoo", priceType: "close", fallbackReason: "incomplete" }]);
+  }
+});

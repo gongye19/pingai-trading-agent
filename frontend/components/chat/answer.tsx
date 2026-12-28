@@ -1,4 +1,4 @@
-import { fallbackText, sourceName } from "../../lib/api/sources";
+import { fallbackText, priceLabel, quoteTime, sourceName } from "../../lib/api/sources";
 import { Check, ChevronRight, Clock3, Minus, X } from "lucide-react";
 import { failureLabel, phaseLabel, resultCount, stepTrail } from "../../lib/chat/step-trail";
 import {
@@ -282,8 +282,13 @@ function stepFacts(step: StepProgress, tr: (en: string, zh: string) => string) {
   const count = resultCount(step, tr);
   if (count) facts.push(count);
   if (d.matches) facts.push(d.matches.join(", "));
-  if (d.price) facts.push((d.venue === "alpha-vantage" ? tr("Close ", "收盘价 ") : tr("Price ", "价格 ")) + d.price);
+  const type = d.priceType ?? (d.price && d.venue === "alpha-vantage" ? "close" : undefined);
+  const priceTitle = type === "close" || type === "mid" ? priceLabel(type, tr) : tr("Price", "价格");
+  if (d.price) facts.push(priceTitle + " " + d.price);
+  if (type && (!d.price || type === "delayed" || type === "latest")) facts.push(priceLabel(type, tr));
   if (d.venue) facts.push(sourceName(d.venue));
+  if (d.asOf) facts.push(quoteTime(d.asOf, tr));
+  else if (d.tradingDay) facts.push(d.tradingDay);
   if (d.fallbackReason) facts.push(fallbackText(d.fallbackReason, tr));
   if (d.bid) facts.push(tr("Bid ", "买一 ") + d.bid);
   if (d.ask) facts.push(tr("Ask ", "卖一 ") + d.ask);

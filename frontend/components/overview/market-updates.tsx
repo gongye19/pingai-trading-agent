@@ -1,4 +1,4 @@
-import { QuoteStatus } from "./quote-age";
+import { QuoteStatus, QuoteTime } from "./quote-age";
 import { Landscape } from "../shared/art";
 import { Sparkles } from "lucide-react";
 import { entryLabel, movers, percent, quoteProvider, testnet, type Chart } from "../../lib/api/market";
@@ -63,12 +63,7 @@ export function MarketUpdates({
                 <small>
                   <span>{tr(...kind)}</span> <span>·</span> <span>{source}</span> <span>·</span>{" "}
                   <span>{entryLabel(c.symbol)}</span> <span>·</span>{" "}
-                  <time dateTime={c.asOf} title={new Date(c.asOf).toLocaleString()}>
-                    {new Date(c.asOf).toLocaleDateString(tr("en-US", "zh-CN"), {
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </time>{" "}
+                  <QuoteTime chart={c} />{" "}
                   <span className={up ? "pos" : "neg"}>{percent(c.changePct)}</span>
                   <QuoteStatus chart={c} inButton />
                 </small>
