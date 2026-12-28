@@ -20,15 +20,29 @@
 
 [前端路由](../../frontend/app)只保留页面入口、全局基础样式和 HTTP 代理。组件、样式和交互按功能放在 [components](../../frontend/components)，从 [workspace](../../frontend/components/workspace/workspace.tsx) 进入，首页自选在 [overview](../../frontend/components/overview/watchlist.tsx)，提醒与条件单在 [signals](../../frontend/components/signals/monitors.tsx)。[lib/api](../../frontend/lib/api) 集中后端请求，[lib/local](../../frontend/lib/local) 隔离本地预览逻辑，不能充当账户或交易回执。前端测试与功能对应，位于 [tests](../../frontend/tests)。
 
+### 常用调用路径
+
+| 从哪里查起 | 入口与实现 | 回归位置 |
+| --- | --- | --- |
+| 落地页、进入与返回 | [页面](../../frontend/app/page.tsx) → [按地址加载工作台](../../frontend/components/landing/entry.tsx) → [服务探测](../../frontend/lib/api/workspace-status.ts) | [导航](../../frontend/tests/workspace) |
+| Overview 行情 | [自选](../../frontend/components/overview/watchlist.tsx) → [行情客户端](../../frontend/lib/api/market.ts) → [图表与缓存](../../backend/app/market/quotes.py) | [前端](../../frontend/tests/overview) · [后端](../../backend/tests/market) |
+| 聊天与进度 | [聊天客户端](../../frontend/lib/api/research.ts) → [聊天路由](../../backend/app/api/research.py) → [对话编排](../../backend/app/conversation/agent.py) → [增量响应](../../backend/app/conversation/streaming.py) | [客户端](../../frontend/tests/chat) · [对话](../../backend/tests/conversation) |
+| 操作提案与批准 | [条款核对](../../backend/app/conversation/tracking.py) · [意图复核](../../backend/app/conversation/intent.py) · [审批](../../backend/app/conversation/approvals.py) · [执行](../../backend/app/execution/orders.py) | [审批与执行](../../backend/tests/execution) |
+| 后台任务与历史实验 | [Worker](../../backend/app/worker.py) → [任务领取](../../backend/app/automation/work.py) → [实验](../../backend/app/experiments) | [调度](../../backend/tests/automation) · [实验](../../backend/tests/experiments) |
+| 身份与存储 | [账号](../../backend/app/accounts.py) · [公网限制](../../backend/app/public_access.py) · [迁移脚本](../../backend/migrations) | [接口](../../backend/tests/api) · [升级与恢复](../development/railway.md#迁移与回退) |
+
+[根目录命令](../../Makefile)调用[本地脚本](../../scripts)。根目录的 [experiments](../../experiments/agent-selection) 只保留框架选型实验，运行中的历史实验由后端负责。[参考资料](../reference/README.md)保留外部文档和来源说明，当前功能范围以[交付验收](../development/delivery-scope.md)为准。
+
 ## 当前请求流程
 
-下图对应基线 `f9a37b6` 的[对话流程](../development/delivery-scope.md#从请求到回执)。Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
+下图概括[对话流程](../development/delivery-scope.md#从请求到回执)。Agent 调用受限的业务命令，服务端核验归属并返回记录。流式文本与任务、记忆和审批的持久化结果分开，断线后先核对记录。想法实验的重试去重范围见[缺陷 #12](../development/todo.md#缺陷与复测)。
 
-Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/conversation/agent.py) 选择工具，应用服务保存任务与审批。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
+Next.js 通过同源代理访问 FastAPI 的 `/api/v1`。服务端从账号和会话重建上下文。[主 Agent](../../backend/app/conversation/agent.py) 选择直接回答、澄清或调用工具。交易、提醒、任务和发布提案在写入前还要通过[意图和权限复核](../modules/agent/README.md#当前编排与复核方法)。前端轮询实验结果和工作区状态，关闭页面后独立 [Worker](../../backend/app/worker.py) 可继续运行。
 
 ```mermaid
 flowchart TD
     Chat["POST /chat"] --> Agent["主 Agent"]
+    Agent --> Clarify["澄清缺项，不创建任务"]
     Agent --> Read["查行情、账户或研究资料"] --> Answer["回答与来源"]
     Agent --> Research["想法验证或回测"] --> Jobs[("work_items")]
     Agent --> Observe["定时检索或纯提醒"] -->|请求明确且校验通过| Jobs
@@ -49,7 +63,7 @@ flowchart TD
 
 ## 产品目标
 
-**工作区更新（#30–33）。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Hyperliquid Testnet 或 Yahoo Finance 行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。基线仅本机使用。
+**工作区行为。** 不同会话独立生成回答，普通请求可[停止或补充引导](../modules/agent/tools.md#会话并发与引导)。Watchlist 经后端读取 [Hyperliquid Testnet 或 Yahoo Finance 行情](../modules/sources/README.md#当前接入与费用)，添加自选无需绑定账户。按[触发动作](../development/delivery-scope.md#从对话到交易账户)区分 Signals 的定时任务、价格提醒和 Tracking 的条件订单。研究与本地模拟独立于钱包。公开地址只提供账户查询，API Wallet 授权和用户审批由执行端分别校验。基线仅本机使用。
 
 [产品范围](../development/delivery-scope.md)按用户想完成的事区分研究、历史检验、一次性跟踪、持续策略和即时交易。它们可以独立发起。查询与研究不需要先建策略，直接交易无需先做回测。只有持续策略的发布依赖已完成且有成交的历史实验。
 

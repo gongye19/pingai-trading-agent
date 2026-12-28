@@ -23,11 +23,11 @@
 
 **配置和限额。** 优先读取本机后端进程的 `ALPHA_VANTAGE_API_KEY`，未设置时读取 `backend/.env`。未配置则跳过。所有[公网模式](../../development/railway.md#网络与变量)均禁用，含 Railway，误配密钥也不调用。历史实验沿用原有来源，不接入 Alpha Vantage。
 
-**仅季度 EPS（待验收）。** [官方文档](https://www.alphavantage.co/documentation/)将 `OVERVIEW` 和 `NEWS_SENTIMENT` 标为 Premium。设置 `ALPHA_VANTAGE_EARNINGS_ONLY=1` 时只向 Alpha Vantage 请求 `EARNINGS`，不查询公司概况和新闻情绪。个股新闻回退 Yahoo Finance，须注明没有 Alpha 情绪评分。未设置时走上表完整流程，能否取得数据取决于各接口权限。
+**仅季度 EPS。** [本机抽查](../../development/todo.md#研究来源与工作区入口)已验证季度盈利与新闻回退。 [官方文档](https://www.alphavantage.co/documentation/)将 `OVERVIEW` 和 `NEWS_SENTIMENT` 标为 Premium。设置 `ALPHA_VANTAGE_EARNINGS_ONLY=1` 时只向 Alpha Vantage 请求 `EARNINGS`，不查询公司概况和新闻情绪。个股新闻回退 Yahoo Finance，须注明没有 Alpha 情绪评分。未设置时走上表完整流程，能否取得数据取决于各接口权限。
 
 每进程共用过去 60 秒 5 次、每个 UTC 日 25 次的保守上限，按实际外发请求计数，缓存命中不计。一次基本面查询可能用两次。API 与 Worker 各自计数，不能据此推定订阅权益或全站剩余额度。
 
-**暂停范围（02 调整中，待复验）。** 上游明确指出某个端点需要 Premium 时，仅暂停该端点一小时，其他端点可继续请求。上游限流或密钥无效时，该进程全部 Alpha Vantage 端点暂停一小时。
+**暂停范围。** [固定响应测试](../../../backend/tests/automation/test_alpha_vantage.py)覆盖以下两种情况。 上游明确指出某个端点需要 Premium 时，仅暂停该端点一小时，其他端点可继续请求。上游限流或密钥无效时，该进程全部 Alpha Vantage 端点暂停一小时。
 
 **隔离验收。** 分别测试无密钥、公网误配和历史实验，Alpha Vantage 请求数均应为零。用同一组替身对照启用前后近 30 天想法表现、UTC 开盘条件和订单回显，核对行情来源、时间窗口与成交依据不变。用固定替身覆盖成功、限流、超时、空结果和代码不符。失败时只引用实际取得的其他证据，证据不足说明未知。不得向上游发送账户、钱包或私人会话，不在前端、模型上下文、引用链接或日志暴露密钥。
 

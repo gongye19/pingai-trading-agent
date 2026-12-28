@@ -2,6 +2,8 @@
 
 用自己的话提出市场观点，先研究、验证或设置提醒。当前可在本机使用，交易仅限 Hyperliquid Testnet。
 
+[当前集成与未合入内容](docs/development/todo.md#当前集成) · [本机启动](#从全新克隆启动) · [代码导航](docs/design/architecture.md#代码导航) · [文档索引](docs/README.md) · [开发规范](AGENTS.md)
+
 **Railway 生产范围（待验收，未部署）**　仅提供访客研究、定时研究与纯提醒、想法验证和历史回测。进入工作区后自动分配独立访客空间，不开放注册登录、账户查询、钱包绑定、签名或交易。清除 Cookie、会话过期或换设备可能失去原记录。站主提供模型，按 UTC 日计算[请求额度](docs/development/railway.md#隔离预算与交易边界)，默认每位访客 50 次、同一 IP 合计 150 次、全站合计 500 次。一次回答可能发起多次请求。
 
 **本机功能与权限**　以下账户、钱包与交易说明仅适用于本机。研究时无需先绑定钱包。
@@ -20,11 +22,11 @@
 
 **[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。历史模拟记录与 Testnet 账本分开保存，查看记录不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
 
-[原始任务书核对](docs/development/todo.md#原始任务书核对) · [代码导航](docs/design/architecture.md#代码导航) · [产品范围与交付验收](docs/development/delivery-scope.md) · [产品想法与讨论](docs/design/ideas.md) · [实现状态与待办](docs/development/todo.md) · [项目文档](docs/README.md) · [外部服务与参考项目](docs/reference/external-services.md) · [开发规范](AGENTS.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册（未部署）](docs/development/railway.md)
+[原始任务书核对](docs/development/todo.md#原始任务书核对) · [产品范围与交付验收](docs/development/delivery-scope.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册](docs/development/railway.md)
 
 ## 本机双环境
 
-按[三环境发布规约](AGENTS.md#三环境发布)，先在 3101 联调，再由用户在 3100 验收。用户明确确认后，00 才可将相同 SHA 部署到 Railway。两个本机环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。纯字标界面 `5ef1738` 已先后通过 3101 和 3100 同版验收，未部署 Railway。已有双环境的工作树跳过全新克隆步骤。
+按[三环境发布规约](AGENTS.md#三环境发布)，先在 3101 联调，再由用户在 3100 验收。用户明确确认后，00 才可将相同 SHA 部署到 Railway。两个本机环境独立运行，参见[功能验收与已知限制](docs/development/todo.md#工作区优化)。实际运行版本查各环境的 `REVISION`，与[集成记录](docs/development/todo.md#当前集成)对照。已有双环境的工作树跳过全新克隆步骤。
 
 | 前端端口 | 用途 | 使用注意 |
 | --- | --- | --- |
@@ -35,7 +37,7 @@
 
 ## 从全新克隆启动
 
-以下步骤仅用于尚未配置上述环境的独立新克隆。需要 Git、Node.js 24、npm、Python 3.13、uv、Make 和已启动的 Docker。下列命令适用于 macOS 和 Linux。私有仓库需要 GitHub 读取权限。
+以下步骤仅用于尚未配置上述环境的独立新克隆。新克隆默认检出远程主分支，本机尚未推送的候选功能无法从远程获取。需要 Git、Node.js 24、npm、Python 3.13、uv、Make 和已启动的 Docker。下列命令适用于 macOS 和 Linux。私有仓库需要 GitHub 读取权限。
 
 ```sh
 git clone https://github.com/gongye19/pingai-trading-agent.git
@@ -66,11 +68,11 @@ make db
 
 自定义 Python 仅在本机 Monty 内执行，简单百分比条件由 DSL 计算。两者共用回测账本。未接入云沙箱。
 
-**验证观点**　可以直接说「验证过去 90 天 BTC 涨幅是否超过 ETH」。未指定时长时，助手会先询问，默认建议近 30 天。只计算选定的区间，需要比较时可继续说「再看近 30 天」。带单的 UTC 开盘条件可在对话内审批卡查看 4 小时 K 线历史模拟。两者与日线策略回测分别核验，见[验收进度](docs/development/todo.md#交付前)。
+**验证观点**　可以直接说「验证过去 90 天 BTC 涨幅是否超过 ETH」。未指定时长时，助手会先询问，默认建议近 30 天。只计算选定的区间，需要比较时可继续说「再看近 30 天」。历史研究与策略回测在 Experiments 查看。一次性条件单在 Tracking 核对，审批卡不展示或请求历史模拟。
 
 **数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（本机候选）**　如需查询美股公司概况、季度盈利或个股新闻，可在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`。首次启动无需此项，不要把密钥填进聊天、网页或提交到仓库。各接口权限不同。仅需季度每股收益（EPS）时，可选 `ALPHA_VANTAGE_EARNINGS_ONLY=1`（待验收），个股新闻改查 Yahoo Finance，缺少 Alpha 情绪评分。不设置则走完整查询流程。公网模式一律禁用 Alpha Vantage。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
+**可选研究来源（本机）**　如需查询美股公司概况、季度盈利或个股新闻，可在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`。首次启动无需此项，不要把密钥填进聊天、网页或提交到仓库。各接口权限不同。仅需季度每股收益（EPS）时，可选 `ALPHA_VANTAGE_EARNINGS_ONLY=1`，个股新闻改查 Yahoo Finance，缺少 Alpha 情绪评分。不设置则走完整查询流程。公网模式一律禁用 Alpha Vantage。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
 
 ## 体验工作区
 
@@ -92,9 +94,9 @@ make db
 ### 页面与记录
 
 - **[本机实验与策略](docs/development/delivery-scope.md#实验与策略管理)**　从侧栏 Experiments 进入 Ideas 或策略回测。实验 AI 入口可预填新对话，发送后结合本人历史分析。Tracking 在表格工具栏组合筛选，聊天发起的[杠杆条件单](docs/development/delivery-scope.md#nvda-条件杠杆)仍先澄清再单卡批准。
-- **[本轮待验收](docs/development/todo.md#工作区优化)**　时效估值与本月市场问题先查资料再判断。Signals 左运行、右暂停，拖动切换。Tracking 区分监控与执行状态。Ideas 仅列问题、结果和时间。
+- **[研究与列表](docs/development/todo.md#工作区优化)**　时效估值与本月市场问题先查资料再判断。Signals 左运行、右暂停，拖动切换。Tracking 区分监控与执行状态。Ideas 仅列问题、结果和时间。
 - **[任务删除](docs/development/delivery-scope.md#任务删除)**　在 Signals 或 Tracking 详情二次确认删除，或在聊天中核对目标和数量后逐条确认。删除任务不撤销已送订单。
-- [本机已验收 `07ee7d6`](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
+- [通知与详情](docs/development/todo.md#工作区优化)　点击 Signals 卡片，在详情中操作。铃铛只收业务结果与重要失败，可标已读并跳到对应记录。移除 Activity 入口，保留审计。Notebook 入口标为「开发中」。
 - 服务端按账号保存工作区会话、实验、跟踪与订单。新工作区从空列表开始，旧缓存中的预置样例不再展示。保留本人记录与独立模拟账本。
 
 ## 检查
@@ -113,4 +115,4 @@ make smoke
 
 ## 提交与交付
 
-每个可验证改动独立提交，并记录原因。每小时自动推送已暂停，按需手动推送。GitHub Actions 复跑安装、检查和服务联调。推送与部署分开管理。交付范围见[验收摘要](docs/reference/brief.md)。
+按[协作规范](AGENTS.md#从需求到合并)拆分需求，先关联 Issue 或[本地草稿](docs/development/todo.md#本地任务与证据)。单项验证后提交，按提交号复验。合入 main、推送和部署分别确认。自动推送已暂停。[GitHub Actions](.github/workflows/checks.yml) 在推送和 PR 时执行安装、检查、构建和冒烟，启用数据库的测试需另跑。交付范围见[验收摘要](docs/reference/brief.md)。

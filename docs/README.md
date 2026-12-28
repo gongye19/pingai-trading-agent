@@ -4,6 +4,9 @@
 
 | 要回答的问题 | 查阅位置 |
 | --- | --- |
+| 3100 跑的是哪版，哪些改动还未合入 main | [当前集成](development/todo.md#当前集成) · [任务与提交对照](development/todo.md#本地任务与证据) |
+| 从页面定位到后端、测试和迁移 | [代码导航](design/architecture.md#代码导航) · [常用调用路径](design/architecture.md#常用调用路径) |
+| 谁负责拆分、实现、验收与合并 | [01 产品](development/roles/product.md) · [02 核心](development/roles/core.md) · [03 前端](development/roles/frontend.md) · [04 测试](development/roles/qa.md) · [00 集成](development/roles/integration.md) |
 | 任务书要求什么，哪些还没验完 | [任务摘要](reference/brief.md) · [当前实现与验收缺口](development/todo.md) |
 | 新想法是否已确定，为什么暂缓 | [新想法与讨论](design/ideas.md) · [决策记录](design/decisions.md) · [用户明确暂缓](design/deferred.md) |
 | 一条消息如何变成研究、任务或订单 | [请求流程](design/architecture.md#当前请求流程) · [当前授权方式](modules/permissions.md#当前授权方式) |
