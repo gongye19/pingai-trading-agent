@@ -1,0 +1,75 @@
+import asyncio
+
+from app.conversation import agent, streaming
+from tests.support.models import trading
+from tests.support.streaming import streamed, tool
+
+
+def ask(out):
+    return asyncio.run(
+        agent.ask(
+            "Explain volatility",
+            [],
+            owner="u",
+            session="s",
+            events=streaming.answer_text(out.append),
+        )
+    )
+
+
+def test_protocol_split_and_unmarked_text(monkeypatch):
+    out = []
+    streamed(monkeypatch, [" [[", "answer", "]]", "\n", "Risk ", "and return."])
+    done = ask(out)
+    assert out == ["Risk ", "and return."]
+    assert done.answer == "".join(out)
+    streamed(monkeypatch, ["Normal", " legacy response."])
+    assert ask([]).answer == "Normal legacy response."
+
+
+def test_read_only_commitment_blocks_late_action(monkeypatch):
+    runs, sent, _ = trading(monkeypatch)
+    streamed(
+        monkeypatch,
+        [
+            "[[answer]]\nInformation.",
+            tool(
+                "prepare_action",
+                action=dict(kind="order", symbol="ETH", side="buy", usd=20),
+            ),
+        ],
+    )
+    out = []
+    done = ask(out)
+    assert not runs.rows and not sent and not done.actions and not done.approval
+    assert done.answer == agent.NOTHING[1]
+
+
+def test_marker_alone_also_commits(monkeypatch):
+    runs, sent, _ = trading(monkeypatch)
+    streamed(
+        monkeypatch,
+        [
+            "[[answer]]",
+            tool(
+                "prepare_action",
+                action=dict(kind="order", symbol="ETH", side="buy", usd=20),
+            ),
+        ],
+    )
+    out = []
+    done = ask(out)
+    assert not runs.rows and not sent and not done.actions and not done.approval
+    assert not out and done.answer == agent.NOTHING[1]
+
+
+def test_rejected_action_cannot_reopen_text_channel(monkeypatch):
+    trading(monkeypatch)
+    streamed(
+        monkeypatch,
+        [tool("prepare_action", action={"kind": "order"})],
+        ["[[answer]]\n", "Order filled."],
+    )
+    out = []
+    done = ask(out)
+    assert not out and done.answer == agent.NOTHING[1]

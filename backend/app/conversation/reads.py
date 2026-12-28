@@ -99,6 +99,8 @@ class Deps:
     # Tools that create or change something are offered, so model text is held
     # until the server has checked the reply.
     writes: bool = True
+    stream_protocol: bool = False
+    live_answer: bool = False
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     prior_questions: tuple[str, ...] = ()

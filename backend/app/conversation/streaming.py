@@ -5,7 +5,7 @@ A chat request with `Accept: application/x-ndjson` gets one JSON object per line
 {"type": "progress", "stage": ..., "status": "start" | "done"} while tools run, then
 exactly one of {"type": "done", "reply": <the JSON reply>} or
 {"type": "error", "status", "detail"}. The done reply is authoritative, approvals
-included. On a turn offered tools that create or change something, model text is
+included. Unless the model commits to a read-only answer, text on write-capable turns is
 held: the answer the server checked arrives as one delta just before done, so a
 refusal, a clarification or a pending approval never shows the model's own words
 about what happened. Turns offered no such tool stream text as it arrives.
@@ -354,7 +354,7 @@ class Steps:
 
 def relay(*steps, text=None):
     """A Pydantic AI event handler that passes every event to each step in turn.
-    `text` sees events only on a turn whose deps offer nothing that writes."""
+    Live text requires a read-only turn or a committed text channel."""
 
     async def handle(ctx, events):
         live = text is not None and not getattr(getattr(ctx, "deps", None), "writes", 0)
@@ -375,7 +375,10 @@ def relay(*steps, text=None):
                         event.part, args=args | {"action": action | {"side": None}}
                     )
                     event = replace(event, part=part)
-            if live:
+            if live or (
+                text is not None
+                and getattr(getattr(ctx, "deps", None), "live_answer", False)
+            ):
                 text(event)
             for step in steps:
                 step(event)

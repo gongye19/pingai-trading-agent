@@ -63,6 +63,7 @@ from app.contracts import (
     notification_only,
 )
 from app.conversation import (
+    answer_stream,
     approvals,
     chat_turns,
     controls,
@@ -615,6 +616,10 @@ def build(model, model_settings=None):
     )
 
     @agent.instructions
+    def stream_protocol(ctx: RunContext[Deps]) -> str:
+        return answer_stream.INSTRUCTIONS if ctx.deps.stream_protocol else ""
+
+    @agent.instructions
     def alpha(ctx: RunContext[Deps]) -> str:
         if ctx.deps.swap:
             return ""
@@ -957,6 +962,8 @@ def build(model, model_settings=None):
     async def check(ctx: RunContext[Deps], answer):
         if isinstance(answer, DeferredToolRequests):
             return answer
+        if ctx.deps.stream_protocol:
+            answer = answer_stream.final_text(answer)
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")
         d = ctx.deps
@@ -1127,6 +1134,9 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
                 usage_limits=LIMITS,
                 event_stream_handler=events,
             )
+    except answer_stream.MixedReply:
+        deps.answer = NOTHING[0] if re.search(r"[一-鿿]", deps.question) else NOTHING[1]
+        return deps
     except ToolRetriesExceeded as exc:
         if exc.tool_name != "validate_idea" or exc.last_cause != "validation_error":
             raise
@@ -1343,6 +1353,9 @@ async def ask(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
     )
+    if events and deps.writes and not deps.swap and not deps.control:
+        deps.stream_protocol = True
+        events = answer_stream.channel(events, deps, reads.TOOLS.tools)
     if deps.swap and events:
         events = swap_steps(events, deps.swap)
     try:
