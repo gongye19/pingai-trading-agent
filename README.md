@@ -70,7 +70,7 @@ make db
 
 **数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（本机候选）**　如需查询美股公司概况、季度盈利或个股新闻，可在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`。首次启动无需此项，不要把密钥填进聊天、网页或提交到仓库。公网模式一律禁用 Alpha Vantage。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
+**可选研究来源（本机候选）**　如需查询美股公司概况、季度盈利或个股新闻，可在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`。首次启动无需此项，不要把密钥填进聊天、网页或提交到仓库。各接口权限不同。仅需季度每股收益（EPS）时，可选 `ALPHA_VANTAGE_EARNINGS_ONLY=1`（待验收），个股新闻改查 Yahoo Finance，缺少 Alpha 情绪评分。不设置则走完整查询流程。公网模式一律禁用 Alpha Vantage。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
 
 ## 体验工作区
 
