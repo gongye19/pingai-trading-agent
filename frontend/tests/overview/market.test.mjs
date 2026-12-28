@@ -207,3 +207,17 @@ test("Overview shares only fresh quotes within a workspace, including late arriv
   assert.equal(fetch.mock.callCount(), 4);
   setWorkspace();
 });
+
+test("stale Overview quotes keep source time and receive just one early recheck", async (t) => {
+  let now = 100;
+  t.mock.method(Date, "now", () => now);
+  const stale = chart("AMD", 0, { stale: true, fetchedAt: "2026-12-24T21:03:00Z" });
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(stale));
+  const first = await m.overviewQuote("AMD", "1D");
+  assert.deepEqual(first, { chart: stale, until: now + 10000 });
+  now = first.until;
+  const [a, b] = await Promise.all([m.overviewQuote("AMD", "1D"), m.overviewQuote("AMD", "1D")]);
+  assert.equal(a.until, now + 60000);
+  assert.deepEqual(a, b);
+  assert.equal(fetch.mock.callCount(), 2);
+});

@@ -14,6 +14,8 @@ export type Chart = {
   currency: string;
   source: string;
   asOf: string;
+  fetchedAt?: string | null;
+  stale?: boolean;
   price: string;
   previousClose: string | null;
   change: string;
@@ -77,9 +79,11 @@ export async function overviewQuote(symbol: string, range: ChartRange): Promise<
   const key = symbol + "|" + range;
   const hit = quotes.get(key);
   if (hit && hit.until > Date.now()) return hit;
-  quotes.delete(key);
   const chart = await marketChart(symbol, range);
-  const quote = { chart, until: Date.now() + quoteInterval(range) };
+  // The server is refreshing a stale copy. Check once early, then back off as usual.
+  const delay = chart.stale && !hit?.chart.stale ? 10000 : quoteInterval(range);
+  const quote = { chart, until: Date.now() + delay };
+  quotes.delete(key);
   quotes.set(key, quote);
   if (quotes.size > WATCH_LIMIT * chartRanges.length) quotes.delete(quotes.keys().next().value!);
   return quote;
