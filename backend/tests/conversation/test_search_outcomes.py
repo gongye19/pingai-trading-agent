@@ -62,7 +62,9 @@ def test_ticker_search_separates_no_match_from_an_outage(monkeypatch):
 
     monkeypatch.setattr(market_data.httpx, "get", lambda *a, **k: Empty())
     line = step("search_symbols", run("search_symbols", reads.Deps("q"), "Anthropic"))
-    assert line["status"] == "done" and line["detail"] == {"count": 0}
+    # The search names its source; no Alpha Vantage here, so no fallback reason.
+    assert line["status"] == "done"
+    assert line["detail"] == {"count": 0, "venue": "yahoo"}
 
     def down(*args, **kwargs):
         raise httpx.ConnectError("private upstream detail")

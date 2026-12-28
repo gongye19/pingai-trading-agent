@@ -4,10 +4,12 @@ earnings and per-ticker news sentiment, for the agent's read tools only.
 The key comes from ALPHA_VANTAGE_API_KEY, in the process environment or this
 backend's .env, read at call time. Public and Railway hosts never use it. It is
 sent only in the request query, never logged, returned, or put in an error.
-Calls are capped at the free tier's 5 a minute and 25 a day per process, and a
-rate-limit, key or plan reply pauses all calls for an hour; a premium-endpoint
-reply pauses only that function. Results are cached and
-carry their function, the source's own dates and when they were fetched.
+Calls are capped per process at ALPHA_VANTAGE_PER_MINUTE and ALPHA_VANTAGE_PER_DAY,
+by default the free tier's 5 a minute and 25 a day, and a rate-limit, key or plan
+reply pauses all calls for an hour; a premium-endpoint reply pauses only that
+function. A reply carrying a message field is demo data and is never used. Results
+are cached and carry their function, the source's own dates and when they were
+fetched. Every refusal carries a reason code for the caller's fallback.
 """
 
 import logging
@@ -151,6 +153,40 @@ def earnings_only():
     return setting("ALPHA_VANTAGE_EARNINGS_ONLY") == "1"
 
 
+def prices():
+    """ALPHA_VANTAGE_PRICES=1 with a key: research prices try Alpha Vantage first."""
+    return configured() and setting("ALPHA_VANTAGE_PRICES") == "1"
+
+
+def limit(name, default):
+    raw = setting(name)
+    return int(raw) if raw and raw.isdecimal() and int(raw) > 0 else default
+
+
+def limits():
+    """Calls allowed a minute and a day, from local settings or the free tier's."""
+    return (
+        limit("ALPHA_VANTAGE_PER_MINUTE", PER_MINUTE),
+        limit("ALPHA_VANTAGE_PER_DAY", PER_DAY),
+    )
+
+
+def refusal(kind, detail, reason):
+    """A Problem with the fallback reason code a price caller reports."""
+    exc = kind(detail)
+    exc.reason = reason
+    return exc
+
+
+def reset():
+    """Forget calls, pauses and plan refusals. Tests only."""
+    with _lock:
+        _calls.clear()
+        _day[:] = [None, 0]
+        _paused[0] = 0.0
+        _premium.clear()
+
+
 def mode():
     """None without a key, "earnings" for earnings only, else "full"."""
     if not configured():
@@ -161,17 +197,30 @@ def mode():
 def spend():
     """Count one call against the per-minute and per-day caps, or refuse it."""
     now, today = time.monotonic(), datetime.now(UTC).date()
+    per_minute, per_day = limits()
     with _lock:
         if now < _paused[0]:
-            raise Unavailable(f"{SOURCE} is paused after a rate-limit or plan reply.")
+            raise refusal(
+                Unavailable,
+                f"{SOURCE} is paused after a rate-limit or plan reply.",
+                "limit",
+            )
         while _calls and _calls[0] <= now - 60:
             _calls.popleft()
         if _day[0] != today:
             _day[:] = [today, 0]
-        if _day[1] >= PER_DAY:
-            raise Unavailable(f"{SOURCE} daily limit of {PER_DAY} calls reached.")
-        if len(_calls) >= PER_MINUTE:
-            raise Unavailable(f"{SOURCE} limit of {PER_MINUTE} calls a minute reached.")
+        if _day[1] >= per_day:
+            raise refusal(
+                Unavailable,
+                f"{SOURCE} daily limit of {per_day} calls reached.",
+                "limit",
+            )
+        if len(_calls) >= per_minute:
+            raise refusal(
+                Unavailable,
+                f"{SOURCE} limit of {per_minute} calls a minute reached.",
+                "limit",
+            )
         _calls.append(now)
         _day[1] += 1
 
@@ -181,36 +230,44 @@ def pause():
         _paused[0] = time.monotonic() + PAUSE
 
 
-def call(function, **params):
+def call(function, timeout=TIMEOUT, **params):
     """One Alpha Vantage reply as a dict. Errors never carry the key or the URL."""
     key = api_key()
     if not key:
-        raise Unavailable(f"{SOURCE} is not configured.")
+        raise refusal(Unavailable, f"{SOURCE} is not configured.", "no_access")
     with _lock:
         locked = time.monotonic() < _premium.get(function, 0)
     if locked:
-        raise Unavailable(f"{SOURCE} {function} needs a premium plan.")
+        raise refusal(
+            Unavailable, f"{SOURCE} {function} needs a premium plan.", "no_access"
+        )
     spend()
     try:
         response = httpx.get(
             URL,
             params={"function": function, **params, "apikey": key},
-            timeout=TIMEOUT,
+            timeout=timeout,
             follow_redirects=False,
         )
     except httpx.HTTPError:
-        raise Unavailable(f"{SOURCE} unreachable.") from None
+        raise refusal(Unavailable, f"{SOURCE} unreachable.", "unavailable") from None
     if response.status_code == 429:
         pause()
-        raise Unavailable(f"{SOURCE} rate limit reached.")
+        raise refusal(Unavailable, f"{SOURCE} rate limit reached.", "limit")
     if response.is_error:
-        raise Unavailable(f"{SOURCE} returned HTTP {response.status_code}.")
+        raise refusal(
+            Unavailable,
+            f"{SOURCE} returned HTTP {response.status_code}.",
+            "unavailable",
+        )
     try:
         data = response.json()
     except ValueError:
-        raise DataIssue(f"{SOURCE} returned an unreadable reply.") from None
+        raise refusal(
+            DataIssue, f"{SOURCE} returned an unreadable reply.", "no_data"
+        ) from None
     if not isinstance(data, dict):
-        raise DataIssue(f"{SOURCE} returned an unreadable reply.")
+        raise refusal(DataIssue, f"{SOURCE} returned an unreadable reply.", "no_data")
     notice = " ".join(
         str(data[k]) for k in ("Note", "Information", "Error Message") if k in data
     ).casefold()
@@ -218,20 +275,33 @@ def call(function, **params):
     limit = ("rate limit", "per second", "per minute", "per day", "frequency")
     if any(w in notice for w in limit):
         pause()
-        raise Unavailable(f"{SOURCE} rate limit reached.")
+        raise refusal(Unavailable, f"{SOURCE} rate limit reached.", "limit")
     if "apikey" in notice or "api key" in notice:
         pause()
-        raise Unavailable(f"{SOURCE} refused the configured key.")
+        raise refusal(Unavailable, f"{SOURCE} refused the configured key.", "no_access")
     # Only this function needs a plan: the others stay available.
     if "premium endpoint" in notice:
         with _lock:
             _premium[function] = time.monotonic() + PAUSE
-        raise Unavailable(f"{SOURCE} {function} needs a premium plan.")
+        raise refusal(
+            Unavailable, f"{SOURCE} {function} needs a premium plan.", "no_access"
+        )
     if "premium" in notice or "subscription" in notice:
         pause()
-        raise Unavailable(f"{SOURCE} refused the configured key or plan.")
+        raise refusal(
+            Unavailable, f"{SOURCE} refused the configured key or plan.", "no_access"
+        )
     if "Error Message" in data:
-        raise NotFound(f"{SOURCE} has no {function} data for this request.")
+        raise refusal(
+            NotFound,
+            f"{SOURCE} has no {function} data for this request.",
+            "unsupported_symbol",
+        )
+    # Some endpoints answer HTTP 200 with made-up sample rows and a message.
+    if "message" in data:
+        raise refusal(
+            DataIssue, f"{SOURCE} {function} sent demo data, not used.", "no_data"
+        )
     return data
 
 

@@ -8,6 +8,18 @@ TICKER = re.compile(
     r"(?:/[A-Z0-9]{1,8})?)"
 )
 INTERVALS = ("1m", "5m", "15m", "1h", "4h", "1d", "1w")
+# Where a price read came from, and why Alpha Vantage was not used (alpha_prices).
+VENUES = ("alpha-vantage", "yahoo", "hyperliquid-testnet")
+REASONS = (
+    "no_access",
+    "limit",
+    "unavailable",
+    "out_of_date",
+    "incomplete",
+    "split",
+    "unsupported_symbol",
+    "no_data",
+)
 STATES = (
     "review",
     "active",
@@ -127,6 +139,12 @@ def requested(name, args):
 
 def completed(action, content):
     data = obj(content)
+    origin = dict(
+        venue=data.get("venue") if data.get("venue") in VENUES else None,
+        fallbackReason=data.get("fallbackReason")
+        if data.get("fallbackReason") in REASONS
+        else None,
+    )
     if action in ("find_hyperliquid_market", "search_tickers"):
         rows = data.get("matches")
         if isinstance(rows, list):
@@ -134,7 +152,11 @@ def completed(action, content):
             names = [obj(row).get(field) for row in rows[:8]]
             matches = list(dict.fromkeys(x for x in names if ticker(x)))
             # A search that found nothing is done with count 0, not a failure.
-            return facts(matches=matches[:3] or None, count=len(matches))
+            return facts(
+                matches=matches[:3] or None,
+                count=len(matches),
+                **({} if action == "find_hyperliquid_market" else origin),
+            )
     if action == "read_testnet_account":
 
         def total(key, rows):
@@ -178,7 +200,7 @@ def completed(action, content):
         state = data.get("status")
         return facts(state=state if state in STATES else None)
     if action == "check_price":
-        return facts(price=number(data.get("price")))
+        return facts(price=number(data.get("price")), **origin)
     if action == "read_market":
         return facts(
             price=number(data.get("markPx")),
@@ -193,6 +215,7 @@ def completed(action, content):
             return facts(
                 count=len(rows),
                 price=number(obj(last).get("close") if candles else last),
+                **({} if candles else origin),
             )
     if action == "read_order_book":
 

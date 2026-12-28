@@ -14,12 +14,27 @@ from app.conversation.context import facts
 from app.database import connect
 from app.errors import Conflict, NotFound, Unavailable, VenueUnsupported
 from app.execution import orders, testnet
-from app.market import hyperliquid, market_data, markets
+from app.market import alpha_prices, hyperliquid, market_data, markets
 
 
 def quote(symbol):
+    """A Testnet coin's mid; otherwise Alpha Vantage's last close when the host turns
+    it on and the market is shut, else Yahoo's latest price, which may be delayed."""
+    missed = None
+    if alpha_prices.enabled() and not markets.venue(symbol):
+        try:
+            return {"symbol": symbol} | alpha_prices.quote(symbol)
+        except alpha_prices.Fallback as exc:
+            missed = exc
     price, source = signals.quote(symbol)
-    return {"symbol": symbol, "price": price, "source": source}
+    testnet = source.startswith("Hyperliquid")
+    return {
+        "symbol": symbol,
+        "price": price,
+        "source": source,
+        "venue": "hyperliquid-testnet" if testnet else "yahoo",
+        "priceType": "mid" if testnet else "latest",
+    } | alpha_prices.fallback(missed)
 
 
 def series_name(symbol):
@@ -28,9 +43,34 @@ def series_name(symbol):
     return name if name[0].isalpha() else "s_" + name
 
 
-def price_history(symbol, days=30, source="yahoo"):
+def alpha_history(symbol, days):
+    data = alpha_prices.bars(symbol, max(1, min(days, 1095)))
+    bars = data["bars"]
+    return {
+        "symbol": symbol,
+        "source": data["source"] + " · completed daily bars",
+        "venue": alpha_prices.VENUE,
+        "zone": data["zone"],
+        "seriesName": series_name(symbol),
+        "dates": [b[0].isoformat() for b in bars],
+        "opens": [float(b[1]) for b in bars],
+        "closes": [float(b[4]) for b in bars],
+        "droppedRows": data["dropped"][-10:],
+    }
+
+
+def price_history(symbol, days=30, source="auto"):
     """Completed daily bars over a look-back window; rows the source left empty are
-    dropped and listed, never filled in."""
+    dropped and listed, never filled in. With source auto, Alpha Vantage answers
+    first when the host turns it on and Yahoo answers all of it otherwise; yahoo
+    and hyperliquid read only that source."""
+    missed = None
+    if source == "auto" and alpha_prices.enabled():
+        try:
+            return alpha_history(symbol, days)
+        except alpha_prices.Fallback as exc:
+            missed = exc
+    source = "yahoo" if source == "auto" else source
     data = market_data.series(symbol, source, "skip")
     end = datetime.now(ZoneInfo(data.zone)).date()
     start = end - timedelta(days=max(1, min(days, 1095)))
@@ -40,13 +80,26 @@ def price_history(symbol, days=30, source="yahoo"):
     return {
         "symbol": symbol,
         "source": data.source + " · completed daily bars",
+        "venue": "yahoo" if source == "yahoo" else "hyperliquid-testnet",
         "zone": data.zone,
         "seriesName": series_name(symbol),
         "dates": [b.day.isoformat() for b in bars],
         "opens": [float(b.opening) for b in bars],
         "closes": [float(b.close) for b in bars],
         "droppedRows": [d for d in data.skipped if str(start) <= d < str(end)][-10:],
-    }
+    } | alpha_prices.fallback(missed)
+
+
+def search_symbols(query):
+    """Alpha Vantage's US tickers when the host turns it on, else Yahoo's matches."""
+    missed = None
+    if alpha_prices.enabled():
+        try:
+            return alpha_prices.search(query)
+        except alpha_prices.Fallback as exc:
+            missed = exc
+    found = market_data.search(query) | {"venue": "yahoo"}
+    return found | alpha_prices.fallback(missed)
 
 
 HISTORY = {

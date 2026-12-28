@@ -46,8 +46,9 @@ def offline_markets(request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_alpha_vantage_key(monkeypatch):
-    """No test reads a real Alpha Vantage key from the environment or backend/.env."""
-    monkeypatch.delenv("ALPHA_VANTAGE_API_KEY", raising=False)
+    """No test reads a real Alpha Vantage setting from the environment or .env."""
+    for name in [n for n in os.environ if n.startswith("ALPHA_VANTAGE_")]:
+        monkeypatch.delenv(name)
     monkeypatch.setattr(alpha_vantage, "local_env", lambda: {})
 
 

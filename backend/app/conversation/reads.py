@@ -176,7 +176,10 @@ TOOLS = FunctionToolset()
 @TOOLS.tool
 async def quote(ctx: RunContext[Deps], symbol: Symbol) -> dict:
     """Current price: Hyperliquid Testnet mid for an exact coin (ETH, xyz:NVDA),
-    otherwise Yahoo's latest price for any USD ticker (NVDA, XBI, ^NDX, ^VIX, ^TNX)."""
+    otherwise Yahoo's latest price for any USD ticker (NVDA, XBI, ^NDX, ^VIX, ^TNX).
+    Yahoo's may be delayed (priceType latest). When this host prefers Alpha Vantage,
+    a US stock outside trading hours gets its last close (priceType close, asOf).
+    venue names the source used; fallbackReason says why Alpha Vantage was not."""
     return await read(ctx, tools.quote, symbol)
 
 
@@ -185,11 +188,14 @@ async def price_history(
     ctx: RunContext[Deps],
     symbol: Symbol,
     days: int | None = None,
-    source: Literal["yahoo", "hyperliquid"] = "yahoo",
+    source: Literal["auto", "yahoo", "hyperliquid"] = "auto",
 ) -> dict:
     """Completed daily opens and closes over the last `days` calendar days (at most
-    1095), oldest first. Yahoo for any USD ticker, hyperliquid for an exact Testnet
-    coin. droppedRows lists days the source returned empty. The closes become the
+    1095), oldest first. auto (default) for any USD ticker: Alpha Vantage first when
+    this host prefers it and it covers the whole window, else Yahoo; yahoo only
+    when the user named Yahoo; hyperliquid for an exact Testnet coin. venue and
+    source name the one used, fallbackReason why Alpha Vantage was not.
+    droppedRows lists days the source returned empty. The closes become the
     variable named seriesName in analyze: compute on that name, never retype them."""
     if days is None:
         days = ctx.deps.window or 30
@@ -208,9 +214,10 @@ async def price_history(
 
 @TOOLS.tool
 async def search_symbols(ctx: RunContext[Deps], query: str) -> dict:
-    """Yahoo tickers for a company, theme or ETF name (stocks, ETFs, indices,
-    crypto). Use it to find proxies; private companies have no ticker."""
-    return await read(ctx, market_data.search, query)
+    """Tickers for a company, theme or ETF name (stocks, ETFs, indices, crypto):
+    Alpha Vantage's US tickers when this host prefers it, else Yahoo's. Use it to
+    find proxies; private companies have no ticker."""
+    return await read(ctx, tools.search_symbols, query)
 
 
 @TOOLS.tool
