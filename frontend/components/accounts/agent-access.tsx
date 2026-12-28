@@ -109,7 +109,8 @@ export function ReadOnlyConnection() {
   const tr = useText(),
     { refresh } = useOps();
   const [error, fail] = useState(""),
-    [busy, setBusy] = useState(false);
+    [phase, setPhase] = useState<"wallet" | "binding">();
+  const busy = !!phase;
   const locked = useRef(false),
     alive = useRef(true);
   useEffect(() => {
@@ -121,18 +122,26 @@ export function ReadOnlyConnection() {
   async function connect(value?: string) {
     if (locked.current) return;
     locked.current = true;
-    setBusy(true);
+    setPhase(value === undefined ? "wallet" : "binding");
     fail("");
+    let bindingStarted = false;
     try {
       const selected = value ?? (await connectBrowser(browserSession(() => alive.current)));
       if (!alive.current) return;
+      setPhase("binding");
+      bindingStarted = true;
       await bindAddress(selected);
     } catch (e) {
-      fail(explain(e, tr));
+      fail(e instanceof WalletError && e.issue === "timeout"
+        ? tr(
+            "Your wallet did not respond within 60 seconds. Close the pending request in the extension and retry, or paste your public address. Read-only access needs no signature.",
+            "钱包 60 秒内未响应。请关闭钱包扩展里的待处理请求后重试，或手动粘贴主账户公开地址。只读连接无需签名。",
+          )
+        : explain(e, tr));
     } finally {
-      await refresh();
+      if (bindingStarted) await refresh();
       locked.current = false;
-      setBusy(false);
+      setPhase(undefined);
     }
   }
   return (
@@ -171,7 +180,16 @@ export function ReadOnlyConnection() {
           {tr("Connect read-only", "只读连接")}
         </button>
       </form>
-      {busy && <small role="status">{tr("Connecting…", "正在连接…")}</small>}
+      {busy && (
+        <small role="status">
+          {phase === "wallet"
+            ? tr(
+                "Open your wallet extension and select your main account. No signature is needed.",
+                "请打开钱包扩展，选择主账户。只读连接无需签名。",
+              )
+            : tr("Connecting…", "正在连接…")}
+        </small>
+      )}
       {error && <p role="alert">{error}</p>}
     </>
   );
