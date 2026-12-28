@@ -653,7 +653,8 @@ def build(model, model_settings=None):
     async def allow_action(ctx, definition):
         return None if ctx.deps.no_action else await allow_other(ctx, definition)
 
-    @agent.tool(prepare=allow_action)
+    # Check the single pending approval before the next proposal may write.
+    @agent.tool(prepare=allow_action, sequential=True)
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:
         """Trades (order, close, tpsl, modify, cancel, cancel_all, leverage,
         twap, twap_cancel), alerts

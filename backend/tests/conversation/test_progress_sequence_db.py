@@ -117,3 +117,20 @@ def test_progress_is_not_a_copy_of_the_request_or_account(clients, monkeypatch):
     assert search[1]["detail"] == {"matches": ["xyz:NVDA"], "count": 1}
     assert candles[0]["detail"] == {"interval": "1h", "bars": 24}
     assert candles[1]["detail"] == {"count": 1, "price": "201.5"}
+
+
+def test_parallel_proposals_have_one_review(clients, signed_exchange, monkeypatch):
+    from tests.support.workspace import op
+
+    a, _ = clients
+    order = (
+        "prepare_action",
+        {"action": dict(kind="order", symbol="ETH", side="buy", usd=20)},
+    )
+    streamed(monkeypatch, [batch(order, order)], ["Finished."])
+    *_, done = stream(a, "chat", question="Buy $20 of ETH", session_id="parallel")
+    assert done["type"] == "done"
+    (review,) = op(a)["trades"]
+    assert review["state"] == "review"
+    assert done["reply"]["approval"]["id"] == review["id"]
+    assert not signed_exchange[-1]
