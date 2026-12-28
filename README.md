@@ -44,7 +44,7 @@ make install
 make db
 ```
 
-在仓库根目录打开三个终端，依次运行 `make api`、`make web`、`make worker`。Worker 独立运行，停掉它会暂停任务领取与自动对账。直接打开 [Overview](http://localhost:3000/#overview) 或 [AI Workspace](http://localhost:3000/#ai)。`15b2619` 的[站点根路径](http://localhost:3000/)默认打开 Overview。新版计划先展示[落地页](docs/development/delivery-scope.md#落地页与工作区入口)，已有深链仍直达目标，待验收。API 连通后仍需单独核对账户的签名权限与交易所授权。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
+在仓库根目录打开三个终端，依次运行 `make api`、`make web`、`make worker`。Worker 独立运行，停掉它会暂停任务领取与自动对账。直接打开 [Overview](http://localhost:3000/#overview) 或 [AI Workspace](http://localhost:3000/#ai)。前端候选 `cb11f69` 在[站点根路径](http://localhost:3000/)展示[双语落地页](docs/development/delivery-scope.md#落地页与工作区入口)，进入工作区后才加载业务数据。已有深链仍直达目标。API 连通后仍需单独核对账户的签名权限与交易所授权。[状态接口](http://127.0.0.1:8000/api/v1/status) 返回 testnet 且 trading_enabled 为 false。[OpenAPI](http://127.0.0.1:8000/docs) 可查看接口契约。
 
 默认端口为 3000 和 8000。若 3000 已占用，选择空闲端口运行前端，避开上述保留端口。若后端地址不同，将 `frontend/.env.example` 复制为 `frontend/.env.local` 并修改 API_BASE_URL，重启前端。仅服务端读取此变量。开发环境使用本地回环地址。退出各终端按 Ctrl+C。
 
@@ -70,7 +70,7 @@ make db
 
 **数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（待接入）**　本机后端可按需配置 `ALPHA_VANTAGE_API_KEY` 查询公司资料或新闻，首次启动无需此项。生产默认关闭。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
+**可选研究来源（本机候选）**　如需查询美股公司概况、季度盈利或个股新闻，可在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`。首次启动无需此项，不要把密钥填进聊天、网页或提交到仓库。公网模式一律禁用 Alpha Vantage。它不提供自选或条件单报价，也不替代 Hyperliquid Testnet 交易与成交核对。见[来源对比](docs/modules/sources/README.md#研究来源与交易依据)。
 
 ## 体验工作区
 
