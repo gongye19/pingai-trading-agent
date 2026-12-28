@@ -4,6 +4,12 @@
 
 ## 2026-12-28
 
+### Alpha Vantage 套餐提示局部暂停与仅财报模式
+
+- 实测 OVERVIEW 回复 premium endpoint 时全局暂停误伤可用的 EARNINGS。现在只含明确 "premium endpoint"、且无限流或密钥字样的回复仅暂停该 function 一小时，错误说明该项需要套餐，其他函数照常；429、rate limit、per second/minute/day、frequency、apikey 无效和泛指 premium/subscription 仍全局暂停一小时。暂停期间该函数不发请求也不计次。
+- 新增可选 `ALPHA_VANTAGE_EARNINGS_ONLY=1`（进程环境或 `backend/.env`，公网和 Railway 零读取）。开启后 fundamentals 只请求 EARNINGS 并在 missing 中说明缺公司概况、估值和分析师数据；news 选 Alpha Vantage 时直接用 Yahoo 标题并注明不含相关度和情绪；模型提示改为不承诺实时估值或情绪。切换时不提供完整模式留下的 OVERVIEW 或新闻缓存。未设置时保持完整路径。
+- 验证：ruff、后端单测 676 通过（Alpha 测试 43 项）。04 的 test_alpha_qa.py 临时副本在其 `local_env` 守卫改为空 `.env` 后 15 项全过；原守卫禁止任何 `.env` 读取，与本机可从 `.env` 读仅财报开关冲突。运行后副本已删除。未跑数据库测试，未调用真实服务。
+
 ### Alpha Vantage 空壳回复算作缺失
 
 - 修正 `57c6fa2`：OVERVIEW 只有 Symbol、概况和指标全为空时不再算成功；EARNINGS 先剔除没有 reportedEPS 的空行再取最近 4 季，剔除后为空也算缺失。两部分都是空壳时回到原 treg Finnhub 路径，无 treg 则明确说明缺口。

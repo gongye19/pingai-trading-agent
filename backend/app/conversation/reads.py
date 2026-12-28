@@ -365,14 +365,18 @@ async def news(
 ) -> dict:
     """Free recent headlines with links and dates for a ticker, company or theme.
     "Alpha Vantage" takes one US ticker as the query and adds that ticker's
-    relevance and sentiment to each article. When it is not configured or fails,
-    Yahoo Finance headlines come back instead, labelled as such."""
+    relevance and sentiment to each article. When it is not configured, set to
+    earnings only, or fails, Yahoo Finance headlines come back instead, labelled
+    as such."""
     if source != "Alpha Vantage":
         return await read(ctx, sources.headlines, query, source)
     if ctx.deps.window:  # A history check keeps its original sources.
         return await read(ctx, sources.headlines, query, "Yahoo Finance")
     gap = f"{alpha_vantage.SOURCE} is not configured."
-    if await asyncio.to_thread(alpha_vantage.configured):
+    mode = await asyncio.to_thread(alpha_vantage.mode)
+    if mode == "earnings":
+        gap = f"{alpha_vantage.ONLY} These headlines carry no relevance or sentiment."
+    elif mode:
         found = await read(ctx, alpha_vantage.news, query)
         if "error" not in found:
             return found

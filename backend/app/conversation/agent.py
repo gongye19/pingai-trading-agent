@@ -258,6 +258,13 @@ source "Alpha Vantage" and the ticker as the query. Use Yahoo Finance headlines 
 themes, crypto, indices or non-US names. Cite the source, symbol and dates each
 result returns, and name any missing part instead of estimating it."""
 
+ALPHA_EARNINGS = """Alpha Vantage is set to earnings only: free but limited to a few
+calls a day, so use it once per stock. fundamentals returns one US stock's recent
+quarterly EPS against estimates, without company profile, valuation or analyst
+targets. There is no Alpha Vantage news: news headlines come from Yahoo Finance
+with no sentiment scores. Never promise live valuation or news sentiment; say they
+are not available here. Cite the source, symbol and dates each result returns."""
+
 SWAP = """This message asks the previous check in this conversation again for another
 symbol. Previous check: "{title}" on {old}, {days} days. Call validate_idea once right
 away: symbols holds only the new symbol the user named, as its exact ticker; title and
@@ -489,9 +496,9 @@ def build(model, model_settings=None):
 
     @agent.instructions
     def alpha(ctx: RunContext[Deps]) -> str:
-        if ctx.deps.discuss or ctx.deps.swap or not alpha_vantage.configured():
+        if ctx.deps.discuss or ctx.deps.swap:
             return ""
-        return ALPHA
+        return {"full": ALPHA, "earnings": ALPHA_EARNINGS}.get(alpha_vantage.mode(), "")
 
     @agent.instructions
     def swapping(ctx: RunContext[Deps]) -> str:
