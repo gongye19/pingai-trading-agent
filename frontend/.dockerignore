@@ -1,0 +1,8 @@
+# Build context for docker/web.Dockerfile. Never send local data or secrets.
+.env*
+.next/
+node_modules/
+tests/
+*.tsbuildinfo
+next-env.d.ts
+AGENTS.md

@@ -11,7 +11,7 @@
 | 新想法是否已确定，为什么暂缓 | [新想法与讨论](design/ideas.md) · [决策记录](design/decisions.md) · [用户明确暂缓](design/deferred.md) |
 | 一条消息如何变成研究、任务或订单 | [请求流程](design/architecture.md#当前请求流程) · [当前授权方式](modules/permissions.md#当前授权方式) |
 
-[本地启动](../README.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [部署准备](development/railway.md) · [Hyperliquid 速查](reference/README.md)
+[快速部署](../README.md#快速部署docker-compose) · [使用指南](guide.md) · [本机双环境](development/local-environments.md) · [开发规范](../AGENTS.md) · [变更记录](../CHANGELOG.md) · [部署准备](development/railway.md) · [Hyperliquid 速查](reference/README.md)
 
 [本机回测](modules/backtesting.md#本机实现)使用 DSL 和 Monty。文档中的工具、调度、审批与交易流程包含目标设计，已实现部分以状态表为准。
 

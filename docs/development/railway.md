@@ -87,7 +87,7 @@ Railway 默认开启访客研究模式。本站显式启用完整的测试网工
 
 ## 本地数据库与以后迁移
 
-1. 仅全新克隆用 `make db` 启动独立卷并应用[迁移](../../backend/migrations/)。已有[本机双环境](../../README.md#本机双环境)的工作树跳过此初始化和下方默认卷的备份示例。脚本仅限本机，不设置外部 DATABASE_URL。升级前停止写入，在受保护目录备份。按 [pg_dump 表名匹配规则](https://www.postgresql.org/docs/17/app-pgdump.html)用带双引号的通配符排除所有 schema 的 `browser_sessions` 数据，避免漏掉搜索路径之外的会话。恢复后须重新登录。未注册访客可能无法找回记录，迁移前先核实恢复路径。
+1. 仅全新克隆用 `make db` 启动独立卷并应用[迁移](../../backend/migrations/)。已有[本机双环境](local-environments.md)的工作树跳过此初始化和下方默认卷的备份示例。脚本仅限本机，不设置外部 DATABASE_URL。升级前停止写入，在受保护目录备份。按 [pg_dump 表名匹配规则](https://www.postgresql.org/docs/17/app-pgdump.html)用带双引号的通配符排除所有 schema 的 `browser_sessions` 数据，避免漏掉搜索路径之外的会话。恢复后须重新登录。未注册访客可能无法找回记录，迁移前先核实恢复路径。
 2. 目标库需为空且具备 vector 扩展权限。确认迁移范围后才转移加密备份。以下恢复命令使用预先设置好的目标库连接参数，演练时只指定独立的临时库。不要对现有库执行清空或覆盖。恢复后在隔离目标库复跑迁移，核对工作区保留、旧登录会话为零。
 
 ```sh
