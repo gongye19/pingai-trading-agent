@@ -341,8 +341,8 @@ def test_steps_name_each_call_in_safe_words_only():
             "status": "done",
             "detail": {"price": "1"},
         },
-        {"step": 2, "action": "read_news", "status": "failed"},
-        {"step": 3, "action": "search_web", "status": "failed"},
+        {"step": 2, "action": "read_news", "status": "failed", "reason": "unavailable"},
+        {"step": 3, "action": "search_web", "status": "failed", "reason": "invalid"},
     ]
     out.clear()
     steps.finish()
@@ -352,6 +352,10 @@ def test_steps_name_each_call_in_safe_words_only():
     assert done["prepare_trade"] == done["prepare_publish"] == "done"
     assert done["find_hyperliquid_market"] == done["start_alert"] == "failed"
     assert "check_price" not in done and len(out) == 14
+    cut = {e["reason"] for e in out if e["status"] == "failed"}
+    assert cut == {"budget"} and all(
+        "reason" not in e for e in out if e["status"] == "done"
+    )
 
 
 def test_an_approved_stream_sends_only_the_approved_call():

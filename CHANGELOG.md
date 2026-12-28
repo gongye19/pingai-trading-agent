@@ -37,6 +37,19 @@
 估值观点或市场忧虑的预取证据状态为 `ok` 时，仅该回合对 GLM-5.4 关闭 thinking，温度、输出上限、超时、工具和答案校验不变。证据为 `partial` 或 `unavailable`，或问题超过 120 字、问原因、要求深入研究或对比、涉及买卖和仓位、指定本月以外的时段时，仍保留 thinking。其他模型不受影响。
 
 在真实 GLM 客户端上用替身传输核对请求体，普通与流式新增 27 项通过，相关用例 188 项通过，未跑全库。限制：未实测真实 GLM 的耗时和回答质量。名称匹配的股票没有有效报价时状态为 `partial`。00 从公开来源实际核对到 Anthropic 股票 ANT 及日期，另见 [Nasdaq 上市公告](https://www.nasdaq.com/newsroom/anthropic-marks-ipo-at-nasdaq)。公司上市不能用来直接证明估值合理。
+### 失败步骤带原因
+
+3100 上取数、计算和新闻搜索失败时，进度只显示 failed，前端分不清是超时、参数错误、服务不可用、数据问题还是付费额度用完。现在每个 failed 进度行都带顶层 `reason`，只取以下 5 个值之一，绝不包含原始错误：
+1. `budget`：本次回复的时间或次数预算已用完，每次回复的卡片、策略、验证、记忆或审批数量上限也算，被时间上限截断的调用同样记为它。
+2. `invalid`：参数无效、被策略拒绝或需要澄清。
+3. `unavailable`：服务不可用、工具抛错，或回合因错误中断。
+4. `data_issue`：源头有回应，但数据缺失或有误。
+5. `limited`：付费搜索每次回复 5 次的额度已用完。
+
+done 行不带 reason。预算本身未变。
+
+新增 `test_step_reasons.py` 16 项，`test_chat_stream.py` 的失败行期望补上 reason。无 DB 单测 500 项通过。在 55438 临时 schema 中，流式、研究进度、进度序列、library 以及卡片、策略、验证、记忆、审批上限相关 DB 用例通过。未跑全库。
+
 ### analyze 能跑 GLM 常写的计算代码，失败时说清原因
 
 3100 `81009f3` 实测「我觉得anthropic被高估了」后接「帮我深度研究下」：两次 analyze 都返回 `Calculation failed: RuntimeError: suspension limit 0 exceeded`。另一次 GLM 在 44.9 秒取完多组 price_history，到 99.69 秒才写出 9771 字符的 analyze，series 和 data 都没传，价格被抄进了代码。复现结果：Monty 把未定义名称（`mean`、`closes`、`math.sqrt` 里的 `math`）当作宿主调用，因此报出不透明的挂起错误；我们的 AST 检查又拦下所有 import，包括 Monty 自带的纯计算模块。

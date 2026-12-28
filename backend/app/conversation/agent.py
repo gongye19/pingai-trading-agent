@@ -523,11 +523,16 @@ def build(model, model_settings=None):
         if reason := trade_intent.refusal(deps.question, action):
             return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
-            return {"error": "policy_blocked", "detail": "Card limit for one reply"}
+            return {
+                "error": "policy_blocked",
+                "reason": "budget",
+                "detail": "Card limit for one reply",
+            }
         armed = dangerous(action)
         if armed and deps.approval is not None:
             return {
                 "error": "policy_blocked",
+                "reason": "budget",
                 "detail": "One approval at a time. Ask for the next after this one.",
             }
         try:
@@ -586,7 +591,11 @@ def build(model, model_settings=None):
         if not chosen_window(deps, plan.days, window_quote):
             return need_window(deps)
         if deps.plan:
-            return {"error": "policy_blocked", "detail": "One strategy per reply"}
+            return {
+                "error": "policy_blocked",
+                "reason": "budget",
+                "detail": "One strategy per reply",
+            }
         try:
             await asyncio.to_thread(verify, plan)
         except InvalidSignal as exc:
@@ -631,7 +640,11 @@ def build(model, model_settings=None):
         if not chosen_window(deps, idea.days, window_quote):
             return need_window(deps)
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
-            return {"error": "policy_blocked", "detail": "Three idea checks per reply"}
+            return {
+                "error": "policy_blocked",
+                "reason": "budget",
+                "detail": "Three idea checks per reply",
+            }
         row, started = await chat_turns.write(
             work.start_idea,
             deps.owner,
@@ -657,7 +670,11 @@ def build(model, model_settings=None):
         if restricted(deps):
             return read_only
         if deps.memory_saved:
-            return {"error": "policy_blocked", "detail": "One memory per reply"}
+            return {
+                "error": "policy_blocked",
+                "reason": "budget",
+                "detail": "One memory per reply",
+            }
         try:
             deps.memory_saved = await chat_turns.write(
                 memory.remember, deps.owner, deps.question, suggestion
