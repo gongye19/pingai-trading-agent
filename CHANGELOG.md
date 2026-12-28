@@ -4,6 +4,20 @@
 
 ## 2026-12-28
 
+### analyze 能跑 GLM 常写的计算代码，失败时说清原因
+
+3100 `81009f3` 实测「我觉得anthropic被高估了」后接「帮我深度研究下」：两次 analyze 都返回 `Calculation failed: RuntimeError: suspension limit 0 exceeded`。另一次 GLM 在 44.9 秒取完多组 price_history，到 99.69 秒才写出 9771 字符的 analyze，series 和 data 都没传，价格被抄进了代码。复现结果：Monty 把未定义名称（`mean`、`closes`、`math.sqrt` 里的 `math`）当作宿主调用，因此报出不透明的挂起错误；我们的 AST 检查又拦下所有 import，包括 Monty 自带的纯计算模块。
+
+现在：
+1. 允许 `math` 和 `statistics`（Monty 内置，不经宿主）；其他 import 仍拒绝。
+2. 运行前列出未定义名称和已传入的变量。
+3. `open`、`globals` 等宿主调用仍被 `max_suspensions: 0` 拦截，报错改为可读的说明。
+4. `print` 的输出会被收集并返回；以 `result = ...` 结尾的代码返回该值；什么都没返回时报 invalid，不再当作空的成功。
+5. 已取过的历史价格序列，只要代码里引用了它的 seriesName，就会自动传入；series 里写代码（如 `^GSPC`）时换成序列名。
+6. price_history 结果和工具说明都要求按 seriesName 计算，不得抄数字。已有序列时，代码里超过 40 个小数会被拒绝，并列出应使用的变量名。
+
+序列、精度和工具参数不变，预算未加。新增 `test_analyze_sandbox.py` 12 项。research、窗口和沙箱单测 164 项通过。在 55438 临时 schema 中，library、研究进度和流式 DB 用例通过。未跑全库。
+
 ### 追问能读到本会话运行中和已完成的验证
 
 3100 复现：75 天 QQQ 与 SPY 的 Idea 启动 10 秒后，用户追问「只解释刚才这次验证……不再启动任务」，模型回答本会话没有记录。原因有两个：会话上下文排除了 idea 和 experiment；已完成的结果只按浏览器回传的回执编号读取。现在服务端直接读取本人在本会话中运行中或已完成的想法与回测，最多 6 条，运行中的排在前面，旧结果不会挤掉新启动的任务。运行中的条目放在 `context.running`，只含标题、标的、天数和开始时间，不带中途数字、账户或代码。SYSTEM 要求说明仍在运行，结果出来前不给数字，不重复启动。完成后无需浏览器回执，即进入 `context.results`。

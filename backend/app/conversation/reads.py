@@ -6,6 +6,7 @@ smaller budget for paid searches.
 """
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Literal
@@ -163,16 +164,21 @@ async def price_history(
 ) -> dict:
     """Completed daily opens and closes over the last `days` calendar days (at most
     1095), oldest first. Yahoo for any USD ticker, hyperliquid for an exact Testnet
-    coin. droppedRows lists days the source returned empty. Pass seriesName in
-    analyze(series=...) to compute on these closes without retyping them."""
+    coin. droppedRows lists days the source returned empty. The closes become the
+    variable named seriesName in analyze: compute on that name, never retype them."""
     if days is None:
         days = ctx.deps.window or 30
     if ctx.deps.window and days != ctx.deps.window:
         return outside(ctx.deps, days)
     data = await read(ctx, tools.price_history, symbol, days, source)
-    if "closes" in data:
-        ctx.deps.series[data["seriesName"]] = data["closes"]
-    return data
+    if "closes" not in data:
+        return data
+    name = data["seriesName"]
+    ctx.deps.series[name] = data["closes"]
+    return data | {
+        "analyze": f"In analyze these closes are the variable {name}: pass "
+        f"series=['{name}'] and use {name} in code. Never copy the numbers into code."
+    }
 
 
 @TOOLS.tool
@@ -290,22 +296,42 @@ async def analyze(
     data: dict[str, list[float]] | None = None,
     series: list[str] | None = None,
 ) -> dict:
-    """Run a short Python calculation in a sandbox (no imports, files or network).
-    Name fetched series in `series` (the seriesName from price_history) or pass
-    small number lists in data; each becomes a variable. The last expression is
-    returned. Use it for returns, volatility, drawdown, correlation or comparisons
-    instead of mental arithmetic."""
+    """Run a short Python calculation in a sandbox. Each price_history result is a
+    variable named by its seriesName (GOOGL, s__GSPC): list it in `series` and use
+    the name in code. Never copy fetched prices into code; pass other short number
+    lists in data. Only math and statistics can be imported; no files or network.
+    The last expression, or a final assignment, is returned with any print output.
+    Use it for returns, volatility, drawdown, correlation or comparisons instead
+    of mental arithmetic."""
     known = ctx.deps.series
-    missing = [n for n in series or [] if n not in known]
+    # A ticker for its series name: xyz:NVDA is xyz_NVDA, ^GSPC is s__GSPC.
+    named = [n if n in known or not n else tools.series_name(n) for n in series or []]
+    missing = [
+        n for n, name in zip(series or [], named, strict=True) if name not in known
+    ]
     if missing:
         return {
             "error": "invalid",
             "detail": f"Fetch these with price_history first: {', '.join(missing)}",
         }
-    inputs = (data or {}) | {n: known[n] for n in series or []}
-    if ctx.deps.window and series:
+    # A fetched series the code reads is passed even when `series` leaves it out.
+    read_names = sandbox.names(code) - (data or {}).keys()
+    used = [n for n in known if n in read_names]
+    if known and pasted(code):
+        return {
+            "error": "invalid",
+            "detail": "Do not copy prices into code. Fetched closes are already "
+            f"variables: {', '.join(known)}. List them in series and use the names.",
+        }
+    inputs = {n: known[n] for n in used} | (data or {}) | {n: known[n] for n in named}
+    if ctx.deps.window and (named or used):
         return await read(ctx, sandbox.analyze, code, inputs, True)
     return await read(ctx, sandbox.analyze, code, inputs)
+
+
+def pasted(code):
+    """Code carrying a column of numbers: prices retyped instead of named."""
+    return len(re.findall(r"(?<![\w.])\d+\.\d+", code)) > 40
 
 
 @TOOLS.tool

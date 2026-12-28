@@ -1,15 +1,17 @@
 """Model-written Python runs only in fresh, bounded Monty interpreters, never on host.
 
 Signals must stay simple so replays match the DSL. Analyses may use any Python Monty
-supports; Monty itself has no files, network or imports.
+supports plus its built-in math and statistics; Monty itself has no files or network,
+and no host call is ever served.
 """
 
 import ast
+import builtins
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
-from pydantic_monty import Monty
+from pydantic_monty import CollectString, Monty
 
 from app.contracts import Plan
 from app.errors import Invalid
@@ -119,6 +121,57 @@ def monty_signal(plan: Plan) -> Iterator[Callable[[list[float]], bool]]:
         yield evaluate
 
 
+# Monty's own pure modules; analyses use them for sqrt, stdev and the like.
+MODULES = {"math", "statistics"}
+
+
+def loaded(tree):
+    nodes = ast.walk(tree)
+    return {
+        n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+    }
+
+
+def names(code):
+    """Names the code reads, or none when it does not parse."""
+    try:
+        return loaded(ast.parse(code))
+    except SyntaxError:
+        return set()
+
+
+def unknown(tree, given):
+    """Names read but never defined, passed in or built in. Monty stops on them with an
+    opaque suspension error, so say which they are before running."""
+    bound = set(given) | set(dir(builtins))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound.add(node.id)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            bound.add(node.name)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, ast.alias):
+            bound.add((node.asname or node.name).partition(".")[0])
+        elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
+            bound.add(node.name)
+        elif isinstance(node, ast.MatchMapping):
+            bound.add(node.rest)
+    return sorted(loaded(tree) - bound)
+
+
+def returned(tree, code):
+    """A calculation ending in `result = ...` returns that value too."""
+    last = tree.body[-1] if tree.body else None
+    if isinstance(last, ast.Assign) and len(last.targets) == 1:
+        target = last.targets[0]
+    elif isinstance(last, ast.AugAssign | ast.AnnAssign) and last.value is not None:
+        target = last.target
+    else:
+        return code
+    return code + "\n" + target.id if isinstance(target, ast.Name) else code
+
+
 def analyze(code: str, data: dict[str, list[float]], require_series: bool = False):
     """Run one calculation over numbers the agent already fetched; return its value."""
     if len(code) > 4000:
@@ -131,13 +184,25 @@ def analyze(code: str, data: dict[str, list[float]], require_series: bool = Fals
         tree = ast.parse(code)
     except SyntaxError as exc:
         raise Invalid(f"Python syntax error at line {exc.lineno}: {exc.msg}") from None
-    if require_series and not any(
-        isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in data
-        for n in ast.walk(tree)
-    ):
+    if require_series and not loaded(tree) & data.keys():
         raise Invalid("Use a series fetched for this window in the calculation")
-    if any(isinstance(n, (ast.Import, ast.ImportFrom)) for n in ast.walk(tree)):
-        raise Invalid("No imports. Use plain Python; x ** 0.5 for square roots")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            modules = {"" if node.level else node.module}
+        else:
+            continue
+        if not modules <= MODULES:
+            raise Invalid("No imports except math and statistics; no files or network")
+    variables = ", ".join(data) or "none"
+    if missing := unknown(tree, data):
+        raise Invalid(
+            f"Undefined: {', '.join(missing[:8])}. Variables passed: {variables}. "
+            "Name fetched series in series or pass numbers in data; import only math "
+            "or statistics."
+        )
+    printed = CollectString()
     try:
         with (
             Monty(max_processes=1, checkout_timeout=3, request_timeout=5) as pool,
@@ -150,10 +215,26 @@ def analyze(code: str, data: dict[str, list[float]], require_series: bool = Fals
                 }
             ) as vm,
         ):
-            value = vm.feed_run(code, inputs=data)
+            value = vm.feed_run(
+                returned(tree, code), inputs=data, print_callback=printed
+            )
     except Exception as exc:
-        raise Invalid(f"Calculation failed: {str(exc)[:240]}") from None
+        detail = str(exc)
+        if "suspension limit" in detail:
+            # No host call is served: files, input, globals and the like stop here.
+            detail = (
+                "it called something the sandbox does not provide (files, input, "
+                f"globals or other host functions). Variables passed: {variables}"
+            )
+        raise Invalid(f"Calculation failed: {detail[:240]}") from None
     text = json.dumps(value, default=str)
     if len(text) > 4000:
         raise Invalid("Result too large. Return a summary, not raw series")
-    return {"source": "Monty sandbox", "result": json.loads(text)}
+    output = printed.output.strip()
+    if value is None and not output:
+        raise Invalid(
+            "The calculation returned nothing. End with the value to return, such as "
+            "a dict of the figures"
+        )
+    result = {"source": "Monty sandbox", "result": json.loads(text)}
+    return result | ({"printed": output[-2000:]} if output else {})
