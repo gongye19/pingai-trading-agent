@@ -159,20 +159,21 @@ def number(raw):
 
 
 def field(row, name):
-    """1. open, or 1a. open (USD) in older digital currency replies."""
+    """1. open, or 1a. open (USD) in older digital currency replies. A value marked
+    with any other currency is never read as dollars."""
     for key, value in row.items():
-        if key.split(". ", 1)[-1].split(" (", 1)[0] == name:
+        label, _, unit = key.split(". ", 1)[-1].partition(" (")
+        if label == name and unit in ("", "USD)"):
             return value
     return None
 
 
-def table(data, symbol, label, matches):
-    """The dated rows of the one series in the reply, after checking whose it is."""
+def table(data, symbol, label, matches, key):
+    """The dated rows of the series named `key`, after checking whose they are.
+    Another series in the reply, such as intraday bars, is never read instead."""
     meta = data.get("Meta Data")
-    series = next(
-        (v for k, v in data.items() if k != "Meta Data" and isinstance(v, dict)), None
-    )
-    if not isinstance(meta, dict) or not series:
+    series = data.get(key)
+    if not isinstance(meta, dict) or not isinstance(series, dict) or not series:
         raise Fallback("no_data", f"{SOURCE} returned no {label} for {symbol}.")
     if not matches(meta):
         raise Fallback(
@@ -210,11 +211,16 @@ def daily(symbol):
                     meta_value(m, "Digital Currency Code") == symbol
                     and meta_value(m, "Market Code") == "USD"
                 ),
+                "Time Series (Digital Currency Daily)",
             )
             return {"function": "DIGITAL_CURRENCY_DAILY", "zone": "UTC", "rows": rows}
         data = ask("TIME_SERIES_DAILY", symbol=symbol, outputsize="compact")
         rows = table(
-            data, symbol, "daily bars", lambda m: meta_value(m, "Symbol") == symbol
+            data,
+            symbol,
+            "daily bars",
+            lambda m: meta_value(m, "Symbol") == symbol,
+            "Time Series (Daily)",
         )
         return {"function": "TIME_SERIES_DAILY", "zone": NEW_YORK.key, "rows": rows}
 
@@ -293,7 +299,11 @@ def weekly(symbol, days):
     def load():
         data = ask("TIME_SERIES_WEEKLY_ADJUSTED", symbol=symbol)
         return table(
-            data, symbol, "weekly bars", lambda m: meta_value(m, "Symbol") == symbol
+            data,
+            symbol,
+            "weekly bars",
+            lambda m: meta_value(m, "Symbol") == symbol,
+            "Weekly Adjusted Time Series",
         )
 
     found = remembered(f"alpha:WEEKLY:{symbol}", KEEP["weekly"], load)

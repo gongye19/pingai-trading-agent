@@ -17,7 +17,7 @@ import os
 import re
 import time
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Lock
 from urllib.parse import urlsplit
 
@@ -432,6 +432,10 @@ def news(ticker, limit=10):
     def load():
         data = call("NEWS_SENTIMENT", tickers=symbol, sort="LATEST", limit=50)
         feed = data.get("feed")  # Absent when no article matched.
+        # A date past tomorrow, in any time zone the source might mean, is wrong.
+        latest = (
+            (datetime.now(UTC) + timedelta(days=1)).replace(tzinfo=None).isoformat()
+        )
         items = []
         for row in feed if isinstance(feed, list) else []:
             if not isinstance(row, dict):
@@ -446,7 +450,7 @@ def news(ticker, limit=10):
             )
             title, url = value(row.get("title")), link(row.get("url"))
             when = published(row.get("time_published"))
-            if not (mine and title and url and when):
+            if not (mine and title and url and when) or when > latest:
                 continue
             items.append(
                 {
