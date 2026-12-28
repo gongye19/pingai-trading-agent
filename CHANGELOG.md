@@ -9,6 +9,12 @@
 - 顶栏提供中英文新手指南，打开 AI 工作区空白对话并聚焦可编辑的入门问题。单独保留指南、实验分析及普通会话草稿，用户发送前不发起对话或写入历史。
 - make check、make smoke 通过，隔离 Chrome 1440 与 1920 验证中英键盘进入、自动聚焦、编辑后回访、草稿隔离及零自动发送。未请求真实模型。
 
+### 英文窗口不再把 and、tend 和指标周期当回看天数
+
+- 实测英文 Idea「over the past 90 days … NVDA and QQQ」被解析出 1 天和 90 天而拒绝：`and` 被读成 an + d，`tend` 读成 ten + d。策略「over the past 365 days … 20-day simple moving average … hold for 5 sessions and exit」得到 1、20、365。
+- `idea_window.LENGTH` 的英文数字词要求整词边界；均线等已有指标名前允许最多两个修饰词（如 simple、exponential），其周期不算窗口。未新增词表，「a 90-day window」「30d」「a day」照常识别。
+- 验证：ruff、后端单测 684 通过（新增 8 例），窗口与换标的相关数据库测试 145 项通过。
+
 ### 联动 Overview 行情重试
 
 - 自选主图与市场资讯共用同一份 1D 行情状态，避免一处恢复而另一处仍报错。主图只重试选定标的，资讯重试暂不可用的标的，长区间仍单独读取。

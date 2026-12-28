@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.conversation import agent, reads
+from app.conversation import agent, idea_window, reads
 from app.experiments import ideas
 from app.market.market_data import Bar
 from tests.support.models import call, feed, returns, scripted, use
@@ -274,3 +274,32 @@ def test_referenced_or_deferred_window_is_not_consent(text):
 def test_explicit_replacement_after_reference(text):
     assert agent.chosen_window(reads.Deps(text), 45, "")
     assert not agent.chosen_window(reads.Deps(text), 30, "")
+
+
+@pytest.mark.parametrize(
+    ("text", "days"),
+    [
+        (
+            "Validate an idea over the past 90 days: did Nvidia outperform the "
+            "Nasdaq 100? Compare the cumulative returns of NVDA and QQQ over the "
+            "same dates.",
+            {90},
+        ),
+        (
+            "over the past 365 days. Buy $100 when a daily close is above its 20-day "
+            "simple moving average. Enter next open, hold for 5 sessions and exit at "
+            "the next open.",
+            {365},
+        ),
+        ("close above the 50-day exponential moving average over 2 years", {730}),
+        ("Backtest NVDA over a 90-day window", {90}),
+        ("the trend over 30d", {30}),
+        ("a day", {1}),
+        ("ten days", {10}),
+        ("tend and attend", set()),
+    ],
+)
+def test_words_and_indicator_periods_are_not_lookbacks(text, days):
+    # "and" is not "an d", "tend" is not "ten d", and an indicator's own period,
+    # even with describing words before its name, is not the window.
+    assert idea_window.intervals(text) == days

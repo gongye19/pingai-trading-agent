@@ -56,7 +56,7 @@ WORDS = "zero one two three four five six seven eight nine ten eleven twelve".sp
 NUMERALS = "零一二三四五六七八九十"
 LENGTH = re.compile(
     rf"(?<![\d.两百半{NUMERALS}])"
-    rf"(\d{{1,4}}|[两{NUMERALS}]{{1,3}}|\b(?:{'|'.join(WORDS)}|an?))"
+    rf"(\d{{1,4}}|[两{NUMERALS}]{{1,3}}|\b(?:{'|'.join(WORDS)}|an?)\b)"
     r"\s*[-个]?\s*(天|日|周|星期|月|季度|年|days?\b|d\b|weeks?\b|w\b|"
     r"months?\b|quarters?\b|years?\b)",
     re.I,
@@ -82,7 +82,8 @@ RULE_BEFORE = re.compile(
 )
 RULE_AFTER = re.compile(
     r"\s*(?:均线|移动平均|一次|调仓|持有期|后卖出|"
-    r"moving average|holding|interval|SMA|EMA)",
+    # Up to two describing words may come first: "20-day simple moving average".
+    r"(?:[a-z]+\s+){0,2}?(?:moving average|holding|interval|SMA|EMA)\b)",
     re.I,
 )
 # A comparison bar is a rule input, not a lookback: "比前一天跌4%", "上一日",
