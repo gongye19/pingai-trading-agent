@@ -71,6 +71,10 @@ class Fallback(Exception):
         self.detail = detail
 
 
+class Empty(Fallback):
+    """Alpha Vantage answered in good form and has nothing for this read."""
+
+
 # key: (monotonic expiry, ("ok", value) or ("failed", reason, detail)). A failure
 # keeps only its code and text, never the exception.
 _kept: OrderedDict[str, tuple[float, tuple]] = OrderedDict()
@@ -696,7 +700,9 @@ def search(query):
     def load():
         data = ask("SYMBOL_SEARCH", keywords=text)
         rows = data.get("bestMatches")
-        return rows if isinstance(rows, list) else []
+        if not isinstance(rows, list):  # Not an empty answer: an unreadable one.
+            raise Fallback("no_data", f"{SOURCE} returned an unreadable search.")
+        return rows
 
     key = f"alpha:SEARCH:{text.casefold()}"
     rows = remembered(key, KEEP["search"], load, lists=True)
@@ -715,7 +721,7 @@ def search(query):
         and field(r, "symbol")
     ][:8]
     if not matches:
-        raise Fallback("no_data", f"{SOURCE} has no US ticker matching {text}.")
+        raise Empty("no_data", f"{SOURCE} has no US ticker matching {text}.")
     # A name echoing the key never reaches a client or the model.
     return alpha_vantage.scrubbed(
         {

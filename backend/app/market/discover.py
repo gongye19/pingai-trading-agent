@@ -121,23 +121,25 @@ def symbols(q):
         raise Invalid(
             "Search by company name or ticker; Testnet markets use market/search"
         )
-    missed = None
+    missed, answered = None, False
+    alpha = f"{alpha_prices.SOURCE} · SYMBOL_SEARCH"
     if alpha_prices.enabled():
         try:
             rows = listed(alpha_prices.search(text)["matches"], yahoo=False)
+        except alpha_prices.Empty:
+            missed, answered = "no_data", True
         except alpha_prices.Fallback as exc:
             missed = exc.reason
         else:
             if rows:
-                return Symbols(
-                    source=f"{alpha_prices.SOURCE} · SYMBOL_SEARCH",
-                    venue="alpha-vantage",
-                    results=rows,
-                )
-            missed = "no_data"
+                return Symbols(source=alpha, venue="alpha-vantage", results=rows)
+            missed, answered = "no_data", True
     try:
         found = yahoo_search(text)
     except alpha_prices.Fallback:
+        # Alpha Vantage's good answer of nothing stands; two failures do not.
+        if answered:
+            return Symbols(source=alpha, venue="alpha-vantage", results=[])
         raise Unavailable("No listing source answered") from None
     return Symbols(
         source="Yahoo Finance search",
@@ -188,6 +190,8 @@ def alpha_news(symbol, now):
     def load():
         try:
             return alpha_vantage.news(ticker, limit=ROWS)
+        except NotFound:  # A readable article list with nothing for this ticker.
+            return {"source": f"{alpha_vantage.SOURCE} · NEWS_SENTIMENT", "results": []}
         except Problem as exc:
             raise alpha_prices.Fallback(failed(exc), exc.detail) from None
 
@@ -284,7 +288,7 @@ def news(symbol):
     if asked.startswith("HL:") or not TICKER.fullmatch(asked):
         raise Invalid("Use a plain ticker such as NVDA or BTC; not a Testnet market")
     now = datetime.now(UTC)
-    missed = None
+    missed, answered = None, None
     if alpha_prices.enabled():
         if alpha_vantage.premium() and alpha_vantage.mode() == "full":
             try:
@@ -299,12 +303,17 @@ def news(symbol):
                         venue="alpha-vantage",
                         results=rows,
                     )
-                missed = "no_data"
+                missed, answered = "no_data", source
         else:
             missed = "no_access"
     try:
         rows = yahoo_news(asked, now)
     except alpha_prices.Fallback:
+        # Alpha Vantage's good answer of nothing stands; two failures do not.
+        if answered:
+            return News(
+                symbol=asked, source=answered, venue="alpha-vantage", results=[]
+            )
         raise Unavailable("No news source answered") from None
     return News(
         symbol=asked,

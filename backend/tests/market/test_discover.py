@@ -438,3 +438,55 @@ def test_the_feed_link_names_its_symbol_in_the_query_too(sources, monkeypatch):
     alpha_prices.reset()
     sources.feed["body"] = rss(row).replace(b"<channel>", header % b"BTC-USD")
     assert [a.title for a in discover.news("BTC").results] == ["Story"]
+
+
+@pytest.mark.parametrize(
+    "reply, empty",
+    [
+        ({"feed": []}, True),
+        ({"feed": [story("Other ticker", "AMD")]}, True),
+        ({"items": "0", "Information": "No articles found."}, True),
+        ({"feed": "x"}, False),
+        ({}, False),
+        ({"feed": [], "message": "demo"}, False),
+    ],
+)
+def test_alpha_news_with_nothing_stands_when_yahoo_fails(sources, reply, empty):
+    sources.replies["NEWS_SENTIMENT"] = reply
+    sources.feed["body"] = httpx.ReadTimeout("slow")
+    if not empty:
+        with pytest.raises(Unavailable):
+            discover.news("NVDA")
+        return
+    found = discover.news("NVDA")
+    assert (found.venue, found.source, found.fallbackReason, found.results) == (
+        "alpha-vantage",
+        "Alpha Vantage · NEWS_SENTIMENT",
+        None,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "reply, empty",
+    [
+        ({"bestMatches": []}, True),
+        ({"bestMatches": SEARCH["bestMatches"][1:]}, True),  # Only a coin-ticker fund.
+        ({"bestMatches": "x"}, False),
+        ({}, False),
+        ((500, {}), False),
+    ],
+)
+def test_alpha_search_with_nothing_stands_when_yahoo_fails(sources, reply, empty):
+    sources.replies["SYMBOL_SEARCH"] = reply
+    sources.feed["search"] = Unavailable("Yahoo Finance search unavailable")
+    if not empty:
+        with pytest.raises(Unavailable):
+            discover.symbols("nothing")
+        return
+    found = discover.symbols("nothing")
+    assert (found.venue, found.fallbackReason, found.results) == (
+        "alpha-vantage",
+        None,
+        [],
+    )

@@ -400,7 +400,6 @@ def test_research_prompt_says_when_to_choose_alpha_vantage(monkeypatch):
 @pytest.mark.parametrize(
     "reply",
     [
-        {},
         {"items": "0", "Information": "No articles found."},
         {"feed": [article("Other ticker", ticker="AMD")]},
         {"feed": [article("Bad link", url="ftp://x.example/a")]},
@@ -417,6 +416,14 @@ def test_news_without_a_usable_article_falls_back_to_yahoo(alpha, others, reply)
     with pytest.raises(NotFound):
         av.news("NVDA")
     assert len(alpha.seen) == calls == 1
+
+
+@pytest.mark.parametrize("reply", [{}, {"feed": "x"}, {"items": "3"}])
+def test_an_unreadable_news_reply_is_not_an_answer_of_nothing(alpha, others, reply):
+    alpha.replies["NEWS_SENTIMENT"] = reply
+    out, _ = run(reads.news, "NVDA", "Alpha Vantage")
+    assert out["source"] == "Yahoo Finance · free headlines"
+    assert out["gap"] == "Alpha Vantage returned no article list."
 
 
 @pytest.mark.parametrize("function", ["OVERVIEW", "EARNINGS"])

@@ -508,12 +508,18 @@ def news(ticker, limit=10):
 
     def load():
         data = call("NEWS_SENTIMENT", tickers=symbol, sort="LATEST", limit=50)
-        feed = data.get("feed")  # Absent when no article matched.
+        feed = data.get("feed")
+        # No article matched: the feed is empty or absent with items "0". Any other
+        # shape is unreadable, not an answer of nothing.
+        if feed is None and str(data.get("items")) == "0":
+            feed = []
+        if not isinstance(feed, list):
+            raise refusal(DataIssue, f"{SOURCE} returned no article list.", "no_data")
         # Read as UTC, a time after now is in the future. A US time zone is behind
         # UTC, so no genuine article is lost; the shown time stays as sent.
         latest = datetime.now(UTC).replace(tzinfo=None).isoformat()
         items = []
-        for row in feed if isinstance(feed, list) else []:
+        for row in feed:
             if not isinstance(row, dict):
                 continue
             tags = row.get("ticker_sentiment")
