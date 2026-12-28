@@ -4,6 +4,7 @@ import {
   visibleQuestion,
   reviewAnswer,
   repeatedReview,
+  resentQuestion,
   visibleRecords,
 } from "../../lib/chat/review-display.ts";
 import { progressStep } from "../../lib/chat/sessions.ts";
@@ -71,4 +72,15 @@ test("research mode filters saved trading evidence without rewriting conversatio
   );
   assert.equal(visibleRecords(records, items, false), records);
   assert.deepEqual(records, snapshot);
+});
+
+test("only a disconnected question followed by the same retry collapses", () => {
+  const failed = { question: "ANT", workspaceLost: true, retryable: true, error: true };
+  const next = { question: "ANT", answer: "Report" };
+  assert.ok(resentQuestion([failed, next], 0));
+  for (const different of [undefined, {question: "ETH"}, {...next, decision:"approved"},
+    {...next, ideaResult:"report"}, {...next, trialResult:"trial"}])
+    assert.equal(resentQuestion([failed, different], 0), false);
+  assert.equal(resentQuestion([{...failed, approval}, next], 0), false);
+  assert.equal(resentQuestion([{...failed, workspaceLost:false}, next], 0), false);
 });

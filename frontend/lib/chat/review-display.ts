@@ -51,3 +51,12 @@ export function visibleRecords(
     );
   });
 }
+
+// Keep the failed attempt in history without showing two copies of the
+// question when the user reconnects and resends it immediately.
+export function resentQuestion(turns: Turn[], index: number) {
+  const turn = turns[index], next = turns[index + 1];
+  return !!(turn.workspaceLost && turn.error && turn.retryable && !turn.approval &&
+    !turn.decision && next && !next.decision && !next.ideaResult && !next.trialResult &&
+    turn.question && turn.question === next.question);
+}

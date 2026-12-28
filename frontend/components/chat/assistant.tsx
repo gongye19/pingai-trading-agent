@@ -2,6 +2,7 @@ import {
   reviewAnswer,
   visibleQuestion,
   repeatedReview,
+  resentQuestion,
   visibleRecords,
 } from "../../lib/chat/review-display";
 import { NotebookBadge } from "../knowledge/notebook-badge";
@@ -238,7 +239,7 @@ export function Assistant({
                   },
                   i,
                 ) =>
-                  turns[i].interrupted && !answer ? (
+                  resentQuestion(turns, i) ? null : turns[i].interrupted && !answer ? (
                     <article key={i}>
                       <div className="question">{question}</div>
                     </article>
