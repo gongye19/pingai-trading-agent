@@ -70,7 +70,8 @@ def test_valuation_sources_stream_without_the_subject(clients, monkeypatch, feed
     assert actions == ["read_news", "read_news", "search_tickers"]
     assert all(e["status"] == "done" for e in ended.values())
     found = next(e for e in ended.values() if e["action"] == "search_tickers")
-    assert found["detail"] == {"matches": ["ANT"], "count": 1}
+    # Like a chat search, the step names the venue that answered.
+    assert found["detail"] == {"matches": ["ANT"], "count": 1, "venue": "yahoo"}
     assert all(e["detail"] == {"count": 1} for e in ended.values() if e is not found)
     progress = [e for e in events if e["type"] == "progress"]
     assert "anthropic" not in str(progress).lower()

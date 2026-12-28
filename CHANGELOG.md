@@ -6,6 +6,21 @@
 
 ## 2026-12-28
 
+### 研究预取与对话共用 Alpha Vantage 搜索和报价（AV-01，team/core）
+
+- 改了什么：
+  - 估值类研究预取的公司搜索改用对话里的 `search_symbols`：本机开启时先查 Alpha Vantage，失败才查 Yahoo，并带上 venue 和 fallbackReason。
+  - Alpha Vantage 的匹配用 Alpha Vantage 报价，带 priceType 和 tradingDay，失败时回退 Yahoo。Yahoo 的匹配只用 Yahoo 报价，同一轮不会再次请求已超时或被拒的 Alpha Vantage。
+  - 报价来源单独列入回复来源。指数月度区间、新闻和国债收益率不变。
+- 为什么：00 要求预取的公司搜索和收盘价与对话一致，标签清楚，且不超出 12 秒时限和调用预算。
+- 验证：
+  - `ruff check`、单测 793 passed。
+  - 定向数据库测试（证据、研究进度、开放研究、代码替换、tests/market）247 passed。
+  - 04 的 test_probe_prefetch 在草稿快照上 16 passed，上一条的 test_probe_bell 1 passed，premium 全组 119 passed。
+- 剩余限制：
+  - 研究进度里的搜索步骤现在带 venue。
+  - 回测与策略的数据来源冻结尚未复核。
+
 ### 收盘前后的报价不共用缓存（AV-01，team/core）
 
 - 改了什么：Alpha Vantage 报价缓存键区分盘中与收盘，美股分钟线缓存键区分开市与休市。
