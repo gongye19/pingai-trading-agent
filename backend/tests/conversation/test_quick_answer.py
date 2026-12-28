@@ -30,7 +30,14 @@ def sse(delta, finish=None):
 def ask(monkeypatch):
     """Ask through the real GLM client; returns the request bodies it would send."""
 
-    def run(question, status="ok", name="glm-5.4", ndjson=False, replies=("先看。",)):
+    def run(
+        question,
+        status="ok",
+        name="glm-5.4",
+        ndjson=False,
+        replies=("先看。",),
+        url="https://glm.invalid/v4",
+    ):
         sent = []
 
         def respond(request):
@@ -63,7 +70,7 @@ def ask(monkeypatch):
         async def main():
             transport = httpx.MockTransport(respond)
             async with httpx.AsyncClient(transport=transport) as http:
-                model = agent.glm(name, "fixture", "https://glm.invalid/v4", http)
+                model = agent.glm(name, "fixture", url, http)
                 built = agent.build(model, agent.settings(name))
                 monkeypatch.setattr(agent, "assistant", lambda: built)
                 for text in [question] if isinstance(question, str) else question:
@@ -179,3 +186,12 @@ def test_only_the_first_request_skips_thinking():
         _, sent = agent.answer_only(messages, settings, offered)
         assert sent["extra_body"]["thinking"]["type"] == wanted
         assert agent.FAST_FIRST not in sent
+
+
+@pytest.mark.parametrize("ndjson", [False, True])
+@pytest.mark.parametrize("question", [VALUE, "什么是波动率？"])
+def test_standard_54_quick_reply_never_disables_thinking(ask, ndjson, question):
+    (body,) = ask(question, ndjson=ndjson, url="https://open.bigmodel.cn/api/paas/v4/")
+    assert body["thinking"] == {"type": "enabled"}
+    assert body["reasoning_effort"] == "low"
+    assert agent.FAST_FIRST not in body

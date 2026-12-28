@@ -101,3 +101,18 @@ def test_check_tells_an_order_alert_from_a_reminder():
         "When unsure, reply false.",
     ):
         assert phrase in words
+
+
+def test_standard_54_judge_has_room_to_think_but_still_fails_closed(glm, monkeypatch):
+    sent, replies = glm
+    monkeypatch.setattr(
+        agent,
+        "config",
+        lambda: ("glm-5.4", "fixture", "https://open.bigmodel.cn/api/paas/v4"),
+    )
+    replies.append(("true", "length"))
+    assert not ask()
+    (body,) = sent
+    assert body["thinking"] == {"type": "enabled"}
+    assert body["reasoning_effort"] == "low" and not body.get("tools")
+    assert body.get("max_completion_tokens", body.get("max_tokens")) == 512

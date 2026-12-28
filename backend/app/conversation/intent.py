@@ -43,6 +43,8 @@ async def judge(question: str, earlier: tuple[str, ...], proposal: dict) -> bool
         settings = chat.settings(name)
         settings |= {"max_tokens": 8, "extra_body": {"thinking": {"type": "disabled"}}}
         model = chat.glm(name, key, url)
+        if model.always_thinks:
+            settings["max_tokens"] = 512  # Includes hidden reasoning.
         model.wrapped.client.max_retries = 0  # One attempt inside the time limit.
         checker = Agent(model, instructions=CHECK, retries=0)
         words = {

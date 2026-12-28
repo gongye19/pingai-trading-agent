@@ -1010,7 +1010,7 @@ def build(model, model_settings=None):
     return agent
 
 
-def answer_only(messages, model_settings, parameters):
+def answer_only(messages, model_settings, parameters, always_thinks=False):
     """Skip thinking once read tools are hidden and only the answer is left to write,
     and on a FAST_FIRST run's first request, which picks tools or answers briefly.
     Requests after reads that need weighing keep thinking."""
@@ -1019,8 +1019,17 @@ def answer_only(messages, model_settings, parameters):
     offered = {t.name for t in parameters.function_tools}
     extra = model_settings.get("extra_body") or {}
     first = fast and not any(isinstance(m, ModelResponse) for m in messages)
-    if not extra.get("thinking") or (not first and offered & reads.TOOLS.tools.keys()):
+    quick_request = first or not (offered & reads.TOOLS.tools.keys())
+    if not extra.get("thinking") or (
+        not quick_request
+        and not (always_thinks and extra["thinking"]["type"] == "disabled")
+    ):
         return messages, model_settings
+    if always_thinks:
+        # The standard GLM-5.4 endpoint rejects disabled thinking (1210).
+        # Preserve reasoning across tool results even on a short final answer.
+        extra = extra | {"thinking": {"type": "enabled"}, "reasoning_effort": "low"}
+        return messages, model_settings | {"extra_body": extra}
     extra = extra | {"thinking": {"type": "disabled"}}
     messages = [
         replace(m, parts=[p for p in m.parts if not isinstance(p, ThinkingPart)])
@@ -1038,10 +1047,12 @@ class Writer(WrapperModel):
     Earlier reasoning is dropped too: GLM keeps reasoning when the history has it.
     Streamed chat replies take the same path."""
 
+    always_thinks = False
+
     async def request(self, messages, model_settings, model_request_parameters):
         await public_access.before_model()
         messages, model_settings = answer_only(
-            messages, model_settings, model_request_parameters
+            messages, model_settings, model_request_parameters, self.always_thinks
         )
         return await super().request(messages, model_settings, model_request_parameters)
 
@@ -1051,7 +1062,7 @@ class Writer(WrapperModel):
     ):
         await public_access.before_model()
         messages, model_settings = answer_only(
-            messages, model_settings, model_request_parameters
+            messages, model_settings, model_request_parameters, self.always_thinks
         )
         async with super().request_stream(
             messages, model_settings, model_request_parameters, run_context
@@ -1063,7 +1074,12 @@ def glm(name, key, url, http_client=None):
     provider = OpenAIProvider(base_url=url, api_key=key, http_client=http_client)
     if public_access.enabled():
         provider.client.max_retries = 0
-    return Writer(OpenAIChatModel(name, provider=provider))
+    writer = Writer(OpenAIChatModel(name, provider=provider))
+    writer.always_thinks = (
+        name.lower() == "glm-5.4"
+        and url.rstrip("/") == "https://open.bigmodel.cn/api/paas/v4"
+    )
+    return writer
 
 
 def settings(name):
