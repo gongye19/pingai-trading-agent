@@ -31,16 +31,17 @@ def check(client, monkeypatch, question, days, quote, prior=(), symbols=("XBI", 
         question=question,
         prior_questions=list(prior),
     )
-    return reply, returns(seen)
+    return reply, returns(seen), seen.offered
 
 
 @pytest.mark.parametrize(
     "question,symbols,error",
     [
-        # Valuation views and market worries are read-only research turns.
-        ("我认为 Anthropic 估值过高", ("AMZN",), "policy_blocked"),
+        # Valuation views and market worries are research turns: no write tool is
+        # offered, so validate_idea cannot be called at all.
+        ("我认为 Anthropic 估值过高", ("AMZN",), None),
         (BIOTECH, ("XBI", "SPY"), "clarification_required"),
-        ("我担心这个月的市场", ("SPY",), "policy_blocked"),
+        ("我担心这个月的市场", ("SPY",), None),
     ],
 )
 def test_view_alone_does_not_accept_a_proxy_or_default(
@@ -52,8 +53,13 @@ def test_view_alone_does_not_accept_a_proxy_or_default(
         "gather",
         lambda found, q: dict(kind=found[0], status="unavailable", items=[]),
     )
-    reply, results = check(a, monkeypatch, question, 30, "", symbols=symbols)
-    assert results[0]["error"] == error
+    reply, results, offered = check(a, monkeypatch, question, 30, "", symbols=symbols)
+    if error:
+        assert all("validate_idea" in tools for tools in offered)
+        assert results[0]["error"] == error
+    else:
+        assert not any("validate_idea" in tools for tools in offered)
+        assert not any(isinstance(r, dict) for r in results)
     assert not reply["actions"] and not reply["approval"]
     assert not op(a)["items"] and not op(a)["trades"]
 
@@ -93,7 +99,7 @@ def test_stale_or_unconfirmed_window_never_starts(
     clients, monkeypatch, question, days, quote, prior
 ):
     a, _ = clients
-    reply, _ = check(a, monkeypatch, question, days, quote, prior)
+    reply, *_ = check(a, monkeypatch, question, days, quote, prior)
     assert not op(a)["items"], "A window the user did not choose was queued"
     assert not reply["actions"] and not reply["approval"]
 
@@ -111,7 +117,7 @@ def test_only_the_selected_window_is_queued(
     clients, monkeypatch, question, days, quote, prior
 ):
     a, b = clients
-    reply, results = check(a, monkeypatch, question, days, quote, prior)
+    reply, results, _ = check(a, monkeypatch, question, days, quote, prior)
     (item,) = op(a)["items"]
     assert item["id"] == reply["actions"][0]["id"] == results[0]["id"]
     assert item["kind"] == "idea" and item["state"] == "active"
@@ -210,7 +216,7 @@ def test_upgrade_keeps_unknown_questions_and_separates_new_ones(
         ],
     )
     post(a, "sessions", version=0, sessions=[chat], trials=[])
-    reply, _ = check(a, monkeypatch, "好", 45, "好")
+    reply, *_ = check(a, monkeypatch, "好", 45, "好")
     (card,) = reply["actions"]
     assert card["question"] == source and "question" not in card["spec"]
     assert op(a)["items"][0]["question"] == source and not op(b)["items"]
