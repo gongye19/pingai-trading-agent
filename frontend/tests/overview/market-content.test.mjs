@@ -35,7 +35,7 @@ test("news validates the selected ticker, publication zone and external original
     if (calls.length === 1) return Response.json({ ...meta, symbol: "AMD", results: [article] });
     if (calls.length === 2) return Response.json({}, { status: 503 });
     const bad = ["javascript:alert(1)", "file:///tmp/news", "//example.test", "https://user@example.test",
-      "http://127.0.0.1/story", "https://localhost", "https://example.test/\nbad"];
+      "http://example.invalid/news", "https://127.0.0.1/story", "https://localhost", "https://example.test/\nbad"];
     return Response.json({ symbol: "NVDA", venue: "yahoo", source: "Yahoo Finance", fallbackReason: "limit",
       results: [null, ...bad.map(url => ({ ...article, url })),
         { ...article, published: "2026-01-01T00:00:00" }, article, article] });

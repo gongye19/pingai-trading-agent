@@ -76,7 +76,7 @@ export const searchSymbols = recent(async (q): Promise<SymbolResults> => {
 });
 
 function articleUrl(raw: string) {
-  if (typeof raw !== "string" || !/^https?:\/\//i.test(raw) || /[\s\\]/.test(raw)) return;
+  if (typeof raw !== "string" || !/^https:\/\//i.test(raw) || /[\s\\]/.test(raw)) return;
   try {
     const url = new URL(raw);
     if (!url.username && !url.password && url.hostname.includes(".") &&
