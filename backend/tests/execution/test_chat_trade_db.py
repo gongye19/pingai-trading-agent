@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.conversation import approvals
+from app.database import connect
 from tests.support.models import call, returns
 from tests.support.workspace import P, model, op, post, prepare
 
@@ -212,4 +213,35 @@ def test_expired_chat_decision_never_submits(clients, signed_exchange, monkeypat
         body = dict(run=reply["approval"]["run"], approve=choice)
         response = a.post(P + "chat/approve", json=body)
         assert response.status_code == 409 and "expired" in response.json()["detail"]
+    assert not submitted and not a.get(P + "account").json()["fills"]
+
+
+@pytest.mark.parametrize(
+    "created, expires",
+    [
+        # MINUTES=0 gives created == expires; a clock step back made this claimable.
+        ("3 seconds", "3 seconds"),
+        ("3 seconds", "10 minutes"),
+    ],
+)
+def test_decision_outside_created_to_expires_never_submits(
+    clients, signed_exchange, monkeypatch, created, expires
+):
+    a, _ = clients
+    _, _, _, submitted = signed_exchange
+    model(monkeypatch, prepare(kind="order", symbol="ETH", side="buy", usd=20))
+    reply = post(a, "chat", session_id="clock", question="Buy $20 ETH")
+    run = reply["approval"]["run"]
+    with connect() as db:
+        db.execute(
+            """UPDATE agent_runs SET created = now() + %s::interval,
+            expires = now() + %s::interval WHERE id=%s""",
+            (created, expires, run),
+        )
+    for choice in (True, False):
+        response = a.post(P + "chat/approve", json=dict(run=run, approve=choice))
+        assert response.status_code == 409 and "expired" in response.json()["detail"]
+    with connect() as db:
+        row = db.execute("SELECT state FROM agent_runs WHERE id=%s", (run,)).fetchone()
+    assert row["state"] == "waiting"
     assert not submitted and not a.get(P + "account").json()["fills"]

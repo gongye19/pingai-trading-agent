@@ -53,10 +53,13 @@ def claim(owner, key):
 
 
 def claim_in(db, owner, key):
-    """Consume inside the caller's transaction, including any usage checks."""
+    """Consume inside the caller's transaction, including any usage checks.
+
+    Only within created <= now < expires: the database clock can step back, so a
+    run created at its own expiry, or seemingly in the future, is never taken."""
     row = db.execute(
         """UPDATE agent_runs SET state='resumed' WHERE owner=%s AND id=%s
-        AND state='waiting' AND expires>now() RETURNING *""",
+        AND state='waiting' AND created<=now() AND now()<expires RETURNING *""",
         (owner, key),
     ).fetchone()
     if row:
