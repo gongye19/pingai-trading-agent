@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -541,3 +541,11 @@ def test_earnings_only_prompt_promises_no_valuation_or_sentiment(monkeypatch):
     assert agent.ALPHA.strip() not in got[-1]
     note = " ".join(agent.ALPHA_EARNINGS.split())
     assert "Never promise live valuation or news sentiment" in note
+
+
+def test_news_drops_articles_dated_in_the_future(alpha):
+    ahead = (datetime.now(UTC) + timedelta(days=10)).strftime("%Y%m%dT%H%M%S")
+    alpha.replies["NEWS_SENTIMENT"] = {
+        "feed": [article("Kept"), article("From the future", when=ahead)]
+    }
+    assert [r["title"] for r in av.news("NVDA")["results"]] == ["Kept"]

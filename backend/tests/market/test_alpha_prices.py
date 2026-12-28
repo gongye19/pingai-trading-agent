@@ -541,3 +541,36 @@ def test_kept_replies_are_capped(alpha, monkeypatch):
     for text in ("a", "b", "c"):
         tools.search_symbols(text)
     assert list(alpha_prices._kept) == ["alpha:SEARCH:b", "alpha:SEARCH:c"]
+
+
+def priced_in(*units):
+    """Digital currency rows carrying only the given currencies, EUR first."""
+    reply = coins()
+    rows = reply["Time Series (Digital Currency Daily)"]
+    for day, values in rows.items():
+        out = {}
+        for unit in units:
+            scale = Decimal(7) if unit == "EUR" else Decimal(1)
+            for n, name in (("1", "open"), ("2", "high"), ("3", "low"), ("4", "close")):
+                key = f"{n}. {name}"
+                out[f"{n}{unit[0].lower()}. {name} ({unit})"] = str(
+                    Decimal(values[key]) * scale
+                )
+        rows[day] = out
+    return reply
+
+
+def test_crypto_reads_only_dollar_prices(alpha):
+    alpha.replies["DIGITAL_CURRENCY_DAILY"] = priced_in("EUR", "USD")
+    found = tools.price_history("BTC", 30)
+    assert found["venue"] == "alpha-vantage" and found["closes"][-1] == 90000 + 399 + 1
+    alpha_prices.reset()
+    alpha.replies["DIGITAL_CURRENCY_DAILY"] = priced_in("EUR")
+    from_yahoo(tools.price_history("BTC", 30), "no_data")
+
+
+def test_a_daily_read_never_takes_another_series(alpha):
+    reply = daily()
+    reply["Time Series (5min)"] = reply.pop("Time Series (Daily)")
+    alpha.replies["TIME_SERIES_DAILY"] = reply
+    from_yahoo(tools.price_history("NVDA", 30), "no_data")

@@ -6,6 +6,13 @@
 
 ## 2026-12-28
 
+### Alpha Vantage 只读美元价格和指定序列（AV-01，team/core）
+
+- 改了什么：加密日线只读无币种后缀或标注 (USD) 的字段，标注其他币种的值不当作美元；每个函数只读其指定的序列键（如 Time Series (Daily)），回复中的其他序列（如 5min）不被当作日线；NEWS_SENTIMENT 丢弃发布时间晚于明天的文章。
+- 为什么：04 在 e65b012 上发现 EUR 价格被当作 USD（931 对 137）、Time Series (5min) 被当作日线、10 天后的文章被接受。
+- 验证：ruff 通过；`tests/market`、AV 与 `tests/conversation` 单元 519 通过；新增 3 例。
+- 限制：研究预取的新闻过滤随第二批一并接入。
+
 ### Alpha Vantage 优先用于研究行情（AV-01 首批，team/core）
 
 - 改了什么：本机设置 `ALPHA_VANTAGE_PRICES=1` 且有 key 时，Agent 的 `price_history`（默认 `auto`）、`quote`、`search_symbols` 和 Overview 的 90D/5Y 图表先用 Alpha Vantage，无法完整满足时整段改用 Yahoo Finance，不拼接。日线用 TIME_SERIES_DAILY compact（普通美股代码）和 DIGITAL_CURRENCY_DAILY USD（加密，BTC 与 BTC-USD 视为同一资产）；5Y 用 TIME_SERIES_WEEKLY_ADJUSTED 原始 OHLC，区间内出现拆股则回退；报价仅在美股休市且为最近交易日收盘时用 GLOBAL_QUOTE（priceType close），Yahoo 标 latest，Testnet 标 mid；搜索只保留美国 USD 代码。显式 `source=yahoo` 与 `hyperliquid` 只读该源。数据校验：不含今天、同日重复、行不完整、相邻间隔过大、首行未早于窗口、末行过期、疑似拆股跳空均回退。HTTP 200 的限额提示暂停一小时，含 message 的示例数据一律拒用，4 秒超时；失败仅保留原因码和文案 60 秒，并发失败只请求一次；缓存最多 300 条。新增 `ALPHA_VANTAGE_PER_MINUTE`、`ALPHA_VANTAGE_PER_DAY`（默认 5/25）。图表 `venue` 增加 `alpha-vantage`，新增可选 `fallbackReason` 原因码；工具结果与聊天进度增加 `venue`、`fallbackReason`。
