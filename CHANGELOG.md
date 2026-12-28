@@ -4,6 +4,12 @@
 
 ## 2026-12-28
 
+### 意图核对只认完整的 true，并看到中途改口
+
+- 04 用真实判定代码加 HTTP 替身复现两类问题：回复「...true...」或 `finish_reason` 为 length、content_filter、tool_calls 的「true」都被当作同意，纯讨论也写入任务或交易审批；用户中途改口（prior_questions 末尾是「取消，不创建任务，只讨论」）时，核对模型的 earlier 只有历史或为空，看不到撤销。
+- 只接受 `finish_reason` 为 stop 且整段回复是 true 或 true. 的结果。earlier 改为按时间顺序的历史用户消息后接本次被打断的消息，取最后两条，与主模型看到的一致。
+- 验证：ruff 通过；`test_intent.py` 13 例通过（新增截断、过滤、错误结束、省略号和含糊回复）；`test_intent_db.py` 6 例通过（新增被打断消息）；04 的 wire 与 effect 脚本通过。
+
 ### 意图核对区分只提醒与到价自动交易
 
 - 00 用真实 GLM 测 6f6c71c 的意图核对 16 项，15 项通过。「ETH跌到1900提醒我一次，24小时有效，每五分钟检查，只提醒」配上带 `side=buy, usd=20` 的提醒提议仍答 true。

@@ -54,7 +54,10 @@ async def judge(question: str, earlier: tuple[str, ...], proposal: dict) -> bool
                 json.dumps(words, ensure_ascii=False, default=str),
                 model_settings=settings,
             )
-        return result.output.strip().strip(".").lower() == "true"
+        # A cut-off, filtered or otherwise unfinished reply is not an answer.
+        if result.response.finish_reason != "stop":
+            return False
+        return result.output.strip().lower() in ("true", "true.")
     except Exception as exc:
         # Diagnosable without logging the question or credentials.
         log.warning("Intent check failed: %s", type(exc).__name__)

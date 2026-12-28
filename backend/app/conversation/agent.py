@@ -707,7 +707,7 @@ def build(model, model_settings=None):
             }
         if not deps.control and action.kind in JUDGED:
             # A separate short check of the user's words, before anything is written.
-            earlier = tuple(q for q, _ in deps.history)[-intent.EARLIER :]
+            earlier = deps.said[-intent.EARLIER :]
             proposal = action.model_dump(mode="json", exclude_none=True)
             try:
                 asked = await intent.judge(deps.question, earlier, proposal)
@@ -1262,6 +1262,9 @@ async def ask(
     deps.prior_questions = tuple(
         (context or {}).get("interruptedQuestions", ())
     ) + tuple(q for q, _ in history or ())
+    deps.said = tuple(q for q, _ in history or ()) + tuple(
+        (context or {}).get("interruptedQuestions", ())
+    )
     if not deps.control and deps.workspace_experiments is None:
         deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
         deps.no_action = bool(
