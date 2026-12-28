@@ -848,3 +848,18 @@ def test_turning_premium_off_never_serves_its_kept_chart(premium, monkeypatch):
     monkeypatch.delenv("ALPHA_VANTAGE_PREMIUM")
     chart = quotes.chart("NVDA", "1D")
     assert chart.venue == "yahoo" and chart.fallbackReason == "no_access"
+
+
+def test_a_price_kept_while_trading_is_never_called_the_close(premium, monkeypatch):
+    clock = [NOW.replace(hour=16, minute=14, second=50)]
+    monkeypatch.setattr(alpha_prices, "now", lambda zone=None: clock[0])
+    marked = "Global Quote - DATA DELAYED BY 15 MINUTES"
+    premium.replies["GLOBAL_QUOTE"] = {marked: QUOTE["Global Quote"]}
+    assert tools.quote("NVDA")["priceType"] == "delayed"
+    clock[0] = NOW.replace(hour=16, minute=15, second=5)
+    premium.replies["GLOBAL_QUOTE"] = {
+        "Global Quote": QUOTE["Global Quote"] | {"05. price": "149.0000"}
+    }
+    found = tools.quote("NVDA")
+    assert (found["priceType"], found["price"]) == ("close", "149.0000")
+    assert functions(premium) == ["GLOBAL_QUOTE", "GLOBAL_QUOTE"]
