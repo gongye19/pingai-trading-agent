@@ -27,6 +27,7 @@ import {
 } from "../../lib/chat/sessions";
 import { alertPrompt } from "../../lib/chat/alert-form";
 import { AlertEditor } from "./alert-form";
+import { ResearchSources } from "../shared/research-sources";
 import { Wordmark } from "../shared/art";
 import { Answer, Steps } from "./answer";
 import { workspacePage } from "../../lib/chat/commands";
@@ -322,6 +323,7 @@ export function Assistant({
                             )}
                           {!pending && (
                             <>
+                              <ResearchSources sources={turns[i].sources} />
                               {records && evidence(records)}
                               {!!recall?.length && <MemoryEvidence refs={recall} />}
                             </>

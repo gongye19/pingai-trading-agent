@@ -1,3 +1,4 @@
+import { sourceName } from "./sources";
 import type { Asset } from "../local/demo";
 import { progressStep, type Progress, type Session } from "../chat/sessions";
 import type { Basis, Trial, Studio, simulate } from "../local/studio";
@@ -27,6 +28,7 @@ export type Plan = {
 export type Proposal = { id: string; plan: Plan; model: string };
 type HistoricalResult = ReturnType<typeof simulate> & { candles: Candle[] };
 export type RunReport = {
+  data?: { source: string };
   status: Trial["state"];
   message: string;
   result?: HistoricalResult;
@@ -220,9 +222,9 @@ export function undoMemory({ id, version }: SavedMemory) {
   return research<{ deleted: boolean }>("memories/delete", "POST", { id, version });
 }
 
-// Where a remote backtest read its daily bars.
-export function dataName(plan?: { source?: "yahoo" | "hyperliquid" }) {
-  return plan?.source === "hyperliquid" ? "Hyperliquid Testnet" : "Yahoo Finance";
+// Prefer the frozen report. A planned provider is only a fallback for older reports.
+export function dataName(plan?: Pick<Plan, "source">, report?: RunReport["data"]) {
+  return sourceName(report?.source?.trim() || plan?.source);
 }
 
 export function plannedTrial(proposal: Proposal, sessionId: string, idea: string): Trial {
@@ -254,6 +256,7 @@ export function finishRemote(data: Studio, id: string, r: RunReport) {
     result: r.result,
     recent: r.recent ?? undefined,
     snapshot: r.snapshot,
+    reportData: r.data,
     outcome: r.message,
   });
 }

@@ -92,3 +92,19 @@ test("only allowlisted explanations survive a stream and a reload", async (t) =>
     assert.ok(!JSON.stringify(restored).includes(secret));
   }
 });
+
+test("price steps preserve only known providers and Yahoo fallback codes in history", () => {
+  const steps = [
+    price(1, "done", { venue: "alpha-vantage", price: "200.1", fallbackReason: "limit" }),
+    { step: 2, action: "read_price_history", status: "done", detail: { venue: "yahoo", fallbackReason: "incomplete" } },
+    price(3, "done", { venue: secret, fallbackReason: secret }),
+    price(4, "done", { venue: "yahoo", fallbackReason: secret }),
+    price(5, "failed", { venue: "alpha-vantage" }),
+  ];
+  const restored = restoreChatTurn({ ...history, steps });
+  assert.deepEqual(restored.steps.map((s) => s.detail), [
+    { venue: "alpha-vantage", price: "200.1" },
+    { venue: "yahoo", fallbackReason: "incomplete" },
+    undefined, { venue: "yahoo" }, undefined,
+  ]);
+});

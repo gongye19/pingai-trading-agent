@@ -1,3 +1,4 @@
+import type { FallbackReason, PriceVenue } from "../api/sources";
 import type { Trial } from "../local/studio";
 import type { Asset, Market, Data } from "../local/demo";
 import type { Op, OpLink, WorkItem } from "../api/operations";
@@ -103,6 +104,8 @@ const counts = [
 ] as const;
 const amounts = ["price", "bid", "ask", "usd", "quantity", "threshold"] as const;
 type StepDetail = {
+  venue?: PriceVenue;
+  fallbackReason?: FallbackReason;
   leverage?: number;
   cross?: boolean;
   interval?: string;
@@ -119,10 +122,18 @@ const ticker = (s: unknown): s is string =>
   !/^(0x|\d+$)/i.test(s) &&
   /^(?:@[0-9]{1,6}|(?:[a-z][a-z0-9]{0,5}:)?\^?k?[A-Z0-9][A-Z0-9.=_-]{0,11}(?:\/[A-Z0-9]{1,8})?)$/.test(s);
 
-function stepDetail(value: unknown) {
+function stepDetail(value: unknown, priceRead: boolean) {
   if (!value || typeof value !== "object") return;
   const input = value as Record<string, unknown>;
   const out: StepDetail = {};
+  if (priceRead) {
+    const { venue, fallbackReason } = input;
+    if (venue === "alpha-vantage" || venue === "yahoo" || venue === "hyperliquid-testnet")
+      out.venue = venue;
+    if (venue === "yahoo" && typeof fallbackReason === "string" &&
+        /^(no_access|limit|unavailable|out_of_date|incomplete|split|unsupported_symbol|no_data)$/.test(fallbackReason))
+      out.fallbackReason = fallbackReason as FallbackReason;
+  }
   for (const key of counts) {
     const n = input[key];
     if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000) out[key] = n;
@@ -168,7 +179,8 @@ export function progressStep(value: unknown): Progress | undefined {
     )
       return;
     const symbols = typeof symbol === "string" ? symbol.split(" · ") : [];
-    const safe = stepDetail(detail);
+    const safe = stepDetail(detail, status === "done" &&
+      (action === "check_price" || action === "read_price_history" || action === "search_tickers"));
     const issue = status === "failed" && failureReasons.find((key) => reason === key);
     return {
       step,
@@ -241,6 +253,7 @@ export function createPreview(initial: RequestPhase = "waiting") {
 }
 
 export type Turn = {
+  sources?: string[];
   access?: "address" | "signing" | null;
   priorQuestions?: string[];
   interrupted?: boolean;

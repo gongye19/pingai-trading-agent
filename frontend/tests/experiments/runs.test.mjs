@@ -71,8 +71,11 @@ test("account snapshots omit report bodies and restore them from the server once
   const restored = restoreReport({ trials: [saved] }, "run1", {
     status: "Completed",
     message: "",
+    data: { source: "Hyperliquid Testnet" },
     result: report,
   });
   assert.equal(restored.trials[0].result, report);
+  assert.equal(restored.trials[0].reportData.source, "Hyperliquid Testnet");
+  assert.equal(withoutReports(restored.trials)[0].reportData, undefined);
   assert.equal(restoreReport(restored, "run1", { status: "Completed", result: {} }), restored);
 });

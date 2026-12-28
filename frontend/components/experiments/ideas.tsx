@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ideaQuestion, matchingIdeas } from "../../lib/experiments/ideas";
 import "./experiment-library.css";
+import { ResearchSources } from "../shared/research-sources";
 import { CheckTime } from "../signals/monitor-meta";
 import { useText } from "../shared/language";
 import { useOps, verdicts, workStates } from "../operations/operations";
@@ -100,6 +101,7 @@ function FindingSummary({ report }: { report: Finding }) {
         </div>
       )}
       {report.period && <small>{report.period}</small>}
+      <ResearchSources sources={report.sources} />
     </>
   );
 }

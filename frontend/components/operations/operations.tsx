@@ -1,3 +1,4 @@
+import { sourceName } from "../../lib/api/sources";
 import { orderTerms, triggerNotice } from "../../lib/signals/conditional-order";
 import { changedAgent } from "../../lib/accounts/execution";
 import { AccessLink, cannotActivate } from "../accounts/wallet-access";
@@ -375,13 +376,7 @@ export function WorkCard({
             {s.source && (
               <div>
                 <dt>{tr("Signal data", "信号行情")}</dt>
-                <dd>
-                  {s.source === "hyperliquid"
-                    ? "Hyperliquid"
-                    : s.source === "yahoo"
-                      ? "Yahoo Finance"
-                      : s.source}
-                </dd>
+                <dd>{sourceName(s.source)}</dd>
               </div>
             )}
             <div>

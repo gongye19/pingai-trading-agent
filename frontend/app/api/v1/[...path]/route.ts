@@ -27,7 +27,7 @@ async function forward(req: NextRequest) {
   if (path.startsWith("wallet/") && req.method !== (path === "wallet/agent" ? "GET" : "POST"))
     return new Response(null, { status: 405 });
   if (path === "chat/stop" && req.method !== "POST") return new Response(null, { status: 405 });
-  // Only market reads take a query: a Yahoo ticker or hl:<Testnet coin> with a known
+  // Only market reads take a query: a public ticker or hl:<Testnet coin> with a known
   // range, or short search text.
   let query = "";
   if (path === "market/chart") {

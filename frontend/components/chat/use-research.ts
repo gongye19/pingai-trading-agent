@@ -1,3 +1,4 @@
+import { marketSources } from "../../lib/api/sources";
 import { ChatRequests } from "../../lib/chat/chat-requests";
 import { publicationRefusal } from "../../lib/strategies/strategy-board";
 import { reviewLink } from "../../lib/api/operations";
@@ -135,6 +136,7 @@ export function useResearch(
       ...turn,
       pending: undefined,
       answer: r.answer,
+      sources: marketSources(r.sources),
       access: r.access,
       model: r.model,
       proposal,
