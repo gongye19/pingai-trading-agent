@@ -13,12 +13,13 @@ from tests.support.models import plan
 from tests.support.workspace import P, post, wait_for_job
 
 
+@pytest.mark.parametrize("premium", ["0", "1"], ids=["standard", "premium"])
 @pytest.mark.parametrize(
     "source,label,close",
     [("yahoo", "Yahoo Finance", 111), ("hyperliquid", "Hyperliquid Testnet", 222)],
 )
 def test_frozen_history_ignores_new_price_provider(
-    clients, monkeypatch, source, label, close
+    clients, premium, monkeypatch, source, label, close
 ):
     a, b = clients
     owner = UUID(post(a, "identity")["id"])
@@ -27,6 +28,7 @@ def test_frozen_history_ignores_new_price_provider(
     path = P + "runs/" + str(key)
     monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "offline-fixture-only")
     monkeypatch.setenv("ALPHA_VANTAGE_PRICES", "1")
+    monkeypatch.setenv("ALPHA_VANTAGE_PREMIUM", premium)
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     # The current day is not complete and must be absent even if it carries a price.
     stamps = [
