@@ -1325,7 +1325,13 @@ async def ask(
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
             deps.research = await prefetch(found, question, deps, events)
-            deps.reads.extend(i for i in deps.research["items"] if "error" not in i)
+            for item in deps.research["items"]:
+                if "error" in item:
+                    continue
+                deps.reads.append(item)
+                # A priced listing also cites where its price came from.
+                if source := (item.get("quote") or {}).get("source"):
+                    deps.reads.append({"source": source})
             context = (context or {}) | {"research": deps.research}
     # Research and explanations never act, so they are offered nothing that writes.
     deps.writes = (

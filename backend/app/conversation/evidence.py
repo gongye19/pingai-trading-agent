@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 
 from app.automation import signals, sources
 from app.contracts import _NEGATED_ORDER, _ORDER
-from app.market import market_data
+from app.conversation import tools
+from app.market import alpha_prices, market_data
 
 VALUATION = re.compile(
     r"高估|低估|估值|泡沫|太贵|贵了|便宜了|值不值|值这个价|"
@@ -215,29 +216,45 @@ def current(label, now):
 
 
 def listing(name, now):
-    """Ticker matches for the name. Only an equity whose name matches is quoted, and
-    only with a current dated price; anything else leaves the listing unknown."""
-    found = market_data.search(name)
+    """Ticker matches for the name, from the same source chat search uses. Only an
+    equity whose name matches is quoted, and only with a current dated price;
+    anything else leaves the listing unknown. An Alpha Vantage match is priced by
+    Alpha Vantage (or Yahoo when it cannot); a Yahoo match only by Yahoo, so a slow
+    or refused Alpha Vantage is never asked twice in one turn."""
+    found = tools.search_symbols(name)
     matches = found.get("matches", [])[:8]
     item = {
         "source": found.get("source", "Yahoo Finance search"),
         "query": name,
         "matches": [m | {"nameMatches": named(m, name)} for m in matches],
     }
+    item |= {k: found[k] for k in ("venue", "fallbackReason") if found.get(k)}
     equity = next(
-        (m for m in matches if m.get("type") == "EQUITY" and named(m, name)), None
+        (
+            m
+            for m in matches
+            if str(m.get("type")).upper() == "EQUITY" and named(m, name)
+        ),
+        None,
     )
     if not equity:
         return item | {"note": "No name-matched stock found; listing unverified"}
     symbol = equity["symbol"]
     try:
-        price, label = market_data.latest(symbol)
+        if found.get("venue") == alpha_prices.VENUE:
+            quote = tools.quote(symbol)
+        else:
+            price, label = market_data.latest(symbol)
+            quote = {"symbol": symbol, "price": price, "source": label}
+            quote |= {"venue": "yahoo", "priceType": "latest"}
     except Exception:
         problem = "unavailable"
     else:
-        if current(label, now):
-            quote = {"symbol": symbol, "price": price, "source": label}
-            return item | {"quote": quote}
+        # Alpha Vantage's own checks keep only today's or the last session's price.
+        if quote.get("venue") == alpha_prices.VENUE or current(quote["source"], now):
+            keep = ("symbol", "price", "source", "venue", "priceType", "tradingDay")
+            keep += ("fallbackReason",)
+            return item | {"quote": {k: quote[k] for k in keep if quote.get(k)}}
         problem = "undated or outdated"
     return item | {
         "quote": {"symbol": symbol, "error": problem},

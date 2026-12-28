@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.automation import signals, sources
-from app.conversation import evidence
+from app.conversation import evidence, tools
 from app.market import market_data
 
 
@@ -199,6 +199,57 @@ def test_only_a_name_matched_equity_is_priced(monkeypatch):
     item = evidence.listing("anthropic", NOW)
     assert priced == ["ANT"] and item["quote"]["symbol"] == "ANT"
     assert [m["nameMatches"] for m in item["matches"]] == [True, True]
+
+
+def test_an_alpha_vantage_match_is_priced_by_alpha_vantage(monkeypatch):
+    match = dict(symbol="NVDA", name="NVIDIA Corp", type="Equity")
+    monkeypatch.setattr(
+        tools,
+        "search_symbols",
+        lambda q: dict(
+            source="Alpha Vantage · SYMBOL_SEARCH",
+            venue="alpha-vantage",
+            matches=[match],
+        ),
+    )
+    close = dict(
+        symbol="NVDA",
+        price="131",
+        source="Alpha Vantage · GLOBAL_QUOTE close 2026-12-23",
+        venue="alpha-vantage",
+        priceType="close",
+        tradingDay="2026-12-23",
+    )
+    monkeypatch.setattr(tools, "quote", lambda s: close)
+    monkeypatch.setattr(market_data, "latest", lambda s: pytest.fail("Yahoo price"))
+    item = evidence.listing("nvidia", NOW)
+    assert item["venue"] == "alpha-vantage" and item["quote"] == close
+
+
+def test_a_yahoo_match_is_priced_only_by_yahoo(monkeypatch):
+    match = dict(symbol="NVDA", name="NVIDIA Corp", type="EQUITY")
+    monkeypatch.setattr(
+        tools,
+        "search_symbols",
+        lambda q: dict(
+            source="Yahoo Finance search",
+            venue="yahoo",
+            fallbackReason="unavailable",
+            matches=[match],
+        ),
+    )
+    # A slow or refused Alpha Vantage is not asked again for the price.
+    monkeypatch.setattr(tools, "quote", lambda s: pytest.fail("Alpha Vantage again"))
+    monkeypatch.setattr(market_data, "latest", lambda s: ("100", label(days=1)))
+    item = evidence.listing("nvidia", NOW)
+    assert item["fallbackReason"] == "unavailable"
+    assert item["quote"] == dict(
+        symbol="NVDA",
+        price="100",
+        source=label(days=1),
+        venue="yahoo",
+        priceType="latest",
+    )
 
 
 def test_failures_are_unknown_and_redacted(monkeypatch):
