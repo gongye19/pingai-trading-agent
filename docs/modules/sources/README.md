@@ -16,7 +16,19 @@
 
 ### 本机接口实测
 
-2026-12-28，00 使用同一配置抽查。结果仅适用于所测请求，不能推断订阅等级、剩余额度、其他标的权限或产品已接入。
+2026-12-28，00 分两次抽查。以下只说明所测请求，不能据此推断其他标的权限、账户总额度或产品已接入。
+
+**更换密钥后，Premium 接口实测。** 美股 `realtime` 明确被拒。普通和延迟批量报价均返回人工示例，禁用两者。
+
+| 标的与接口 | 实际响应 | 验收要点 |
+| --- | --- | --- |
+| NVDA · `TIME_SERIES_DAILY` 与 `TIME_SERIES_DAILY_ADJUSTED` | `full` 各 6,829 行 | 核对原始与复权口径，不能把返回行数当成实际使用的天数 |
+| NVDA · `OVERVIEW`、`EARNINGS`、`NEWS_SENTIMENT` | 公司概况 55 个字段，EPS 111 期，新闻 50 条匹配 | 区分接口样本量和报告展示量。核对标的、报告日与发布时间 |
+| NVDA · `GLOBAL_QUOTE` | 默认收盘。`entitlement=delayed` 返回 `Global Quote - DATA DELAYED BY 15 MINUTES`，含 `07. latest trading day` 和 `08. previous close` | 延迟 15 分钟须标明。交易日不能当盘中报价的精确时刻 |
+| NVDA · `TIME_SERIES_INTRADAY` | `entitlement=delayed`、`extended_hours=false`、`adjusted=false`、`outputsize=full`。5、30、60 分钟各 1,482、247、114 行，`1. Information` 标明 `DATA DELAYED BY 15 MINUTES` | 仅常规时段、未复权。核对实际跨度，60 分钟样本覆盖不足 30 天时整段回退 |
+| BTC · `CRYPTO_INTRADAY` | `full` 请求 5、30、60 分钟各返回 350 行，UTC。5 分钟序列键为 `Time Series Crypto (5min)`。请求 30 分钟实际相隔 15 分钟 | 按时间戳核对粒度。7 天和 30 天均不足，本轮仅考虑 1 天分钟图 |
+
+**更换前的历史实测。** 旧密钥下的拒绝仅适用于当时的请求。
 
 | 实测响应 | 接口与样本 | 可用边界 |
 | --- | --- | --- |
@@ -24,29 +36,32 @@
 | 返回数据 | NVDA 的 `TIME_SERIES_WEEKLY` 和 `TIME_SERIES_WEEKLY_ADJUSTED` 各 1,416 行 | 区分普通与复权周线。不能替代复权日线或补齐日频回测 |
 | 返回数据 | `SYMBOL_SEARCH`、`EARNINGS` | 搜索结果需核对市场和币种。季度 EPS 按报告日引用 |
 | 返回数据 | `DIGITAL_CURRENCY_DAILY` 的 BTC 美元日线、`CURRENCY_EXCHANGE_RATE` 的 BTC 报价、`FX_DAILY`、`TREASURY_YIELD` | 区分日线、兑换报价和国债收益率。BTC 美元行情不能代替 Testnet 合约价 |
-| 拒绝 | 分钟线、日线 `full`、复权日线、`OVERVIEW`、`NEWS_SENTIMENT` | 不承诺盘中、长日线、复权日线、公司概况或新闻情绪可从该来源取得 |
+| 拒绝 | 分钟线、日线 `full`、复权日线、`OVERVIEW`、`NEWS_SENTIMENT` | 当时未取得这些数据 |
 | 人工示例 | `REALTIME_BULK_QUOTES` 返回 HTTP 200，内容明确标注为示例 | 视为无有效报价，不用于展示、计算或交易 |
 
 ### 选源与回退
 
-`price_history` 默认 `source="auto"`，启用时先试 Alpha。明确指定 `yahoo` 或 `hyperliquid` 只读对应来源。自动选源时单次查询只取一个来源，不拼接。Alpha 行情请求连接超时 2 秒、读取超时 4 秒。超时、限流、无权限、无有效数据、标的或币种不符、过期、覆盖不足或疑似拆股时，整段改查 Yahoo Finance。无可靠结果时说明缺口。
+**本机启用计划，待 00 验收。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。拟另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求 Alpha。
 
-| 场景 | 选源与验收重点 |
+| 场景 | Premium 选源与验收重点 |
 | --- | --- |
-| Agent 查价与搜索 | `quote` 精确命中 Testnet 合约时取其中间价。普通美股在纽约周一至周五 09:30（含）至 16:15（不含）走 Yahoo，其他时段仅接受最近已结束工作日的 `GLOBAL_QUOTE` 收盘，标 `priceType=close` 和 `asOf`。`search_symbols` 优先取美国市场、美元计价的 `SYMBOL_SEARCH` 结果 |
-| Agent 与想法验证的 `price_history` | 普通美股和 ETF 取 `compact` 日线，加密资产取美元日线。美股按纽约时间、加密资产按 UTC 排除当天。窗口前须有样本，重复日期、异常 OHLC 或间隔过大时整段回退。用 30 天和 180 天对照，100 点不够时不得缩短区间 |
-| 策略回测、提醒、自动策略 | 不走新选源。回测按计划选 Yahoo 或 Testnet，重开[冻结报告](../backtesting.md)不得重取或替换数据。提醒和执行沿用原核价路径 |
-| Overview 普通代码 | `1D / 7D / 30D` 需要盘中数据，直接走 Yahoo。`90D` 尝试美股、ETF 或加密资产美元日线。`5Y` 美股尝试 `TIME_SERIES_WEEKLY_ADJUSTED`，展示原始 OHLC，复权收盘仅辅助识别拆股。Alpha 图表涨跌对比首根收盘 |
-| 公司与新闻 | `fundamentals(ticker)` 有季度数据时列出至多四季 EPS、预期和报告日，缺公司概况时明示。两项均不可用时，仅在 treg 凭据和预算允许时回退 Finnhub，可能计费。个股 `news` 回退 Yahoo Finance 时保留标题、链接与发布时间，注明无 Alpha 情绪评分 |
-| `hl:xyz:NVDA`、触发与成交 | 仅用 Hyperliquid Testnet 精确市场、中间价、委托与成交回执。交易所不可用时禁止用研究报价替代触发、风控、签名下单或对账依据。无精确合约不得送单，模拟须标明 |
+| Agent 与想法验证 | `price_history` 默认 `auto`。普通美股及 ETF 使用 `TIME_SERIES_DAILY_ADJUSTED full`，按 `8. split coefficient` 仅对拆股前的 OHLC 做调整，不计股息，不取复权收盘价。复权前排除当天及未来行，最多保留 2,000 天。加密资产用 `DIGITAL_CURRENCY_DAILY` 美元日线。明确指定 `yahoo` 或 `hyperliquid` 只读该来源 |
+| 美股单笔报价 | `quote` 取 `GLOBAL_QUOTE` 延迟行情。盘中须有明确延迟标记且日期为当天，标 `delayed`。休市须匹配最近已结束交易日，标 `close`。两者只带 `tradingDay`，不补 `asOf`。`search_symbols` 只采纳美国市场、美元计价的匹配 |
+| Overview 美股分钟图 | `1D / 7D / 30D` 分别请求 5、30、60 分钟常规时段未复权行情，标延迟 15 分钟。`1D` 取最近交易时段，有前收时用它计算涨跌，缺失时用区间首根收盘。`30D` 必须覆盖全段，本次样本不足应回退 Yahoo（`incomplete`） |
+| Overview 加密资产分钟图 | 仅 `1D` 使用 UTC 5 分钟线。`7D / 30D` 走 Yahoo（`no_access`），不得把 15 分钟间隔贴成 30 分钟 |
+| Overview 长区间 | `90D` 使用对应日线。美股 `5Y` 从仅调整拆股的日线按周聚合，取首开、最高、最低、末收。日线按纽约交易日或 UTC 排除当天，窗口之前须有样本 |
+| 公司与新闻 | 即时研究的 `fundamentals` 优先取概况和至多四季 EPS、预期及报告日。部分可用时明示缺项。均不可用时仅在 treg 凭据和预算允许时回退 Finnhub，可能计费。`news` 自动模式对单个大写美股代码优先取 Alpha，丢弃未来新闻，回退 Yahoo 时注明缺情绪评分。指定 Yahoo 或 Hacker News 只查该来源。历史窗口不取 Alpha 新闻与公司资料 |
+| 策略回测、提醒与交易 | [冻结报告](../backtesting.md)保留原 Yahoo 或 Testnet 数据。提醒及自动策略沿用原核价路径。`hl:xyz:NVDA` 等 Testnet 合约、触发、风控与对账只认交易所对应市场、中间价和回执，缺价禁止用研究行情代替 |
 
-**只测到接口可读。** 普通周线、BTC 兑换报价、外汇日线和 Alpha 国债收益率未用于上述选源。`treasury_yields` 沿用美国财政部数据。
+**未开 Premium。** 沿用 `e65b012` 的选源规则。美股日线取 `compact`，5 年图取 `TIME_SERIES_WEEKLY_ADJUSTED` 的原始 OHLC，复权收盘只辅助识别拆股。盘中图走 Yahoo，美股 Alpha 报价仅用休市收盘。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 只限制公司与新闻查询，见[原有抽查](../../development/todo.md#研究来源与工作区入口)。BTC 兑换报价、外汇日线和 Alpha 国债收益率只测到接口可读，`treasury_yields` 沿用美国财政部数据。
 
-**展示与追溯。** 查价和日线进度保留来源与已知回退原因。图表按区间读取 `venue`（`alpha-vantage`、`yahoo` 或 `hyperliquid-testnet`），旧响应可读 `source`。Alpha 标收盘，非旧值的 Yahoo 标可能延迟。Yahoo 返回 `fallbackReason` 才标回退，悬停或用读屏查看原因。`stale` 单独标记旧值。核对 `asOf` 报价时间与 `fetchedAt` 读取时间，重试不能把旧报价标成新成交。见[桌面验收](../../design/ui-references.md#交互验收)。
+**分钟图校验。** 按序列键、间隔和时区校验。美股须带 15 分钟延迟标记，剔除最近 15 分钟内的 K 线。盘中末根距当前不得超过 40 分钟，收盘后须覆盖纽约 16:00。常规时段外、时段内缺根、缺工作日、隔夜开盘与前收比值超出 0.55–1.8，或 7 天、30 天窗口前无样本，均整段回退。未识别节假日与提前收盘，可能因此回退。
 
-**配置和限额。** 本机后端优先读取进程中的 `ALPHA_VANTAGE_API_KEY`，其次为 `backend/.env`。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求。候选版 `ALPHA_VANTAGE_PRICES=1` 单独开启研究行情。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 只约束基本面与新闻，跳过 `OVERVIEW` 和 `NEWS_SENTIMENT`，见[原有抽查](../../development/todo.md#研究来源与工作区入口)。
+**自动回退。** Alpha 行情连接超时 2 秒、读取超时 4 秒。超时、限流、权限不足、错标的或币种、异常 OHLC、过期、重复日期、覆盖不足或未处理的拆股跳变，整段改查 Yahoo，不拼接或缩短区间。只读取对应粒度的序列键。加密日线不接受标为其他币种的价格。带 `message` 的人工示例拒用。无可靠结果时说明缺口。
 
-每进程按实际外发请求计数，缓存命中不计。`ALPHA_VANTAGE_PER_MINUTE` 与 `ALPHA_VANTAGE_PER_DAY` 只接受正整数，缺省或无效时分别按过去 60 秒 5 次、每 UTC 日 25 次限制。API 与 Worker 分开计数。明确提示端点需 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
+**展示与追溯。** 图表按区间读取 `venue` 和 `priceType`，旧响应可读 `source`。图表的 `close` 表示日线或周线收盘，`delayed` 表示美股延迟 15 分钟，`latest` 表示最新可得值，Yahoo 标可能延迟，Alpha 加密分钟图标加密资产盘中。Testnet 单笔报价为 `mid`。分钟图 `asOf` 取末根时间，美股日周图按最后交易日纽约 16:00 记时。`fetchedAt` 是读取时间。`stale` 单独标记缓存旧值。Yahoo 有 `fallbackReason` 才标回退，原因支持悬停或键盘聚焦查看。见[桌面验收](../../design/ui-references.md#交互验收)。
+
+**请求保护。** 多个程序共用额度。本机拟设 `ALPHA_VANTAGE_PER_MINUTE=30`、`ALPHA_VANTAGE_PER_DAY=3000`，分别按过去 60 秒和 UTC 日计算。缺省或无效时按 5 和 25。API 与 Worker 各进程分开计数，缓存命中不计，不能据此推算上游剩余额度。端点明确要求 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
 
 **隔离验收。** 用[固定响应](../../../backend/tests/automation/test_alpha_vantage.py)核对成功、并发、超时、额度耗尽、人工示例与空结果。无密钥、公网误配、指定 Testnet 与订单核对均应有零次 Alpha 请求。不得向上游发送账户、钱包或私人会话，密钥不进入前端、模型上下文、引用链接或日志。
 

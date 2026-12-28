@@ -70,9 +70,9 @@ make db
 
 **验证观点**　可以直接说「验证过去 90 天 BTC 涨幅是否超过 ETH」。未指定时长时，助手会先询问，默认建议近 30 天。只计算选定的区间，需要比较时可继续说「再看近 30 天」。历史研究与策略回测在 Experiments 查看。一次性条件单在 Tracking 核对，审批卡不展示或请求历史模拟。
 
-**数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
+**数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。策略回测日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（本机）**　首次启动无需 Alpha Vantage。如需启用，仅在本机后端进程环境或 `backend/.env` 设置 `ALPHA_VANTAGE_API_KEY`，不要在聊天、网页或仓库中填写密钥。候选版另用 `ALPHA_VANTAGE_PRICES=1` 启用研究行情优先选源。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 限制公司与新闻查询，仅向 Alpha 获取季度 EPS，不控制行情开关。扩展行情与历史研究仍在[分项验收](docs/development/todo.md#alpha-vantage-优先接入)，详见[实测接口与选源限制](docs/modules/sources/README.md#研究来源与交易依据)。收盘价不能当实时价，研究数据不能用于 Testnet 交易核价。公网禁用 Alpha Vantage。
+**可选研究来源（本机）**　首次启动无需 Alpha Vantage。密钥只交给本机后端，不要在聊天、网页或仓库填写。候选版的研究行情、Premium 与仅季度 EPS 开关见[选源与回退](docs/modules/sources/README.md#选源与回退)。[本机抽查](docs/modules/sources/README.md#本机接口实测)已取得美股延迟 15 分钟的数据，实时请求被拒。扩展功能仍在[分项验收](docs/development/todo.md#alpha-vantage-优先接入)。公网禁用 Alpha Vantage，Testnet 核价与交易不使用研究报价。
 
 ## 体验工作区
 
