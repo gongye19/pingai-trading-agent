@@ -94,6 +94,11 @@ class Deps:
     no_action: bool = False
     # The missing-term form for an ask_details conditional order.
     form: dict | None = None
+    # The user's resolved terms when a refused order alert still lacks some.
+    unmet: dict | None = None
+    # Tools that create or change something are offered, so model text is held
+    # until the server has checked the reply.
+    writes: bool = True
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     prior_questions: tuple[str, ...] = ()

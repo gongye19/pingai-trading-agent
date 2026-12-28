@@ -23,6 +23,11 @@ def nvda(signed_exchange, monkeypatch):
     return configure(signed_exchange, monkeypatch)
 
 
+def server_written(answer):
+    """A refused write gets only the server's clarification or its fixed note."""
+    return answer.startswith(("请确认这笔条件单", agent.NOTHING[0]))
+
+
 def assert_no_review(client, reply, sent):
     assert not sent
     assert not reply["approval"] and not reply["actions"]
@@ -55,7 +60,7 @@ def test_incomplete_condition_has_no_review(clients, nvda, monkeypatch, actions)
     reply = post(a, "chat", session_id="nvda", question=QUESTION)
     assert_no_review(a, reply, nvda)
     # The server, not the model, says what happened.
-    assert reply["answer"].startswith(agent.NOTHING[0])
+    assert server_written(reply["answer"]) and "已执行" not in reply["answer"]
 
 
 def test_stream_does_not_claim_an_immediate_leverage_change(clients, nvda, monkeypatch):
@@ -71,9 +76,9 @@ def test_stream_does_not_claim_an_immediate_leverage_change(clients, nvda, monke
     assert last["type"] == "done"
     reply = last["reply"]
     assert_no_review(a, reply, nvda)
-    # Deltas are provisional; the done reply is authoritative.
-    assert reply["answer"].startswith(agent.NOTHING[0])
-    assert "杠杆已调整" not in reply["answer"]
+    text = "".join(e["text"] for e in events if e["type"] == "delta") + reply["answer"]
+    assert "杠杆已调整" not in text and "已启动" not in text
+    assert server_written(reply["answer"])
 
 
 def test_explicit_immediate_leverage_remains_separate(clients, nvda, monkeypatch):

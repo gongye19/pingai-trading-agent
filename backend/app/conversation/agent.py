@@ -40,7 +40,6 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     RetryPromptPart,
-    TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
@@ -296,7 +295,10 @@ def asking_details(ctx):
 
 
 WRITES = {"prepare_action", "propose_strategy", "validate_idea", "suggest_memory"}
-NOTHING = ("本轮未创建或执行任何操作。", "Nothing was created or run in this reply.")
+NOTHING = (
+    "本轮未创建或执行任何操作。请换个说法或补充条款后重试。",
+    "Nothing was created or run in this reply. Rephrase or add the missing terms.",
+)
 
 
 def refused(ctx):
@@ -594,7 +596,7 @@ def build(model, model_settings=None):
         )
 
     async def allow_write(ctx, definition):
-        return None if ctx.deps.workspace_experiments is not None else definition
+        return definition if ctx.deps.writes else None
 
     async def allow_other(ctx, definition):
         return None if ctx.deps.swap else await allow_write(ctx, definition)
@@ -675,6 +677,8 @@ def build(model, model_settings=None):
                 tracking.resolve, tracking.merged(typed, action.symbol)
             )
             if reason := tracking.mismatch(found, action):
+                if tracking.gaps(found):
+                    deps.unmet = found
                 return {"error": "clarification_required", "detail": reason}
             deps.tracking_checked = True
         if reason := trade_intent.refusal(said, action):
@@ -909,10 +913,13 @@ def build(model, model_settings=None):
                 "No card was created in this reply. Call the tool to create it, or "
                 "rewrite the answer as an offer without saying a card is ready."
             )
-        if refused(ctx) and not (d.actions or d.plan or d.suggestion or d.approval):
-            # The server states the outcome, so the model's text cannot imply one.
-            note = NOTHING[0] if re.search(r"[一-鿿]", d.question) else NOTHING[1]
-            return f"{note}\n\n{answer.strip()}"[:6000]
+        created = d.actions or d.plan or d.suggestion or d.approval or d.memory_saved
+        if d.writes and refused(ctx) and not created:
+            # A refused write: only the server says what happened, never the model.
+            if d.unmet:
+                d.form = tracking.form(d.unmet)
+                return tracking.clarify(d.question, d.unmet)
+            return NOTHING[0] if re.search(r"[一-鿿]", d.question) else NOTHING[1]
         return answer.strip()[:6000]
 
     return agent
@@ -988,15 +995,6 @@ def assistant():
 
 def plain(value):
     return json.loads(json.dumps(value, default=str))
-
-
-def preamble(messages):
-    """Text the model wrote alongside the call that is now waiting for approval."""
-    for message in reversed(messages):
-        if isinstance(message, ModelResponse):
-            text = " ".join(p.content for p in message.parts if isinstance(p, TextPart))
-            return text.strip()
-    return ""
 
 
 # Anything here needs more than the prefetched evidence, so the model keeps thinking:
@@ -1100,7 +1098,8 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
         carry,
     )
     deps.approval = pending[0] | {"run": str(key)}
-    deps.answer = preamble(result.new_messages()) or (
+    # The card is the proposal; the model's words beside it are not shown.
+    deps.answer = (
         WAITING_ZH if re.search(r"[\u4e00-\u9fff]", deps.question) else WAITING
     )
     return deps
@@ -1248,6 +1247,12 @@ async def ask(
             deps.research = await prefetch(found, question, deps, events)
             deps.reads.extend(i for i in deps.research["items"] if "error" not in i)
             context = (context or {}) | {"research": deps.research}
+    # Research and explanations never act, so they are offered nothing that writes.
+    deps.writes = (
+        deps.workspace_experiments is None
+        and deps.research is None
+        and not explaining(question)
+    )
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,

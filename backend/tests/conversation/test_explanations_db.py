@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 
 from app import worker
 from app.automation import signals, work
-from tests.support.models import returns
 from tests.support.workspace import force_due, model, op, post, prepare, wait_for_job
 
 
@@ -55,7 +54,8 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
     assert sample["revision"] == job["revision"] and sample["hits"] == 0
     assert record["rule"]["threshold"] == 1900
     assert reply["evidence"][0]["id"] == job["id"]
-    assert returns(seen)[0]["error"] == "policy_blocked"
+    # A why-question is offered nothing that writes.
+    assert "prepare_action" not in seen.offered[0] and reply["answer"] == "未触发"
     assert not reply["approval"] and not op(a)["trades"]
     assert not op(a)["items"][0]["result"].get("observations")
 

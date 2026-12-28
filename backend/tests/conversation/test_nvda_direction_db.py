@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.conversation import agent
 from tests.support.http import stream
 from tests.support.models import call
 from tests.support.nvda import COIN, configure
@@ -94,7 +93,9 @@ def test_no_direction_without_distinct_mid(clients, signed_exchange, monkeypatch
         clients[0], signed_exchange, monkeypatch, mid, QUESTION + TERMS, "above"
     )
     assert not items and not reply["approval"] and not reply["actions"]
-    assert reply["answer"].startswith(agent.NOTHING[0])
+    # The refused proposal is answered by the server's own clarification.
+    assert reply["answer"].startswith("请确认这笔条件单")
+    assert reply["alertForm"]["direction"] is None
 
 
 @pytest.mark.parametrize("mid,direction", [("212.9", "below"), ("191.5", "above")])
@@ -156,7 +157,9 @@ def test_already_met_direction_is_not_reversed(
     text = QUESTION.replace("到200", word + "200")
     reply, items, _ = ask(clients[0], signed_exchange, monkeypatch, mid, text, opposite)
     assert not items and not reply["approval"] and not reply["actions"]
-    assert reply["answer"].startswith(agent.NOTHING[0])
+    assert reply["answer"].startswith("请确认这笔条件单")
+    form = reply["alertForm"]
+    assert form["direction"] == wanted and "trigger" in form["missing"]
 
 
 @pytest.mark.parametrize(
