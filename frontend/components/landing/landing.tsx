@@ -3,26 +3,8 @@ import {
   ArrowDown, ArrowUpRight, FlaskConical, Globe2, Maximize2, Radio, ShieldCheck,
   Sparkles, X,
 } from "lucide-react";
-import { Mark } from "../shared/art";
+import { Mark, Wordmark } from "../shared/art";
 import "./landing.css";
-
-function Brand() {
-  return <span className="lp-brand"><Mark size={34} />PingAI</span>;
-}
-
-// Custom display lettering. Keep the accessible heading independent of the artwork.
-function Wordmark() {
-  return (
-    <svg viewBox="0 0 674 126" fill="currentColor" fillRule="evenodd" aria-hidden="true">
-      <path d="M0 3H84Q134 3 134 49Q134 95 84 95H49V123H0ZM49 36V62H69Q85 62 85 49Q85 36 69 36Z" />
-      <path d="M139 3H188V123H139Z" />
-      <path d="M196 3H245L286 61V3H332V123H284L242 65V123H196Z" />
-      <path d="M484 56H411V81H433Q430 93 413 93Q389 93 389 63Q389 33 413 33Q430 33 433 47H483Q477 0 413 0Q338 0 338 63Q338 126 413 126Q484 126 484 62Z" />
-      <path d="M474 123L515 3H581L619 123H568L564 106H528L523 123ZM535 76H557L546 35Z" />
-      <path d="M625 3H674V123H625Z" />
-    </svg>
-  );
-}
 
 export function Landing({ researchOnly }: { researchOnly: boolean }) {
   const [zh, setZh] = useState(false);
@@ -69,7 +51,10 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
   return (
     <div data-landing="" lang={zh ? "zh-CN" : "en"}>
       <header className="lp-head">
-        <Brand />
+        <span className="lp-brand" role="img" aria-label="PingAI">
+          <Mark size={34} />
+          <Wordmark width={103} />
+        </span>
         <nav aria-label={tr("Homepage", "首页")}>
           <button className="lp-language" onClick={() => {
             setZh(!zh);

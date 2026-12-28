@@ -25,7 +25,7 @@ import {
 import { IdentityContext } from "../knowledge/memory";
 import { useContext, useState, useEffect, useRef } from "react";
 import type { Preferences, SettingsTab } from "../../lib/workspace/preferences";
-import { Mark } from "../shared/art";
+import { Mark, Wordmark } from "../shared/art";
 
 export const nav = [
   ["overview", "Overview", LayoutGrid],
@@ -172,7 +172,7 @@ export function SideNav({
             <div className="brand-row">
               <button className="brand" aria-label="PingAI" onClick={() => go("overview")}>
                 <Mark />
-                <span>PingAI</span>
+                <Wordmark width={94} />
               </button>
               <button
                 type="button"
