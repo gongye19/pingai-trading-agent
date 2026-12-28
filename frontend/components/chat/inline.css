@@ -12,7 +12,7 @@
   color: var(--rust);
 }
 .chat-room .reply .op-card.approval-dialog {
-  max-width: 560px;
+  max-width: max(560px, var(--reply-card-width));
   padding: 16px 18px;
   gap: 14px;
 }
@@ -47,6 +47,7 @@
 }
 .chat-layout .chat-room {
   --chat-gutter: clamp(16px, 3vw, 48px);
+  --reply-card-width: 52%;
   padding-inline: var(--chat-gutter);
   font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   letter-spacing: normal;
@@ -70,7 +71,7 @@
   font-weight: 600;
 }
 .chat-room .write-area {
-  max-width: 890px;
+  max-width: max(890px, 87%);
   margin-top: 10px;
 }
 .chat-room .chat-box {
@@ -187,9 +188,13 @@
   overflow-anchor: none;
 }
 .chat-room .thread-content {
-  max-width: 1120px;
+  max-width: max(1120px, 90%);
   margin-inline: auto;
   padding-block: 6px clamp(64px, 12cqh, 104px);
+}
+/* Keep prose readable while tables and code can use the full transcript. */
+.chat-room .answer > :is(p, ol, ul, blockquote) {
+  max-width: 80em;
 }
 /* Keep room for the first reply even at the tail of a long thread. */
 .thread-content > article:last-child[data-pending="true"] {
@@ -377,7 +382,7 @@
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 5px 10px;
-  width: min(100%, 510px);
+  width: min(100%, max(510px, var(--reply-card-width)));
   margin: 9px 0 4px;
   text-align: left;
   padding: 12px 15px;
@@ -441,14 +446,14 @@
 }
 .chat-room .reply .op-card,
 .chat-room .run-card {
-  max-width: 600px;
+  max-width: max(600px, var(--reply-card-width));
   gap: 7px;
   padding: 12px 14px;
   font-size: 13px;
   margin: 8px 0;
 }
 .chat-room .reply .record-evidence {
-  max-width: 600px;
+  max-width: max(600px, var(--reply-card-width));
   font-size: 12px;
 }
 .chat-room .reply .record-evidence time {

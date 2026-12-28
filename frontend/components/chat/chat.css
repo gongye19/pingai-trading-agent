@@ -1,6 +1,5 @@
 main[data-view="ai"] .content,
 main[data-view="notebook"] .content {
-  max-width: none;
   padding: 0;
 }
 .chat-layout {
@@ -262,7 +261,7 @@ main[data-view="notebook"] .content {
 }
 .chat-scroll,
 .write-area {
-  width: min(100%, 750px);
+  width: 100%;
   margin-inline: auto;
 }
 .new-chat .chat-scroll {

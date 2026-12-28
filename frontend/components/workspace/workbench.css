@@ -488,10 +488,6 @@ main .content {
 .chat-room {
   padding-inline: clamp(12px, 2vw, 32px);
 }
-.chat-scroll,
-.write-area {
-  width: min(100%, 1120px);
-}
 .chat-foot .chat-send {
   margin-left: auto;
 }

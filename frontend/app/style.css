@@ -309,8 +309,6 @@ i {
   background: var(--orange);
 }
 .content {
-  max-width: 1470px;
-  margin: auto;
   padding: 28px var(--pad) 40px;
 }
 .dashboard {

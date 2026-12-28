@@ -1,7 +1,7 @@
 .chat-room .alert-editor {
   display: grid;
   gap: 14px;
-  max-width: 560px;
+  max-width: max(560px, var(--reply-card-width));
   padding: 18px;
   margin: 12px 0;
   font-size: 14px;
@@ -22,7 +22,7 @@
 .alert-inputs {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(clamp(40%, 175px, 100%), 1fr));
 }
 .alert-editor label {
   display: grid;
