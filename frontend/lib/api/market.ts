@@ -132,6 +132,19 @@ export function chartPriceType(chart: Chart) {
   if (chart.range === "90D" || chart.range === "5Y") return "close";
 }
 
+const newYorkDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York" });
+
+// Alpha close timestamps mark session boundaries, not the actual time of the last trade.
+export function chartAsOf(chart: Chart) {
+  const { asOf } = chart;
+  if (chartPriceType(chart) !== "close" || /^\d{4}-\d{2}-\d{2}$/.test(asOf)) return asOf;
+  const end = Date.parse(asOf);
+  if (!Number.isFinite(end)) return;
+  // A crypto session ends at the next UTC midnight. Points themselves mark bar starts.
+  if (chart.market === "crypto") return new Date(end - 1).toISOString().slice(0, 10);
+  return newYorkDay.format(end);
+}
+
 // A saved entry: Testnet ids keep their exact case, tickers are upper-cased.
 export function entry(raw: string) {
   const value = raw.trim();
@@ -195,7 +208,7 @@ export function money(value: string | number, currency = "USD", signed = false) 
   return (n < 0 ? "−" : signed && n > 0 ? "+" : "") + text + " " + currency;
 }
 
-// Axis and cursor labels in the viewer's time zone, sized to the range.
+// Completed bars use their trading calendar. Intraday points keep the viewer's time zone.
 export function stamps(chart: Chart, locale: string) {
   const options: Intl.DateTimeFormatOptions =
     chart.range === "1D"
@@ -205,8 +218,12 @@ export function stamps(chart: Chart, locale: string) {
         : chart.range === "5Y"
           ? { year: "numeric", month: "short" }
           : { month: "short", day: "numeric" };
+  if (chartPriceType(chart) === "close")
+    options.timeZone = chart.market === "crypto" ? "UTC" : "America/New_York";
   const format = new Intl.DateTimeFormat(locale, options);
-  return chart.points.map((p) => format.format(new Date(p.t)));
+  const day = options.timeZone === "America/New_York"
+    ? new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" }) : format;
+  return chart.points.map(({ t }) => (t.length === 10 ? day : format).format(new Date(t)));
 }
 
 // Start with public quotes when no instruments are available. Explicit removals win.

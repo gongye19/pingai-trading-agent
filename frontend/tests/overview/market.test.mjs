@@ -276,3 +276,21 @@ test("intraday pricing and completed closes are distinct even for one provider",
     assert.equal(quoteTime("bad", tr), "—");
   }
 });
+
+test("Alpha closes show only the trading day, including early closes and UTC crypto boundaries", () => {
+  const daily = chart("NVDA", 1, { venue: "alpha-vantage", source: "Alpha Vantage",
+    range: "90D", interval: "1d", priceType: "close" });
+  assert.equal(m.chartAsOf(daily), "2026-12-24");
+  assert.equal(m.chartAsOf({ ...daily, range: "5Y", interval: "1wk", priceType: undefined }), "2026-12-24");
+  assert.equal(m.chartAsOf({ ...daily, asOf: "2026-07-02T03:45:00Z" }), "2026-07-01");
+  const crypto = { ...daily, market: "crypto", symbol: "BTC", asOf: "2027-01-01T00:00:00Z" };
+  assert.equal(m.chartAsOf(crypto), "2026-12-31");
+  assert.equal(m.chartAsOf({ ...crypto, asOf: "2026-12-31" }), "2026-12-31");
+  assert.equal(m.chartAsOf({ ...crypto, priceType: "latest", range: "1D" }), crypto.asOf);
+  assert.equal(m.chartAsOf({ ...daily, priceType: "delayed", range: "7D" }), daily.asOf);
+  assert.equal(m.chartAsOf({ ...daily, venue: "yahoo" }), daily.asOf);
+  assert.equal(m.chartAsOf({ ...daily, venue: "hyperliquid-testnet" }), daily.asOf);
+  assert.deepEqual(m.stamps(daily, "en-US"), ["Dec 24", "Dec 24"]);
+  const points = [{ t: "2026-12-24" }, { t: "2026-12-25T02:00:00Z" }];
+  assert.deepEqual(m.stamps({ ...daily, points }, "en-US"), ["Dec 24", "Dec 24"]);
+});
