@@ -44,6 +44,10 @@
 - `GET /api/v1/market/chart` 新增 `fetchedAt`（服务端读取时间，Testnet 为 null）和 `stale`。`asOf` 仍为来源时间。已同步 03 显示旧数据标识。Hyperliquid Testnet 图表、目录、核价、风控和账户数据不变。
 - 验证：ruff、后端单测 633 通过，market 测试 74 通过，make smoke 通过。04 的 chart.py 复现在工作树上 BTC/BTC-USD 各自返回自身 symbol，5 个并发失败只取 1 次。未连真实 Yahoo 实测耗时。
 
+### Alpha Vantage 套餐与仅季度 EPS 模式
+
+补录 [NVDA 本机抽查](docs/development/todo.md#工作区优化)和可选的仅季度 EPS 模式，区分单个端点权限不足与全局限流、无效密钥。已核对官方文档及本地链接。3100 启用和暂停规则待复验，未新增真实调用。
+
 ### 本机研究工具和桌面候选复核
 
 按 02 工作树快照明确 Alpha Vantage 的来源日期、部分结果、回退和进程限额，公网与历史实验禁用。按 `cb11f69` 和 `f743403` 补录落地页、1D 双向重试和旧行情标识。隔离复跑 Alpha 替身 23 项、前端专项 25 项通过。未跑全量，[真实用例与组合验收](docs/development/todo.md#工作区优化)留待 00 核对，未部署。
