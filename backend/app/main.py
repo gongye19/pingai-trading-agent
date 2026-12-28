@@ -15,7 +15,7 @@ from app import accounts, public_access
 from app.api import account_controls, operations, research, strategy_advice
 from app.errors import Forbidden, Problem
 from app.knowledge import embeddings, memory
-from app.market import quotes
+from app.market import discover, quotes
 
 
 @asynccontextmanager
@@ -101,7 +101,7 @@ def group(path, method):
 # chat/approve only ever decides trades, conditional orders and publication.
 RESEARCH = re.compile(
     r"/api/v1/(?:identity|logout|sessions|memories(?:/[^/]+)?|operations|read|"
-    r"market/(?:chart|search)|model|chat(?:/stop)?|runs/[^/]+|"
+    r"market/(?:chart|search|symbols|news)|model|chat(?:/stop)?|runs/[^/]+|"
     r"prepare|command|alert-replay)"
 )
 
@@ -170,6 +170,7 @@ for module in (
     memory,
     operations,
     quotes,
+    discover,
     research,
     account_controls,
     strategy_advice,

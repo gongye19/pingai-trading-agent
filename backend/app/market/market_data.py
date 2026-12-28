@@ -176,10 +176,11 @@ def search(query):
             "https://query1.finance.yahoo.com/v1/finance/search",
             params={"q": query, "quotesCount": 8, "newsCount": 0},
             headers={"User-Agent": "Mozilla/5.0"},
-            timeout=10,
+            timeout=httpx.Timeout(4.0, connect=2.0),
         )
         response.raise_for_status()
-        quotes = response.json().get("quotes", [])
+        data = response.json()
+        quotes = data.get("quotes") if isinstance(data, dict) else None
     except (httpx.HTTPError, ValueError):
         raise Unavailable("Yahoo Finance search unavailable") from None
     return dict(
@@ -192,7 +193,7 @@ def search(query):
                 "type": q.get("quoteType"),
                 "exchange": q.get("exchDisp") or q.get("exchange"),
             }
-            for q in quotes
-            if q.get("symbol")
+            for q in (quotes if isinstance(quotes, list) else [])
+            if isinstance(q, dict) and q.get("symbol")
         ],
     )

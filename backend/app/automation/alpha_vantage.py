@@ -5,11 +5,14 @@ The key comes from ALPHA_VANTAGE_API_KEY, in the process environment or this
 backend's .env, read at call time. Public and Railway hosts never use it. It is
 sent only in the request query, never logged, returned, or put in an error.
 Calls are capped per process at ALPHA_VANTAGE_PER_MINUTE and ALPHA_VANTAGE_PER_DAY,
-by default the free tier's 5 a minute and 25 a day, and a rate-limit, key or plan
-reply pauses all calls for an hour; a premium-endpoint reply pauses only that
-function. A reply carrying a message field is demo data and is never used. Results
-are cached and carry their function, the source's own dates and when they were
-fetched. Every refusal carries a reason code for the caller's fallback.
+by default the free tier's 5 a minute and 25 a day, with at most
+ALPHA_VANTAGE_CONCURRENT (2) in flight so a burst of charts is not refused upstream.
+A per-second or per-minute limit reply pauses calls for a few seconds or a minute;
+a daily limit, key or plan reply pauses all calls for an hour; a premium-endpoint
+reply pauses only that function. A reply carrying a message field is demo data
+and is never used. Results are cached and carry their function, the source's own
+dates and when they were fetched. Every refusal carries a reason code for the
+caller's fallback.
 """
 
 import logging
@@ -18,13 +21,14 @@ import re
 import time
 from collections import deque
 from datetime import UTC, datetime
-from threading import Lock
+from threading import Condition, Lock
 from urllib.parse import urlsplit
 
 import httpx
 from dotenv import dotenv_values
 
 from app import public_access
+from app.contracts import CRYPTO
 from app.database import ROOT
 from app.errors import DataIssue, NotFound, Problem, Unavailable
 from app.market import markets
@@ -34,11 +38,16 @@ URL = "https://www.alphavantage.co/query"
 TIMEOUT = httpx.Timeout(6.0, connect=3.0)
 PER_MINUTE = 5
 PER_DAY = 25
-PAUSE = 3600  # After a rate-limit or plan reply, no calls for this many seconds.
+PAUSE = 3600  # After a daily limit, key or plan reply, no calls for this long.
+BACKOFF = {"second": 5, "minute": 60}  # After a short limit, calls resume after this.
+CONCURRENT = 2
+WAIT = 3  # Seconds a call waits for room among those in flight.
 # Cache seconds per function.
 KEEP = {"OVERVIEW": 86400, "EARNINGS": 43200, "NEWS_SENTIMENT": 1800}
 ONLY = f"{SOURCE} is set to earnings only."
 TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+COIN = re.compile(r"^CRYPTO:[A-Z0-9]{2,10}$")  # How NEWS_SENTIMENT names a coin.
+MOST = 20  # Articles kept per ticker.
 EMPTY = {"", "None", "none", "-", "N/A"}
 PROFILE = {
     "Name": "name",
@@ -84,9 +93,11 @@ EARNINGS = (
 )
 _calls: deque[float] = deque()
 _day: list = [None, 0]  # UTC date, calls made that day.
-_paused = [0.0]  # Monotonic time calls may resume.
+_paused = [0.0, "limit"]  # Monotonic time calls may resume, and why they stopped.
 _premium: dict[str, float] = {}  # Function: monotonic time it may be asked again.
 _lock = Lock()
+_room = Condition(_lock)
+_flying = [0]
 
 
 class Redact(logging.Filter):
@@ -189,8 +200,9 @@ def reset():
     with _lock:
         _calls.clear()
         _day[:] = [None, 0]
-        _paused[0] = 0.0
+        _paused[:] = [0.0, "limit"]
         _premium.clear()
+        _flying[0] = 0
 
 
 def mode():
@@ -200,16 +212,21 @@ def mode():
     return "earnings" if earnings_only() else "full"
 
 
-def spend():
-    """Count one call against the per-minute and per-day caps, or refuse it."""
+def spend(function=None):
+    """Count one call against the per-minute and per-day caps, or refuse it, also
+    when calls or this function were paused meanwhile."""
     now, today = time.monotonic(), datetime.now(UTC).date()
     per_minute, per_day = limits()
     with _lock:
+        if now < _premium.get(function, 0):
+            raise refusal(
+                Unavailable, f"{SOURCE} {function} needs a premium plan.", "no_access"
+            )
         if now < _paused[0]:
             raise refusal(
                 Unavailable,
-                f"{SOURCE} is paused after a rate-limit or plan reply.",
-                "limit",
+                f"{SOURCE} is paused after a rate-limit, key or plan reply.",
+                _paused[1],
             )
         while _calls and _calls[0] <= now - 60:
             _calls.popleft()
@@ -231,9 +248,36 @@ def spend():
         _day[1] += 1
 
 
-def pause():
+def pause(seconds=PAUSE, reason="limit"):
+    """No calls for `seconds`; a longer pause already running is kept."""
     with _lock:
-        _paused[0] = time.monotonic() + PAUSE
+        until = time.monotonic() + seconds
+        if until > _paused[0]:
+            _paused[:] = [until, reason]
+
+
+def board():
+    """Wait briefly for room among the calls in flight, or refuse this one."""
+    most = limit("ALPHA_VANTAGE_CONCURRENT", CONCURRENT)
+    with _room:
+        if not _room.wait_for(lambda: _flying[0] < most, timeout=WAIT):
+            raise refusal(
+                Unavailable, f"{SOURCE} is busy with other requests.", "limit"
+            )
+        _flying[0] += 1
+
+
+def land():
+    with _room:
+        _flying[0] -= 1
+        _room.notify()
+
+
+def limited(notice):
+    """How long a limit reply pauses calls: an hour for a daily limit."""
+    if "per day" in notice or "daily" in notice:
+        return PAUSE
+    return BACKOFF["second" if "per second" in notice else "minute"]
 
 
 def call(function, timeout=TIMEOUT, **params):
@@ -247,18 +291,32 @@ def call(function, timeout=TIMEOUT, **params):
         raise refusal(
             Unavailable, f"{SOURCE} {function} needs a premium plan.", "no_access"
         )
-    spend()
+    board()
     try:
-        response = httpx.get(
-            URL,
-            params={"function": function, **params, "apikey": key},
-            timeout=timeout,
-            follow_redirects=False,
-        )
-    except httpx.HTTPError:
-        raise refusal(Unavailable, f"{SOURCE} unreachable.", "unavailable") from None
+        # Counted, and checked against a pause, only once it may go out. The slot
+        # is freed only after the reply is read, so a limit reply pauses those
+        # waiting before any of them is sent.
+        spend(function)
+        try:
+            response = httpx.get(
+                URL,
+                params={"function": function, **params, "apikey": key},
+                timeout=timeout,
+                follow_redirects=False,
+            )
+        except httpx.HTTPError:
+            raise refusal(
+                Unavailable, f"{SOURCE} unreachable.", "unavailable"
+            ) from None
+        return answer(function, response)
+    finally:
+        land()
+
+
+def answer(function, response):
+    """The reply's data, or the refusal it stands for; limits pause later calls."""
     if response.status_code == 429:
-        pause()
+        pause(BACKOFF["minute"])
         raise refusal(Unavailable, f"{SOURCE} rate limit reached.", "limit")
     if response.is_error:
         raise refusal(
@@ -280,10 +338,10 @@ def call(function, timeout=TIMEOUT, **params):
     # The free tier's limit reply also mentions premium plans: test it first.
     limit = ("rate limit", "per second", "per minute", "per day", "frequency")
     if any(w in notice for w in limit):
-        pause()
+        pause(limited(notice))
         raise refusal(Unavailable, f"{SOURCE} rate limit reached.", "limit")
     if "apikey" in notice or "api key" in notice:
-        pause()
+        pause(reason="no_access")
         raise refusal(Unavailable, f"{SOURCE} refused the configured key.", "no_access")
     # Only this function needs a plan: the others stay available.
     if "premium endpoint" in notice:
@@ -293,7 +351,7 @@ def call(function, timeout=TIMEOUT, **params):
             Unavailable, f"{SOURCE} {function} needs a premium plan.", "no_access"
         )
     if "premium" in notice or "subscription" in notice:
-        pause()
+        pause(reason="no_access")
         raise refusal(
             Unavailable, f"{SOURCE} refused the configured key or plan.", "no_access"
         )
@@ -424,14 +482,27 @@ def published(raw):
 
 
 def link(raw):
+    """A web address with a valid host and port, else None."""
     url = value(raw)
-    parts = urlsplit(url or "")
-    return url if parts.scheme in ("http", "https") and parts.netloc else None
+    try:
+        parts = urlsplit(url or "")
+        parts.port  # noqa: B018 - raises on a malformed port.
+    except ValueError:
+        return None
+    return url if parts.scheme in ("http", "https") and parts.hostname else None
 
 
 def news(ticker, limit=10):
-    """Recent articles about one ticker with that ticker's relevance and sentiment."""
-    symbol = symbol_of(ticker)
+    """Recent articles about one ticker (NVDA) or coin (CRYPTO:BTC) with that
+    ticker's relevance and sentiment, at most MOST."""
+    text = str(ticker).strip().upper()
+    # BTC or BTC-USD is the coin, never a fund listed under the same ticker.
+    if text.removesuffix("-USD") in CRYPTO:
+        text = "CRYPTO:" + text.removesuffix("-USD")
+    coin = COIN.match(text)
+    if coin and not configured():
+        raise Unavailable(f"{SOURCE} is not configured.")
+    symbol = coin[0] if coin else symbol_of(ticker)
     if earnings_only():  # Cached articles from a full setup are not served either.
         raise Unavailable(f"{ONLY} No news or sentiment.")
 
@@ -445,10 +516,11 @@ def news(ticker, limit=10):
         for row in feed if isinstance(feed, list) else []:
             if not isinstance(row, dict):
                 continue
+            tags = row.get("ticker_sentiment")
             mine = next(
                 (
                     t
-                    for t in row.get("ticker_sentiment") or []
+                    for t in (tags if isinstance(tags, list) else [])
                     if isinstance(t, dict) and t.get("ticker") == symbol
                 ),
                 None,
@@ -469,7 +541,7 @@ def news(ticker, limit=10):
                     "sentimentLabel": value(mine.get("ticker_sentiment_label")),
                 }
             )
-            if len(items) >= limit:
+            if len(items) >= MOST:
                 break
         return {
             "source": f"{SOURCE} · NEWS_SENTIMENT",
@@ -485,4 +557,4 @@ def news(ticker, limit=10):
     # An empty answer stays cached, so asking again spends no call.
     if not found["results"]:
         raise NotFound(f"{SOURCE} has no recent article about {symbol} with a link.")
-    return scrubbed(found, api_key())
+    return scrubbed(found | {"results": found["results"][:limit]}, api_key())

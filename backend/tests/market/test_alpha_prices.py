@@ -538,11 +538,14 @@ def test_btc_and_btc_usd_chart_the_same_asset(alpha, order):
 
 
 def test_kept_replies_are_capped(alpha, monkeypatch):
-    monkeypatch.setattr(alpha_prices, "KEPT", 2)
+    monkeypatch.setattr(alpha_prices, "LISTS", 2)
+    tools.price_history("NVDA", 30)
     alpha.replies["SYMBOL_SEARCH"] = (500, {})
     for text in ("a", "b", "c"):
         tools.search_symbols(text)
-    assert list(alpha_prices._kept) == ["alpha:SEARCH:b", "alpha:SEARCH:c"]
+    assert list(alpha_prices._lists) == ["alpha:SEARCH:b", "alpha:SEARCH:c"]
+    # Typing searches never evicts a price.
+    assert list(alpha_prices._kept) == ["alpha:DAILY:NVDA"]
 
 
 def priced_in(*units):
