@@ -86,6 +86,7 @@ def alpha(monkeypatch):
     monkeypatch.setattr(av, "_calls", deque())
     monkeypatch.setattr(av, "_day", [None, 0])
     monkeypatch.setattr(av, "_paused", [0.0])
+    monkeypatch.setattr(av, "_premium", {})
     replies = {"OVERVIEW": OVERVIEW, "EARNINGS": EARNINGS, "NEWS_SENTIMENT": NEWS}
     seen = []
 
@@ -225,7 +226,9 @@ def test_calls_stop_at_five_a_minute_and_twenty_five_a_day(alpha, monkeypatch):
     ("reply", "detail"),
     [
         ((200, {"Error Message": f"bad apikey={KEY}"}), "refused the configured key"),
-        ((200, {"Information": "This is a premium endpoint."}), "refused"),
+        ((200, {"Information": "Please subscribe to a premium plan."}), "or plan"),
+        ((200, {"Information": "premium endpoint, rate limit"}), "rate limit"),
+        ((200, {"Note": "1 request per second"}), "rate limit"),
         ((429, {}), "rate limit"),
         ((500, {}), "HTTP 500"),
         ((200, ["x"]), "unreadable"),
@@ -439,3 +442,102 @@ def test_two_shells_fall_back_to_the_original_paid_path(alpha, others, monkeypat
     out, deps = run(reads.fundamentals, "NVDA")
     assert out["source"].startswith("treg") and "OVERVIEW:" in out["gap"]
     assert deps.paid == 1 and others == [("finnhub", "NVDA")]
+
+
+PREMIUM = {
+    "Information": "Thank you for using Alpha Vantage! This is a premium endpoint. "
+    "You may subscribe to any of the premium plans at "
+    "https://www.alphavantage.co/premium/ to instantly unlock all premium endpoints"
+}
+
+
+def test_a_premium_endpoint_pauses_only_that_function(alpha, monkeypatch):
+    alpha.replies["OVERVIEW"] = PREMIUM
+    out = av.fundamentals("NVDA")
+    assert out["source"] == "Alpha Vantage · EARNINGS"
+    assert out["missing"] == ["OVERVIEW: Alpha Vantage OVERVIEW needs a premium plan."]
+    assert av.news("NVDA")["results"] and av._paused == [0.0]
+    # Within the hour OVERVIEW is refused here without a call or a counted request.
+    markets._cache.clear()
+    asked = len(alpha.seen)
+    again = av.fundamentals("NVDA")
+    assert again["missing"] == out["missing"]
+    assert [p["function"] for p in alpha.seen[asked:]] == ["EARNINGS"]
+    assert av._day[1] == asked + 1
+    # After it, OVERVIEW is asked again.
+    av._premium["OVERVIEW"] = 0
+    av._calls.clear()  # Not the per-minute cap under test here.
+    alpha.replies["OVERVIEW"] = OVERVIEW
+    markets._cache.clear()
+    assert "missing" not in av.fundamentals("NVDA")
+
+
+def test_earnings_only_comes_from_env_or_backend_env_and_never_on_public(
+    monkeypatch,
+):
+    monkeypatch.setattr(av, "local_env", lambda: {"ALPHA_VANTAGE_API_KEY": KEY})
+    assert av.mode() == "full"
+    monkeypatch.setattr(
+        av,
+        "local_env",
+        lambda: {"ALPHA_VANTAGE_API_KEY": KEY, "ALPHA_VANTAGE_EARNINGS_ONLY": "1"},
+    )
+    assert av.mode() == "earnings"
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "0")
+    assert av.mode() == "full"
+    monkeypatch.setenv("PINGAI_PUBLIC_ORIGIN", "https://web.example.com")
+    monkeypatch.setattr(av, "local_env", lambda: pytest.fail("read on a public host"))
+    assert av.mode() is None and not av.earnings_only()
+
+
+def test_earnings_only_switches_without_serving_cached_overview_or_news(
+    alpha, monkeypatch
+):
+    full = av.fundamentals("NVDA")
+    assert av.news("NVDA")["results"] and "missing" not in full
+    asked = len(alpha.seen)
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "1")
+    only = av.fundamentals("NVDA")
+    assert only["source"] == "Alpha Vantage · EARNINGS"
+    assert "profile" not in only and "metrics" not in only
+    assert only["quarterlyEarnings"] == full["quarterlyEarnings"]
+    (gap,) = only["missing"]
+    assert gap.startswith("OVERVIEW: Alpha Vantage is set to earnings only.")
+    with pytest.raises(Unavailable, match="earnings only"):
+        av.news("NVDA")
+    assert len(alpha.seen) == asked  # Earnings came from the cache; nothing asked.
+    monkeypatch.delenv("ALPHA_VANTAGE_EARNINGS_ONLY")
+    assert av.fundamentals("NVDA") == full and av.news("NVDA")["results"]
+
+
+def test_earnings_only_asks_only_earnings_and_news_uses_yahoo(
+    alpha, others, monkeypatch
+):
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "1")
+    out, deps = run(reads.fundamentals, "NVDA")
+    assert out["source"] == "Alpha Vantage · EARNINGS" and deps.paid == 0
+    news, _ = run(reads.news, "NVDA", "Alpha Vantage")
+    assert news["source"] == "Yahoo Finance · free headlines"
+    assert "no relevance or sentiment" in news["gap"]
+    assert [p["function"] for p in alpha.seen] == ["EARNINGS"]
+    assert others == [("headlines", "NVDA", "Yahoo Finance")]
+
+
+def test_earnings_only_failure_keeps_the_original_paid_path(alpha, others, monkeypatch):
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "1")
+    monkeypatch.setattr(sources, "treg_credentials", lambda: ("u", "t", None))
+    alpha.replies["EARNINGS"] = (500, {})
+    out, deps = run(reads.fundamentals, "NVDA")
+    assert out["source"].startswith("treg") and "EARNINGS:" in out["gap"]
+    assert deps.paid == 1 and [p["function"] for p in alpha.seen] == ["EARNINGS"]
+
+
+def test_earnings_only_prompt_promises_no_valuation_or_sentiment(monkeypatch):
+    got = writer(monkeypatch)
+    monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", KEY)
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "1")
+    asyncio.run(agent.ask("xyz:NVDA，回看一年", [], owner="u", session="s"))
+    assert agent.ALPHA_EARNINGS.strip() in got[-1]
+    assert agent.ALPHA.strip() not in got[-1]
+    note = " ".join(agent.ALPHA_EARNINGS.split())
+    assert "Never promise live valuation or news sentiment" in note

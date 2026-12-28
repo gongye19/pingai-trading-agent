@@ -5,7 +5,8 @@ The key comes from ALPHA_VANTAGE_API_KEY, in the process environment or this
 backend's .env, read at call time. Public and Railway hosts never use it. It is
 sent only in the request query, never logged, returned, or put in an error.
 Calls are capped at the free tier's 5 a minute and 25 a day per process, and a
-rate-limit or plan reply pauses all calls for an hour. Results are cached and
+rate-limit, key or plan reply pauses all calls for an hour; a premium-endpoint
+reply pauses only that function. Results are cached and
 carry their function, the source's own dates and when they were fetched.
 """
 
@@ -34,6 +35,7 @@ PER_DAY = 25
 PAUSE = 3600  # After a rate-limit or plan reply, no calls for this many seconds.
 # Cache seconds per function.
 KEEP = {"OVERVIEW": 86400, "EARNINGS": 43200, "NEWS_SENTIMENT": 1800}
+ONLY = f"{SOURCE} is set to earnings only."
 TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 EMPTY = {"", "None", "none", "-", "N/A"}
 PROFILE = {
@@ -81,6 +83,7 @@ EARNINGS = (
 _calls: deque[float] = deque()
 _day: list = [None, 0]  # UTC date, calls made that day.
 _paused = [0.0]  # Monotonic time calls may resume.
+_premium: dict[str, float] = {}  # Function: monotonic time it may be asked again.
 _lock = Lock()
 
 
@@ -125,18 +128,34 @@ def local_env():
     return dotenv_values(ROOT / ".env", interpolate=False)
 
 
-def api_key():
-    """The configured key, or None. Public and Railway hosts never have one."""
+def setting(name):
+    """A local setting, or None. Public and Railway hosts read none at all."""
     if public_access.enabled():
         return None
-    value = os.getenv("ALPHA_VANTAGE_API_KEY")
+    value = os.getenv(name)
     if value is None:
-        value = local_env().get("ALPHA_VANTAGE_API_KEY")
+        value = local_env().get(name)
     return (value or "").strip() or None
+
+
+def api_key():
+    return setting("ALPHA_VANTAGE_API_KEY")
 
 
 def configured():
     return api_key() is not None
+
+
+def earnings_only():
+    """ALPHA_VANTAGE_EARNINGS_ONLY=1: ask only EARNINGS, which the free tier serves."""
+    return setting("ALPHA_VANTAGE_EARNINGS_ONLY") == "1"
+
+
+def mode():
+    """None without a key, "earnings" for earnings only, else "full"."""
+    if not configured():
+        return None
+    return "earnings" if earnings_only() else "full"
 
 
 def spend():
@@ -167,6 +186,10 @@ def call(function, **params):
     key = api_key()
     if not key:
         raise Unavailable(f"{SOURCE} is not configured.")
+    with _lock:
+        locked = time.monotonic() < _premium.get(function, 0)
+    if locked:
+        raise Unavailable(f"{SOURCE} {function} needs a premium plan.")
     spend()
     try:
         response = httpx.get(
@@ -192,10 +215,19 @@ def call(function, **params):
         str(data[k]) for k in ("Note", "Information", "Error Message") if k in data
     ).casefold()
     # The free tier's limit reply also mentions premium plans: test it first.
-    if any(w in notice for w in ("rate limit", "per minute", "per day", "frequency")):
+    limit = ("rate limit", "per second", "per minute", "per day", "frequency")
+    if any(w in notice for w in limit):
         pause()
         raise Unavailable(f"{SOURCE} rate limit reached.")
-    if any(w in notice for w in ("apikey", "api key", "premium", "subscription")):
+    if "apikey" in notice or "api key" in notice:
+        pause()
+        raise Unavailable(f"{SOURCE} refused the configured key.")
+    # Only this function needs a plan: the others stay available.
+    if "premium endpoint" in notice:
+        with _lock:
+            _premium[function] = time.monotonic() + PAUSE
+        raise Unavailable(f"{SOURCE} {function} needs a premium plan.")
+    if "premium" in notice or "subscription" in notice:
         pause()
         raise Unavailable(f"{SOURCE} refused the configured key or plan.")
     if "Error Message" in data:
@@ -277,7 +309,13 @@ def fundamentals(ticker):
     alone is returned with the other listed as missing; both failing raises."""
     symbol = symbol_of(ticker)
     parts, missing = {}, []
-    for name, read in (("OVERVIEW", overview), ("EARNINGS", earnings)):
+    asked = (("OVERVIEW", overview), ("EARNINGS", earnings))
+    if earnings_only():
+        asked = asked[1:]
+        missing.append(
+            f"OVERVIEW: {ONLY} No company profile, valuation or analyst data."
+        )
+    for name, read in asked:
         try:
             parts[name] = read(symbol)
         except Problem as exc:
@@ -318,6 +356,8 @@ def link(raw):
 def news(ticker, limit=10):
     """Recent articles about one ticker with that ticker's relevance and sentiment."""
     symbol = symbol_of(ticker)
+    if earnings_only():  # Cached articles from a full setup are not served either.
+        raise Unavailable(f"{ONLY} No news or sentiment.")
 
     def load():
         data = call("NEWS_SENTIMENT", tickers=symbol, sort="LATEST", limit=50)
