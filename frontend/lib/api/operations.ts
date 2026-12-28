@@ -142,7 +142,7 @@ export type Ops = {
   events: WorkEvent[];
   notifications: WorkEvent[];
   unread: number;
-  address?: string;
+  address?: string | null;
   signing: boolean;
   agentId?: string | null;
 };

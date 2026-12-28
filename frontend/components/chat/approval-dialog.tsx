@@ -3,7 +3,7 @@ import {
   triggerNotice,
   reviewableCondition,
 } from "../../lib/signals/conditional-order";
-import { AccessLink, cannotActivate } from "../accounts/wallet-access";
+import { ReviewConnection, cannotActivate } from "../accounts/wallet-access";
 import { reviewBlock } from "../../lib/strategies/strategy-board";
 import { intervalLabel } from "../../lib/chat/alert-form";
 import { ShieldCheck } from "lucide-react";
@@ -12,6 +12,7 @@ import type { Approval } from "../../lib/api/research";
 import {
   changedAgent,
   executionNotice,
+  reviewConnection,
   reviewWalletIssue,
   hasExecutionMode,
   incompleteTrade,
@@ -33,16 +34,19 @@ export function ApprovalCard({
   decide: (approve: boolean) => void;
 }) {
   const tr = useText(),
-    { items, trades, signing, address, offline, loading, agentId } = useOps();
+    ops = useOps(),
+    { items, trades, signing, address, offline, loading, agentId } = ops;
+  const connection = reviewConnection(ops);
+  const verified = connection !== "unknown" && connection !== "checking";
   const item = [...items, ...trades].find((x) => x.id === approval.id && x.kind === approval.kind);
   if (!item) return null;
   const trade = item.kind === "trade" ? item : undefined;
-  const needsWallet = trade || (item.kind === "alert" && item.spec.side);
-  const walletIssue = needsWallet && !offline && !loading
+  const needsWallet = !!trade || (item.kind === "alert" && !!item.spec.side);
+  const walletIssue = needsWallet && verified
     ? reviewWalletIssue(item.kind === "trade" ? item.address : item.spec.account, address, tr)
     : undefined;
   const replaced =
-    needsWallet && !offline && !loading && !walletIssue && changedAgent(item.spec, agentId);
+    needsWallet && verified && !walletIssue && changedAgent(item.spec, agentId);
   const invalidAlert = item.kind === "alert" && !reviewableCondition(item.spec);
   const title =
     item.kind === "strategy"
@@ -58,7 +62,7 @@ export function ApprovalCard({
       </div>
       {item.kind === "trade" ? <TradeLines trade={item} /> : <WorkLines item={item} />}
       {item.kind === "strategy" && <PublicationAccount spec={item.spec} />}
-      {(trade || item.kind === "alert") && <AccessLink need="signing" />}
+      {needsWallet && <ReviewConnection />}
       {trade && (
         <small>
           <ShieldCheck size={14} />
@@ -76,7 +80,7 @@ export function ApprovalCard({
           )}
         </p>
       )}
-      {needsWallet && !loading && !offline && !walletIssue && !replaced && !signing && (
+      {needsWallet && verified && !walletIssue && !replaced && !signing && (
         <p role="alert">{tr("Testnet signing is disabled.", "测试网签名未启用。")}</p>
       )}
       {replaced && (
@@ -97,6 +101,7 @@ export function ApprovalCard({
           className="primary"
           disabled={
             busy ||
+            (!verified && (needsWallet || (item.kind === "strategy" && item.spec.executionMode === "testnet"))) ||
             offline ||
             loading ||
             (item.kind === "trade"
@@ -170,7 +175,7 @@ function TradeLines({ trade }: { trade: Trade }) {
           <dd>{new Date(trade.expires).toLocaleString()}</dd>
         </>
       )}
-      <dt>{tr("Wallet", "钱包")}</dt>
+      <dt>{tr("Wallet at review", "复核时的钱包")}</dt>
       <dd>{trade.address}</dd>
     </dl>
   );
@@ -242,7 +247,7 @@ function WorkLines({ item }: { item: WorkItem }) {
                     ? "—"
                     : tr("Until you cancel it", "直到你取消")))}
       </dd>
-      <dt>{tr("Bound wallet", "绑定钱包")}</dt>
+      <dt>{tr("Wallet at review", "复核时的钱包")}</dt>
       <dd>{s.account ?? "—"}</dd>
       <dt>{tr("Approval", "批准后")}</dt>
       <dd>{tr("Start monitoring only. No order now.", "仅启动监控，不立即下单。")}</dd>

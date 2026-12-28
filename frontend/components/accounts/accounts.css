@@ -312,3 +312,9 @@
 }
 .execution-modes button { width: 100%; border-radius: 7px; padding: 8px; font-size: 13px; color: var(--muted); }
 .execution-modes button[aria-pressed="true"] { background: white; box-shadow: 0 1px 3px #0b245321; color: inherit; }
+.review-connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}

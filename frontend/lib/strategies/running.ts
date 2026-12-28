@@ -3,7 +3,7 @@ import type { Chart } from "../api/market";
 
 import type { WorkItem } from "../api/operations";
 
-export function runningItems(items: WorkItem[], address?: string, query = "") {
+export function runningItems(items: WorkItem[], address?: string | null, query = "") {
   const term = query.trim().toLowerCase();
   return items.filter(
     ({ state, kind, id, source_id, spec }) =>

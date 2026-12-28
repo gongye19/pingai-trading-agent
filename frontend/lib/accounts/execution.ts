@@ -2,6 +2,19 @@ import type { Trade, WorkItem } from "../api/operations";
 
 type Translate = (en: string, zh: string) => string;
 
+// Only a verified operations snapshot can say that an account is unbound.
+export function reviewConnection(ops: {
+  enabled: boolean; loading: boolean; offline: boolean; researchOnly?: boolean;
+  address?: string | null; signing: boolean;
+}) {
+  if (ops.loading) return "checking";
+  if (!ops.enabled || ops.offline || ops.researchOnly) return "unknown";
+  if (ops.address === null && ops.signing === false) return "unbound";
+  if (!ops.address || !/^0x[0-9a-f]{40}$/i.test(ops.address) || typeof ops.signing !== "boolean")
+    return "unknown";
+  return ops.signing ? "signed" : "readonly";
+}
+
 export function executionNotice(
   mode: WorkItem["spec"]["executionMode"],
   tr: Translate,
