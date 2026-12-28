@@ -34,7 +34,7 @@ import { Sheet } from "../workspace/panels";
 import { Plot } from "../shared/performance";
 import { workspaceScope } from "../../lib/api/research";
 import { cryptoTicker, publicCoin, searchSymbols, SYMBOL_QUERY, watchKey } from "../../lib/api/market-content";
-import { fallbackText } from "../../lib/api/sources";
+import { fallbackText, sourceName } from "../../lib/api/sources";
 import { failure, useCharts, useMarketRead, type ChartState } from "./use-market";
 
 const since: Record<ChartRange, [string, string]> = {
@@ -262,7 +262,7 @@ export function Watchlist({
   );
 }
 
-type Option = { id: string; label: string; detail: string; source: string; fallback?: string | null };
+type Option = { id: string; label: string; detail: string; source: string; sourceTitle?: string };
 
 function WatchEditor({
   symbols,
@@ -296,9 +296,10 @@ function WatchEditor({
     options.push({ id, label: id, detail: name + " · USD", source: tr("Crypto", "加密资产") });
   }
   if (securities.data) {
-    for (const row of securities.data.results)
-      options.push({ id: row.symbol, label: row.symbol, detail: row.name,
-        source: securities.data.source, fallback: securities.data.fallbackReason });
+    const { source, venue, fallbackReason, results } = securities.data;
+    const sourceTitle = fallbackReason ? source + " · " + fallbackText(fallbackReason, tr) : source;
+    for (const row of results)
+      options.push({ id: row.symbol, label: row.symbol, detail: row.name, source: sourceName(venue), sourceTitle });
   }
   for (const m of markets.data?.markets ?? []) {
     options.push({
@@ -395,6 +396,10 @@ function WatchEditor({
     if (securities.loading || markets.loading)
       return tr("Searching ", "正在搜索 ") + [securities.loading && tr("public prices", "公开行情"),
         markets.loading && "Testnet"].filter(Boolean).join(" · ") + "…";
+    if (securities.failed && markets.failed)
+      return tr("Market search unavailable.", "市场搜索暂不可用。");
+    if (securities.failed) return tr("Public search unavailable.", "公开行情搜索暂不可用。");
+    if (markets.failed) return tr("Testnet search unavailable.", "Testnet 搜索暂不可用。");
     if (!open) return tr("No matching markets.", "没有匹配的市场。");
     if (!securities.data?.results.length && !markets.data?.markets.length && !coin)
       return tr("No matches. Check the exact ticker below.", "没有匹配结果，可核对下方手输代码。");
@@ -426,14 +431,12 @@ function WatchEditor({
         </div>
         <div className="watch-search-state">
           <small role="status">{status()}</small>
-          {securities.failed && (
-            <button className="subtle" onClick={securities.retry}>
-              {tr("Public search unavailable · Retry", "公开行情搜索暂不可用 · 重试")}
-            </button>
-          )}
-          {markets.failed && (
-            <button className="subtle" onClick={markets.retry}>
-              {tr("Testnet unavailable · Retry", "Testnet 搜索暂不可用 · 重试")}
+          {(securities.failed || markets.failed) && (
+            <button type="button" className="subtle" onClick={() => {
+              if (securities.failed) securities.retry();
+              if (markets.failed) markets.retry();
+            }}>
+              {tr("Retry", "重试")}
             </button>
           )}
         </div>
@@ -464,7 +467,7 @@ function WatchEditor({
                     <small>{o.detail}</small>
                   </span>
                   {added && <small>{tr("Added", "已添加")}</small>}
-                  <span className="tag venue-tag" title={o.fallback ? fallbackText(o.fallback, tr) : o.source}>
+                  <span className="tag venue-tag" title={o.sourceTitle ?? o.source}>
                     {o.source}
                   </span>
                 </li>

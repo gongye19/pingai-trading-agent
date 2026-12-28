@@ -1,7 +1,8 @@
 import { ArrowUpRight, Sparkles } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { cryptoTicker, marketNews } from "../../lib/api/market-content";
 import { entryLabel, testnet } from "../../lib/api/market";
-import { fallbackText } from "../../lib/api/sources";
+import { fallbackText, sourceName } from "../../lib/api/sources";
 import { useText } from "../shared/language";
 import { useMarketRead } from "./use-market";
 
@@ -15,6 +16,20 @@ export function MarketNews({ symbol, initializing, analyze }: {
   const coin = cryptoTicker(selected);
   const asset = coin ? tr("the cryptocurrency ", "加密资产 ") + coin[1] + " (" + coin[0] + ")" : selected;
   const { data, loading, failed, retry } = useMarketRead(selected, marketNews, 120);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const sync = () => el.toggleAttribute("data-more", el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+    sync();
+    const resize = new ResizeObserver(sync);
+    resize.observe(el);
+    el.addEventListener("scroll", sync, { passive: true });
+    return () => {
+      resize.disconnect();
+      el.removeEventListener("scroll", sync);
+    };
+  }, [data]);
   const fallback = data?.venue === "yahoo" && data.fallbackReason
     ? fallbackText(data.fallbackReason, tr) : undefined;
   const date = new Intl.DateTimeFormat(tr("en-US", "zh-CN"), {
@@ -32,14 +47,14 @@ export function MarketNews({ symbol, initializing, analyze }: {
       {symbol && !initializing && (
         <div className="news-source">
           <b>{entryLabel(symbol)}</b>
-          {testnet(symbol) ? "Hyperliquid Testnet" : data?.source}
+          {testnet(symbol) ? "Hyperliquid Testnet" : data && <span title={data.source}>{sourceName(data.venue)}</span>}
           {fallback && <span className="quote-fallback" role="note" tabIndex={0}
             aria-label={fallback} title={fallback}>{tr("Fallback", "已回退")}</span>}
         </div>
       )}
       {data?.results.length ? (
         <>
-          <div className="news-list">
+          <div className="news-list" ref={list}>
             {data.results.map(article => (
               <a key={article.url} href={article.url} target="_blank" rel="noopener noreferrer">
                 <small>

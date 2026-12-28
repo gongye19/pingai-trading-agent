@@ -285,6 +285,10 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+.news-list[data-more] {
+  mask-image: linear-gradient(to bottom, black calc(100% - 32px), transparent);
+  scroll-padding-bottom: 32px;
+}
 .news-list a {
   display: grid;
   gap: 5px;
