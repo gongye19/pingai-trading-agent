@@ -24,3 +24,33 @@ jobs:
       - run: make install
       - run: make check
       - run: make smoke
+      - run: bash scripts/railway-release.sh --check
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: pingai-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.nvmrc
+      - run: npm install --global @railway/cli@5.57.2 --no-audit --no-fund
+      - name: Check main is still at this commit
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+      - name: Publish API, worker and web in order
+        if: steps.tip.outputs.sha == github.sha
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: bash scripts/railway-release.sh
