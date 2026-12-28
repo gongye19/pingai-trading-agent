@@ -285,6 +285,12 @@ LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
 ASK_DETAILS = """Ask the user only for what a conditional order or a strategy still
 needs, with the terms they already stated. The server asks for the rest, with a form
 for a conditional order, and the reply ends. Never call it with another tool."""
+PERCENT_MOVE = (
+    "The user gave a percentage. A price or amount must be a number they wrote: never "
+    "turn a percentage into one, and never ask for a price instead. A move of that "
+    "percent from today's UTC open is prepare_action kind alert with basis utc_open "
+    "and threshold the percent; otherwise ask in text. Nothing was created."
+)
 ASKING = {
     "error": "policy_blocked",
     "detail": "ask_details was called in the same response, so nothing is created.",
@@ -557,6 +563,13 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
             else "This site is research only, without orders or order tracking. "
             "I can set a price alert that only notifies you instead."
         )
+    said = tracking.segments(deps.question, deps.history)
+    # The form takes only a price the user wrote, never one for a percentage.
+    if (details.threshold is None and tracking.percent_in(said)) or any(
+        tracking.converted(getattr(details, k), said, price=k == "threshold")
+        for k in ("threshold", "usd", "quantity")
+    ):
+        raise ModelRetry(PERCENT_MOVE)
     found = await asyncio.to_thread(tracking.resolve, tracking.stated(details))
     if not tracking.gaps(found):
         raise ModelRetry(
@@ -666,6 +679,13 @@ def build(model, model_settings=None):
                 "its repetition and size, clarify it, then backtest it with "
                 "propose_strategy. Nothing was created.",
             }
+        if action.kind == "alert" and action.basis == "price":
+            words = tracking.segments(deps.question, deps.history)
+            if any(
+                tracking.converted(getattr(action, k), words, price=k == "threshold")
+                for k in ("threshold", "usd", "quantity")
+            ):
+                return {"error": "clarification_required", "detail": PERCENT_MOVE}
         typed = tracking.segments(deps.question, deps.history)
         continued = len(typed) > 1
         conditional = continued or tracking.requested(said)
