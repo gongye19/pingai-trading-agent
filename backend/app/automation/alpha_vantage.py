@@ -142,9 +142,11 @@ def local_env():
 
 
 def setting(name):
-    """A local setting, or None. Public and Railway hosts read none at all."""
+    """Hosted workspaces require opt-in and never consult a local file."""
     if public_access.enabled():
-        return None
+        if not public_access.hosted_source("ALPHA_VANTAGE"):
+            return None
+        return (os.getenv(name) or "").strip() or None
     value = os.getenv(name)
     if value is None:
         value = local_env().get(name)

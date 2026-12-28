@@ -56,6 +56,13 @@ def research_only():
     )
 
 
+def hosted_source(provider):
+    return (
+        os.getenv("PINGAI_WORKSPACE_MODE") == "testnet"
+        and os.getenv(f"PINGAI_HOSTED_{provider}") == "1"
+    )
+
+
 def require_accounts():
     if research_only():
         raise Forbidden("Research only. Accounts, wallets and trading are unavailable.")

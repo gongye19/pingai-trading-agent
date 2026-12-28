@@ -119,3 +119,31 @@ def test_railway_testnet_needs_explicit_mode_and_separate_wallet_storage(monkeyp
     assert access.enabled() and not access.research_only()
     with pytest.raises(Unavailable, match="wallet storage"):
         access.ready()
+
+
+def test_hosted_providers_are_independent_env_only(monkeypatch, tmp_path):
+    from app.automation import alpha_vantage as alpha
+
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "test")
+    monkeypatch.setenv("TREG_TOKEN", "example")
+    monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "example")
+    monkeypatch.setenv("PINGAI_HOSTED_ALPHA_VANTAGE", "1")
+    monkeypatch.setenv("PINGAI_HOSTED_TREG", "1")
+    monkeypatch.delenv("PINGAI_WORKSPACE_MODE", raising=False)
+    assert alpha.api_key() is sources.treg_credentials() is None
+    monkeypatch.setenv("PINGAI_WORKSPACE_MODE", "testnet")
+    monkeypatch.setenv("PINGAI_HOSTED_TREG", "true")
+    assert alpha.api_key() == "example"
+    assert sources.treg_credentials() is None
+    monkeypatch.setenv("PINGAI_HOSTED_ALPHA_VANTAGE", "0")
+    monkeypatch.setenv("PINGAI_HOSTED_TREG", "1")
+    assert alpha.api_key() is None
+    assert sources.treg_credentials()[1] == "example"
+    monkeypatch.setenv("PINGAI_HOSTED_ALPHA_VANTAGE", "1")
+    monkeypatch.delenv("ALPHA_VANTAGE_API_KEY")
+    monkeypatch.delenv("TREG_TOKEN")
+    monkeypatch.setattr(alpha, "local_env", lambda: pytest.fail("local file"))
+    config = tmp_path / "config.json"
+    config.write_text('{"token":"local"}')
+    monkeypatch.setenv("TREG_CONFIG", str(config))
+    assert alpha.api_key() is sources.treg_credentials() is None

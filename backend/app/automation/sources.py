@@ -49,10 +49,13 @@ METRICS = (
 
 
 def treg_credentials():
-    if public_access.enabled():
+    hosted = public_access.enabled()
+    if hosted and not public_access.hosted_source("TREG"):
         return None
     if token := os.getenv("TREG_TOKEN"):
         return "https://treg.to", token, os.getenv("TREG_ORG")
+    if hosted:
+        return None
     path = Path(os.getenv("TREG_CONFIG") or "~/.treg/config.json").expanduser()
     try:
         config = json.loads(path.read_text())

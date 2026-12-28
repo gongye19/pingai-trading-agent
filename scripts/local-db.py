@@ -1,6 +1,5 @@
 """Create only the project-owned database and verify local embedding assets."""
 
-import hashlib
 import os
 import secrets
 import subprocess
@@ -14,7 +13,10 @@ local = root / ".local"
 local.mkdir(mode=0o700, exist_ok=True)
 db = local / "postgres.env"
 name = "pingai-postgres17"
-image = "pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"
+image = (
+    "pgvector/pgvector:pg17@sha256:"
+    "5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"
+)
 
 
 def docker(*args, check=True):
@@ -79,20 +81,7 @@ else:
 subprocess.run(
     ["uv", "run", "--locked", "python", "-m", "app.database"], cwd=root, check=True
 )
-assets = local / "e5"
-assets.mkdir(exist_ok=True)
-base = "https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/"
-for file, expected in {
-    "onnx/model_quantized.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
-    "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
-}.items():
-    path = assets / Path(file).name
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-        tmp = path.with_suffix(".download")
-        subprocess.run(
-            ["curl", "-fLsS", "--retry", "2", base + file, "-o", str(tmp)], check=True
-        )
-        if hashlib.sha256(tmp.read_bytes()).hexdigest() != expected:
-            raise SystemExit("Model integrity check failed")
-        tmp.replace(path)
+subprocess.run(
+    ["uv", "run", "--locked", "python", "install_embeddings.py"], cwd=root, check=True
+)
 print("PostgreSQL, pgvector and local E5 ready")
