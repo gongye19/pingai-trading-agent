@@ -24,6 +24,14 @@ EXTENDED = re.compile(
     re.I,
 )
 RESEARCH = re.compile(r"回测|回測|历史验证|模拟|\b(?:backtest\w*|simulate)\b", re.I)
+# "先不回测", "don't backtest": a declined backtest is not a backtest request.
+NO_RESEARCH = re.compile(
+    r"(?:不|别|勿|无需|无须|暂不|先不|跳过)\s*(?:要|用|必|需要|想)?\s*(?:做|进行|跑)?\s*"
+    r"(?:回测|回測|历史验证|模拟)|"
+    r"\b(?:no|skip\w*|without|don['’]?t|do not|not)\b(?:\s+\w+){0,2}?\s+"
+    r"(?:backtest\w*|simulat\w*)",
+    re.I,
+)
 ZH = "请确认这笔条件单"
 EN = "Please confirm this conditional order"
 # A clarification stays open for a short exchange in the same session only.
@@ -38,8 +46,8 @@ AGREE = re.compile(r"^\s*(?:是|对|好|可以|确认|没错|行|yes|ok|okay|con
 # A repeated rule ("每跌3%就买一张", "buy one for every 3% drop") or a strategy the
 # user asks to build is a Strategy for the model to clarify, never one tracked order.
 REPEAT = re.compile(
-    r"每\s*(?:次|当|一次|回|天|日)?\s*(?:下跌|跌|上涨|涨|漲|回撤|回调|下挫|反弹|升|降)|"
-    r"每\s*(?:\d+(?:\.\d+)?\s*%|百分之)|每当|逢\s*(?:跌|涨|低|高)|"
+    r"每\s*(?:隔|次|当|一次|回|天|日)?\s*(?:下跌|跌|上涨|涨|漲|回撤|回调|下挫|反弹|升|降|"
+    r"\d+(?:\.\d+)?\s*%|百分之)|每当|逢\s*(?:跌|涨|低|高)|"
     r"\b(?:every|each)\s+(?:time\b|\d+(?:\.\d+)?\s*(?:%|percent\b|pct\b)|"
     r"(?:drop|fall|dip|decline|rise|gain)s?\b)|\bwhenever\b",
     re.I,
@@ -163,7 +171,11 @@ NOISE = {"USD", "USDC", "HL", "UTC", "IOC", "TP", "SL", "OK", "ID", "AI"}
 def requested(text):
     return conditional_order(
         re.sub(r"(?:调|改|设|设置|调整)(?:到|至)\s*\d+\s*倍", "", text)
-    ) and not (notification_only(text) or RESEARCH.search(text))
+    ) and not (notification_only(text) or research(text))
+
+
+def research(text):
+    return bool(RESEARCH.search(NO_RESEARCH.sub(" ", text)))
 
 
 def extended(text):
@@ -209,7 +221,7 @@ def discussing(question, history):
     to the fixed order questions an older build asked about one. Only an explicit
     backtest request goes ahead; a reply with just the missing details or a
     confirmation is not held."""
-    if RESEARCH.search(question):
+    if research(question):
         return False
     if rule(question):
         return True
