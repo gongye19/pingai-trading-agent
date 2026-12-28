@@ -3,7 +3,7 @@ import { eventOrderSize, triggerNotice } from "../../lib/signals/conditional-ord
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { monitorName, monitorContent, signalLabel, signalStart } from "../../lib/signals/monitors";
 import { Sheet } from "../workspace/panels";
-import { ExternalLink } from "lucide-react";
+import { Clock3, ExternalLink } from "lucide-react";
 import { itemName, type LinkItem, type WorkItem } from "../../lib/api/operations";
 import { useText } from "../shared/language";
 import { MonitorActions } from "./monitor-actions";
@@ -87,7 +87,12 @@ export function SignalCard({
       {...drag}
       onClick={open}
     >
-      <MonitorFields {...fields} />
+      <strong title={fields.title}>{fields.title}</strong>
+      <span className="signal-summary">
+        {fields.source && <span>{fields.source}</span>}
+        {fields.frequency && <span><Clock3 size={13} aria-hidden />{fields.frequency}</span>}
+        {fields.state !== "active" && fields.state !== "paused" && <MonitorState state={fields.state} />}
+      </span>
     </button>
   );
 }
@@ -101,8 +106,7 @@ export function ServerSignal({
   item: WorkItem;
   open: () => void;
 }) {
-  const { events } = useOps(),
-    tr = useText();
+  const tr = useText();
   const { spec } = item;
   const label = signalLabel(item, itemName(item));
   const price = item.kind === "alert";
@@ -116,10 +120,6 @@ export function ServerSignal({
       title={monitorName(item, tr)}
       source={price ? label.market || item.result.source || spec.source : spec.source}
       frequency={<Schedule spec={spec} />}
-      start={signalStart(item, events)}
-      created={item.created}
-      expires={item.result.expiresAt}
-      ongoing={item.kind === "task"}
     />
   );
 }

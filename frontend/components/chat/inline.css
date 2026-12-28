@@ -46,7 +46,8 @@
   color: #ac432d;
 }
 .chat-layout .chat-room {
-  padding-inline-end: clamp(16px, 3vw, 48px);
+  --chat-gutter: clamp(16px, 3vw, 48px);
+  padding-inline: var(--chat-gutter);
   font-family: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   letter-spacing: normal;
 }
@@ -177,10 +178,17 @@
   color: var(--blue);
 }
 .chat-room.in-thread .chat-scroll {
+  /* The viewport reaches the room edge. Only the transcript is width-limited. */
+  width: calc(100% + 2 * var(--chat-gutter));
+  margin-inline: calc(-1 * var(--chat-gutter));
+  padding-inline: var(--chat-gutter);
+  scrollbar-gutter: stable both-edges;
   container-type: size;
   overflow-anchor: none;
 }
 .chat-room .thread-content {
+  max-width: 1120px;
+  margin-inline: auto;
   padding-block: 6px clamp(64px, 12cqh, 104px);
 }
 /* Keep room for the first reply even at the tail of a long thread. */

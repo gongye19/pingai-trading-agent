@@ -1,3 +1,4 @@
+import { CirclePause, CirclePlay } from "lucide-react";
 import { useState } from "react";
 import { command, type WorkItem } from "../../lib/api/operations";
 import { signalMove, type monitorGroups } from "../../lib/signals/monitors";
@@ -30,6 +31,7 @@ export function SignalBoard({
       )}
       <div className="signal-board" aria-busy={busy}>
         {(["active", "paused"] as const).map((lane) => {
+          const Icon = lane === "active" ? CirclePlay : CirclePause;
           const target = !!drag && !locked && drag.state !== lane;
           const label = lane === "active" ? tr("Running", "运行中") : tr("Paused", "已暂停");
           return (
@@ -54,6 +56,7 @@ export function SignalBoard({
               }}
             >
               <h2>
+                <Icon size={16} aria-hidden />
                 {label}
                 <span>{groups[lane].length}</span>
               </h2>

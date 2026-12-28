@@ -78,15 +78,6 @@
   background: #fff2ee;
   color: #b54432;
 }
-.monitor .watch-grid {
-  gap: 14px;
-}
-.monitor .watch-grid .signal-card {
-  padding: 15px 18px;
-  width: 100%;
-  text-align: left;
-  gap: 9px;
-}
 .signal-reports {
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -121,17 +112,6 @@
   padding: 10px;
 }
 
-.monitor .watch-grid {
-  align-items: stretch;
-}
-.monitor .watch-grid .signal-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  font-size: 13px;
-  line-height: 1.5;
-}
 .monitor-field {
   display: grid;
   grid-template-columns: minmax(94px, 28%) minmax(0, 1fr);

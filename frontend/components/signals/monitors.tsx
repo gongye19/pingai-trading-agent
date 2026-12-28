@@ -113,7 +113,7 @@ export function WatchList({
       )}
       {loading ? (
         <p role="status">{tr("Loading…", "正在加载…")}</p>
-      ) : (tracking ? rows.length : groups.all.length + archive.length) ? (
+      ) : (tracking ? rows.length : groups.all.length || archive.length || (enabled && !offline && !filtered)) ? (
         tracking ? (
           <TrackingTable records={rows} open={(item) => select("work-" + item.id)} />
         ) : (
