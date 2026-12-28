@@ -134,3 +134,28 @@ def test_parallel_proposals_have_one_review(clients, signed_exchange, monkeypatc
     assert review["state"] == "review"
     assert done["reply"]["approval"]["id"] == review["id"]
     assert not signed_exchange[-1]
+
+
+def test_unsigned_review_cannot_claim_a_fill(clients, exchange, monkeypatch):
+    from tests.support.streaming import tool
+    from tests.support.workspace import post
+
+    a, _ = clients
+    address, _, _, sent = exchange
+    post(a, "wallet", address=address)
+    streamed(
+        monkeypatch,
+        [
+            tool(
+                "prepare_action",
+                action=dict(kind="order", symbol="ETH", side="buy", usd=20),
+            )
+        ],
+        ["Already filled."],
+    )
+    result = stream(a, "chat", question="Buy $20 of ETH", session_id="unsigned")
+    run = result[-1]["reply"]["approval"]["run"]
+    events = stream(a, "chat/approve", run=run, approve=True)
+    assert events[-1]["type"] == "done" and not sent
+    assert "not confirmed" in events[-1]["reply"]["answer"]
+    assert "Already filled" not in str(events)

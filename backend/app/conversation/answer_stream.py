@@ -1,6 +1,7 @@
 """Let the model commit to a read-only final answer inside the current stream."""
 
 import re
+from dataclasses import replace
 
 from pydantic_ai.messages import (
     PartDeltaEvent,
@@ -27,17 +28,20 @@ class MixedReply(Exception):
 # Only the server can attest to execution. Inspect outgoing prose only. This
 # guard cannot select a tool, infer user intent, create a card or permit a write.
 RECEIPT = re.compile(
-    r"已(?:经)?(?:成功)?(?:成交|下单|执行|启动|送单|挂单|提交订单)|杠杆已调整|"
-    r"(?:order|trade|already)(?:hasbeen|was|is)?(?:placed|filled|executed|submitted)|"
-    r"(?:i|we)(?:have)?(?:placed|executed|submitted)(?:the|your|an)order"
+    r"已(?:经)?(?:成功|全部|部分)?(?:成交|下单|执行|启动|送单|挂单|提交|买入|卖出)|"
+    r"杠杆已调整|(?:order|trade|already)(?:has|been|was|is|already|fully|partially)*"
+    r"(?:placed|filled|executed|submitted)|"
+    r"(?:i|we)(?:have)?(?:bought|sold|(?:placed|executed|submitted)(?:the|your|an)order)"
 )
+DEFINITION = re.compile(r'^[”’"\x27]?(?:means?|refersto|表示|指的是|是指|的意思)')
 
 
 def check_receipt(text):
     compact = re.sub(r"[\s*_\u200b]+", "", text.casefold())
-    if RECEIPT.search(compact):
-        raise MixedReply
-    return compact[-48:]
+    for match in RECEIPT.finditer(compact):
+        if not DEFINITION.match(compact[match.end() :]):
+            raise MixedReply
+    return compact[-64:]
 
 
 def final_text(answer):
@@ -57,7 +61,7 @@ def channel(handler, deps, read_tools):
             nonlocal blocked
             head = ""
             started = False
-            tail = ""
+            tail = pending = ""
             async for event in events:
                 part = getattr(event, "part", None)
                 if isinstance(part, ToolCallPart) or (
@@ -94,6 +98,20 @@ def channel(handler, deps, read_tools):
                         continue
                     deps.live_answer = True
                     chunk = final_text(head)
+                # Wait for the remainder of a short status clause. Never flash
+                # a partial execution receipt while waiting for its last token.
+                pending += chunk
+                if (
+                    len(pending) < 48
+                    and not re.search(r"[。！？.!?\n]", pending)
+                    and re.search(
+                        r"已|杠杆|order|trade|already|\b(?:i|we)\b",
+                        tail[-8:] + pending,
+                        re.I,
+                    )
+                ):
+                    continue
+                chunk, pending = pending, ""
                 tail = check_receipt(tail + chunk)
                 if not started:
                     chunk = chunk.lstrip()
@@ -101,8 +119,16 @@ def channel(handler, deps, read_tools):
                         continue
                     started = True
                     yield PartStartEvent(index=event.index, part=TextPart(chunk))
+                elif isinstance(event, PartDeltaEvent):
+                    yield replace(event, delta=TextPartDelta(chunk))
                 else:
-                    yield event
+                    yield replace(event, part=TextPart(chunk))
+            if pending:
+                check_receipt(tail + pending)
+                if started:
+                    yield PartDeltaEvent(index=0, delta=TextPartDelta(pending))
+                else:
+                    yield PartStartEvent(index=0, part=TextPart(pending))
 
         await handler(ctx, filtered())
 

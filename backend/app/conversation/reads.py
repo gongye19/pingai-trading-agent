@@ -101,6 +101,7 @@ class Deps:
     writes: bool = True
     stream_protocol: bool = False
     live_answer: bool = False
+    review_failed: bool = False
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     prior_questions: tuple[str, ...] = ()

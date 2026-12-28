@@ -86,3 +86,16 @@ def test_invalid_frame_never_streams_and_receipts_require_server(monkeypatch):
         streamed(monkeypatch, ["[[answer]]", invalid + "Incorrect delimiter."])
         assert ask(out).answer.endswith("Incorrect delimiter.")
         assert not out
+
+
+def test_status_fragments_wait_for_the_definition(monkeypatch):
+    out = []
+    streamed(monkeypatch, ["[[answer]]\n", "已", "全", "部", "成交。"])
+    assert ask(out).answer == agent.NOTHING[1] and not out
+    for example in [
+        "“已成交”表示订单已经完成撮合。",
+        "Order filled means that the trade matched.",
+    ]:
+        streamed(monkeypatch, ["[[answer]]\n", *example])
+        out = []
+        assert ask(out).answer == example == "".join(out)

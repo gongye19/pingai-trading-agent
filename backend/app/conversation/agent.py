@@ -673,7 +673,10 @@ def build(model, model_settings=None):
             return read_only
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
-            return await asyncio.to_thread(execute, deps.owner, meta)
+            outcome = await asyncio.to_thread(execute, deps.owner, meta)
+            if "error" in outcome:
+                deps.review_failed = True
+            return outcome
         if asking_details(ctx):
             return ASKING
         # Quoted words (a translation, someone else's message) never ask for this.
@@ -1454,6 +1457,13 @@ async def resume(owner, key, approve, events=None) -> Deps:
     )
     done = await run(deps, history=history, deferred=deferred, events=events)
     # The paused turn already shows its cards; this reply returns only new ones.
+    if done.review_failed:
+        done.answer = (
+            "操作未获确认。请核对测试网授权和账户记录，再发起新的复核。"
+            if re.search(r"[一-鿿]", done.question)
+            else "Action not confirmed. Check Testnet authorization and account "
+            "records before requesting another review."
+        )
     done.reviewed_id = meta["id"]
     done.actions = done.actions[len(carried) :]
     return done
