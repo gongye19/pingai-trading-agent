@@ -185,7 +185,12 @@ placed automatically and the task ends.
 5. Strategy (a repeatable rule to run with money): clarify every condition first:
 symbol, entry rule, long or short, holding sessions, capital, amount per trade and the
 user-selected backtest window (7–1095 days). Then
-propose_strategy, which runs the backtest card in Experiments.
+propose_strategy, which runs the backtest card in Experiments. A repeated rule
+("每跌3%就买一张合约", "buy one contract for every 3% drop") is a Strategy, never a
+one-off Tracking order: keep its repetition and size as stated (one contract each
+time) and never swap in a fixed trigger price or a dollar amount. When a message
+states it, only analyze the rule and ask what is missing; nothing is created. Back
+test it after the user confirms the details or asks for the backtest.
 When a completed backtest should go live, prepare_action kind publish runs it on
 Testnet only if the reviewed executionMode is testnet and signing is enabled.
 For executionMode simulation, say "simulation only", never imply a Testnet fill.
@@ -459,7 +464,8 @@ def build(model, model_settings=None):
         )
 
     async def allow_write(ctx, definition):
-        return definition if ctx.deps.workspace_experiments is None else None
+        held = ctx.deps.workspace_experiments is not None or ctx.deps.discuss
+        return None if held else definition
 
     @agent.tool(prepare=allow_write)
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:
@@ -503,6 +509,13 @@ def build(model, model_settings=None):
                 "it separately. Ask for missing terms or propose one alert.",
             }
         order = action.kind == "alert" and bool(action.side)
+        if order and deps.repeat:
+            return {
+                "error": "policy_blocked",
+                "detail": "A repeated rule is a Strategy, not one order alert. Keep "
+                "its repetition and size, clarify it, then backtest it with "
+                "propose_strategy. Nothing was created.",
+            }
         conditional = deps.tracking or tracking.requested(deps.question)
         if conditional and not deps.control and not order:
             if not controls.replace_order_with_notice(deps.question):
@@ -979,8 +992,12 @@ async def ask(
         (context or {}).get("interruptedQuestions", ())
     ) + tuple(q for q, _ in history or ())
     if not deps.control and deps.workspace_experiments is None:
+        # A strategy or repeated rule goes to the model, which only discusses it.
+        deps.discuss = tracking.discussing(question, history)
         # Ask for every missing term before the model can propose anything.
-        deps.tracking = tracking.pending(question, history)
+        deps.tracking = None if deps.discuss else tracking.pending(question, history)
+        # A one-off order stated after the rule is its own; pending() stops there.
+        deps.repeat = not deps.tracking and tracking.repeating(question, history)
         if deps.tracking and public_access.research_only():
             deps.answer = (
                 "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
