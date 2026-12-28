@@ -13,6 +13,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import database
 from app.automation import alpha_vantage
+from app.conversation import intent
 from app.execution import testnet
 from app.main import app
 from app.market import hyperliquid, markets
@@ -48,6 +49,16 @@ def no_alpha_vantage_key(monkeypatch):
     """No test reads a real Alpha Vantage key from the environment or backend/.env."""
     monkeypatch.delenv("ALPHA_VANTAGE_API_KEY", raising=False)
     monkeypatch.setattr(alpha_vantage, "local_env", lambda: {})
+
+
+@pytest.fixture(autouse=True)
+def intent_allows(monkeypatch):
+    """The intent check is a model call; tests stand in a yes unless they say no."""
+
+    async def allow(question, earlier, proposal):
+        return True
+
+    monkeypatch.setattr(intent, "judge", allow)
 
 
 headers = {"x-pingai": "workspace"}

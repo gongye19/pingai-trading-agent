@@ -52,6 +52,7 @@ from pydantic_ai.usage import UsageLimits
 from app import public_access
 from app.automation import alpha_vantage, work
 from app.contracts import (
+    TRADES,
     Action,
     Details,
     Idea,
@@ -66,6 +67,7 @@ from app.conversation import (
     controls,
     evidence,
     follow_up,
+    intent,
     reads,
     tools,
     tracking,
@@ -300,6 +302,8 @@ def asking_details(ctx):
 
 
 WRITES = {"prepare_action", "propose_strategy", "validate_idea", "suggest_memory"}
+# Cards the intent check confirms before they are created.
+JUDGED = TRADES | {"alert", "task", "publish"}
 NOTHING = (
     "本轮未创建或执行任何操作。请换个说法或补充条款后重试。",
     "Nothing was created or run in this reply. Rephrase or add the missing terms.",
@@ -701,6 +705,20 @@ def build(model, model_settings=None):
                 "reason": "budget",
                 "detail": "One approval at a time. Ask for the next after this one.",
             }
+        if not deps.control and action.kind in JUDGED:
+            # A separate short check of the user's words, before anything is written.
+            earlier = tuple(q for q, _ in deps.history)[-intent.EARLIER :]
+            proposal = action.model_dump(mode="json", exclude_none=True)
+            try:
+                asked = await intent.judge(deps.question, earlier, proposal)
+            except Exception:
+                asked = False
+            if asked is not True:
+                return {
+                    "error": "policy_blocked",
+                    "detail": "The user's words do not ask for this now. Nothing was "
+                    "created. Answer what they asked in text.",
+                }
         try:
             if action.symbol and action.kind in (
                 "order",

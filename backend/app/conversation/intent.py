@@ -1,0 +1,55 @@
+"""One short model check, before a card is created, that the user's words ask for it.
+
+The chat model proposes; this check reads only the user's latest message, the two
+before it and the proposal, so a translation, a quote, a discussion or a declined
+request cannot become a trade, an alert, a task or a release. It never thinks,
+writes nothing and fails closed: an error, a timeout or an unclear reply is no."""
+
+import asyncio
+import json
+import logging
+
+from pydantic_ai import Agent
+
+log = logging.getLogger(__name__)
+
+EARLIER = 2
+SECONDS = 8
+CHECK = """You check one proposed action before it is created. Reply with only the
+word true or the word false.
+true: the user's latest message asks now for this action to be created or sent: a
+trade, an order or price alert, a scheduled research task or a strategy going live.
+A message that answers the assistant's question about this same request counts.
+false: the message translates or quotes words, asks what something means, discusses
+pros, cons or risks, is hypothetical, declines, postpones or withdraws a request, or
+asks for something else. When unsure, reply false."""
+
+
+async def judge(question: str, earlier: tuple[str, ...], proposal: dict) -> bool:
+    """Whether the user's words ask for this proposal now. Never raises."""
+    from app.conversation import agent as chat  # The chat agent imports this module.
+
+    try:
+        name, key, url = chat.config()
+        if not key:
+            return False
+        settings = chat.settings(name)
+        settings |= {"max_tokens": 8, "extra_body": {"thinking": {"type": "disabled"}}}
+        model = chat.glm(name, key, url)
+        model.wrapped.client.max_retries = 0  # One attempt inside the time limit.
+        checker = Agent(model, instructions=CHECK, retries=0)
+        words = {
+            "latest": question,
+            "earlier": list(earlier)[-EARLIER:],
+            "proposal": proposal,
+        }
+        async with asyncio.timeout(SECONDS):
+            result = await checker.run(
+                json.dumps(words, ensure_ascii=False, default=str),
+                model_settings=settings,
+            )
+        return result.output.strip().strip(".").lower() == "true"
+    except Exception as exc:
+        # Diagnosable without logging the question or credentials.
+        log.warning("Intent check failed: %s", type(exc).__name__)
+        return False
