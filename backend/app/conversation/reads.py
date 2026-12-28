@@ -89,6 +89,8 @@ class Deps:
     swap: dict | None = None
     # The swapped check this reply started or found running.
     swapped: dict | None = None
+    # A swap call is under way, so a parallel second call starts nothing.
+    swap_claimed: bool = False
     # A past buy's return or a swap: a question, so no trade, alert or task.
     no_action: bool = False
     # The user's terms with the market-resolved direction, and the missing-term form.

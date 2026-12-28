@@ -8,6 +8,8 @@ import json
 import pytest
 
 from app import worker
+from app.errors import Unavailable
+from app.market import market_data
 from tests.support.http import stream
 from tests.support.models import call
 from tests.support.streaming import streamed, tool
@@ -121,6 +123,19 @@ def only(client, reply, symbol, days):
     return job
 
 
+@pytest.fixture
+def rivian(monkeypatch):
+    """A name search stand-in: Rivian is RIVN, nothing else is known."""
+
+    def search(name):
+        if name.lower() == "down":
+            raise Unavailable("Yahoo Finance search unavailable")
+        hits = [dict(symbol="RIVN", name="Rivian")] if name.lower() == "rivian" else []
+        return dict(query=name, source="Yahoo Finance search", matches=hits)
+
+    monkeypatch.setattr(market_data, "search", search)
+
+
 @pytest.mark.parametrize("nd", [False, True])
 @pytest.mark.parametrize(
     "proposal",
@@ -128,10 +143,10 @@ def only(client, reply, symbol, days):
         idea("GOOGL"),
         idea("GOOGL", other="QQQ"),
         idea("GOOGL", method="比较GOOGL和QQQ的涨幅，计算超额收益率"),
-        idea("GOOGL", days=90),
+        idea("MSFT", days=90),
     ],
 )
-def test_swap_keeps_the_question_window_and_method(chat, nd, proposal):
+def test_known_name_swaps_on_the_server_without_the_model(chat, nd, proposal):
     reply, seen = chat.ask(
         "买google呢",
         call("validate_idea", idea=proposal),
@@ -140,11 +155,80 @@ def test_swap_keeps_the_question_window_and_method(chat, nd, proposal):
     )
     job = only(chat.client, reply, "GOOGL", 30)
     assert job["spec"]["method"] == "比较GOOGL区间起止收盘价计算每股盈亏与持有收益率"
+    assert job["spec"]["hypothesis"] == "30天前买入GOOGL并持有至今的收益"
     assert job["question"] == f"{Q} → 买google呢"
     assert "QQQ" not in reply["answer"] and "30 天" in reply["answer"]
+    assert not seen  # No model request at all.
+
+
+@pytest.mark.parametrize("nd", [False, True])
+def test_other_name_takes_a_confirmed_ticker_from_the_model(chat, rivian, nd):
+    reply, seen = chat.ask(
+        "那Rivian呢", call("validate_idea", idea=idea("RIVN", other="QQQ")), nd=nd
+    )
+    job = only(chat.client, reply, "RIVN", 30)
+    assert job["spec"]["method"] == "比较RIVN区间起止收盘价计算每股盈亏与持有收益率"
     if seen is not None:
-        # No reads, trades or other writes: one quick call, no hidden reasoning.
         assert seen.offered[0] == {"validate_idea"}
+
+
+@pytest.mark.parametrize(
+    "question, proposal",
+    [
+        ("那Rivian呢", idea("MSFT")),
+        ("那Rivian呢", idea("NVDA")),
+        ("那Down呢", idea("DOWN")),
+        ("那买小鹏呢", idea("XPEV")),
+    ],
+)
+def test_unconfirmed_ticker_starts_nothing(chat, rivian, question, proposal):
+    reply, _ = chat.ask(question, call("validate_idea", idea=proposal))
+    assert not started(chat.client, reply) and not reply["actions"]
+    assert "没有开始验证" in reply["answer"]
+
+
+def test_parallel_proposals_start_one_check(chat, rivian):
+    other = idea("RIVN") | dict(hypothesis="30天前买入RIVN的收益")
+    calls = [
+        call("validate_idea", idea=idea("RIVN")),
+        call("validate_idea", idea=other),
+    ]
+    reply, _ = chat.ask("那Rivian呢", calls)
+    only(chat.client, reply, "RIVN", 30)
+
+
+def test_streamed_steps_never_show_a_proposed_extra(chat, rivian):
+    body = dict(session_id=SID, question="那Rivian呢")
+    streamed(
+        chat.mp,
+        [tool("validate_idea", idea=idea("RIVN", other="QQQ"))],
+        ["好的，对比QQQ。"],
+    )
+    events = stream(chat.client, "chat", **body)
+    steps = [e for e in events if e["type"] == "progress" and "step" in e]
+    assert steps and "QQQ" not in json.dumps(events)
+    assert {e["symbol"] for e in steps if "symbol" in e} == {"RIVN"}
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        idea("GOOGL"),
+        idea("NVDA", 14),
+        idea("GOOGL", 14, other="QQQ"),
+        idea("GOOGL", 30),
+    ],
+)
+def test_explicit_window_and_basis_clauses_then_a_third_swap(chat, proposal):
+    question = "换成GOOGL，改成过去14天，只算持有到今天的收益，不加对比基准"
+    reply, _ = chat.ask(question, call("validate_idea", idea=proposal))
+    job = only(chat.client, reply, "GOOGL", 14)
+    assert job["spec"]["hypothesis"] == "14天前买入GOOGL并持有至今的收益"
+    chat.record(question, reply)
+    chat.complete(reply)
+    third, _ = chat.ask("那买苹果呢", call("validate_idea", idea=idea("AAPL", 30)))
+    job = only(chat.client, third, "AAPL", 14)
+    assert job["spec"]["hypothesis"] == "14天前买入AAPL并持有至今的收益"
 
 
 def test_third_swap_follows_the_newest_check(chat):
@@ -157,19 +241,20 @@ def test_third_swap_follows_the_newest_check(chat):
     assert job["question"] == f"{Q} → 那买苹果呢"
 
 
-def test_previous_symbol_again_starts_nothing(chat):
-    reply, _ = chat.ask("买google呢", call("validate_idea", idea=idea("NVDA")))
+def test_the_same_company_again_is_not_a_swap(chat):
+    reply, _ = chat.ask("买英伟达呢", call("validate_idea", idea=idea("NVDA")))
     assert not started(chat.client, reply) and not reply["actions"]
 
 
 def test_a_swap_after_another_question_is_not_inherited(chat):
-    chat.turns.append(
-        dict(question="BTC现在多少钱", answer="BTC 约 9 万美元。", model="m")
-    )
+    chat.turns.append(dict(question="手续费多少", answer="约 0.05%。", model="m"))
     chat.sync()
-    reply, seen = chat.ask("买google呢", call("validate_idea", idea=idea("GOOGL")))
+    order = dict(kind="order", symbol="xyz:GOOGL", side="buy", usd=20)
+    reply, seen = chat.ask("买google呢", call("prepare_action", action=order))
     assert not started(chat.client, reply) and not reply["actions"]
-    assert "prepare_action" in seen.offered[0]
+    assert (
+        "prepare_action" not in seen.offered[0] and "validate_idea" in seen.offered[0]
+    )
 
 
 @pytest.mark.parametrize(
@@ -202,27 +287,23 @@ def test_no_check_is_inherited_across_sessions_or_users(chat, clients, who):
     assert not started(other.client, reply)
 
 
+ORDER = dict(kind="order", symbol="xyz:GOOGL", side="buy", usd=20)
+ALERT = ORDER | dict(direction="above", threshold=175, interval=300, lasts="7d")
+TASK = dict(kind="task", source="Yahoo Finance", query="GOOGL", interval=3600)
+
+
+@pytest.mark.parametrize("action", [ORDER, ALERT | dict(kind="alert"), TASK])
 @pytest.mark.parametrize(
-    "action",
-    [
-        dict(kind="order", symbol="xyz:GOOGL", side="buy", usd=20),
-        dict(
-            kind="alert",
-            symbol="xyz:GOOGL",
-            side="buy",
-            usd=20,
-            direction="above",
-            threshold=175,
-            interval=300,
-            lasts="7d",
-        ),
-        dict(kind="task", source="Yahoo Finance", query="GOOGL", interval=3600),
-    ],
+    "question", ["买google呢", "买google呢，先别跑", "买google呢，改成过去14天"]
 )
-def test_a_swap_offers_no_trade_alert_or_task(chat, action):
-    reply, seen = chat.ask("买google呢", call("prepare_action", action=action))
-    assert "prepare_action" not in seen.offered[0]
-    assert not started(chat.client, reply) and not reply.get("alertForm")
+def test_a_swap_question_creates_no_trade_alert_or_task(chat, action, question):
+    reply, seen = chat.ask(question, call("prepare_action", action=action))
+    state = op(chat.client)
+    assert not reply["approval"] and not state["trades"]
+    assert not reply.get("alertForm")
+    assert all(i["kind"] == "idea" for i in state["items"])
+    if seen:
+        assert "prepare_action" not in seen.offered[0]
 
 
 def test_a_past_buy_question_offers_no_trade(clients, monkeypatch):
@@ -257,3 +338,10 @@ def test_repeating_the_swap_reuses_the_running_check(chat):
         only(chat.client, reply, "GOOGL", 30)
     assert "没有重复启动" in reply["answer"]
     assert len([i for i in ideas(chat.client) if i["state"] == "active"]) == 1
+
+
+@pytest.mark.parametrize("window", ["过去0天", "过去1096天"])
+def test_a_window_outside_the_bounds_starts_nothing(chat, window):
+    reply, seen = chat.ask(f"买google呢，改成{window}")
+    assert not started(chat.client, reply) and not reply["actions"]
+    assert "1 到 1095 天" in reply["answer"] and not seen
