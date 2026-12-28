@@ -4,7 +4,7 @@ import { IdeaList } from "../experiments/ideas";
 
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
 
-import { useCallback, useEffect, useState } from "react";
+import { Activity, useCallback, useEffect, useState } from "react";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { useOps, useOperations, OpsContext } from "../operations/operations";
 import { ApiError } from "../../lib/api/research";
@@ -47,11 +47,13 @@ import { useSignalsView } from "../signals/use-signals-view";
 type Api = "ready" | "offline" | "unexpected";
 
 export function Workspace({
+  active,
   api,
   publicSite,
   researchOnly,
   failure,
 }: {
+  active: boolean;
   api: Api;
   publicSite: boolean;
   researchOnly: boolean;
@@ -72,13 +74,14 @@ export function Workspace({
     publicSite && api !== "ready" ? (failure ?? 503) : undefined,
   );
   useEffect(() => {
-    if (api === "ready")
+    if (active && api === "ready")
       void bootstrap(publicSite, setVerified)
         .then(setIdentity)
         .catch((e) => fail(e instanceof ApiError ? e.status : 503));
-  }, [api, publicSite]);
-  const operations = useOperations(!!verified?.enabled && !unavailable, verified?.id, researchOnly);
-  const { prefs, update, storageError } = usePreferences(identity);
+  }, [active, api, publicSite]);
+  const operations = useOperations(active && !!verified?.enabled && !unavailable, verified?.id, researchOnly);
+  const { prefs, update, storageError } = usePreferences(identity, active);
+  if (!active && !identity) return null;
   if (!identity)
     return (
       <main data-state={api} className="padded">
@@ -106,6 +109,7 @@ export function Workspace({
         <Language.Provider value={prefs.language}>
           <WorkspaceView
             key={identity.id}
+            active={active}
             identity={identity}
             api={api}
             prefs={prefs}
@@ -119,12 +123,14 @@ export function Workspace({
 }
 
 function WorkspaceView({
+  active,
   identity,
   api,
   prefs,
   update,
   preferenceError,
 }: {
+  active: boolean;
   api: Api;
   identity: AccountData;
   prefs: Preferences;
@@ -140,7 +146,7 @@ function WorkspaceView({
   const closeMenu = useCallback(() => menu(false), []);
   const { route, settings: requestedTab, setSettings } = useRoute(openSearch, closeMenu);
   const { data, write, loaded, storageError, syncError } = useStudio(identity);
-  const ai = useResearch(data.trials, write);
+  const ai = useResearch(active ? data.trials : [], write, active);
   const remote = useOps();
   // Derive a safe settings view without rewriting local deep links during bootstrap.
   const settings = remote.researchOnly && requestedTab === "connections" ? "profile" : requestedTab;
@@ -332,7 +338,7 @@ function WorkspaceView({
     setEvent(e);
     open("notification");
   }
-  if (!loaded) return <main data-state={api}><WorkspaceLoading /></main>;
+  if (!loaded) return active && <main data-state={api}><WorkspaceLoading /></main>;
   const bell = (
     <SignalBell
       key={route + settings}
@@ -341,7 +347,7 @@ function WorkspaceView({
       openRemote={openNotification}
     />
   );
-  return (
+  const shell = (
     <div
       className={"shell " + (settings ? "settings-view" : collapsed ? "collapsed" : "")}
       data-state={api}
@@ -607,4 +613,7 @@ function WorkspaceView({
       )}
     </div>
   );
+  // Pause page effects while retaining form edits. Session sync and in-flight
+  // replies stay above this boundary so a visit home never cancels a request.
+  return <Activity mode={active ? "visible" : "hidden"}>{shell}</Activity>;
 }

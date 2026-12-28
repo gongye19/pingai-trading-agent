@@ -1,9 +1,11 @@
+import { Mark } from "../shared/art";
+
 export function WorkspaceLoading() {
   return (
     <div className="workspace-loading" role="status">
-      <strong>PingAI</strong>
-      <span>Loading workspace… · 正在加载工作区…</span>
-      <div aria-hidden="true"><i /><i /><i /><i /></div>
+      <strong><Mark size={38} /> PingAI</strong>
+      <span lang="en">Loading workspace…</span>
+      <span lang="zh-CN">正在加载工作区…</span>
     </div>
   );
 }

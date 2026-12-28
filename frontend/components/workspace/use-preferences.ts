@@ -3,13 +3,13 @@ import type { AccountData } from "../../lib/workspace/persist";
 import { defaults, preferenceKey, preferences, type Preferences } from "../../lib/workspace/preferences";
 
 // Display preferences live in this browser, one record per account.
-export function usePreferences(identity?: AccountData) {
+export function usePreferences(identity: AccountData | undefined, active: boolean) {
   const key = identity?.id ? preferenceKey + ":" + identity.id : preferenceKey;
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [storageError, storageFail] = useState(false);
   useEffect(() => {
     try {
-      if (identity)
+      if (identity && active)
         setPrefs(
           preferences(
             JSON.parse(
@@ -22,12 +22,13 @@ export function usePreferences(identity?: AccountData) {
     } catch {
       storageFail(true);
     }
-  }, [identity, key]);
+  }, [identity, key, active]);
   useEffect(() => {
+    if (!active) return;
     document.documentElement.lang = prefs.language;
     document.title =
       prefs.language === "zh-CN" ? "PingAI · 投资工作区" : "PingAI · Investment workspace";
-  }, [prefs.language]);
+  }, [prefs.language, active]);
   function update(next: Preferences) {
     setPrefs(next);
     try {

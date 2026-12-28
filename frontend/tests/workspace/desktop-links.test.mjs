@@ -134,3 +134,18 @@ test("Overview guide fills its own editable new-chat draft without sending", () 
     assert.equal(input(null, "a").value, "follow-up");
   }
 });
+
+test("the landing page defaults to English and waits for a workspace entry", () => {
+  const mocks = {
+    useEffect: () => {},
+    useState: (value) => [value, () => {}],
+    useRef: () => ({ current: null }),
+    workspaceStatus: () => assert.fail("unexpected probe"),
+  };
+  const { Landing } = component("landing/landing.tsx", mocks);
+  const { Entry } = component("landing/entry.tsx", { ...mocks, Landing });
+  const [landing, workspace] = Entry({ researchOnly: true }).props.children;
+  assert.equal(workspace, false);
+  assert.equal(landing.type, Landing);
+  assert.equal(Landing(landing.props).props.lang, "en");
+});

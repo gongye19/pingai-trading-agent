@@ -718,24 +718,46 @@ html[lang="zh-CN"] body {
 dialog.center .sheet-inner {
   min-height: 0;
 }
+.sidebar .return-home {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: auto 0 10px;
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #414653;
+}
+.sidebar .return-home:hover { background: var(--faint) }
+.sidebar .return-home + .sidebar-account { margin-top: 0 }
+.collapsed .return-home { justify-content: center; padding: 0 }
 .workspace-loading {
-  padding: 4vh 4vw;
-  color: var(--muted);
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: white;
+  color: #616b7c;
 }
 .workspace-loading strong {
-  margin-right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   color: var(--ink);
-  font-size: 20px;
+  font-size: 26px;
+  letter-spacing: -.05em;
 }
-.workspace-loading > div {
-  display: grid;
-  grid-template-columns: 1.9fr 1fr;
-  gap: 22px;
-  margin-top: 28px;
-}
-.workspace-loading i {
-  width: 100%;
-  height: 32vh;
-  background: #e9edf4;
-  border-radius: 14px;
+html:lang(zh) .workspace-loading [lang=en],
+html:not(:lang(zh)) .workspace-loading [lang=zh-CN] { display: none }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-loading { animation: workspace-in .22s ease-out both }
+  .workspace-loading svg { animation: workspace-pulse 1.3s ease-in-out infinite alternate }
+  .shell, [data-landing] { animation: workspace-in .32s ease-out both }
+  @keyframes workspace-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes workspace-pulse { to { opacity: .55; transform: scale(.95) } }
 }
