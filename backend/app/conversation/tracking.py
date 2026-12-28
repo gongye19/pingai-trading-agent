@@ -19,8 +19,14 @@ from app.contracts import (
 )
 from app.market import markets
 
+# 张 counts both contracts and review cards. Exclude only the card classifier
+# from the quantity check. Keep the original message for the intent check.
+CONTRACT_UNIT = (
+    r"[张張](?!\s*(?:Hyperliquid\s+)?(?:Testnet\s*)?"
+    r"(?:带单|帶單)?(?:跟踪|跟蹤)?(?:审批|審批|复核|覆核)卡)"
+)
 EXTENDED = re.compile(
-    r"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|合约|合約|张|張|数量|數量|减仓|減倉|平空|平多|"
+    rf"杠杆|槓桿|倍|逐仓|全仓|逐倉|全倉|合约|合約|{CONTRACT_UNIT}|数量|數量|减仓|減倉|平空|平多|"
     r"\d\s*[xX×]|\b(?:leverage\w*|contracts?|lots?|quantity|units?|"
     r"isolated|cross margin|reduce[- ]?only)\b",
     re.I,
@@ -96,7 +102,7 @@ MONEY = re.compile(rf"[$]\s*{NUM}|{NUM}\s*(?:美元|美金|刀|USDC?|U\b)", re.I
 LEVERAGE = re.compile(rf"{WORD}\s*(?:倍|[xX×](?![A-Za-z0-9]))")
 ISOLATED = re.compile(r"逐仓|逐倉|\bisolated\b", re.I)
 CROSS = re.compile(r"全仓|全倉|\bcross(?:[ -]margin)?\b", re.I)
-CONTRACTS = re.compile(rf"{WORD}\s*(?:张|張)|\b(\d+)\s*contracts?\b", re.I)
+CONTRACTS = re.compile(rf"{WORD}\s*{CONTRACT_UNIT}|\b(\d+)\s*contracts?\b", re.I)
 INTERVAL = re.compile(
     rf"每\s*{WORD}?\s*(秒|分钟|分鐘|分|小时|小時)|"
     r"\bevery\s+(\d+)?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b",

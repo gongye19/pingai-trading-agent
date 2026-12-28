@@ -131,3 +131,43 @@ def test_an_order_that_lost_its_side_is_left_to_the_check(clients, monkeypatch):
     assert not op(a)["items"] and not reply["approval"]
     (call,) = seen
     assert call[0] == question and not call[2].get("side")
+
+
+def test_review_card_count_is_not_a_contract_size(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    seen = verdict(monkeypatch, True)
+    question = (
+        "帮我生成一张 Hyperliquid Testnet 带单跟踪审批卡，今天 BTC 相对 UTC 开盘价"
+        "跌 7% 时买入 20 美元 BTC，每 15 分钟检查。仅生成待复核的草稿，等我本人审批。"
+    )
+    proposal = DAILY | dict(symbol="BTC", side="buy", usd=20, threshold=7, interval=900)
+    model(monkeypatch, prepare(**proposal), "请审批。")
+    reply = post(a, "chat", session_id="s", question=question)
+    assert len(seen) == 1 and seen[0][0] == question
+    (item,) = op(a)["items"]
+    assert reply["approval"]["id"] == item["id"] and item["state"] == "draft"
+    assert item["spec"]["basis"] == "utc_open" and float(item["spec"]["threshold"]) == 7
+    assert float(item["spec"]["usd"]) == 20 and item["spec"]["interval"] == 900
+    assert not item["spec"].get("quantity") and not signed_exchange[-1]
+
+
+def test_card_and_actual_contract_counts_are_distinct():
+    from app.conversation import tracking
+
+    text = "一张审批卡，今天 BTC 跌到 30000 买入两张合约"
+    assert tracking.extended(text)
+    assert tracking.terms(text, "BTC")["contracts"] == 2
+
+
+def test_unresolved_contract_units_never_ask_for_a_price_for_a_daily_move(
+    clients, monkeypatch
+):
+    a, _ = clients
+    seen = verdict(monkeypatch, True)
+    model(monkeypatch, prepare(**DAILY, side="buy", usd=20), "OK.")
+    question = "今天 ETH 跌 3% 买入两张合约，预算 20 美元。"
+    reply = post(a, "chat", session_id="s", question=question)
+    assert not reply.get("alertForm") and "触发价格" not in reply["answer"]
+    assert not seen and not reply["approval"] and not op(a)["items"]

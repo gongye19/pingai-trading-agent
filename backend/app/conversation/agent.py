@@ -740,7 +740,8 @@ def build(model, model_settings=None):
                 tracking.resolve, tracking.merged(typed, action.symbol)
             )
             if reason := tracking.mismatch(found, action):
-                if tracking.gaps(found):
+                # This clarification form only supports an absolute price.
+                if tracking.gaps(found) and not tracking.percent_in(typed):
                     deps.unmet = found
                 return {"error": "clarification_required", "detail": reason}
             deps.tracking_checked = True
