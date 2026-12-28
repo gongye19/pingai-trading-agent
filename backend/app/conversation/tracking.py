@@ -51,6 +51,12 @@ BUILD = re.compile(
     r"\bstrateg(?:y|ies)\b",
     re.I,
 )
+# Asking which conditions are still missing, while a repeated rule is open.
+MISSING = re.compile(
+    r"缺(?:哪些|什么|啥|少|了)|还(?:需要|差|要)(?:哪些|什么|啥|补)|(?:哪些|什么)条件|"
+    r"\bmissing\b|\bwhat else\b|\bwhat (?:do|would) you (?:still )?need\b",
+    re.I,
+)
 TRADE = re.compile(
     r"买|買|卖|賣|下单|开仓|開倉|加仓|加倉|做多|做空|开多|开空|"
     r"\b(?:buy|sell|long|short|order)\b",
@@ -199,14 +205,17 @@ def discussing(question, history):
     """A reply to a strategy or repeated rule only analyzes and asks.
 
     That is every turn stating one, a second strategy or the same words again
-    included, and a reply to the fixed order questions an older build asked about
-    one. Only an explicit backtest request goes ahead; a reply with just the missing
-    details or a confirmation is not held."""
+    included, a question about what is still missing for a recent one, and a reply
+    to the fixed order questions an older build asked about one. Only an explicit
+    backtest request goes ahead; a reply with just the missing details or a
+    confirmation is not held."""
     if RESEARCH.search(question):
         return False
     if rule(question):
         return True
     turns = list(history or ())[-TURNS:]
+    if MISSING.search(question) and any(rule(q) for q, _ in turns):
+        return True
     return bool(turns) and rule(turns[-1][0]) and asked_terms(turns[-1][1])
 
 

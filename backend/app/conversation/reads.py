@@ -427,6 +427,9 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
+    # Discussing a strategy needs only the user's words; no tools also skips thinking.
+    if ctx.deps.discuss:
+        return False
     if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False
     if ctx.deps.local_only and tool.name in {

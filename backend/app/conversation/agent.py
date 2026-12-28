@@ -236,6 +236,17 @@ len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true 
 """
     + evidence.GUIDE
 )
+# Added only on a turn that states or clarifies a strategy or repeated rule.
+DISCUSS = """This turn discusses a repeated rule or strategy. Tools are off and nothing
+is created. Reply in about 120 Chinese characters (60 English words), plain text.
+Restate the rule in one line, keeping its repetition and size exactly as the user
+said: one contract stays one contract. Do not choose or assume leverage, margin,
+the market or instrument, how many shares one contract is, a trigger price or a
+dollar amount. Do not promise the backtest can add on every step; say that is
+checked when it is backtested. Ask only the one or two missing details that matter
+most, such as the reference price each drop is measured from and the most adds
+allowed. When the user asks what is missing, name only the details still missing.
+"""
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
 # A claim that a card exists must match a card this reply actually created.
 CLAIM = re.compile(
@@ -445,6 +456,10 @@ def build(model, model_settings=None):
         model_settings=model_settings,
         toolsets=[reads.OPEN],
     )
+
+    @agent.instructions
+    def discussion(ctx: RunContext[Deps]) -> str:
+        return DISCUSS if ctx.deps.discuss else ""
 
     read_only = {"error": "policy_blocked", "detail": "Explain only. No actions."}
 
@@ -960,7 +975,12 @@ async def ask(
                 deps.form = tracking.form(deps.tracking_terms)
                 await public_access.unused()
                 return deps
-    if not deps.control and deps.workspace_experiments is None and not deps.tracking:
+    if (
+        not deps.control
+        and deps.workspace_experiments is None
+        and not deps.tracking
+        and not deps.discuss
+    ):
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
             deps.research = await prefetch(found, question, deps, events)

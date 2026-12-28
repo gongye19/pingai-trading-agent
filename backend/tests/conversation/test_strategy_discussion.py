@@ -4,6 +4,8 @@ discusses it first. The fixed conditional-order questions are for one-off orders
 import asyncio
 
 import pytest
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import FunctionModel
 
 from app.conversation import agent, tracking
 from app.market import markets
@@ -124,8 +126,7 @@ def test_first_strategy_turn_reaches_the_model_without_write_tools(monkeypatch):
     assert deps.answer == "每跌3%买一张：先确认市场和回看区间？"
     assert not deps.answer.startswith(tracking.ZH) and deps.form is None
     assert deps.discuss and deps.tracking is None
-    assert seen.offered and not (WRITES & seen.offered[0])
-    assert "price_history" in seen.offered[0]
+    assert seen.offered == [set()]
     assert not created and not deps.actions and deps.approval is None
 
 
@@ -193,3 +194,69 @@ def test_one_off_order_still_gets_the_fixed_questions_before_the_model(monkeypat
 def test_prompt_keeps_repetition_and_size():
     assert "never a\none-off Tracking order" in agent.PROMPT
     assert "never swap in a fixed trigger price or a dollar amount" in agent.PROMPT
+
+
+FOLLOW_UP = "按上一次买入价算，最多加三次，先帮我看看还缺哪些条件。"
+
+
+def test_asking_what_is_missing_for_a_recent_rule_is_a_short_discussion():
+    assert tracking.discussing(FOLLOW_UP, DISCUSSED)
+    assert tracking.discussing("What else is missing?", DISCUSSED)
+    assert not tracking.discussing(FOLLOW_UP, [])
+    assert not tracking.discussing("回测一年，还缺哪些条件？", DISCUSSED)
+
+
+def writer(monkeypatch):
+    got = []
+
+    def respond(messages, info):
+        got.append(
+            (
+                {t.name for t in info.function_tools},
+                info.model_settings["extra_body"]["thinking"]["type"],
+                messages[-1].instructions,
+            )
+        )
+        return ModelResponse(parts=[TextPart("缺两项：基准价和最多加几次？")])
+
+    on = {"extra_body": {"thinking": {"type": "enabled"}}}
+    model = agent.Writer(FunctionModel(respond))
+    monkeypatch.setattr(agent, "assistant", lambda: agent.build(model, on))
+    return got
+
+
+@pytest.mark.parametrize("question, history", [(STRATEGY, []), (FOLLOW_UP, DISCUSSED)])
+def test_discussion_offers_no_tools_skips_thinking_and_asks_briefly(
+    monkeypatch, question, history
+):
+    got = writer(monkeypatch)
+    deps = asyncio.run(agent.ask(question, history, owner="u", session="s"))
+    assert deps.discuss and deps.reads == [] and deps.research is None
+    ((offered, thinking, instructions),) = got
+    assert offered == set() and thinking == "disabled"
+    assert agent.DISCUSS.strip() in instructions
+
+
+def test_other_turns_keep_tools_thinking_and_no_discussion_note(monkeypatch):
+    got = writer(monkeypatch)
+    asyncio.run(agent.ask("xyz:NVDA，回看一年", DISCUSSED, owner="u", session="s"))
+    offered, thinking, instructions = got[0]
+    assert WRITES <= offered and "price_history" in offered
+    assert thinking == "enabled" and agent.DISCUSS.strip() not in instructions
+
+
+def test_discussion_note_keeps_the_rule_and_assumes_nothing():
+    note = " ".join(agent.DISCUSS.split())
+    for phrase in (
+        "about 120 Chinese characters",
+        "one contract stays one contract",
+        "Do not choose or assume leverage",
+        "the market or instrument",
+        "how many shares one contract is",
+        "Do not promise the backtest can add on every step",
+        "only the one or two missing details",
+        "reference price",
+        "most adds",
+        "name only the details still missing",
+    ):
+        assert phrase in note
