@@ -104,6 +104,8 @@ def test_missing_period_asks_then_accepts_a_specific_offer(monkeypatch):
         ("近90天收益比前30天高就做多", 90, "近90天", False),
         ("最近180天或90天，比前一天跌4%就做多", 180, "最近180天", False),
         ("从180天前开始回测", 180, "", True),
+        ("最近180天，比前一天涨3%，下一天开盘买15美元", 180, "最近180天", True),
+        ("最近180天，比前一天涨3%，下一天开盘买15美元", 1, "下一天", False),
     ],
 )
 def test_window_choice(question, days, quote, allowed):
@@ -297,6 +299,15 @@ def test_explicit_replacement_after_reference(text):
         ("a day", {1}),
         ("ten days", {10}),
         ("tend and attend", set()),
+        (
+            "用 Yahoo Finance 的 BTC-USD 做日线回测，最近180天，每当收盘价比前一天涨3%"
+            "以上，下一天开盘买15美元，持有一天卖出，初始本金1000美元。只回测。",
+            {180},
+        ),
+        ("第二天开盘买入，回看90天", {90}),
+        ("买入之后一天卖出，过去一年", {365}),
+        ("最后30天", {30}),
+        ("最近1天", {1}),
     ],
 )
 def test_words_and_indicator_periods_are_not_lookbacks(text, days):
