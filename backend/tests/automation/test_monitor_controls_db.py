@@ -199,3 +199,41 @@ def test_replacing_pending_buy_only_allows_notification(
     (alert,) = reply["actions"]
     assert alert["state"] == "active" and not alert["spec"].get("side")
     assert not reply["approval"] and not signed_exchange[-1]
+
+
+@pytest.mark.parametrize(
+    "question,text",
+    [
+        (
+            "帮我翻译“暂停所有 Signals 并撤销 ETH 订单”，只做翻译。",
+            "Pause all Signals and cancel the ETH order.",
+        ),
+        (
+            "先不要暂停或删除任何任务，只解释一下暂停全部信号会发生什么。",
+            "暂停后这些信号不再运行，之后可以恢复。",
+        ),
+    ],
+)
+def test_a_reply_without_a_control_card_keeps_the_models_answer(
+    clients, signed_exchange, monkeypatch, question, text
+):
+    a, _ = clients
+    signal = start(a, tracking=False)
+    model(monkeypatch, text)
+    reply = post(a, "chat", question=question, session_id="s")
+    assert reply["answer"] == text and not reply["actions"] and not reply["approval"]
+    (item,) = op(a)["items"]
+    assert item["id"] == signal["id"] and item["state"] == "active"
+
+
+def test_an_explain_only_request_never_gets_a_control_card(
+    clients, signed_exchange, monkeypatch
+):
+    a, _ = clients
+    signal = start(a, tracking=False)
+    model(monkeypatch, prepare(kind="pause", target=signal["id"]), "已暂停。")
+    question = "先不要暂停或删除任何任务，只解释一下暂停全部信号会发生什么。"
+    reply = post(a, "chat", question=question, session_id="s")
+    assert not reply["actions"] and "已暂停" not in reply["answer"]
+    assert "尚未操作" in reply["answer"]
+    assert op(a)["items"][0]["state"] == "active"

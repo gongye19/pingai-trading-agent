@@ -1283,7 +1283,7 @@ async def ask(
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
         deps.reads.append(deps.workspace_experiments)
-    elif owner and controls.requested(question):
+    elif owner and controls.requested(tracking.unquoted(question)):
         deps.control = await asyncio.to_thread(
             controls.resolve, owner, question, MAX_CARDS
         )

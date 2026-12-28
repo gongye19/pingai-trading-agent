@@ -69,8 +69,10 @@ class Request:
     label: str
     jobs: list
     valid: bool
+    tried: bool = False
 
     def accept(self, action):
+        self.tried = True
         if (
             not self.valid
             or action.kind != self.operation
@@ -81,6 +83,10 @@ class Request:
         return True
 
     def finish(self, deps):
+        # No control card was tried for an unclear, negated or explain-only request:
+        # nothing changed, and the model's own answer stays.
+        if not self.tried and not self.valid:
+            return
         # Parallel tools can produce a subset, stale revisions or a mixture of groups.
         zh = bool(re.search(r"[一-鿿]", deps.question))
         count = len(self.jobs)
