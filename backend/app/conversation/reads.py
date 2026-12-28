@@ -85,6 +85,12 @@ class Deps:
     discuss: bool = False
     # A repeated rule in this session's recent turns: never one order alert.
     repeat: bool = False
+    # The previous single-symbol check this message asks again for another symbol.
+    swap: dict | None = None
+    # The swapped check this reply started or found running.
+    swapped: dict | None = None
+    # A past buy's return or a swap: a question, so no trade, alert or task.
+    no_action: bool = False
     # The user's terms with the market-resolved direction, and the missing-term form.
     tracking_terms: dict | None = None
     form: dict | None = None
@@ -427,8 +433,8 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # Once the budget is spent the model no longer sees read tools, so its next response
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
-    # Discussing a strategy needs only the user's words; no tools also skips thinking.
-    if ctx.deps.discuss:
+    # A strategy discussion or a symbol swap needs no reads; none also skips thinking.
+    if ctx.deps.discuss or ctx.deps.swap:
         return False
     if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False

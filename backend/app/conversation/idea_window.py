@@ -185,10 +185,10 @@ def chosen_window(deps, days: int, quote: str) -> bool:
     return not quote or (quote in source and intervals(quote) == {days})
 
 
-def original_question(deps):
-    """For a duration-only reply keep the user's preceding hypothesis."""
-    question = deps.question.strip()
-    if deps.prior_questions and (
+def duration_only(question):
+    """A reply that only confirms or names a duration for the preceding question."""
+    question = question.strip()
+    return bool(
         CONFIRM.fullmatch(question)
         or re.fullmatch(
             r"(?:选|用|按|改为|改成|近|过去|最近|最后|验证|开始|这个想法|这个区间|"
@@ -197,6 +197,11 @@ def original_question(deps):
             LENGTH.sub("", question),
             re.I,
         )
-    ):
+    )
+
+
+def original_question(deps):
+    """For a duration-only reply keep the user's preceding hypothesis."""
+    if deps.prior_questions and duration_only(deps.question):
         return deps.prior_questions[-1]
     return deps.question

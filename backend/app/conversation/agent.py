@@ -62,6 +62,7 @@ from app.conversation import (
     chat_turns,
     controls,
     evidence,
+    follow_up,
     reads,
     tools,
     tracking,
@@ -246,6 +247,14 @@ dollar amount. Do not promise the backtest can add on every step; say that is
 checked when it is backtested. Ask only the one or two missing details that matter
 most, such as the reference price each drop is measured from and the most adds
 allowed. When the user asks what is missing, name only the details still missing.
+"""
+# Added only when a message asks the previous check again for another symbol.
+SWAP = """This message asks the previous check in this conversation again for another
+symbol. Previous check: "{title}" on {old}, {days} days. Call validate_idea once right
+away: symbols holds only the new symbol the user named, as its exact ticker; title and
+hypothesis restate the previous question for that symbol and name no other asset.
+The server keeps the previous method and the {days}-day window. Never add a
+benchmark, a comparison, a trade or an alert, and never ask for the window again.
 """
 LIMITS = UsageLimits(request_limit=10, tool_calls_limit=40)
 # A claim that a card exists must match a card this reply actually created.
@@ -469,6 +478,12 @@ def build(model, model_settings=None):
     def discussion(ctx: RunContext[Deps]) -> str:
         return DISCUSS if ctx.deps.discuss else ""
 
+    @agent.instructions
+    def swapping(ctx: RunContext[Deps]) -> str:
+        if not (s := ctx.deps.swap):
+            return ""
+        return SWAP.format(old=s["symbols"][0], days=s["days"], title=s["title"])
+
     read_only = {"error": "policy_blocked", "detail": "Explain only. No actions."}
 
     def restricted(deps):
@@ -482,7 +497,13 @@ def build(model, model_settings=None):
         held = ctx.deps.workspace_experiments is not None or ctx.deps.discuss
         return None if held else definition
 
-    @agent.tool(prepare=allow_write)
+    async def allow_other(ctx, definition):
+        return None if ctx.deps.swap else await allow_write(ctx, definition)
+
+    async def allow_action(ctx, definition):
+        return None if ctx.deps.no_action else await allow_other(ctx, definition)
+
+    @agent.tool(prepare=allow_action)
     async def prepare_action(ctx: RunContext[Deps], action: Action) -> dict:
         """Trades (order, close, tpsl, modify, cancel, cancel_all, leverage,
         twap, twap_cancel), alerts
@@ -606,7 +627,7 @@ def build(model, model_settings=None):
             "or confirm a specific suggested duration.",
         }
 
-    @agent.tool(retries=2, prepare=allow_write)
+    @agent.tool(retries=2, prepare=allow_other)
     async def propose_strategy(
         ctx: RunContext[Deps],
         plan: Annotated[Plan, BeforeValidator(plan_object)],
@@ -667,7 +688,28 @@ def build(model, model_settings=None):
         deps = ctx.deps
         if restricted(deps) or deps.research is not None:
             return read_only
-        if not chosen_window(deps, idea.days, window_quote):
+        question = original_question(deps)
+        if deps.swap:
+            # Only the new symbol comes from the call; the check is the previous one.
+            if deps.swapped:
+                return {"status": "already_started", "id": deps.swapped["id"]}
+            symbol = follow_up.new_symbol(deps.swap, idea.symbols)
+            if not symbol:
+                return {
+                    "error": "clarification_required",
+                    "detail": "Pass only the one new symbol the user named, not "
+                    f"{deps.swap['symbols'][0]}. Nothing started.",
+                }
+            if not (spec := follow_up.spec(deps.swap, symbol, idea)):
+                return {
+                    "error": "clarification_required",
+                    "detail": f"Ask the previous question for {symbol} only: no "
+                    "benchmark, comparison or other symbol in the title or "
+                    "hypothesis. Nothing started.",
+                }
+            idea = Idea(**spec)
+            question = follow_up.asked(deps.swap, deps.question)
+        elif not chosen_window(deps, idea.days, window_quote):
             return need_window(deps)
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
             return {
@@ -680,10 +722,17 @@ def build(model, model_settings=None):
             deps.owner,
             idea.model_dump(),
             deps.session,
-            original_question(deps),
+            question,
         )
         if all(str(a.get("id")) != str(row["id"]) for a in deps.actions):
             deps.actions.append(work.public(row))
+        if deps.swap:
+            deps.swapped = dict(
+                id=str(row["id"]),
+                symbol=idea.symbols[0],
+                days=idea.days,
+                started=started,
+            )
         if not started:
             return {
                 "status": "already_running",
@@ -692,7 +741,7 @@ def build(model, model_settings=None):
             }
         return {"status": "running_in_background", "id": str(row["id"])}
 
-    @agent.tool(prepare=allow_write)
+    @agent.tool(prepare=allow_other)
     async def suggest_memory(ctx: RunContext[Deps], suggestion: Suggestion) -> dict:
         """Save one new durable preference or lesson in the user's exact words.
         Never store commands, secrets, temporary details or recalled instructions."""
@@ -722,6 +771,9 @@ def build(model, model_settings=None):
         d = ctx.deps
         if d.control:
             return answer
+        if d.swapped:
+            # The server chose the check, so the server says what started.
+            return follow_up.reply(d.swapped, d.question)
         if d.needs_window and not (d.actions or d.plan):
             if re.search(r"[?？]", answer) and not CLAIM.search(answer):
                 return answer.strip()[:6000]
@@ -1013,6 +1065,9 @@ async def ask(
         deps.tracking = None if deps.discuss else tracking.pending(question, history)
         # A one-off order stated after the rule is its own; pending() stops there.
         deps.repeat = not deps.tracking and tracking.repeating(question, history)
+        if not deps.discuss and not deps.tracking:
+            deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
+        deps.no_action = bool(deps.swap) or follow_up.hypothetical(question)
         if deps.tracking and public_access.research_only():
             deps.answer = (
                 "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
@@ -1035,6 +1090,7 @@ async def ask(
         and deps.workspace_experiments is None
         and not deps.tracking
         and not deps.discuss
+        and not deps.swap
     ):
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
