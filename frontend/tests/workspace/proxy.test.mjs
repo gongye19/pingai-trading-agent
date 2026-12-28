@@ -221,3 +221,26 @@ test("failed or malformed workspace probes cannot open an offline demo", async (
   fetch.mock.mockImplementation(async () => { throw new TypeError("offline"); });
   assert.deepEqual(await workspaceStatus(), unavailable);
 });
+
+test("public watchlist discovery and news accept only a single scoped GET parameter", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ url, init });
+    return Response.json({ results: [] });
+  });
+  for (const path of ["market/news?symbol=hl:BTC", "market/news?symbol=BTC&symbol=ABC",
+    "market/symbols?q=xyz:NVDA", "market/symbols?q=%20", "market/news?q=NVDA",
+    "market/symbols?q=NVDA&next=x", "market/symbols?q=" + "A".repeat(41)]) {
+    assert.equal((await send(path, "GET")).status, 422, path);
+  }
+  for (const method of ["POST", "DELETE"])
+    assert.equal((await send("market/news?symbol=NVDA", method)).status, 405);
+  assert.equal(calls.length, 0);
+  for (const path of ["market/news?symbol=BTC-USD", "market/symbols?q=Nvidia",
+    "market/search?q=xyz%3ANVDA"]) assert.equal((await send(path, "GET")).status, 200);
+  assert.deepEqual(calls.map(c => c.url.search), ["?symbol=BTC-USD", "?q=Nvidia", "?q=xyz%3ANVDA"]);
+  for (const { init } of calls) {
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+  }
+});

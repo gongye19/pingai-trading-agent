@@ -19,11 +19,13 @@ export function HomeOverview({
   openServer,
   save,
   ask,
+  analyze,
 }: {
   data: Studio;
   go: (to: string) => void;
   openServer: (kind: string, id: string, eventId?: number) => void;
   save: (update: (current: Studio) => Pick<Studio, "watchlist" | "watchSymbol">) => void;
+  analyze: (symbol: string, question: string) => void;
   ask: (question: string) => void;
 }) {
   const tr = useText(),
@@ -38,6 +40,7 @@ export function HomeOverview({
     ],
     ops.loading,
   );
+  const symbol = data.watchSymbol && symbols.includes(data.watchSymbol) ? data.watchSymbol : symbols[0];
   const daily = useCharts(symbols, "1D");
   const initializing = data.watchlist === undefined && ops.loading;
   const choose = (watchSymbol: string) => save(() => ({ watchSymbol }));
@@ -78,12 +81,14 @@ export function HomeOverview({
           daily={daily}
           initializing={initializing}
           symbols={symbols}
-          choice={data.watchSymbol}
+          symbol={symbol}
           select={choose}
           save={(change) => save((prev) => ({ watchlist: change(prev.watchlist ?? symbols) }))}
           ask={ask}
         />
         <MarketUpdates
+          symbol={symbol}
+          analyze={analyze}
           daily={daily}
           initializing={initializing}
           symbols={symbols}

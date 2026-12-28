@@ -84,3 +84,33 @@ export function useCharts(symbols: string[], range: ChartRange) {
     },
   };
 }
+
+// The two directories settle independently. Hide the previous result immediately
+// when switching query, selected ticker or workspace, even before effects run.
+export function useMarketRead<T>(key: string, read: (key: string) => Promise<T>, delay = 0) {
+  const scope = workspaceScope();
+  const [attempt, setAttempt] = useState(0);
+  const [result, set] = useState<{ key: string; scope: object; attempt: number; data?: T }>();
+  useEffect(() => {
+    if (!key) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      if (scope !== workspaceScope()) return;
+      const finish = (data?: T) => {
+        if (current && scope === workspaceScope()) set({ key, scope, attempt, data });
+      };
+      read(key).then(finish, () => finish());
+    }, delay);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [key, read, delay, attempt, scope]);
+  const row = result?.key === key && result.scope === scope && result.attempt === attempt ? result : undefined;
+  return {
+    data: row?.data,
+    loading: !!key && !row,
+    failed: !!row && !row.data,
+    retry: () => setAttempt(n => n + 1),
+  };
+}
