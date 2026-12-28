@@ -244,6 +244,8 @@ def test_testnet_chart_charts_candles_for_the_exact_coin(client, venue):
     assert (body["high"], body["low"]) == ("12.4", "9")
     end = req["startTime"] + 4 * 300_000
     assert body["asOf"] == markets.iso(end)
+    # Testnet charts keep their own cache: never flagged, no Yahoo read time.
+    assert body["stale"] is False and body["fetchedAt"] is None
     # A repeat within a minute is served from the cache.
     assert client.get(CHART, params={"symbol": "hl:xyz:NVDA"}).json() == body
     assert sum(k == "candleSnapshot" for k, _ in calls) == 1
