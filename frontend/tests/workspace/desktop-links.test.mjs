@@ -299,48 +299,24 @@ test("a read-only extension timeout explains the address fallback and never bind
   }
 });
 
-test("Historical examples are only fallback views for empty, verified public workspaces", () => {
-  const ops = { enabled: true, items: [], notifications: [], researchOnly: true };
-  function MarketExamples() {}
-  const mocks = {
-    MarketExamples, useText: () => en => en, useOps: () => ops, signalUpdates,
-    publishedStrategy: () => false, serverTrial: () => false,
-  };
-  const { HomeSignals } = component("overview/home-signals.tsx", mocks);
-  const { HomeStrategies } = component("overview/home-strategies.tsx", mocks);
-  const children = () => [HomeSignals({}), HomeStrategies({ trials: [] })]
-    .map(section => section.props.children[1]);
-  assert.deepEqual(children().map(child => child.props.kind), ["signals", "strategies"]);
-  for (const flag of ["offline", "loading"]) {
-    ops[flag] = true;
-    assert.ok(children().every(child => child.type !== MarketExamples));
-    ops[flag] = false;
-  }
-  ops.researchOnly = false;
-  assert.ok(children().every(child => child.type !== MarketExamples));
-  assert.deepEqual(ops.items, []);
-});
-
-test("Published examples pair a historical threshold with a matching 90-day P&L", () => {
-  const rows = JSON.parse(readFileSync(new URL("../../lib/market-examples.json", import.meta.url)));
-  assert.equal(new Set(rows.map(r => r.symbol)).size, 4);
-  for (const row of rows) {
-    assert.ok(row.signal >= row.start && row.signal <= row.end && row.change <= -row.pct);
-    assert.equal(Date.parse(row.end) - Date.parse(row.start), 89 * 86400000);
-    assert.ok(row.observed > 0 && row.rebounds <= row.observed);
-    assert.equal(row.points.length, 91);
-    assert.equal(row.points.at(-1), row.net);
-    assert.ok(row.entries >= row.exits && row.exits > 0);
-  }
-});
-
-test("Testnet visitors keep historical examples on Overview without replacing the workspace", () => {
-  const ops = { enabled: true, items: [], notifications: [], researchOnly: false, publicSite: true };
-  function MarketExamples() {}
-  const mocks = { MarketExamples, useText: () => en => en, useOps: () => ops, signalUpdates,
+test("Empty dashboards show only account state, including on hosted and research sites", () => {
+  const ops = { enabled: true, items: [], notifications: [], offline: false, loading: false };
+  const mocks = { useText: () => en => en, useOps: () => ops, signalUpdates,
     publishedStrategy: () => false, serverTrial: () => false };
   const { HomeSignals } = component("overview/home-signals.tsx", mocks);
   const { HomeStrategies } = component("overview/home-strategies.tsx", mocks);
-  for (const section of [HomeSignals({}), HomeStrategies({ trials: [] })])
-    assert.equal(section.props.children[1].type, MarketExamples);
+  const messages = () => [HomeSignals({}), HomeStrategies({ trials: [] })]
+    .map(section => section.props.children[1].props.children.at(-1).props.children);
+  for (const mode of [{ publicSite: false }, { publicSite: true }, { researchOnly: true }]) {
+    Object.assign(ops, mode);
+    assert.deepEqual(messages(), [
+      "Reports and triggered alerts will appear here.", "No published strategies yet.",
+    ]);
+    ops.offline = true;
+    assert.deepEqual(messages(), ["Signal status unavailable", "Strategy status unavailable"]);
+    ops.offline = false;
+    ops.loading = true;
+    assert.deepEqual(messages(), ["Loading…", "Loading…"]);
+    ops.loading = false;
+  }
 });

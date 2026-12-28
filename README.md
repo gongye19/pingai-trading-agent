@@ -4,7 +4,7 @@
 
 [当前集成与未合入内容](docs/development/todo.md#当前集成) · [本机启动](#从全新克隆启动) · [代码导航](docs/design/architecture.md#代码导航) · [文档索引](docs/README.md) · [开发规范](AGENTS.md)
 
-**Railway 工作台**　生产 Web、API 和 Worker 同设 `PINGAI_WORKSPACE_MODE=testnet` 时使用与本机相同的策略管理、运行、跟踪、实验、账户与测试网连接页面。未显式开启时限访客研究。访客数据按会话隔离，清除 Cookie 可能失去原记录。本机钱包和历史不随代码发布。当前模型上限按 UTC 日计算，全站 100 次、单用户 10 次[上游请求](docs/development/railway.md#隔离预算与交易边界)。
+**Railway 工作台**　生产 Web、API 和 Worker 同设 `PINGAI_WORKSPACE_MODE=testnet` 时使用与本机相同的策略管理、运行、跟踪、实验、账户与测试网连接页面。未显式开启时限访客研究。访客数据按会话隔离。同一浏览器配置的普通标签页共享 Cookie，访客 Cookie 默认 30 天。换浏览器、清除 Cookie 或会话过期后可能失去原记录。自选只预填标的代码，市场数据与新闻取自上游，策略和信号只显示当前工作区的记录。本机钱包和历史不随代码发布。当前模型上限按 UTC 日计算，全站 100 次、单用户 10 次[上游请求](docs/development/railway.md#隔离预算与交易边界)。
 
 **本机功能与权限**　以下账户、钱包与交易说明仅适用于本机。研究时无需先绑定钱包。
 

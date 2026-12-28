@@ -12,6 +12,8 @@
 
 ### 自选搜索与新闻
 
+未保存的自选优先展示本人任务和实验涉及的标的，再用 BTC、ETH、SOL、AVAX、NVDA、AAPL、MSFT、GOOGL、SPY、QQQ 补齐，去重且至多 12 个。保存或主动清空后以个人列表为准。只预置代码，价格与新闻由实时请求或有来源的缓存提供。首页和业务页只展示当前工作区的记录。
+
 [OV-01 至 OV-04](../../development/todo.md#自选搜索与新闻) 候选。运行基线 `0c6f73e` 仅支持 Testnet 目录搜索与公开代码核价，市场资讯显示涨跌。新增只读接口不授予交易权限。
 
 | 用途 | 请求 | 返回内容 |
@@ -61,7 +63,7 @@
 
 ### 选源与回退
 
-**本机启用条件。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求 Alpha。
+**本机启用条件。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。[生产环境](../../development/railway.md#网络与变量)在测试网模式下单独开启 `PINGAI_HOSTED_ALPHA_VANTAGE=1` 和 `PINGAI_HOSTED_TREG=1`，分别从 API 与 Worker 环境读取。缺少授权时沿用公开行情回退。Web 不持有供应商密钥。Alpha 的限额按进程计算，共用订阅仍受上游总额限制。
 
 | 场景 | Premium 选源与验收重点 |
 | --- | --- |

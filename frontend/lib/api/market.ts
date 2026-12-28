@@ -234,12 +234,13 @@ export function stamps(chart: Chart, locale: string) {
   return chart.points.map(({ t }) => (t.length === 10 ? day : format).format(new Date(t)));
 }
 
-// Start with public quotes when no instruments are available. Explicit removals win.
+// Saved lists, including empty lists, take precedence. Only symbols are seeded.
+const defaultSymbols = ["BTC", "ETH", "SOL", "AVAX", "NVDA", "AAPL", "MSFT", "GOOGL", "SPY", "QQQ"];
+
 export function shownWatchlist(saved: unknown, own: (string | undefined)[], loading = false) {
   if (saved !== undefined) return watchlist(saved);
   if (loading) return [];
-  const symbols = watchlist(own);
-  return symbols.length ? symbols : ["BTC", "ETH", "NVDA", "GOOGL", "SPY"];
+  return watchlist([...own, ...defaultSymbols]);
 }
 
 // A strategy's forward net P&L over the last `days`, oldest first.

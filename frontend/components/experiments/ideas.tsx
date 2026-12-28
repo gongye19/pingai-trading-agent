@@ -1,4 +1,3 @@
-import { MarketExamples } from "../shared/market-examples";
 import { useState } from "react";
 import { ideaQuestion, matchingIdeas } from "../../lib/experiments/ideas";
 import "./experiment-library.css";
@@ -108,15 +107,13 @@ function FindingSummary({ report }: { report: Finding }) {
 }
 
 export function IdeaList({ query = "", focus }: { query?: string; focus?: string }) {
-  const { items, enabled, offline, loading, refresh, researchOnly } = useOps(),
+  const { items, enabled, offline, loading, refresh } = useOps(),
     tr = useText();
   const [selected, select] = useState(focus);
   const ideas = matchingIdeas(items, query);
   const current = ideas.find((item) => "work-" + item.id === selected);
   if (loading) return <p role="status">{tr("Loading…", "正在加载…")}</p>;
   if (!enabled) return <p className="hint">{tr("Workspace offline", "工作区离线")}</p>;
-  if (researchOnly && !offline && !matchingIdeas(items, "").length)
-    return <MarketExamples kind="ideas" query={query} />;
   return (
     <section className="idea-list" aria-label={tr("Ideas", "想法")}>
       {offline && (

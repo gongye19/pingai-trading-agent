@@ -50,18 +50,17 @@ test("the watchlist keeps valid, unique tickers in order and caps its size", () 
 
 test("own records fill the list only until the person saves one, even an empty one", () => {
   const own = ["ETH", undefined, "XBI", "eth", "xyz:NVDA"];
-  assert.deepEqual(m.shownWatchlist(undefined, own), ["ETH", "XBI"]);
+  const list = m.shownWatchlist(undefined, own);
+  assert.deepEqual(list.slice(0, 3), ["ETH", "XBI", "BTC"]);
+  assert.equal(list.length, new Set(list).size);
+  assert.equal(m.shownWatchlist(undefined, ["XBI", "TSLA", "BABA"]).length, 12);
   assert.deepEqual(m.shownWatchlist([], own), []);
   assert.deepEqual(m.shownWatchlist(["NVDA"], own), ["NVDA"]);
 });
 
 test("an untouched empty workspace has quotes, while clearing or editing stays authoritative", () => {
   assert.deepEqual(m.shownWatchlist(undefined, [undefined, "xyz:NVDA"]), [
-    "BTC",
-    "ETH",
-    "NVDA",
-    "GOOGL",
-    "SPY",
+    "BTC", "ETH", "SOL", "AVAX", "NVDA", "AAPL", "MSFT", "GOOGL", "SPY", "QQQ",
   ]);
   assert.deepEqual(m.shownWatchlist(undefined, [], true), []);
   assert.deepEqual(m.shownWatchlist(["ETH"], [], true), ["ETH"]);

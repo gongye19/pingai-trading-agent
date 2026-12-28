@@ -1,5 +1,4 @@
 "use client";
-import { MarketExamples } from "../shared/market-examples";
 import { WorkspaceLoading } from "./loading";
 import { IdeaList } from "../experiments/ideas";
 
@@ -80,7 +79,7 @@ export function Workspace({
         .then(setIdentity)
         .catch((e) => fail(e instanceof ApiError ? e.status : 503));
   }, [active, api, publicSite]);
-  const operations = useOperations(active && !!verified?.enabled && !unavailable, verified?.id, researchOnly, publicSite);
+  const operations = useOperations(active && !!verified?.enabled && !unavailable, verified?.id, researchOnly);
   const { prefs, update, storageError } = usePreferences(identity, active);
   if (!active && !identity) return null;
   if (!identity)
@@ -458,8 +457,6 @@ function WorkspaceView({
               </header>
               {view === "ideas" ? (
                 <IdeaList key={signals.target.revision} focus={signals.target.id} query={query} />
-              ) : remote.researchOnly && remote.enabled && !remote.offline && !remote.loading && !data.trials.length ? (
-                <MarketExamples kind="backtests" query={query} />
               ) : (
                 <Experiments data={data} query={query} open={experiment} />
               )}

@@ -1,4 +1,3 @@
-import { MarketExamples } from "../shared/market-examples";
 import { useState, type ReactNode } from "react";
 import { Archive, ArrowRight, FlaskConical, Layers } from "lucide-react";
 import { WorkCard, useOps, workStates } from "../operations/operations";
@@ -156,8 +155,6 @@ export function StrategyBoard({
     ? noMatch
     : tr("Completed backtests with fills appear here.", "完成并有成交的策略回测会显示在这里。");
   if (ops.loading) return <p role="status">{tr("Loading…", "加载中…")}</p>;
-  if (ops.researchOnly && !unavailable && !board.experiments.length && !trials.length)
-    return <MarketExamples kind="strategies" query={query} />;
   if (ops.researchOnly)
     return (
       <section className="strategy-lane research-candidates">
