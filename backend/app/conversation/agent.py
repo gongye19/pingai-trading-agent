@@ -30,6 +30,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.exceptions import (
     ApprovalRequired,
+    OutputRetriesExceeded,
     ToolRetriesExceeded,
     UsageLimitExceeded,
 )
@@ -186,12 +187,16 @@ or "帮我跟踪英伟达价格，跌了5%告诉我" is a Signal: find the exact
 prepare_action kind alert, basis utc_open for a daily percent, without side, usd
 or reduce. Say where to find the Signal. Do not suggest a trade.
 Only explicit conditional orders belong in Tracking.
-One-off tracked task ("if ETH drops 3% today, buy $100"): when the user has stated
+One-off tracked task ("if ETH drops to 1900, buy $100"): when the user has stated
 every term (exact market, side, trigger price and direction, size, expiry and polling
 interval, plus leverage with margin mode if any), prepare_action kind alert with
 exactly those terms. Otherwise call ask_details intent conditional_order with only
 the terms the user stated; the server asks for the rest and shows a form. The user
 approves once; when it fires the Testnet order is placed and the task ends.
+A percent move today is complete as stated: "If ETH drops 3% today, buy $100 of it"
+is prepare_action kind alert, symbol ETH, basis utc_open, threshold 3, direction
+below, side buy, usd 100, lasts today. Never turn a percent into a price; the
+ask_details form takes only a price the user wrote.
 Decide from what the user means, not from words: translating, quoting someone,
 asking what something means, discussing pros and risks, hypotheticals and declined
 requests are answered in text, with no prepare_action and no ask_details.
@@ -286,10 +291,11 @@ ASK_DETAILS = """Ask the user only for what a conditional order or a strategy st
 needs, with the terms they already stated. The server asks for the rest, with a form
 for a conditional order, and the reply ends. Never call it with another tool."""
 PERCENT_MOVE = (
-    "The user gave a percentage. A price or amount must be a number they wrote: never "
-    "turn a percentage into one, and never ask for a price instead. A move of that "
-    "percent from today's UTC open is prepare_action kind alert with basis utc_open "
-    "and threshold the percent; otherwise ask in text. Nothing was created."
+    "Each figure keeps the role the user wrote it in. A price or amount must be a "
+    "number they wrote: never turn a percentage into one, never use the budget as the "
+    "price too, and never ask for a price instead. A move of the percent they wrote "
+    "from today's UTC open is prepare_action kind alert with basis utc_open and "
+    "threshold that percent; otherwise ask in text. Nothing was created."
 )
 ASKING = {
     "error": "policy_blocked",
@@ -565,9 +571,8 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
         )
     said = tracking.segments(deps.question, deps.history)
     # The form takes only a price the user wrote, never one for a percentage.
-    if (details.threshold is None and tracking.percent_in(said)) or any(
-        tracking.converted(getattr(details, k), said, price=k == "threshold")
-        for k in ("threshold", "usd", "quantity")
+    if (details.threshold is None and tracking.percent_in(said)) or tracking.misread(
+        said, threshold=details.threshold, usd=details.usd, quantity=details.quantity
     ):
         raise ModelRetry(PERCENT_MOVE)
     found = await asyncio.to_thread(tracking.resolve, tracking.stated(details))
@@ -679,13 +684,14 @@ def build(model, model_settings=None):
                 "its repetition and size, clarify it, then backtest it with "
                 "propose_strategy. Nothing was created.",
             }
-        if action.kind == "alert" and action.basis == "price":
-            words = tracking.segments(deps.question, deps.history)
-            if any(
-                tracking.converted(getattr(action, k), words, price=k == "threshold")
-                for k in ("threshold", "usd", "quantity")
-            ):
-                return {"error": "clarification_required", "detail": PERCENT_MOVE}
+        if action.kind == "alert" and tracking.misread(
+            tracking.segments(deps.question, deps.history),
+            action.basis,
+            threshold=action.threshold,
+            usd=action.usd,
+            quantity=action.quantity,
+        ):
+            return {"error": "clarification_required", "detail": PERCENT_MOVE}
         typed = tracking.segments(deps.question, deps.history)
         continued = len(typed) > 1
         conditional = continued or tracking.requested(said)
@@ -1133,6 +1139,17 @@ async def run(deps, prompt=None, history=None, deferred=None, events=None) -> De
     except (UsageLimitExceeded, TimeoutError):
         # Keep what was created; never discard a turn for running long.
         deps.answer = INCOMPLETE
+        deps.approval = None
+        return deps
+    except OutputRetriesExceeded:
+        # The model kept giving answers the server refused, such as ask_details
+        # with a percentage as a price. The server says what happened instead.
+        zh = re.search(r"[\u4e00-\u9fff]", deps.question)
+        if deps.actions or deps.plan or deps.suggestion or deps.memory_saved:
+            deps.answer = "请查看本条消息中的卡片。" if zh else "See the card above."
+        else:
+            deps.form = None
+            deps.answer = NOTHING[0] if zh else NOTHING[1]
         deps.approval = None
         return deps
     output = result.output

@@ -44,6 +44,13 @@
 - 顶栏提供中英文新手指南，打开 AI 工作区空白对话并聚焦可编辑的入门问题。单独保留指南、实验分析及普通会话草稿，用户发送前不发起对话或写入历史。
 - make check、make smoke 通过，隔离 Chrome 1440 与 1920 验证中英键盘进入、自动聚焦、编辑后回访、草稿隔离及零自动发送。未请求真实模型。
 
+### 金额与比例各归其位，连续误调不再 502（team/core）
+
+- 改了什么：新增 `tracking.misread`，在 `ask_details` 和 `prepare_action` 提醒上统一校验数字角色：百分比及其推算值不能当价格或金额，`utc_open` 的跌幅必须是用户写的百分比，同一个只写过一次的数字不能同时填价格和预算。`ask_details` 连续无效触发 `OutputRetriesExceeded` 时返回服务端澄清（已创建卡片则提示查看卡片），不再 502。提示词为“今天跌 3% 买 100 美元”增加 `basis utc_open` 极简示例。
+- 为什么：04 `test_qa_percent_roles_db.py` 发现预算 100 被当作触发价、`utc_open` 跌 5% 买 100、跌 3% 买 3 仍会生成错误草稿；`test_qa_intent_retry_db.py` 复现连续误调返回 502。
+- 验证：ruff 通过；单元 715 通过；`tests/conversation tests/api` 数据库测试 701 通过；04 的 retry、percent_roles、percent、percent_follow、intent_wire、intent_effect、intent 脚本 116 通过。
+- 限制：仅比对用户原文中的数字，未写数字的值交给模型和意图判定；中文小数百分比（如百分之三点五）不做跌幅比对；未跑全库和真实 GLM。
+
 ### 换标的改为模型优先
 
 - 00 要求换标的不再按公司词典由服务端直接启动。删除「知名公司名或已输入代码不调用模型就开始验证」的路径，模型读懂追问后调用 validate_idea；服务端继续沿用上一次检查的问题、方法和窗口，只换标的，并核对模型给的代码就是用户说的公司。跨轮窗口与防重复保护不变。
