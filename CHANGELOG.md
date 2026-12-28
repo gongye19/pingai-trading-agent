@@ -93,6 +93,13 @@ make check 前端 238 项、后端 849 项通过，801 项跳过，构建及 mak
 
 ## 2026-12-28
 
+### Docker Compose 一键部署与统一配置（team/core）
+
+- 改了什么：新增 `docker-compose.yml`、`docker/` 下的后端与前端镜像和根目录 `.env.example`。`make setup` 生成 `.env`、数据库密码和钱包加密密钥，`make up` 构建并启动数据库、迁移、API、Web 和 Worker。后端镜像只按 `uv.lock` 安装依赖并内置校验过的 E5 模型。`make api`、`make worker` 同样读取根目录 `.env`，原 `backend/.env` 继续有效。README 改为部署、配置和开发入口，原使用说明原文移到 `docs/guide.md`，3100 与 3101 说明移到 `docs/development/local-environments.md`。
+- 为什么：发布到 GitHub 后，他人克隆即可在本机部署。本机模式只接受回环请求，所以由只占端口的 `net` 容器持有共享网络，Web 和 API 加入后各自重启都不断开。站点只发布在 `127.0.0.1`。
+- 验证：隔离副本经经典构建器完成镜像构建，Compose 5.4 启动后各服务健康，九个迁移应用且重跑幂等。通过站点完成访客登录、会话、Operations、记忆检索和 384 维向量计算，非 localhost 主机返回 403。分别重启 Web 和 API、修改端口及 `up --wait` 后仍可访问。离线后端 870 项通过，文档链接与锚点核对通过。
+- 剩余限制：未测试真实模型密钥、Docker Desktop 与 Linux 主机及 Compose 插件版。远程服务器需用 SSH 隧道访问，公网访客模式仍只支持 Railway。GitHub Actions 未改动，由 00 负责发布移植。
+
 ### FLOW-01 · 泛指订单说明不再被当成回执
 
 - 改了什么：流式与最终答复共用的回执检查，放行不定冠词加一般现在时的泛指说明，例如 a limit order is placed at …。your order is filled、过去时、完成时及中文“已成交”仍按原逻辑返回未执行说明。跨片段检查只复核新到达的部分，保证分段和最终结果一致。

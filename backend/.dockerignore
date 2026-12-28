@@ -1,0 +1,9 @@
+# Build context for docker/backend.Dockerfile. Never send local data or secrets.
+.env*
+.local/
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+tests/
