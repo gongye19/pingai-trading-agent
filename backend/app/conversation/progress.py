@@ -133,7 +133,8 @@ def completed(action, content):
             field = "coin" if action == "find_hyperliquid_market" else "symbol"
             names = [obj(row).get(field) for row in rows[:8]]
             matches = list(dict.fromkeys(x for x in names if ticker(x)))
-            return facts(matches=matches[:3], count=len(matches))
+            # A search that found nothing is done with count 0, not a failure.
+            return facts(matches=matches[:3] or None, count=len(matches))
     if action == "read_testnet_account":
 
         def total(key, rows):

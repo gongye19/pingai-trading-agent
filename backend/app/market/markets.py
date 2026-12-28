@@ -223,10 +223,21 @@ def find(query):
         exact + [r for r in named if r["kind"] == "spot"] if exact else named or loose
     )
     active = [r for r in matches if not r["delisted"]]
+    searched = dict(
+        perps=sum(r["kind"] == "perp" for r in rows),
+        spot=sum(r["kind"] == "spot" for r in rows),
+    )
     if not active:
-        raise VenueUnsupported(
-            f"{SOURCE} lists no live market for {query.strip()}"
-            + (f" ({len(matches)} delisted)" if matches else "")
+        # The directory answered: nothing live by this name is a result, not a failure.
+        return dict(
+            query=query.strip(),
+            source=SOURCE,
+            matches=[],
+            moreMatches=0,
+            delistedMatches=len(matches),
+            searched=searched,
+            note=f"{SOURCE} lists no live market for {query.strip()}. It can still "
+            "be researched or tested as simulated.",
         )
     dexes = list(dict.fromkeys(r["dex"] for r in active))[:MAX_DEXES]
     snapshots = together(*(partial(contexts, dex) for dex in dexes))
@@ -239,10 +250,7 @@ def find(query):
         matches=enriched[:MAX_MATCHES],
         moreMatches=max(0, len(active) - MAX_MATCHES),
         delistedMatches=len(matches) - len(active),
-        searched=dict(
-            perps=sum(r["kind"] == "perp" for r in rows),
-            spot=sum(r["kind"] == "spot" for r in rows),
-        ),
+        searched=searched,
     )
 
 

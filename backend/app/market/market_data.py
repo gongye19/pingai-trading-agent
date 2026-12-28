@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.contracts import CRYPTO
-from app.errors import NotBuilt
+from app.errors import NotBuilt, Unavailable
 from app.market import hyperliquid as venue
 
 YEARS_OF_DAYS = 1300
@@ -181,7 +181,7 @@ def search(query):
         response.raise_for_status()
         quotes = response.json().get("quotes", [])
     except (httpx.HTTPError, ValueError):
-        raise MissingData("Yahoo Finance search unavailable") from None
+        raise Unavailable("Yahoo Finance search unavailable") from None
     return dict(
         query=query,
         source="Yahoo Finance search",

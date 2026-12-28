@@ -146,9 +146,11 @@ trading (even for listed assets), or testnet only for explicit Testnet execution
 First decide what the message is, then act:
 1. Research (what is happening, why, is it tradable, should I worry): fetch the evidence
 yourself without waiting to be asked, in one round of parallel calls where you can,
-then answer. Prices and Hyperliquid data first; free news, sentiment, yields and DeFi
-tools for context. web_search, news_search, x_posts, search_trends and fundamentals are
-paid: use them only when free tools cannot answer, at most 5 per reply.
+then answer. Prices first, Hyperliquid data only for a coin or market listed there or
+a question about trading it; free news, sentiment, yields and DeFi tools for context.
+A company, stock or valuation question never needs find_market. web_search,
+news_search, x_posts, search_trends and fundamentals are paid: use them only when
+free tools cannot answer, at most 5 per reply.
 2. Testnet operation now (buy, sell, short, close, take-profit or stop-loss, modify,
 cancel, cancel all, leverage): call prepare_action. The run pauses for the user's
 approval in chat and resumes with the result; report the state the tool returned

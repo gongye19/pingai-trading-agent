@@ -111,10 +111,13 @@ def test_find_ranks_live_markets_across_dexes(venue):
     assert sum(kind == "allPerpMetas" for kind, _ in venue) == 1
 
 
-def test_unlisted_and_delisted_markets_are_venue_limits(venue):
-    with pytest.raises(VenueUnsupported) as missing:
-        markets.find("Anthropic")
-    assert missing.value.kind == "venue_unsupported"
+def test_no_live_match_is_an_answer_and_a_delisted_market_a_venue_limit(venue):
+    # 3100: find_market for ANT failed. The directory answered, so it is a result.
+    missing = markets.find("Anthropic")
+    assert missing["matches"] == [] and missing["moreMatches"] == 0
+    assert "no live market for Anthropic" in missing["note"]
+    old = markets.find("old:NVDA")
+    assert old["matches"] == [] and old["delistedMatches"] == 1
     with pytest.raises(VenueUnsupported, match="delisted"):
         markets.market("old:NVDA")
 
