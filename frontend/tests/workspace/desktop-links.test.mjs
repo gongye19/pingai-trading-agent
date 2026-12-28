@@ -105,3 +105,32 @@ test("Overview shares the daily retry result between the chart and Market update
   assert.equal(chart.props.daily.data.BTC.chart.symbol, "BTC");
   assert.equal(chart.props.daily, feed.props.daily);
 });
+
+test("Overview guide fills its own editable new-chat draft without sending", () => {
+  for (const zh of [false, true]) {
+    const mocks = {
+      useText: () => (en, cn) => zh ? cn : en,
+      useState: (init) => [init(), () => {}],
+    };
+    const { Topbar } = component("workspace/topbar.tsx", mocks);
+    const { ChatComposer } = component("chat/chat-composer.tsx", mocks);
+    let text;
+    const guide = (question) => { text = question; };
+    const button = (view) => Topbar({ view, guide }).props.children[1].props.children
+      .find((el) => el?.props?.["data-start-guide"] !== undefined);
+    assert.equal(button("ai"), undefined);
+    button("overview").props.onClick();
+    assert.match(text, zh ? /PingAI.*第一步/ : /PingAI.*first step/);
+    const drafts = new Map([["new", "unsent"], ["experiment", "analysis"], ["session-a", "follow-up"]]);
+    const input = (key, sessionId) => ChatComposer({
+      drafts, template: key && { key, text }, sessionId, send: () => assert.fail("auto-send"),
+    }).props.children.at(-1).props.children[0].props;
+    assert.equal(input("guide").autoFocus, true);
+    assert.equal(input("guide").value, text);
+    input("guide").onChange({ target: { value: "edited" } });
+    assert.equal(input("guide").value, "edited");
+    assert.equal(input().value, "unsent");
+    assert.equal(input("experiment").value, "analysis");
+    assert.equal(input(null, "a").value, "follow-up");
+  }
+});

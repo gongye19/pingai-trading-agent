@@ -27,6 +27,7 @@ import { WatchList } from "../signals/monitors";
 import { localEvent } from "../../lib/workspace/events";
 import { useResearch } from "../chat/use-research";
 import { reportIdeas, reportTrials } from "../../lib/chat/sessions";
+import type { DraftTemplate } from "../chat/chat-composer";
 import { Assistant } from "../chat/assistant";
 import { StrategyBoard } from "../strategies/board";
 import { Experiments } from "../experiments/experiments";
@@ -186,20 +187,19 @@ function WorkspaceView({
   } = routeView(route, data, undefined, currentPage?.[0]);
   // Composer text stays in this workspace only. Opening a template never persists or sends it.
   const [drafts] = useState(() => new Map<string, string>());
-  const [experimentDraft, setExperimentDraft] = useState(false);
+  const [template, setTemplate] = useState<DraftTemplate>();
   useEffect(() => {
-    if (view !== "ai") setExperimentDraft(false);
+    if (view !== "ai") setTemplate(undefined);
   }, [view]);
-  function draft(text: string) {
-    drafts.set("experiment", text);
-    setExperimentDraft(true);
+  function draft(key: DraftTemplate["key"], text: string) {
+    setTemplate({ key, text });
     go("ai");
   }
   const close = () => open("");
   const signals = useSignalsView({ go, search, view, items: remote.items });
   const { focus: focusJob, showServer } = signals;
   const chat = useChat({
-    data: experimentDraft && view === "ai" ? { ...data, activeSession: undefined } : data,
+    data: template && view === "ai" ? { ...data, activeSession: undefined } : data,
     log,
     ai,
     view,
@@ -291,7 +291,7 @@ function WorkspaceView({
     close();
   }
   function choose(activeSession?: string) {
-    setExperimentDraft(false);
+    setTemplate(undefined);
     write((prev) => ({ ...prev, activeSession }));
     go("ai");
   }
@@ -380,6 +380,7 @@ function WorkspaceView({
           query={query}
           search={search}
           go={go}
+          guide={(question) => draft("guide", question)}
           openMenu={() => menu(true)}
           bell={!settings && bell}
         />
@@ -435,6 +436,7 @@ function WorkspaceView({
                   className="secondary analyze-history"
                   onClick={() =>
                     draft(
+                      "experiment",
                       tr(
                         "Analyze my existing experiments and suggest new strategies or ideas worth testing.",
                         "帮我分析已有实验，挖掘可能的新策略或值得进一步验证的想法。",
@@ -462,7 +464,7 @@ function WorkspaceView({
           {view === "ai" && (
             <Assistant
               drafts={drafts}
-              experimentDraft={experimentDraft}
+              template={template}
               openServer={showServer}
               model={ai.model}
               decide={(i, approval, approve) => {
@@ -507,7 +509,7 @@ function WorkspaceView({
               }}
               send={(q, prior) => {
                 const sent = chat.ask(q, undefined, prior);
-                if (sent) setExperimentDraft(false);
+                if (sent) setTemplate(undefined);
                 return sent;
               }}
               stop={(turn) => {

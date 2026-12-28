@@ -119,9 +119,11 @@ function NotebookPicker({ notes }: { notes: Note[] }) {
   );
 }
 
+export type DraftTemplate = { key: "experiment" | "guide"; text: string };
+
 export function ChatComposer({
   drafts,
-  experimentDraft,
+  template,
   sessionId,
   showExamples,
   researchOnly,
@@ -134,7 +136,7 @@ export function ChatComposer({
   ref,
 }: {
   drafts: Map<string, string>;
-  experimentDraft: boolean;
+  template?: DraftTemplate;
   sessionId?: string;
   showExamples: boolean;
   researchOnly: boolean;
@@ -147,9 +149,9 @@ export function ChatComposer({
   ref: RefObject<HTMLTextAreaElement | null>;
 }) {
   const tr = useText();
-  const draftKey = sessionId ? "session-" + sessionId : experimentDraft ? "experiment" : "new";
+  const draftKey = sessionId ? "session-" + sessionId : template?.key ?? "new";
   const [texts, setTexts] = useState(() => Object.fromEntries(drafts));
-  const draft = texts[draftKey] ?? "";
+  const draft = texts[draftKey] ?? template?.text ?? "";
   function type(value: string) {
     if (value) drafts.set(draftKey, value);
     else drafts.delete(draftKey);
@@ -206,8 +208,9 @@ export function ChatComposer({
         <textarea
           ref={ref}
           value={draft}
-          autoFocus={experimentDraft}
-          data-experiment-draft={experimentDraft || undefined}
+          autoFocus={!!template}
+          data-experiment-draft={template?.key === "experiment" || undefined}
+          data-guide-draft={template?.key === "guide" || undefined}
           maxLength={1500}
           aria-label={tr("Ask PingAI")}
           placeholder={

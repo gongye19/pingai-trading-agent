@@ -32,7 +32,7 @@ import { Mark } from "../shared/art";
 import { workspacePage } from "../../lib/chat/commands";
 import { nav } from "../workspace/navigation";
 import { SessionList } from "./session-list";
-import { ChatComposer } from "./chat-composer";
+import { ChatComposer, type DraftTemplate } from "./chat-composer";
 import { useText, useTime } from "../shared/language";
 import { receiptState } from "../../lib/accounts/execution";
 import { MemoryReceipt } from "./memory-receipt";
@@ -40,7 +40,7 @@ import "./inline.css";
 
 export function Assistant({
   drafts,
-  experimentDraft,
+  template,
   session,
   sessions,
   running,
@@ -60,7 +60,7 @@ export function Assistant({
   decide,
 }: {
   drafts: Map<string, string>;
-  experimentDraft: boolean;
+  template?: DraftTemplate;
   model?: string | null;
   decide: (index: number, approval: Approval, approve: boolean) => void;
   go: (path: string) => void;
@@ -421,7 +421,7 @@ export function Assistant({
         </div>
         <ChatComposer
           drafts={drafts}
-          experimentDraft={experimentDraft}
+          template={template}
           ref={input}
           background={
             workspace && <TaskStatus tasks={tasks} open={openTask} stop={stopRun} />
