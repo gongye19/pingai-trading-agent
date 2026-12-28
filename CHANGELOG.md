@@ -6,6 +6,11 @@
 
 ## 2026-12-28
 
+### AV-02 · 日周收盘行情只展示交易日
+
+- Alpha Vantage 收盘图保留周期粒度，正文、悬浮提示和 `dateTime` 只展示交易日，避免提前休市的占位时间被当成实际报价时间。美股按美东日期，加密日线按 UTC 截止零点的前一日。纯日期不转换，其他来源和盘中保持原样。
+- `make check` 后端 724 项通过、770 项跳过，前端 233 项通过，构建与 `make smoke` 通过。香港时区隔离 Chrome 中英桌面固定响应核对 NVDA 90D、5Y、加密跨日、纯日期及盘中与回退行情。未接真实服务或共享环境。
+
 ### 本机 Alpha Vantage Premium：拆股复权日线、延迟分钟线与新闻优先（AV-01，team/core）
 
 - 改了什么：本机同时开 `ALPHA_VANTAGE_PRICES=1` 和 `ALPHA_VANTAGE_PREMIUM=1` 后：

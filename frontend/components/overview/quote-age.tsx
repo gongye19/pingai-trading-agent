@@ -1,12 +1,15 @@
-import { chartPriceType, quoteProvider, type Chart } from "../../lib/api/market";
+import { chartAsOf, chartPriceType, quoteProvider, type Chart } from "../../lib/api/market";
 import { fallbackText, priceLabel, quoteTime } from "../../lib/api/sources";
 import { useText } from "../shared/language";
 
 export function QuoteTime({ chart }: { chart: Chart }) {
   const tr = useText();
+  const at = chartAsOf(chart);
+  if (!at) return null;
+  const label = at.length === 10 ? tr("Trading day", "交易日") : tr("Market time", "行情时间");
   return (
-    <time dateTime={chart.asOf} title={tr("Market time", "行情时间") + " · " + chart.asOf}>
-      {quoteTime(chart.asOf, tr)}
+    <time dateTime={at} title={label + " · " + at}>
+      {quoteTime(at, tr)}
     </time>
   );
 }
