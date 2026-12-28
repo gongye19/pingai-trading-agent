@@ -37,6 +37,19 @@
 估值观点或市场忧虑的预取证据状态为 `ok` 时，仅该回合对 GLM-5.4 关闭 thinking，温度、输出上限、超时、工具和答案校验不变。证据为 `partial` 或 `unavailable`，或问题超过 120 字、问原因、要求深入研究或对比、涉及买卖和仓位、指定本月以外的时段时，仍保留 thinking。其他模型不受影响。
 
 在真实 GLM 客户端上用替身传输核对请求体，普通与流式新增 27 项通过，相关用例 188 项通过，未跑全库。限制：未实测真实 GLM 的耗时和回答质量。名称匹配的股票没有有效报价时状态为 `partial`。00 从公开来源实际核对到 Anthropic 股票 ANT 及日期，另见 [Nasdaq 上市公告](https://www.nasdaq.com/newsroom/anthropic-marks-ipo-at-nasdaq)。公司上市不能用来直接证明估值合理。
+### analyze 能跑 GLM 常写的计算代码，失败时说清原因
+
+3100 `81009f3` 实测「我觉得anthropic被高估了」后接「帮我深度研究下」：两次 analyze 都返回 `Calculation failed: RuntimeError: suspension limit 0 exceeded`。另一次 GLM 在 44.9 秒取完多组 price_history，到 99.69 秒才写出 9771 字符的 analyze，series 和 data 都没传，价格被抄进了代码。复现结果：Monty 把未定义名称（`mean`、`closes`、`math.sqrt` 里的 `math`）当作宿主调用，因此报出不透明的挂起错误；我们的 AST 检查又拦下所有 import，包括 Monty 自带的纯计算模块。
+
+现在：
+1. 允许 `math` 和 `statistics`（Monty 内置，不经宿主）；其他 import 仍拒绝。
+2. 运行前列出未定义名称和已传入的变量。
+3. `open`、`globals` 等宿主调用仍被 `max_suspensions: 0` 拦截，报错改为可读的说明。
+4. `print` 的输出会被收集并返回；以 `result = ...` 结尾的代码返回该值；什么都没返回时报 invalid，不再当作空的成功。
+5. 已取过的历史价格序列，只要代码里引用了它的 seriesName，就会自动传入；series 里写代码（如 `^GSPC`）时换成序列名。
+6. price_history 结果和工具说明都要求按 seriesName 计算，不得抄数字。已有序列时，代码里超过 40 个小数会被拒绝，并列出应使用的变量名。
+
+序列、精度和工具参数不变，预算未加。新增 `test_analyze_sandbox.py` 12 项。research、窗口和沙箱单测 164 项通过。在 55438 临时 schema 中，library、研究进度和流式 DB 用例通过。未跑全库。
 
 ### 追问能读到本会话运行中和已完成的验证
 
