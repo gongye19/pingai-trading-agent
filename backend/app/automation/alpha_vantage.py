@@ -158,6 +158,12 @@ def prices():
     return configured() and setting("ALPHA_VANTAGE_PRICES") == "1"
 
 
+def premium():
+    """ALPHA_VANTAGE_PREMIUM=1 on top of prices: full split-adjusted daily bars,
+    15-minute delayed intraday bars and quotes, and news first by default."""
+    return prices() and setting("ALPHA_VANTAGE_PREMIUM") == "1"
+
+
 def limit(name, default):
     raw = setting(name)
     return int(raw) if raw and raw.isdecimal() and int(raw) > 0 else default

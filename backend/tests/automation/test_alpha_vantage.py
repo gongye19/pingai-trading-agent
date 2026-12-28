@@ -331,6 +331,30 @@ def test_history_checks_keep_their_original_sources(alpha, others, monkeypatch):
     assert others == [("finnhub", "NVDA"), ("headlines", "NVDA", "Yahoo Finance")]
 
 
+def test_news_defaults_to_alpha_vantage_for_a_ticker_only_with_premium(
+    alpha, others, monkeypatch
+):
+    out, _ = run(reads.news, "NVDA")  # No Premium: Yahoo, nothing asked.
+    assert out["source"] == "Yahoo Finance" and not alpha.seen
+    monkeypatch.setenv("ALPHA_VANTAGE_PRICES", "1")
+    monkeypatch.setenv("ALPHA_VANTAGE_PREMIUM", "1")
+    out, _ = run(reads.news, "NVDA")
+    assert out["source"] == "Alpha Vantage · NEWS_SENTIMENT" and len(alpha.seen) == 1
+    # A theme, a lowercase word or an explicit source is never sent there.
+    for query, source in [
+        ("nvidia", "auto"),
+        ("AI chips", "auto"),
+        ("NVDA", "Yahoo Finance"),
+    ]:
+        out, _ = run(reads.news, query, source)
+        assert out["source"] == "Yahoo Finance" and "gap" not in out
+    out, _ = run(reads.news, "NVDA", "auto", window=30)
+    assert out["source"] == "Yahoo Finance" and len(alpha.seen) == 1
+    monkeypatch.setenv("ALPHA_VANTAGE_EARNINGS_ONLY", "1")
+    out, _ = run(reads.news, "NVDA")
+    assert out["source"] == "Yahoo Finance" and len(alpha.seen) == 1
+
+
 def test_any_source_echoing_an_apikey_is_scrubbed_before_the_model(monkeypatch):
     echo = f"https://x.example/q?apikey={KEY}&s=1"
     monkeypatch.setattr(

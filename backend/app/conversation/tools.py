@@ -48,7 +48,7 @@ def alpha_history(symbol, days):
     bars = data["bars"]
     return {
         "symbol": symbol,
-        "source": data["source"] + " · completed daily bars",
+        "source": data["source"],
         "venue": alpha_prices.VENUE,
         "zone": data["zone"],
         "seriesName": series_name(symbol),

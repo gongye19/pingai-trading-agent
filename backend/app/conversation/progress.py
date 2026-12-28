@@ -20,6 +20,7 @@ REASONS = (
     "unsupported_symbol",
     "no_data",
 )
+PRICE_TYPES = ("close", "delayed", "latest", "mid")
 STATES = (
     "review",
     "active",
@@ -200,7 +201,12 @@ def completed(action, content):
         state = data.get("status")
         return facts(state=state if state in STATES else None)
     if action == "check_price":
-        return facts(price=number(data.get("price")), **origin)
+        kind = data.get("priceType")
+        return facts(
+            price=number(data.get("price")),
+            priceType=kind if kind in PRICE_TYPES else None,
+            **origin,
+        )
     if action == "read_market":
         return facts(
             price=number(data.get("markPx")),

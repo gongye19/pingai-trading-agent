@@ -3,7 +3,7 @@
 import time as clock
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -194,6 +194,8 @@ def alpha(monkeypatch):
             asked.append(params)
             assert timeout is alpha_prices.TIMEOUT and params["apikey"] == KEY
             reply = replies[params["function"]]
+            if callable(reply):
+                reply = reply(params)
             if isinstance(reply, Exception):
                 raise reply
             status, body = reply if isinstance(reply, tuple) else (200, reply)
@@ -366,8 +368,8 @@ def test_a_quote_is_a_close_only_while_the_market_is_shut(alpha, monkeypatch):
         "price": "181.2500",
         "source": "Alpha Vantage · GLOBAL_QUOTE close 2026-12-23",
         "venue": "alpha-vantage",
+        "tradingDay": "2026-12-23",
         "priceType": "close",
-        "asOf": "2026-12-23T16:00:00-05:00",
     }
     trading = NOW.replace(hour=11)
     monkeypatch.setattr(alpha_prices, "now", lambda zone=None: trading)
@@ -574,3 +576,275 @@ def test_a_daily_read_never_takes_another_series(alpha):
     reply["Time Series (5min)"] = reply.pop("Time Series (Daily)")
     alpha.replies["TIME_SERIES_DAILY"] = reply
     from_yahoo(tools.price_history("NVDA", 30), "no_data")
+
+
+# Premium: full split-adjusted daily bars, weeks built from them, delayed intraday.
+
+
+def adjusted(days=None, price=lambda i, day: 100, split=None, extra=None):
+    """Full daily bars; `split` maps a day to its split coefficient."""
+    days = weekdays(LAST, 1400) if days is None else days
+    split = split or {}
+    series = {}
+    for i, day in enumerate(days):
+        series[str(day)] = row(price(i, day)) | {
+            "5. adjusted close": "1.00",
+            "6. volume": "10",
+            "7. dividend amount": "0.5000",
+            "8. split coefficient": str(split.get(day, "1.0")),
+        }
+    series |= extra or {}
+    return {
+        "Meta Data": {
+            "1. Information": "Daily Time Series with Splits and Dividend Events",
+            "2. Symbol": "NVDA",
+            "5. Time Zone": "US/Eastern",
+        },
+        "Time Series (Daily)": series,
+    }
+
+
+def session_bars(day, minutes, price=100, start=time(9, 30), end=time(16)):
+    out, t, i = {}, datetime.combine(day, start), 0
+    while t.time() < end:
+        out[t.strftime("%Y-%m-%d %H:%M:%S")] = row(price + i / 100)
+        t += timedelta(minutes=minutes)
+        i += 1
+    return out
+
+
+def stock_intraday(days, info="DATA DELAYED BY 15 MINUTES", zone="US/Eastern", **kw):
+    def reply(params):
+        interval = params["interval"]
+        minutes = int(interval.removesuffix("min"))
+        series = {}
+        for day in days:
+            series |= session_bars(day, minutes, **kw)
+        return {
+            "Meta Data": {
+                "1. Information": f"Intraday ({interval}) prices - {info}",
+                "2. Symbol": "NVDA",
+                "4. Interval": interval,
+                "6. Time Zone": zone,
+            },
+            "Time Series (" + interval + ")": series,
+        }
+
+    return reply
+
+
+@pytest.fixture
+def premium(alpha, monkeypatch):
+    monkeypatch.setenv("ALPHA_VANTAGE_PREMIUM", "1")
+    alpha.replies["TIME_SERIES_DAILY_ADJUSTED"] = adjusted()
+    alpha.replies["TIME_SERIES_INTRADAY"] = stock_intraday(weekdays(NOW.date(), 25))
+    return alpha
+
+
+def test_premium_daily_divides_by_later_splits_and_ignores_dividends(premium):
+    split = date(2026, 12, 1)
+    premium.replies["TIME_SERIES_DAILY_ADJUSTED"] = adjusted(
+        price=lambda i, day: 99 if day >= split else 199,
+        split={split: 2},
+        # Today's bar and a future one never change a price, however odd.
+        extra={
+            str(NOW.date()): row(999) | {"8. split coefficient": "4"},
+            str(NOW.date() + timedelta(days=7)): row(149)
+            | {"8. split coefficient": "10"},
+        },
+    )
+    result = tools.price_history("NVDA", 90)
+    assert set(result["closes"]) == {100.0} and result["closes"][-1] == 100.0
+    assert "TIME_SERIES_DAILY_ADJUSTED" in result["source"]
+    assert "split-adjusted" in result["source"]
+    assert premium.asked[0]["outputsize"] == "full"
+
+
+def no_factor():
+    data = adjusted()
+    data["Time Series (Daily)"][str(LAST)].pop("8. split coefficient")
+    return data
+
+
+HUGE = dict.fromkeys(("1. open", "2. high", "3. low", "4. close"), "1E+30")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        no_factor,
+        lambda: adjusted(split={LAST: "0"}),
+        lambda: adjusted(
+            extra={str(LAST): row(1) | HUGE | {"8. split coefficient": "1"}}
+        ),
+    ],
+)
+def test_an_unusable_split_factor_or_number_falls_back_whole(premium, data):
+    premium.replies["TIME_SERIES_DAILY_ADJUSTED"] = data()
+    from_yahoo(tools.price_history("NVDA", 30), "no_data")
+
+
+def test_premium_5y_is_weeks_of_daily_bars_dated_by_the_last_session(premium):
+    chart = quotes.chart("NVDA", "5Y")
+    assert (chart.venue, chart.interval, chart.priceType) == (
+        "alpha-vantage",
+        "1wk",
+        "close",
+    )
+    assert chart.asOf == datetime(2026, 12, 22, 21, 0, tzinfo=UTC)
+    weeks = [p.t.date().isocalendar()[:2] for p in chart.points]
+    assert len(weeks) == len(set(weeks)) and chart.points[-1].t.date().weekday() == 0
+    assert functions(premium) == ["TIME_SERIES_DAILY_ADJUSTED"]
+
+
+def test_1d_is_delayed_bars_with_the_previous_session_close(premium):
+    chart = quotes.chart("NVDA", "1D")
+    assert (chart.venue, chart.interval, chart.priceType) == (
+        "alpha-vantage",
+        "5m",
+        "delayed",
+    )
+    assert len(chart.points) == 78
+    assert {p.t.date() for p in chart.points} == {date(2026, 12, 23)}
+    assert chart.asOf == datetime(2026, 12, 23, 20, 55, tzinfo=UTC)
+    assert chart.previousClose == Decimal("101.77")  # 22 December's 15:55 bar.
+    asked = premium.asked[0]
+    assert (asked["interval"], asked["entitlement"], asked["extended_hours"]) == (
+        "5min",
+        "delayed",
+        "false",
+    )
+
+
+def test_7d_and_30d_need_every_session_in_the_window(premium):
+    chart = quotes.chart("NVDA", "7D")
+    assert chart.venue == "alpha-vantage" and chart.interval == "30m"
+    assert chart.asOf == datetime(2026, 12, 23, 20, 30, tzinfo=UTC)
+    quotes._kept.clear()
+    alpha_prices.reset()
+    days = [d for d in weekdays(NOW.date(), 25) if d != date(2026, 12, 18)]
+    premium.replies["TIME_SERIES_INTRADAY"] = stock_intraday(days)
+    assert quotes.chart("NVDA", "7D").fallbackReason == "incomplete"
+    quotes._kept.clear()
+    alpha_prices.reset()
+    premium.replies["TIME_SERIES_INTRADAY"] = stock_intraday(weekdays(NOW.date(), 10))
+    assert quotes.chart("NVDA", "30D").fallbackReason == "incomplete"
+
+
+def test_previous_close_is_empty_without_the_session_before(premium):
+    days = [date(2026, 12, 21), date(2026, 12, 23)]
+    premium.replies["TIME_SERIES_INTRADAY"] = stock_intraday(days)
+    chart = quotes.chart("NVDA", "1D")
+    assert chart.venue == "alpha-vantage" and chart.previousClose is None
+
+
+@pytest.mark.parametrize(
+    "reply, reason",
+    [
+        (stock_intraday([LAST, NOW.date()], end=time(13)), "out_of_date"),
+        (stock_intraday([LAST, NOW.date()], start=time(9, 25)), "incomplete"),
+        (stock_intraday([LAST, NOW.date()], start=time(10, 30)), "incomplete"),
+        (stock_intraday([LAST, NOW.date()], zone="Asia/Tokyo"), "no_data"),
+        (
+            stock_intraday([LAST, NOW.date()], info="DATA DELAYED BY 30 MINUTES"),
+            "no_access",
+        ),
+        (stock_intraday([LAST, NOW.date()], info="NOT DELAYED"), "no_access"),
+    ],
+)
+def test_any_intraday_doubt_charts_wholly_from_yahoo(premium, reply, reason):
+    premium.replies["TIME_SERIES_INTRADAY"] = reply
+    chart = quotes.chart("NVDA", "1D")
+    assert (chart.venue, chart.fallbackReason, chart.priceType) == (
+        "yahoo",
+        reason,
+        "latest",
+    )
+
+
+def test_an_overnight_jump_is_not_shown_as_a_fall(premium):
+    split = stock_intraday([LAST], price=200)
+    after = stock_intraday([NOW.date()])
+
+    def reply(params):
+        data = split(params)
+        key = next(k for k in data if k.startswith("Time Series"))
+        data[key] |= after(params)[key]
+        return data
+
+    premium.replies["TIME_SERIES_INTRADAY"] = reply
+    assert quotes.chart("NVDA", "1D").fallbackReason == "split"
+
+
+def test_bars_newer_than_the_delay_are_never_shown(premium, monkeypatch):
+    trading = NOW.replace(hour=11)
+    monkeypatch.setattr(alpha_prices, "now", lambda zone=None: trading.astimezone(zone))
+    premium.replies["TIME_SERIES_INTRADAY"] = stock_intraday(
+        [LAST, NOW.date()], end=time(11, 30)
+    )
+    chart = quotes.chart("NVDA", "1D")
+    assert chart.venue == "alpha-vantage" and chart.priceType == "delayed"
+    assert chart.asOf == datetime(2026, 12, 23, 15, 45, tzinfo=UTC)
+
+
+def crypto_intraday(skip=None):
+    start = datetime(2026, 12, 23, 0, 0)
+    series, t = {}, start
+    while t <= datetime(2026, 12, 24, 0, 40):
+        if t != skip:
+            series[t.strftime("%Y-%m-%d %H:%M:%S")] = row(90000)
+        t += timedelta(minutes=5)
+    return {
+        "Meta Data": {
+            "1. Information": "Crypto Intraday (5min) Time Series",
+            "2. Digital Currency Code": "BTC",
+            "4. Market Code": "USD",
+            "7. Interval": "5min",
+            "9. Time Zone": "UTC",
+        },
+        "Time Series Crypto (5min)": series,
+    }
+
+
+def test_crypto_1d_is_its_latest_5_minute_bars(premium):
+    premium.replies["CRYPTO_INTRADAY"] = crypto_intraday()
+    chart = quotes.chart("BTC", "1D")
+    assert (chart.venue, chart.priceType, chart.interval) == (
+        "alpha-vantage",
+        "latest",
+        "5m",
+    )
+    assert chart.asOf == datetime(2026, 12, 24, 0, 40, tzinfo=UTC)
+    assert len(chart.points) == 9 and chart.previousClose == Decimal("90001")
+    assert quotes.chart("BTC", "7D").fallbackReason == "no_access"
+    quotes._kept.clear()
+    alpha_prices.reset()
+    premium.replies["CRYPTO_INTRADAY"] = crypto_intraday(
+        skip=datetime(2026, 12, 24, 0, 10)
+    )
+    assert quotes.chart("BTC", "1D").fallbackReason == "incomplete"
+
+
+def test_premium_quote_is_delayed_only_when_marked(premium, monkeypatch):
+    trading = NOW.replace(hour=11)
+    monkeypatch.setattr(alpha_prices, "now", lambda zone=None: trading)
+    premium.replies["GLOBAL_QUOTE"] = {
+        "Global Quote - DATA DELAYED BY 15 MINUTES": QUOTE["Global Quote"]
+    }
+    found = tools.quote("NVDA")
+    assert found["priceType"] == "delayed" and found["tradingDay"] == "2026-12-23"
+    assert "asOf" not in found and "delayed 15 min" in found["source"]
+    assert premium.asked[0]["entitlement"] == "delayed"
+    done = progress.completed("check_price", found)
+    assert done["detail"]["priceType"] == "delayed"
+    alpha_prices.reset()
+    premium.replies["GLOBAL_QUOTE"] = QUOTE
+    found = tools.quote("NVDA")
+    assert found["venue"] == "yahoo" and found["fallbackReason"] == "no_data"
+
+
+def test_turning_premium_off_never_serves_its_kept_chart(premium, monkeypatch):
+    assert quotes.chart("NVDA", "1D").venue == "alpha-vantage"
+    monkeypatch.delenv("ALPHA_VANTAGE_PREMIUM")
+    chart = quotes.chart("NVDA", "1D")
+    assert chart.venue == "yahoo" and chart.fallbackReason == "no_access"

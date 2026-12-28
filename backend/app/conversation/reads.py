@@ -178,7 +178,9 @@ async def quote(ctx: RunContext[Deps], symbol: Symbol) -> dict:
     """Current price: Hyperliquid Testnet mid for an exact coin (ETH, xyz:NVDA),
     otherwise Yahoo's latest price for any USD ticker (NVDA, XBI, ^NDX, ^VIX, ^TNX).
     Yahoo's may be delayed (priceType latest). When this host prefers Alpha Vantage,
-    a US stock outside trading hours gets its last close (priceType close, asOf).
+    a US stock outside trading hours gets its last close (priceType close) and, with
+    Premium, during trading its 15-minute delayed price (priceType delayed); both
+    carry tradingDay, a date with no time of day.
     venue names the source used; fallbackReason says why Alpha Vantage was not."""
     return await read(ctx, tools.quote, symbol)
 
@@ -374,13 +376,21 @@ def pasted(code):
 async def news(
     ctx: RunContext[Deps],
     query: str,
-    source: Literal["Yahoo Finance", "Hacker News", "Alpha Vantage"] = "Yahoo Finance",
+    source: Literal["auto", "Yahoo Finance", "Hacker News", "Alpha Vantage"] = "auto",
 ) -> dict:
     """Free recent headlines with links and dates for a ticker, company or theme.
     "Alpha Vantage" takes one US ticker as the query and adds that ticker's
     relevance and sentiment to each article. When it is not configured, set to
     earnings only, or fails, Yahoo Finance headlines come back instead, labelled
-    as such."""
+    as such. "auto", the default, is Alpha Vantage for one uppercase US ticker
+    (NVDA) on a host with Alpha Vantage Premium, otherwise Yahoo Finance."""
+    if source == "auto":
+        text = query.strip()
+        ticker = text.isascii() and text.isupper() and alpha_vantage.TICKER.match(text)
+        first = ticker and await asyncio.to_thread(
+            lambda: alpha_vantage.premium() and alpha_vantage.mode() == "full"
+        )
+        source = "Alpha Vantage" if first else "Yahoo Finance"
     if source != "Alpha Vantage":
         return await read(ctx, sources.headlines, query, source)
     if ctx.deps.window:  # A history check keeps its original sources.
