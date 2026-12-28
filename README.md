@@ -20,7 +20,9 @@
 
 [账户操作候选](docs/modules/execution.md#本人签名的账户操作)要求本人用浏览器钱包逐次签署 Testnet 站内划转、质押委托与解委托、账户模式变更。`4ef09ee` 另支持向当前绑定地址模拟提现 USDC，以及在现货与质押余额间转入、转出 HYPE。受理后仍须核实到账。金库只读，充值请到官方测试网。禁止 Mainnet 和真实重要账户变更。
 
-**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 支持 Hyperliquid Testnet 与 Yahoo Finance。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。历史模拟记录与 Testnet 账本分开保存，查看记录不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
+**[工作区更新](docs/development/todo.md#工作区优化)**　多会话同时回答、回答中途停止或补充要求、Watchlist 分开保存公开代码和 Hyperliquid Testnet 标的。[行情来源](docs/modules/sources/README.md#当前接入与费用)中 `xyz` 是 Hyperliquid 的 DEX 名称。历史模拟记录与 Testnet 账本分开保存，查看记录不改变执行权限。本机已通过[聊天审批到 Testnet 开仓、平仓与成交回显](docs/modules/execution.md#测试网验收记录)验收，使用临时测试会话，未覆盖用户登录或自动触发。
+
+**[自选搜索与新闻](docs/development/todo.md#自选搜索与新闻)（候选）**　在 Overview 的 Watchlist 输入英文公司名 `Nvidia` 或代码 `NVDA`，点击结果或用方向键选中后按回车，行情核实后加入自选。搜索 `Apple` 时核对代码 `AAPL`，避免选中 `APLE`。Market Updates 默认显示所选公开标的的新闻。点击标题打开原文，或点击「用 AI 分析新闻」在新对话预填问题，编辑后自行发送。切到「涨跌榜」可查看自选涨跌。`hl:xyz:NVDA` 是 Testnet 合约，与股票 `NVDA` 分开搜索和核价。见[来源与失败处理](docs/modules/sources/README.md#自选搜索与新闻)。
 
 [原始任务书核对](docs/development/todo.md#原始任务书核对) · [产品范围与交付验收](docs/development/delivery-scope.md) · [变更记录](CHANGELOG.md) · [Railway 生产手册](docs/development/railway.md)
 
