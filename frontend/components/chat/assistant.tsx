@@ -309,7 +309,7 @@ export function Assistant({
                                   }
                                 />
                               )}
-                              {turns[i].access && <AccessLink need={turns[i].access!} />}
+                              {!approval && turns[i].access && <AccessLink need={turns[i].access!} />}
                             </>
                           )}
                           {!pending &&
@@ -528,6 +528,13 @@ function ReviewAction({
   decide: (approve: boolean) => void;
 }) {
   const tr = useText();
+  const ops = useOps();
+  if (state === "unavailable" && (ops.offline || ops.loading || !ops.enabled)) return (
+    <small className="approval-state" role="status">
+      {ops.loading ? tr("Checking request…", "正在核对请求…") : tr("Cannot verify this request while offline.", "离线时无法核实此请求。")}{" "}
+      {ops.enabled && ops.offline && <button className="subtle" onClick={() => void ops.refresh()}>{tr("Retry", "重试")}</button>}
+    </small>
+  );
   if (state === "ready") return <ApprovalCard approval={approval} busy={busy} decide={decide} />;
   const labels = {
     approved: tr("Approved", "已批准"),

@@ -208,7 +208,8 @@ test("English and Chinese product previews use the same four local screens in ei
     });
     const render = () => ProductPreview({ zh, index, select: (next) => { index = next; } });
     const shot = () => render().props.children[1].props.children[1].props.children[0].props.src;
-    for (const [i, name] of ["research", "backtest", "ideas", "overview"].entries()) {
+    assert.equal(shot(), "/landing/overview.webp");
+    for (const [i, name] of ["overview", "research", "backtest", "ideas"].entries()) {
       const tabs = render().props.children[0].props.children;
       tabs[i].props.onClick();
       assert.equal(shot(), "/landing/" + name + ".webp");

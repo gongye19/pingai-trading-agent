@@ -141,6 +141,7 @@
   width: 100%;
   aspect-ratio: 1.6;
   cursor: zoom-in;
+  overflow: hidden;
 }
 .lp-showcase img {
   display: block;
@@ -173,6 +174,7 @@
   color: var(--navy);
   box-shadow: 0 1px 8px #35256e29;
 }
+.lp-showcase dialog button { z-index: 1; }
 .lp-shot span { right: 20px; bottom: 20px }
 .lp-showcase figure button:hover span { background: var(--navy); color: white }
 .lp-showcase dialog {
@@ -199,9 +201,15 @@ body:has(.lp-showcase dialog[open]) { overflow: hidden }
 .lp-boundary a { margin-left: auto }
 
 @media (prefers-reduced-motion:no-preference) {
-  .lp-shot img { animation: lp-reveal .3s ease-out }
+  .lp-showcase[data-slide="left"] { --slide-from: 7%; }
+  .lp-showcase[data-slide="right"] { --slide-from: -7%; }
+  .lp-showcase[data-slide] :is(.lp-shot, .lp-neighbor, dialog) img {
+    animation: lp-slide .32s cubic-bezier(.2,.7,.15,1);
+  }
   .lp-intro h1 { animation: lp-settle .7s cubic-bezier(.2,.7,.15,1) }
-  @keyframes lp-reveal { from { opacity: .5 } }
+  @keyframes lp-slide {
+    from { transform: translateX(var(--slide-from)); opacity: .25; }
+  }
   @keyframes lp-settle { from { transform: translateY(6px) } }
 }
 @media (prefers-reduced-motion:reduce) {

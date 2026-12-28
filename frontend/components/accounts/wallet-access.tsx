@@ -1,5 +1,5 @@
 import { validOrderTerms } from "../../lib/signals/conditional-order";
-import { changedAgent } from "../../lib/accounts/execution";
+import { changedAgent, reviewConnection } from "../../lib/accounts/execution";
 import { useContext } from "react";
 import { IdentityContext } from "../knowledge/memory";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, ShieldCheck } from "lucide-react";
@@ -30,17 +30,45 @@ export function cannotActivate(
   );
 }
 
-export function AccessLink({ need }: { need: "address" | "signing" }) {
-  const { address, signing, loading, offline, researchOnly } = useOps();
+export function ReviewConnection() {
+  const ops = useOps(), tr = useText();
+  const state = reviewConnection(ops);
+  if (state === "checking") return <small role="status">{tr("Checking connection…", "正在核实连接…")}</small>;
+  if (state === "unknown") return (
+    <small role="status">
+      {tr("Account status unavailable", "暂时无法核实账户状态")}{" "}
+      {ops.enabled && !ops.researchOnly && (
+        <button type="button" className="subtle" onClick={() => void ops.refresh()}>{tr("Retry", "重试")}</button>
+      )}
+    </small>
+  );
+  return (
+    <div className="review-connection">
+      <small>
+        {tr("Current Testnet account", "当前 Testnet 账户")} · {state === "unbound"
+          ? tr("Not connected", "未绑定")
+          : ops.address?.slice(0, 6) + "…" + ops.address?.slice(-4) + " · " +
+            (state === "signed" ? tr("Signing enabled", "已启用签名") : tr("Read only", "只读"))}
+      </small>
+      <AccessLink need="manage" />
+    </div>
+  );
+}
+
+export function AccessLink({ need }: { need: "address" | "signing" | "manage" }) {
+  const ops = useOps();
+  const { address, signing, researchOnly } = ops;
   const tr = useText();
-  if (researchOnly || loading || offline || (address && (need === "address" || signing))) return null;
+  const state = reviewConnection(ops);
+  if (researchOnly || state === "unknown" || state === "checking" ||
+      (need !== "manage" && address && (need === "address" || signing))) return null;
   return (
     <a
       className="wallet-link"
       href="#settings/connections"
       onClick={(e) => e.currentTarget.closest("dialog")?.requestClose()}
     >
-      {address
+      {need === "manage" ? tr("Connections", "连接管理") : address
         ? tr("Set up a Testnet API Wallet", "查看 Testnet API Wallet 授权步骤")
         : tr("Connect a public address", "连接公开地址")}
       <ArrowUpRight size={14} />

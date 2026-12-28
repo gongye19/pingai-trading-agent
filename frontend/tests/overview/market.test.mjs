@@ -186,10 +186,10 @@ test("Overview shares only fresh quotes within a workspace, including late arriv
   let now = 12000;
   t.mock.method(Date, "now", () => now);
   let finish;
-  const fetch = t.mock.method(globalThis, "fetch", async (_, init) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
     const owner = init.headers["X-Workspace-Id"];
     if (owner === "first") await new Promise((resolve) => { finish = resolve; });
-    return Response.json(chart("ETH", 1, { name: owner }));
+    return Response.json(chart("ETH", 1, { name: owner, range: String(url).endsWith("7D") ? "7D" : "1D" }));
   });
   setWorkspace("first");
   const late = m.overviewQuote("ETH", "1D");
@@ -293,4 +293,23 @@ test("Alpha closes show only the trading day, including early closes and UTC cry
   assert.deepEqual(m.stamps(daily, "en-US"), ["Dec 24", "Dec 24"]);
   const points = [{ t: "2026-12-24" }, { t: "2026-12-25T02:00:00Z" }];
   assert.deepEqual(m.stamps({ ...daily, points }, "en-US"), ["Dec 24", "Dec 24"]);
+});
+
+test("intent reads populate only the exact chart and workspace, without duplicate fetches", async (t) => {
+  const { setWorkspace } = await import("../../lib/api/research.ts");
+  setWorkspace("picker");
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(chart("NVDA", 1, { range: "90D" })));
+  const warm = m.overviewQuote("NVDA", "90D");
+  const selected = m.overviewQuote("NVDA", "90D");
+  assert.equal(m.cachedQuote("NVDA", "90D"), undefined);
+  await warm;
+  assert.equal(m.cachedQuote("NVDA", "90D").price, (await selected).chart.price);
+  assert.equal(fetch.mock.callCount(), 1);
+  for (const [symbol, period] of [["NVDA", "1D"], ["AAPL", "90D"], ["hl:NVDA", "90D"]]) {
+    await assert.rejects(m.overviewQuote(symbol, period), /Mismatched/);
+    assert.equal(m.cachedQuote(symbol, period), undefined);
+  }
+  setWorkspace("next");
+  assert.equal(m.cachedQuote("NVDA", "90D"), undefined);
+  setWorkspace();
 });

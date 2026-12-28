@@ -4,10 +4,10 @@ import {
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 export const screens = [
+  ["overview", LayoutGrid, "Overview", "首页", "Watchlist, market updates and signals", "自选行情、市场资讯与信号"],
   ["research", Sparkles, "Deep research", "深度研究", "NVDA, SOXX and QQQ analysis", "NVDA、SOXX 与 QQQ 对比分析"],
   ["backtest", ChartCandlestick, "Backtests", "策略回测", "180-day ETH backtest with P&L and trade markers", "ETH 180 天回测的盈亏与成交标记"],
   ["ideas", Lightbulb, "Ideas", "想法验证", "Questions and findings", "研究问题与验证结果"],
-  ["overview", LayoutGrid, "Overview", "首页", "Watchlist, market updates and signals", "自选行情、市场资讯与信号"],
 ] as const;
 
 export function ProductPreview({ zh, ref, index, select }: {
@@ -40,6 +40,14 @@ export function ProductPreview({ zh, ref, index, select }: {
   const previous = offset(-1);
   const next = offset(1);
 
+  const [direction, slide] = useState<"left" | "right">();
+  const start = useRef<{ x: number; y: number } | null>(null);
+  function change(i: number) {
+    if (i === index) return;
+    slide(i === previous || (i !== next && i < index) ? "right" : "left");
+    select(i);
+  }
+
   function image(i: number, decorative = false) {
     if (!visible) return null;
     return (
@@ -59,27 +67,40 @@ export function ProductPreview({ zh, ref, index, select }: {
     <section
       ref={ref}
       className="lp-showcase"
+      data-slide={direction}
       tabIndex={-1}
+      onTouchStart={e => {
+        const touch = e.touches[0];
+        start.current = e.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+      }}
+      onTouchEnd={e => {
+        const origin = start.current;
+        start.current = null;
+        if (!origin || e.touches.length) return;
+        const dx = e.changedTouches[0].clientX - origin.x;
+        if (Math.abs(dx) > Math.max(48, 1.5 * Math.abs(e.changedTouches[0].clientY - origin.y)))
+          change(dx < 0 ? next : previous);
+      }}
       aria-label={tr("Product preview", "产品预览")}
       onKeyDown={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey) return;
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
         const i = event.key === "ArrowLeft" ? previous : next;
-        select(i);
+        change(i);
         if (!viewer.current?.open)
           event.currentTarget.querySelectorAll<HTMLButtonElement>(".lp-switch button")[i]?.focus();
       }}
     >
       <div className="lp-switch" role="group" aria-label={tr("Choose a screen", "选择界面")}>
         {screens.map(([id, Icon], i) => (
-          <button key={id} aria-pressed={index === i} onClick={() => select(i)}>
+          <button key={id} aria-pressed={index === i} onClick={() => change(i)}>
             <Icon size={17} />{label(i)}
           </button>
         ))}
       </div>
       <figure>
-        <button className="lp-neighbor" aria-label={label(previous)} onClick={() => select(previous)}>
+        <button className="lp-neighbor" aria-label={label(previous)} onClick={() => change(previous)}>
           {image(previous, true)}<span><ChevronLeft /></span>
         </button>
         <button
@@ -89,7 +110,7 @@ export function ProductPreview({ zh, ref, index, select }: {
         >
           {image(index)}<span><Maximize2 size={17} /></span>
         </button>
-        <button className="lp-neighbor" aria-label={label(next)} onClick={() => select(next)}>
+        <button className="lp-neighbor" aria-label={label(next)} onClick={() => change(next)}>
           {image(next, true)}<span><ChevronRight /></span>
         </button>
       </figure>

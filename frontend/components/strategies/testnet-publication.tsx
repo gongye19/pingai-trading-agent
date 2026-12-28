@@ -9,7 +9,7 @@ import {
   strategyFor,
   validBudget,
 } from "../../lib/strategies/testnet-publication";
-import { AccessLink } from "../accounts/wallet-access";
+import { ReviewConnection } from "../accounts/wallet-access";
 import { useOps } from "../operations/operations";
 import { useText } from "../shared/language";
 import { ParameterSummary } from "../shared/parameter-summary";
@@ -175,18 +175,11 @@ export function TestnetPublication({ trial, close }: { trial: Trial; close: () =
             <code>{review.address}</code>
           </div>
         )}
-        {offline ? (
-          <p role="alert">{tr("Workspace unavailable", "工作区暂不可用")}</p>
-        ) : !ops.signing || !ops.address ? (
-          <AccessLink need={ops.address ? "signing" : "address"} />
-        ) : (
-          changed &&
-          !busy &&
-          !error && (
-            <p role="alert">
-              {tr("Settings changed. Close and review again.", "设置已变化，请关闭后重新核对。")}
-            </p>
-          )
+        {!busy && <ReviewConnection />}
+        {!offline && ops.address && ops.signing && changed && !busy && !error && (
+          <p role="alert">
+            {tr("Settings changed. Close and review again.", "设置已变化，请关闭后重新核对。")}
+          </p>
         )}
         {market === "loading" && (
           <small role="status">{tr("Checking the perpetual…", "正在核对永续合约…")}</small>

@@ -1,7 +1,7 @@
 import { sourceName } from "../../lib/api/sources";
 import { orderTerms, triggerNotice } from "../../lib/signals/conditional-order";
 import { changedAgent } from "../../lib/accounts/execution";
-import { AccessLink, cannotActivate } from "../accounts/wallet-access";
+import { AccessLink, ReviewConnection, cannotActivate } from "../accounts/wallet-access";
 import { accountSnapshot, lostBinding } from "../../lib/accounts/account-snapshot";
 import { monitorPage, signalLabel } from "../../lib/signals/monitors";
 import { reviewBlock, publicationRefusal } from "../../lib/strategies/strategy-board";
@@ -19,6 +19,7 @@ import { MonitorActions } from "../signals/monitor-actions";
 import { chatCommand } from "../../lib/chat/sessions";
 import { RecordCard } from "../chat/record-card";
 import {
+  reviewConnection,
   executionNotice,
   fillNotice,
   tradeSize,
@@ -198,7 +199,8 @@ export const verdicts: Record<string, [string, string]> = {
 export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolean }) {
   const tr = useText(),
     { busy, error, act } = useAction(),
-    { signing, address, agentId } = useOps(),
+    ops = useOps(),
+    { signing, address, agentId } = ops,
     s = item.spec;
   const pending = item.state === "review",
     expired = !(Date.parse(item.expires ?? "") > Date.now()),
@@ -221,9 +223,7 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
           <small>
             {tr("Valid until", "有效期至")} {item.expires ? stamp(item.expires) : "—"}
           </small>
-          {!signing && (
-            <small>{tr("Read only · Testnet signing disabled", "只读 · 测试网签名未启用")}</small>
-          )}
+          <ReviewConnection />
           {incompleteTrade(s) && (
             <small role="alert">
               {tr(
@@ -232,7 +232,7 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
               )}
             </small>
           )}
-          {changedAgent(s, agentId) && (
+          {signing && !ops.offline && !ops.loading && changedAgent(s, agentId) && (
             <small role="alert">
               {tr(
                 "Signing authority changed. Request a new review.",
@@ -248,7 +248,7 @@ export function TradeReview({ item, inDialog }: { item: Trade; inDialog?: boolea
             <button
               className="primary"
               disabled={
-                !signing ||
+                reviewConnection(ops) !== "signed" ||
                 !address ||
                 incompleteTrade(s) ||
                 changedAgent(s, agentId) ||
@@ -751,15 +751,17 @@ export function ChatOperation({
 
 export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
   const tr = useText(),
-    { address, signing, loading, offline, agentId } = useOps();
+    ops = useOps(),
+    { address, agentId } = ops;
   if (spec?.executionMode === "simulation") return null;
-  const blocked = spec && reviewBlock(spec, address, tr, agentId);
+  const state = reviewConnection(ops);
+  const blocked = state !== "unknown" && state !== "checking" && spec && reviewBlock(spec, address, tr, agentId);
   const mask = (value?: string | null) =>
     value
       ? value.length > 10
         ? value.slice(0, 6) + "…" + value.slice(-4)
         : "••••"
-      : tr("Not connected", "未绑定");
+      : tr("No address on this draft", "该草稿没有绑定地址");
   return (
     <>
       {spec?.executionMode === "testnet" && (
@@ -770,18 +772,8 @@ export function PublicationAccount({ spec }: { spec?: WorkItem["spec"] }) {
             : mask(spec.account)}
         </small>
       )}
-      {offline || loading ? (
-        <small role="status">{tr("Account status unavailable", "暂时无法核实账户状态")}</small>
-      ) : (
-        <>
-          <small>
-            {tr("Current Testnet account", "当前 Testnet 账户")} · {mask(address)} ·{" "}
-            {signing ? tr("Signing enabled", "已启用签名") : tr("Signing disabled", "未启用签名")}
-          </small>
-          <AccessLink need="signing" />
-          {blocked && <p role="alert">{blocked}</p>}
-        </>
-      )}
+      <ReviewConnection />
+      {blocked && <p role="alert">{blocked}</p>}
     </>
   );
 }

@@ -41,3 +41,17 @@ test("a missing wallet is distinct from an unbound draft or a changed address", 
   assert.match(reviewWalletIssue("0xabc", "0xdef", zh), /已变更/);
   assert.equal(reviewWalletIssue("0xAbC", "0xabc", en), undefined);
 });
+
+test("only a verified explicit null means the current Testnet account is unbound", async () => {
+  const { reviewConnection } = await import("../../lib/accounts/execution.ts");
+  const ready = { enabled: true, address: "0x" + "a".repeat(40), signing: true };
+  assert.equal(reviewConnection(ready), "signed");
+  assert.equal(reviewConnection({ ...ready, signing: false }), "readonly");
+  const absent = { ...ready, address: null, signing: false };
+  assert.equal(reviewConnection(absent), "unbound");
+  assert.equal(reviewConnection({ ...absent, loading: true }), "checking");
+  for (const patch of [{ enabled: false }, { offline: true }, { researchOnly: true },
+    { address: undefined }, { address: "partial" }, { signing: true }])
+    assert.equal(reviewConnection({ ...absent, ...patch }), "unknown");
+  assert.equal(reviewConnection({ ...ready, offline: true }), "unknown");
+});
