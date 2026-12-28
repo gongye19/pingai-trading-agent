@@ -2,6 +2,9 @@ import { ChevronRight } from "lucide-react";
 import { recentNet, usd } from "../../lib/api/market";
 import { itemName, type WorkItem } from "../../lib/api/operations";
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
+import { serverTrial } from "../../lib/workspace/workspace-records";
+import { money } from "../../lib/local/demo";
+import type { Trial } from "../../lib/local/studio";
 import { Coin } from "../shared/art";
 import { useText } from "../shared/language";
 import { useOps } from "../operations/operations";
@@ -11,10 +14,12 @@ import { Heading, Status } from "./overview";
 // Testnet rows show only the exchange-verified net, never the simulated curve.
 export function HomeStrategies({
   open,
-  viewAll,
+  trials,
+  go,
 }: {
   open: (item: WorkItem) => void;
-  viewAll: () => void;
+  trials: Trial[];
+  go: (page: string) => void;
 }) {
   const tr = useText(),
     ops = useOps();
@@ -23,9 +28,42 @@ export function HomeStrategies({
     .filter((i) => publishedStrategy(i) && i.state !== "cancelled")
     .sort((a, b) => Number(b.state === "active") - Number(a.state === "active"))
     .slice(0, 5);
+  const verified = ops.enabled && !ops.loading && !ops.offline;
+  if (verified && !rows.length) {
+    const reports = trials.filter(t => serverTrial(t) && !t.archived &&
+      t.state === "Completed" && Number.isFinite(t.result?.net)).slice(0, 5);
+    if (reports.length) return (
+      <section className="card historical-backtests">
+        <Heading title={tr("Historical backtests", "历史回测")} action={() => go("experiments")} />
+        <div className="strategy-table">
+          <div className="s-row col-label">
+            <span>{tr("Strategy")}</span>
+            <span>{tr("Backtest P&L", "回测盈亏")}</span>
+            <span />
+          </div>
+          {reports.map(t => {
+            const plan = t.remote!.plan, net = t.result!.net;
+            return (
+              <button className="s-row" key={t.id} data-backtest={t.id} onClick={() => go("experiment/" + t.id)}>
+                <span className="entity">
+                  <Coin asset={plan.symbol} size={35} />
+                  <span>
+                    <b title={plan.name}>{plan.name}</b>
+                    <small>{plan.symbol} · {t.window} {tr("days", "天")}</small>
+                  </span>
+                </span>
+                <strong className={net > 0 ? "pos" : net < 0 ? "neg" : undefined}>{money(net, true)}</strong>
+                <ChevronRight className="chev" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="card">
-      <Heading title={tr("Strategies")} action={viewAll} />
+      <Heading title={tr("Strategies")} action={() => go("strategies")} />
       <div className="strategy-table">
         <div className="s-row col-label">
           <span>{tr("Strategy")}</span>
@@ -71,6 +109,7 @@ export function HomeStrategies({
           <p className="empty">
             {ops.loading
               ? tr("Loading…", "加载中…")
+              : !verified ? tr("Strategy status unavailable", "暂时无法核实策略状态")
               : tr("No published strategies yet.", "还没有发布的策略。")}
           </p>
         )}

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import * as jsx from "react/jsx-runtime";
 import ts from "typescript";
-import { signalUpdates } from "../../lib/signals/monitors.ts";
+import { monitorName, monitorPage, signalLabel, signalUpdates } from "../../lib/signals/monitors.ts";
 import { backgroundTasks } from "../../lib/chat/sessions.ts";
 
 // Exercise the actual button handlers with fixed workspace records and no network.
@@ -225,4 +225,47 @@ test("English and Chinese product previews use the same four local screens in ei
     key("ArrowLeft");
     assert.equal(index, 3);
   }
+});
+
+test("Overview only substitutes completed reports and active notification-only alerts after verification", () => {
+  const alert = { id: "a", kind: "alert", state: "active", spec: { symbol: "ETH", direction: "above", threshold: 3000 } };
+  const ops = { enabled: true, items: [
+    alert, { ...alert, id: "paused", state: "paused" },
+    { ...alert, id: "order", spec: { ...alert.spec, side: "buy" } },
+    { ...alert, id: "receipt", execution: { id: "t" } },
+  ], notifications: [] };
+  const mocks = {
+    useText: () => en => en, useOps: () => ops, signalUpdates, monitorName, monitorPage, signalLabel,
+    publishedStrategy: i => i.kind === "strategy", money: n => String(n),
+    serverTrial: t => t.remote?.id === t.id && !t.id.startsWith("sample-"),
+  };
+  const { HomeSignals } = component("overview/home-signals.tsx", mocks);
+  const { HomeStrategies } = component("overview/home-strategies.tsx", mocks);
+  const calls = [];
+  const open = id => calls.push(id);
+  const report = { id: "r", remote: { id: "r", plan: { name: "Test", symbol: "ETH" } },
+    state: "Completed", result: { net: -15 }, window: 90 };
+  const trials = [report, { ...report, archived: true }, { ...report, state: "Running" },
+    { ...report, remote: undefined }, { ...report, result: undefined }];
+  const signals = () => HomeSignals({ openMonitor: open }).props.children[1].props.children.flat().filter(el => el?.props?.["data-monitor"]);
+  const strategies = () => HomeStrategies({ trials, go: open });
+  for (const key of ["loading", "offline"]) {
+    ops[key] = true;
+    assert.equal(signals().length, 0);
+    assert.equal(strategies().props.children[0].props.title, "Strategies");
+    ops[key] = false;
+  }
+  assert.equal(signals().length, 1);
+  signals()[0].props.onClick();
+  const [heading, table] = strategies().props.children;
+  assert.equal(heading.props.title, "Historical backtests");
+  const rows = table.props.children[1];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].props.children[1].props.children, "-15");
+  rows[0].props.onClick();
+  assert.deepEqual(calls, ["a", "experiment/r"]);
+  ops.items.push({ kind: "strategy", id: "published", state: "active", spec: {}, result: {} });
+  mocks.itemName = () => "Published";
+  mocks.recentNet = () => [];
+  assert.equal(strategies().props.children[0].props.title, "Strategies");
 });
