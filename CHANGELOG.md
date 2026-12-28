@@ -4,6 +4,13 @@
 
 ## 2026-12-28
 
+### 研究可选接入 Alpha Vantage 美股基本面和个股新闻
+
+- 新增 `app/automation/alpha_vantage.py`，复用 Agent 现有 `fundamentals` 和 `news` 入口。配置后 `fundamentals` 免费返回 OVERVIEW 公司概况、估值、利润率、分析师目标价和 EARNINGS 最近 4 季 EPS 与预期；`news` 选 "Alpha Vantage" 时返回单一美股的最新文章及该股相关度和情绪分。结果带来源、函数、标的、fetchedAt 和来源日期。
+- 取舍：OVERVIEW 或 EARNINGS 只成功一部分时返回有效部分并列出缺口，不额外调用付费源。两部分都失败且有 treg 时沿用原 Finnhub 付费路径并计入付费预算；都没有时明确说明缺口。新闻无匹配、链接非 http(s)、日期无效或回复为空时回落 Yahoo 标题并注明原因。返回别的公司（Symbol 不一致）一律拒绝。历史 Idea 检查（有窗口）保持原来源，不访问 Alpha。
+- 约束：仅本机从进程环境或 `backend/.env`（interpolate=False）读取 `ALPHA_VANTAGE_API_KEY`，公网网关和 Railway 永不读取。每进程每分钟 5 次、每天 25 次，限流或套餐提示后暂停 1 小时；OVERVIEW 缓存 24 小时、EARNINGS 12 小时、新闻 30 分钟，空结果也缓存，命中缓存前仍确认本机有密钥。密钥只在请求参数里，httpx 日志过滤、错误文本、工具结果均不含；所有工具结果和失败在进入模型前清除 `apikey=` 值。Overview、交易、回测、触发价和 PDF 主链不使用。研究提示在配置时说明何时选用该来源。
+- 验证：ruff、后端单测 662 通过（新增 29 项，含测试全局屏蔽本机密钥），make smoke 通过。定向数据库测试 conversation、experiments、market 全部通过；automation 两次整批各有一项偶发失败（`test_notification_feed_db`、`test_operations_db` 各一次，用例不同），单独与同文件重跑均通过。未调用真实 Alpha Vantage。
+
 ### Overview 行情不再被单个慢源拖住
 
 - 原因：1D 缓存 60 秒，页面也每 60 秒轮询，几乎每次都重新等 Yahoo，超时 10 秒，过期副本不会先返回。失败不缓存，坏代码每次轮询都重等。并发请求同一失败代码会串行各取一次。BTC 与 BTC-USD 共用缓存时第二个请求拿到第一个的 symbol。

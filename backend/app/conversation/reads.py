@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from app.automation import sources
+from app.automation import alpha_vantage, sources
 from app.contracts import Plan, Suggestion, Symbol
 from app.conversation import controls, tools
 from app.errors import Problem
@@ -148,10 +148,11 @@ async def read(ctx: RunContext[Deps], fn, *args, paid=False):
 
     async def fetch():
         try:
-            data = await asyncio.to_thread(fn, *args)
+            # No source's echoed request URL, with its apikey, reaches the model.
+            data = alpha_vantage.scrubbed(await asyncio.to_thread(fn, *args))
         except Exception as exc:
             deps.access = getattr(exc, "access", deps.access)
-            return failure(exc)
+            return alpha_vantage.scrubbed(failure(exc))
         deps.reads.append(data)
         deps.seen[key] = data
         return data
@@ -360,10 +361,26 @@ def pasted(code):
 async def news(
     ctx: RunContext[Deps],
     query: str,
-    source: Literal["Yahoo Finance", "Hacker News"] = "Yahoo Finance",
+    source: Literal["Yahoo Finance", "Hacker News", "Alpha Vantage"] = "Yahoo Finance",
 ) -> dict:
-    """Free recent headlines with links and dates for a ticker, company or theme."""
-    return await read(ctx, sources.headlines, query, source)
+    """Free recent headlines with links and dates for a ticker, company or theme.
+    "Alpha Vantage" takes one US ticker as the query and adds that ticker's
+    relevance and sentiment to each article. When it is not configured or fails,
+    Yahoo Finance headlines come back instead, labelled as such."""
+    if source != "Alpha Vantage":
+        return await read(ctx, sources.headlines, query, source)
+    if ctx.deps.window:  # A history check keeps its original sources.
+        return await read(ctx, sources.headlines, query, "Yahoo Finance")
+    gap = f"{alpha_vantage.SOURCE} is not configured."
+    if await asyncio.to_thread(alpha_vantage.configured):
+        found = await read(ctx, alpha_vantage.news, query)
+        if "error" not in found:
+            return found
+        gap = found["detail"]
+    free = await read(ctx, sources.headlines, query, "Yahoo Finance")
+    if "error" in free:
+        return free | {"detail": f"{gap} {free['detail']}"}
+    return free | {"source": "Yahoo Finance · free headlines", "gap": gap}
 
 
 @TOOLS.tool
@@ -428,8 +445,30 @@ async def search_trends(ctx: RunContext[Deps], keywords: list[str]) -> dict:
 
 @TOOLS.tool
 async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
-    """Paid (treg, Finnhub): P/E, margins, growth and 52-week range for a US stock."""
-    return await read(ctx, sources.fundamentals, ticker, paid=True)
+    """A US stock's fundamentals. With Alpha Vantage configured, free: company
+    profile, valuation, margins, growth, analyst targets and the last four
+    quarters' EPS against estimates. Otherwise, or when Alpha Vantage has nothing,
+    paid (treg, Finnhub): P/E, margins, growth and 52-week range."""
+    if ctx.deps.window:  # A history check keeps its original sources.
+        return await read(ctx, sources.fundamentals, ticker, paid=True)
+    alpha = await asyncio.to_thread(alpha_vantage.configured)
+    gap = f"{alpha_vantage.SOURCE} is not configured."
+    if alpha:
+        found = await read(ctx, alpha_vantage.fundamentals, ticker)
+        if "error" not in found:
+            return found
+        gap = found["detail"]
+    credentials = await asyncio.to_thread(sources.treg_credentials)
+    if not (credentials and credentials[1]):
+        return {
+            "error": "unavailable",
+            "detail": f"{gap} treg is not configured either, so no fundamentals "
+            "source answered. Say what is missing; do not estimate.",
+        }
+    paid = await read(ctx, sources.fundamentals, ticker, paid=True)
+    if "error" in paid:
+        return paid | ({"detail": f"{gap} {paid['detail']}"} if alpha else {})
+    return paid | ({"gap": gap} if alpha else {})
 
 
 # Once the budget is spent the model no longer sees read tools, so its next response
