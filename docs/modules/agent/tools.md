@@ -2,7 +2,7 @@
 
 [Agent 编排](README.md) · [Signal DSL](../signals/dsl.md) · [Strategy DSL](../strategies/dsl.md) · [审批与审计](../permissions.md)
 
-**本机实现**　进入模型流程后由模型选择工具。条件单仍有[模型调用前的澄清分支](README.md#当前编排与复核方法)，本轮将调整。读工具的结果都会回传给模型，分为四组：
+**本机实现**　进入模型流程后由模型选择工具。`8831c09` 由模型用 [`ask_details`](README.md#当前编排与复核方法)请求澄清，服务端核对条款并决定可展示的答复。读工具的结果都会回传给模型，分为四组：
 - 行情：`quote`、`price_history`（Yahoo 或 Hyperliquid 日线，附被丢弃的行）、`search_symbols`。
 - Hyperliquid Testnet：`find_market`、`market_snapshot`、`candles`、`funding_history`、`order_book`，以及账户相关的 `testnet_account`、`testnet_history`（成交、资金费、历史订单、挂单、手续费、净值）和 `order_status`。
 - 工作区与计算：`workspace_records`、回测账本 `experiment_ledger`，以及在 Monty 沙箱中计算的 `analyze`。

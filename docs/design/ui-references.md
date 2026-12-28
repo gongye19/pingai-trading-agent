@@ -4,7 +4,7 @@
 
 ## 落地页与新手指南
 
-**桌面改版 · 待验收。** 落地页参考用户指定的 Cohere 和 Mobbin 视觉方向，保留 Nike 式宽重标题与 Contra 作品墙构图。`/` 以 PingAI 自己的产品画面为主，文字精简到短标题、必要标签和入口。保留中英文切换、可辨认的进入工作区操作、预览放大与键盘操作。工作区延续下方浅色布局。
+**[桌面隔离验收 `7055ce1`](../development/todo.md#工作区优化)。** 落地页参考用户指定的 Cohere 和 Mobbin 视觉方向，保留 Nike 式宽重标题与 Contra 作品墙构图。`/` 以 PingAI 自己的产品画面为主，文字精简到短标题、必要标签和入口。保留中英文切换、可辨认的进入工作区操作、预览放大与键盘操作。工作区延续下方浅色布局。
 
 - **品牌。** 全站只保留首页同款黑白 PINGAI 宽重字标，取消独立 P 图标。核对落地页顶栏、工作区加载页、侧栏展开和收起状态及四张实景预览。字标按比例显示，不截成单字母。收起时不允许回退到 P 图标，导航操作保留可访问名称。
 - **桌面窗口。** 用普通、宽屏和低高度窗口分别核对，例如 1280×720、1440×900、1920×1080、2560×1440。连续拖动窗口改变宽高，确认字标、语言切换和进入工作区按钮完整可用，预览按原比例缩放，放大后仍能关闭。窗口较矮时可纵向滚动查看全部内容，无重叠、裁切或横向溢出。
@@ -30,7 +30,7 @@
 | 需求 | 用户路径与组件 | 状态与边界 |
 | --- | --- | --- |
 | 1、5、6 | [Workspace](../../frontend/components/workspace/workspace.tsx) → [Sessions](../../frontend/components/chat/session-list.tsx) → [对话区](../../frontend/components/chat/assistant.tsx) | 会话栏默认 170px，最窄 90px。保留独立折叠、拖动、方向键、Home / End、双击复位和窄屏单栏切换。无悬浮助手 |
-| 2、3 | [useResearch](../../frontend/components/chat/use-research.ts) → [聊天客户端](../../frontend/lib/api/research.ts) | 流式 `delta` 只预览，`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和结果，汇总回复用时，旧记录保留原阶段名。中断提示核对任务或订单记录，模型关闭只提示离线或提供页面入口 |
+| 2、3 | [useResearch](../../frontend/components/chat/use-research.ts) → [聊天客户端](../../frontend/lib/api/research.ts) | [只读正文可分段，提供写工具时一次返回核准正文](../modules/agent/README.md#当前编排与复核方法)。`done` 后才保存完整回答。正文渲染 Markdown，进度按实际调用展示动作、标的（如有）、状态和结果，汇总回复用时，旧记录保留原阶段名。中断提示核对任务或订单记录，模型关闭只提示离线或提供页面入口 |
 | 2 | [Agent](../../backend/app/conversation/agent.py) → [MemoryReceipt](../../frontend/components/chat/memory-receipt.tsx) | 普通提醒和定时检索可直接启动，同一会话内相同配置重试保留暂停状态。实验按澄清后的条件运行。明确长期偏好按本轮原话保存，原消息显示内容与撤回。撤回中禁用，成功显示已撤回，版本变更阻止旧操作，失败可重试 |
 | 4 | 原消息 → [审批状态判断](../../frontend/lib/chat/sessions.ts) → 批准或拒绝 → 原会话回执 | 仅 `ready` 显示操作。处理中禁用，直接订单签名关闭或账户不符、策略缺执行模式时禁止批准。区分已批准、已拒绝、已失效或处理、暂时无法核实。审批结果未知先查原会话和对应业务记录，批准、送单和成交分别核对 |
 | 7、8 | [Signals 与 Tracking](../../frontend/components/signals/monitors.tsx) → [任务记录](../../frontend/components/operations/operations.tsx) | Signals 定时任务和纯价格提醒整卡打开，详情中查看报告或操作。Tracking 只展示带单条件任务。无记录、无匹配、同步中断和数据过期须区分，按状态提供操作 |
@@ -42,7 +42,7 @@
 
 ## 交互验收
 
-**落地页与 Overview 加速 · [前端替身记录](../development/todo.md#工作区优化)，待组合验收。** 按[入口验收步骤](../development/delivery-scope.md#落地页与工作区入口)测试。上一版双语入口的证据不覆盖新视觉。`15b2619` 的[行情客户端](../../frontend/lib/api/market.ts)已合并同标的同区间的在途请求，但[面板](../../frontend/components/overview/use-market.ts)等整组结果返回后才更新。
+**落地页与 Overview 加速 · [桌面隔离记录](../development/todo.md#工作区优化)。** 按[入口验收步骤](../development/delivery-scope.md#落地页与工作区入口)测试。真实上游性能另验。`15b2619` 的[行情客户端](../../frontend/lib/api/market.ts)已合并同标的同区间的在途请求，但[面板](../../frontend/components/overview/use-market.ts)等整组结果返回后才更新。
 
 - 同一桌面视口、相同自选和固定响应下，对比基线与候选直接打开 `/#overview` 的冷启动和重复进入。记录可操作时间、首条有效行情、全部结果或错误可见时间和请求数。另记 `/` 到落地页可操作及点击到工作区可操作的耗时，标明样本数与失败。
 - 混合正常、慢响应、空结果与失败报价，验证可用行情先显示，慢项不阻塞导航，失败项可重试。切换区间或删除自选后迟到结果不得覆盖当前列表。保留来源和报价日期，不能用空壳、示例价格或旧数据冒充首条有效行情。
