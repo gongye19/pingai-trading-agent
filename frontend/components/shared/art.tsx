@@ -6,13 +6,25 @@ export function Mark({ size = 34 }: { size?: number }) {
       width={size}
       height={size}
       viewBox="0 0 40 40"
-      fill="currentColor"
       aria-hidden="true"
       className="mark"
     >
-      <rect width="40" height="40" rx="12" fill="#172541"/>
-      <path d="M10 32V9h12a8.5 8.5 0 1 1 0 17h-3v-5h3a3.5 3.5 0 1 0 0-7h-7v13z" fill="#fff"/>
-      <circle cx="22" cy="17.5" r="2.2" fill="#57d9bc"/>
+      <rect width="40" height="40" rx="11" fill="#000" />
+      <path fill="#fff" fillRule="evenodd" d="M9 31V9H23Q32 9 32 17.5Q32 26 23 26H17V31ZM17 15V20H21Q24 20 24 17.5Q24 15 21 15Z" />
+    </svg>
+  );
+}
+
+// Custom display lettering. Keep the accessible heading independent of the artwork.
+export function Wordmark({ width }: { width?: number }) {
+  return (
+    <svg className="wordmark" width={width} viewBox="0 0 674 126" fill="#000" fillRule="evenodd" aria-hidden="true">
+      <path d="M0 3H84Q134 3 134 49Q134 95 84 95H49V123H0ZM49 36V62H69Q85 62 85 49Q85 36 69 36Z" />
+      <path d="M139 3H188V123H139Z" />
+      <path d="M196 3H245L286 61V3H332V123H284L242 65V123H196Z" />
+      <path d="M484 56H411V81H433Q430 93 413 93Q389 93 389 63Q389 33 413 33Q430 33 433 47H483Q477 0 413 0Q338 0 338 63Q338 126 413 126Q484 126 484 62Z" />
+      <path d="M474 123L515 3H581L619 123H568L564 106H528L523 123ZM535 76H557L546 35Z" />
+      <path d="M625 3H674V123H625Z" />
     </svg>
   );
 }
