@@ -29,7 +29,7 @@
 | --- | --- |
 | Web、API、Worker | 同配 `PINGAI_PUBLIC_ORIGIN`（小写 HTTPS 域名来源，不带端口、路径或末尾斜杠）和 `PINGAI_SERVICE_TOKEN`（随机 32–256 个可见 ASCII 字符，不含空格） |
 | Web | 仅服务端读取 `API_BASE_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:8000`，目标主机须为 `<服务名>.railway.internal`。运行期验证[私网 DNS](https://docs.railway.com/networking/private-networking/how-it-works)和 API 的 `::` 监听可达，构建阶段不依赖私网 |
-| API、Worker | 两端一致设置 `DATABASE_URL=${{Postgres.DATABASE_URL}}`（核实私网）、`GLM_PROFILE=standard`、`LLM_API_KEY` 和下表额度。可选 `LLM_MODEL`。公网禁用 Treg、X 私有付费凭证，不复制本机 Coding 套餐或签名文件 |
+| API、Worker | 两端一致设置 `DATABASE_URL=${{Postgres.DATABASE_URL}}`（核实私网）、`GLM_PROFILE=standard`、`LLM_API_KEY` 和下表额度。可选 `LLM_MODEL`。Alpha Vantage 仅供本机研究，生产默认关闭，不配置 `ALPHA_VANTAGE_API_KEY`。公网禁用 Treg、X 私有付费凭证，不复制本机 Coding 套餐或签名文件 |
 | 钱包与交易凭据 | 所有服务均不配置 `PINGAI_AGENT_KEY`、主账户密钥、API Wallet 私钥或本机签名文件。不要导入钱包、授权或交易数据。数据库、服务间认证及站主模型配置仍按上表提供 |
 
 [Railway 请求头规范](https://docs.railway.com/networking/public-networking/specs-and-limits)列出 `X-Real-IP` 作为客户端来源。以下为 PingAI 的业务请求校验，需另测真实边缘对伪造头的处理。

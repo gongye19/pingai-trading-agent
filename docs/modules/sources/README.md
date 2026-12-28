@@ -10,6 +10,18 @@
 
 **可能产生费用。** [treg 适配器](../../../backend/app/automation/sources.py)可以读取服务端环境变量或本机 CLI 配置中的凭据。主 Agent 和后台研究 Agent 都可以自行选择网页、新闻、X、趋势及基本面查询。每次运行最多调用 5 次计费工具，每次请求设置 0.02 美元的费用上限，先试免费额度。每次调用没有单独的用户确认弹窗。真实计费链路仍待联调。
 
+## 研究来源与交易依据
+
+`15b2619` 尚未接入 Alpha Vantage。对照 [make-some-money 源码](../../reference/external-services.md#本地参考仓库)，本轮按用途选源，接入细节待 02 确认。
+
+| 用户问题 | 数据来源 | 核对重点 |
+| --- | --- | --- |
+| 这家公司的业务和近期消息是什么 | 本机研究可选 Alpha Vantage 公司资料或新闻 | 核对公司、代码和来源。资料注明截至日，新闻保留原文链接与发布日期，抓取时间单列。缺日期不当作近期证据 |
+| 股票 `NVDA` 与合约 `hl:xyz:NVDA` 各涨了多少 | 股票走 Yahoo Finance，合约走 Hyperliquid Testnet | 分别展示来源、区间和价格口径。自选、Overview 和历史回测不改用 Alpha Vantage |
+| 合约到价了没有，订单是否成交 | Hyperliquid Testnet 的精确合约、中间价、订单和成交回执 | 保留[任务书要求](../../reference/brief.md)的聊天、审批、Testnet 成交与回显链路。无精确合约不得送单，模拟须标明。交易所不可用时不以研究报价代替触发、风控或对账依据 |
+
+**待验收。** `ALPHA_VANTAGE_API_KEY` 仅供本机后端可选配置，生产默认关闭。分别在本机有无密钥和 Railway 标记下验证。未配置或生产关闭时，Alpha Vantage 请求数应为零。用同一组替身对照启用前后近 30 天想法表现、UTC 开盘条件和订单回显，核对行情来源、时间窗口与成交依据不变。用固定替身覆盖成功、限流、超时、空结果和代码不符。失败时只引用实际取得的其他证据，证据不足说明未知。不得向上游发送账户、钱包或私人会话，不在前端、模型上下文、引用链接或日志暴露密钥。
+
 ## 数据网关目标
 
 以下为候选来源与目标授权设计。当前工具范围见[实现状态](../../development/todo.md)。
@@ -24,7 +36,7 @@
 | --- | --- | --- |
 | 可交易资产、价格、订单与成交 | [Hyperliquid 测试网](../../reference/hyperliquid/api.md)的 [Info](../../reference/hyperliquid/api/info-endpoint.md)、[WebSocket](../../reference/hyperliquid/api/websocket/subscriptions.md) 和 [Exchange](../../reference/hyperliquid/api/exchange-endpoint.md) | 公开行情免密钥。送单另需测试网授权。按市场及资产 ID 绑定，当前交易所故障时停止新增订单并对账 |
 | ETH 等永续合约 30 天回测 | 同一测试网的 candleSnapshot，优先 1h | 检查 720 根已完成小时线、时区及缺口。测试网表现须明确标注。若另做真实市场价格研究，作为独立数据集展示差异 |
-| 美股、ETF、主题代理 | 本地个人研究可选择 [Yahoo Finance / yfinance](https://ranaroussi.github.io/yfinance/)。公开 Demo 默认用有展示权的导入行情或明确标注的合成演示 | yfinance 项目声明个人研究用途，不能据此假设可公开再分发。分别保存原始价、复权方式、币种、交易日历。无可靠行情时标为无法完成历史验证，合成演示不计作 30 天历史回测 |
+| 美股、ETF、主题代理 | 本地个人研究可选择 [Yahoo Finance / yfinance](https://ranaroussi.github.io/yfinance/)。公开演示须核实展示权限，缺数据时显示空态，合成行情仅限隔离测试 | yfinance 项目声明个人研究用途，不能据此假设可公开再分发。分别保存原始价、复权方式、币种、交易日历。无可靠行情时标为无法完成历史验证，合成演示不计作 30 天历史回测 |
 | 央行政策 | [Fed 货币政策 RSS](https://www.federalreserve.gov/feeds/feeds.htm) 发现更新，[FOMC 会议档案](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm)定位历次声明原文 | 仅匹配获准的政策文件，区分声明和会议纪要。RSS 是发现入口，不能代替完整历史和原文 |
 | 美股企业公告和财务数据 | [SEC EDGAR Submissions 与 Company Facts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) | 免密钥，服务端按 [SEC 访问规则](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)配置真实联系标识、限流与缓存。按披露与接收时间生效，区分修订，不假定私企覆盖 |
 | 国债利率与宏观修订 | [美国财政部收益率曲线](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)，可选 [FRED / ALFRED](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) | 财政部公开接口免密钥。FRED [需注册 API Key](https://fred.stlouisfed.org/docs/api/api_key.html)，单列为选配，按 vintage 保留当时可见版本。逐系列核查数据权利 |

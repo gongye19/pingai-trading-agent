@@ -29,6 +29,7 @@
 | [Hyperliquid Testnet](README.md) | 已实测 | 公开行情、账户、签名下单、撤单、成交与平仓回查。详见[验收记录](../modules/execution.md#测试网验收记录) |
 | Fed RSS、FOMC 档案、美国财政部 | RSS 与收益率 XML 已抽查 | 政策更新、原文和利率。抽查结果与日期见[核查记录](source-notes.md) |
 | SEC EDGAR、FRED / ALFRED | 计划，未接入 | 公司披露与可追溯历史版本的宏观数据。FRED 需密钥，SEC 需合规联系标识 |
+| Alpha Vantage | 本机研究候选，未实测 | [来源对比](../modules/sources/README.md#研究来源与交易依据)限定公司资料或新闻。可选密钥，生产默认关闭 |
 | Yahoo Finance | 日线和新闻检索已接入 | 按标的读取日线 OHLC 或按主题取新闻链接。未验证商用授权与服务保障 |
 | [Hacker News Search](https://hn.algolia.com/api) | 公开查询已实测 | 按主题检索最新故事，保留来源和时间 |
 | [X Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) | 可选，模拟响应已测 | 需要用户授权，未验证真实额度和服务权限 |
@@ -69,7 +70,7 @@
 
 ## 本地参考仓库
 
-前七项位于同级目录 `ai-finance-ref-repos/`，最后一项是独立项目。路径相对各仓库根目录。仅列实际查看过且与本项目相关的实现，未引入仓库代码或私有资料。
+前七项位于同级目录 `ai-finance-ref-repos/`，其余为独立项目。路径相对各仓库根目录。仅列实际查看过且与本项目相关的实现，未引入仓库代码或私有资料。
 
 | 仓库及核对版本 | 查看位置 | 对 PingAI 的启发 |
 | --- | --- | --- |
@@ -81,6 +82,7 @@
 | hermes-agent · `935f2bc48` | `cron/jobs.py`、`cron/scheduler.py` | 将下次调度、单次输出、运行结果和投递错误分开，供 Signal 定时任务参考 |
 | ai-hedge-fund · `7499d2f` | `src/main.py` | 对照多分析师汇入风控和组合管理的流程。首版维持单主 Agent，交易风控由业务模块独立校验 |
 | ir-intelligence | `docs/DATA_SOURCES.md`、`backend/src/{index.ts,planning/source-policy.ts,gateway/source-gateway.ts,gateway/mock-research-adapter.ts}` | 借鉴来源授权、交叉核验、缓存隔离和请求合并。所查入口使用模拟适配器，不能据此判断付费服务已连通 |
+| make-some-money · 2026-12-28 本地源码快照，无 Git 版本 | `equity-discovery-engine/src/findstock/sources/alpha_vantage.py` 与 `equity-monitoring-engine/src/equity_research/` 下的 `alpha_vantage.py`、`alpha_research.py`、`alpha_intraday.py` | 发现模块读取复权日月线、盈利预期及上市状态。监控模块按时点查询公司概况、财报，按代码取新闻，另有盘中行情。PingAI 仅参考公司资料和新闻的标的核对、来源与时间处理，不引入选股或盘中取价流程 |
 
 **维护方式**　新增、替换或停用服务时更新用途、状态、核对日期和证据链接。涉及费用、数据外发或交易权限时同步更新对应模块。依赖精确版本以各自锁文件为准。
 
