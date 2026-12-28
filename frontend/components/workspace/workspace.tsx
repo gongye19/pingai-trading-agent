@@ -1,4 +1,5 @@
 "use client";
+import { WorkspaceLoading } from "./loading";
 import { IdeaList } from "../experiments/ideas";
 
 import { publishedStrategy } from "../../lib/strategies/strategy-board";
@@ -113,16 +114,6 @@ export function Workspace({
         </Language.Provider>
       </IdentityContext.Provider>
     </OpsContext.Provider>
-  );
-}
-
-export function WorkspaceLoading() {
-  return (
-    <div className="workspace-loading" role="status">
-      <strong>PingAI</strong>
-      <span>Loading workspace… · 正在加载工作区…</span>
-      <div aria-hidden="true"><i /><i /><i /><i /></div>
-    </div>
   );
 }
 

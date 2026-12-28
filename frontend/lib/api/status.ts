@@ -1,7 +1,7 @@
 import { gateway } from "./gateway";
 
 export async function checkApi(input: Headers) {
-  const access = gateway(input, "page");
+  const access = gateway(input, "GET");
   const { publicSite } = access;
   if ("status" in access) return { publicSite, api: "offline", failure: access.status } as const;
   try {
