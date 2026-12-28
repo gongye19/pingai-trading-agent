@@ -1,7 +1,7 @@
 import { delivery } from "../signals/notification";
 import { Heading } from "./overview";
 import { Newspaper, Radio } from "lucide-react";
-import { signalUpdates } from "../../lib/signals/monitors";
+import { monitorName, monitorPage, signalLabel, signalUpdates } from "../../lib/signals/monitors";
 import type { WorkEvent, WorkItem } from "../../lib/api/operations";
 import { Coin } from "../shared/art";
 import { useText } from "../shared/language";
@@ -10,15 +10,22 @@ import { useOps } from "../operations/operations";
 // Only deliveries from scheduled research and notification-only price alerts.
 export function HomeSignals({
   open,
+  openMonitor,
   viewAll,
 }: {
   open: (event: WorkEvent, item?: WorkItem) => void;
+  openMonitor: (id: string) => void;
   viewAll: () => void;
 }) {
   const tr = useText(),
     ops = useOps();
   const now = Date.now();
   const messages = signalUpdates(ops.items, ops.notifications);
+  const verified = ops.enabled && !ops.loading && !ops.offline;
+  const monitoring = verified && !messages.length ? ops.items.filter(i =>
+    i.kind === "alert" && i.state === "active" && monitorPage(i) === "signals" &&
+    !i.execution && !i.id.startsWith("sample-") && i.spec.symbol && i.spec.threshold != null &&
+    (i.spec.direction === "above" || i.spec.direction === "below")).slice(0, 5) : [];
   const rows = messages.slice(0, 5).map((e) => {
     const item = ops.items.find((i) => i.id === e.ref && i.kind === e.kind);
     const { label, title } = delivery(e, ops.items, tr);
@@ -51,10 +58,28 @@ export function HomeSignals({
       <Heading title={tr("Signals")} action={viewAll} />
       <div className="signal-stream">
         {rows}
-        {!messages.length && (
+        {monitoring.map(item => {
+          const symbol = item.spec.symbol!;
+          const source = signalLabel(item, symbol).market ?? "Testnet";
+          return (
+            <button key={item.id} className="signal-message" data-monitor={item.id}
+              onClick={() => openMonitor(item.id)}>
+              <Coin asset={symbol.split(":").at(-1)!} size={33} />
+              <span className="message-copy">
+                <span className="line">
+                  <small>{source}</small>
+                  <small className="monitoring-state">{tr("Monitoring", "监控中")}</small>
+                </span>
+                <b title={symbol}>{monitorName(item, tr)}</b>
+              </span>
+            </button>
+          );
+        })}
+        {!messages.length && !monitoring.length && (
           <p className="empty">
             {ops.loading
               ? tr("Loading…", "加载中…")
+              : !verified ? tr("Signal status unavailable", "暂时无法核实信号状态")
               : tr(
                   "Reports and triggered alerts will appear here.",
                   "研究报告和触发的提醒会显示在这里。",
