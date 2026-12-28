@@ -12,7 +12,9 @@
 
 ## 2026-12-28 · 从落地页进入研究
 
-用户希望新访客先了解能做什么，再进入更快的 Overview。已有[工作区深链](../development/delivery-scope.md#落地页与工作区入口)仍直达目标。借鉴 make-some-money 的[公司与新闻研究](../modules/sources/README.md#研究来源与交易依据)，保留原任务书的 Hyperliquid Testnet 交易和回显要求。
+用户希望落地页参考 Cohere 和 Mobbin，用 Nike 式宽重标题和 Contra 作品墙构图展示真实研究、回测、Ideas 和 Overview，只保留极少文字。[品牌标识](ui-references.md#落地页与新手指南)统一黑白、去掉蓝点，字标与首页一致。首次默认英文，保留手动语言选择，中英文共用脱敏的英文实景图。落地页和工作台可双向平滑切换。进入 Overview 后，可从顶部新手指南打开一条可编辑的 AI 草稿，由用户决定是否发送。已有[工作区深链](../development/delivery-scope.md#落地页与工作区入口)仍直达目标。借鉴 make-some-money 的[公司与新闻研究](../modules/sources/README.md#研究来源与交易依据)，保留原任务书的 Hyperliquid Testnet 交易和回显要求。
+
+用户提到买卖也可能只是在解释一句话或讨论风险。先让模型理解整句和同会话上下文，再决定是否[追问交易条件或提出操作](../development/delivery-scope.md#理解意图再追问)。保留授权、风控和审批。
 
 ## 2026-12-27 · 打开链接就能研究
 
