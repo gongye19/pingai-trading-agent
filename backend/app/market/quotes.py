@@ -124,6 +124,9 @@ class Chart(BaseModel):
     # Why a host preferring Alpha Vantage shows Yahoo here: no_access, limit,
     # unavailable, out_of_date, incomplete, split, unsupported_symbol or no_data.
     fallbackReason: str | None = None
+    # close: completed daily or weekly bars. delayed: Alpha Vantage's 15-minute
+    # delayed stock bars. latest: everything else; Yahoo's may itself be delayed.
+    priceType: Literal["latest", "close", "delayed"] = "latest"
 
 
 class Listing(BaseModel):
@@ -358,58 +361,81 @@ def chart(symbol: str, period: str) -> Chart:
         )
 
     # A host that prefers Alpha Vantage keeps its own copies.
-    key = f"{ticker}:{period}" + (":alpha" if alpha else "")
+    key = f"{ticker}:{period}"
+    if alpha:
+        key += ":premium" if alpha_prices.premium() else ":alpha"
     return kept_chart(symbol, key, seconds, load)
 
 
 def alpha_chart(symbol, period):
-    """A 90D or 5Y chart wholly from Alpha Vantage, or Fallback."""
+    """A chart wholly from Alpha Vantage, or Fallback: 90D daily and 5Y weekly
+    closes, and with Premium 1D, 7D and 30D intraday bars timed as sent."""
+    market = "crypto" if alpha_prices.asset(symbol) in CRYPTO else "stocks"
+    if period in alpha_prices.INTRADAY:
+        data = alpha_prices.intraday(symbol, period)
+        rows = [(r[0].astimezone(UTC), *r[1:]) for r in data["bars"]]
+        previous = data["previousClose"]
+        kind = data["priceType"]
+        base = previous if period == "1D" and previous else rows[0][4]
+        return alpha_built(
+            symbol, period, market, rows, rows[-1][0], previous, base, kind, 0
+        )
     if period == "90D":
         data = alpha_prices.bars(symbol, WINDOWS[period][1])
         zone, rows = data["zone"], data["bars"]
-    elif period == "5Y":
+    else:
         data = alpha_prices.weekly(symbol, WINDOWS[period][1])
         zone, rows = alpha_prices.NEW_YORK.key, data["bars"]
-    else:
-        raise alpha_prices.Fallback(
-            "no_access", f"{alpha_prices.SOURCE} has no intraday bars on this key."
-        )
     local = alpha_prices.ZoneInfo(zone)
-
-    def start(day):
-        return datetime.combine(day, clock_time(), local).astimezone(UTC)
-
-    last = rows[-1][0]
+    last = data.get("last", rows[-1][0])  # The last trading day, not a week's first.
     # A US session closes at 16:00 New York; a crypto day at the next UTC midnight.
     close = (
         datetime.combine(last + timedelta(days=1), clock_time(), local)
         if zone == "UTC"
         else datetime.combine(last, clock_time(16), local)
     )
-    price, base = rows[-1][4], rows[0][4]
+    rows = [
+        (datetime.combine(r[0], clock_time(), local).astimezone(UTC), *r[1:])
+        for r in rows
+    ]
+    return alpha_built(
+        symbol,
+        period,
+        market,
+        rows,
+        close.astimezone(UTC),
+        None,
+        rows[0][4],
+        "close",
+        len(data["dropped"]),
+    )
+
+
+def alpha_built(symbol, period, market, rows, as_of, previous, base, kind, dropped):
+    price = rows[-1][4]
     return Chart(
         symbol=symbol,
         name=symbol,
         venue=alpha_prices.VENUE,
-        market="crypto" if alpha_prices.asset(symbol) in CRYPTO else "stocks",
+        market=market,
         range=period,
         interval=WINDOWS[period][0],
         currency="USD",
         source=alpha_prices.SOURCE,
-        asOf=close.astimezone(UTC),
+        asOf=as_of,
         price=price,
-        previousClose=None,
+        previousClose=previous,
         change=price - base,
         changePct=round(float((price - base) * 100 / base), 2),
         open=rows[0][1],
         high=max(r[2] for r in rows),
         low=min(r[3] for r in rows),
         points=[
-            Point(t=start(r[0]), open=r[1], high=r[2], low=r[3], price=r[4])
-            for r in rows
+            Point(t=r[0], open=r[1], high=r[2], low=r[3], price=r[4]) for r in rows
         ],
-        dropped=len(data["dropped"]),
+        dropped=dropped,
         fetchedAt=datetime.now(UTC),
+        priceType=kind,
     )
 
 
@@ -591,10 +617,15 @@ def market_chart(
     read is pending or failing, at most 15 minutes past its refresh time.
     A local host with ALPHA_VANTAGE_PRICES=1 charts 90D and 5Y of plain US tickers,
     and 90D of USD crypto (BTC or BTC-USD), from Alpha Vantage (venue alpha-vantage)
-    when it covers the whole range: price is the last completed close, asOf its
-    close time and previousClose null. Otherwise the chart is Yahoo's with
-    fallbackReason: no_access, limit, unavailable, out_of_date, incomplete, split,
-    unsupported_symbol or no_data.
+    when it covers the whole range: price is the last completed close (priceType
+    close), asOf the regular 16:00 close and previousClose null. With
+    ALPHA_VANTAGE_PREMIUM=1 too, daily bars are split-adjusted, 5Y is weekly bars
+    built from them, and 1D, 7D and 30D of US stocks are 15-minute delayed bars
+    (priceType delayed), 1D of crypto its latest 5-minute bars (priceType latest);
+    asOf is the last bar's time as sent and 1D previousClose the prior session's
+    regular last bar, else null. Otherwise the chart is Yahoo's (priceType latest)
+    with fallbackReason: no_access, limit, unavailable, out_of_date, incomplete,
+    split, unsupported_symbol or no_data.
     hl:<coin> charts from Hyperliquid Testnet candles and compares with the range's
     first open.
     Errors: 422 for an unsupported ticker, currency or market, 404 when the source has

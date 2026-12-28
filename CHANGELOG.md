@@ -6,6 +6,31 @@
 
 ## 2026-12-28
 
+### 本机 Alpha Vantage Premium：拆股复权日线、延迟分钟线与新闻优先（AV-01，team/core）
+
+- 改了什么：本机同时开 `ALPHA_VANTAGE_PRICES=1` 和 `ALPHA_VANTAGE_PREMIUM=1` 后：
+  - 美股日线改用 TIME_SERIES_DAILY_ADJUSTED full。开高低收按之后的拆股系数向前复权，不用含分红的复权收盘价，最多保留 2000 天。5Y 由日线合成周线，asOf 取最后交易日。
+  - 美股 1D、7D、30D 用 15 分钟延迟分钟线（priceType delayed）。BTC 只有 1D，用 5 分钟线（priceType latest）。
+  - 美股报价改为延迟报价，收盘和盘中都只带 tradingDay，不再虚构 16:00 的 asOf。
+  - 新闻默认 `auto`：单个大写美股代码走 Alpha Vantage，其余走 Yahoo，显式来源不变。
+  - 图表新增 `priceType`（close、delayed、latest），check_price 进度带 priceType。图表缓存按 `:premium` 与 `:alpha` 分开。
+- 为什么：00 要求 Premium 优先覆盖长日线、盘中延迟价和个股新闻，同时任何存疑都整段回退 Yahoo，不混拼、不虚构时间。
+- 存疑时的回退规则：
+  - 当天或未来日期的行在复权前剔除，拆股系数缺失或数值异常时整段回退。
+  - 分钟线须标明 `DATA DELAYED BY 15 MINUTES`，间隔与时区须与 Meta Data 一致。
+  - 每个交易日须从 09:30 完整连续到 16:00，交易日之间不能缺工作日，盘前盘后的 K 线一律回退。
+  - 收盘后最后一根须覆盖 16:00。15 分钟内的新 K 线不展示。
+  - 前收取上一工作日同一序列覆盖 16:00 的末根，跨夜跳空按疑似拆股回退，缺上一交易日则前收留空。
+- 验证：
+  - `ruff check`、单测 790 passed。
+  - 定向数据库测试（tests/market、进度、搜索）154 passed；test_testnet_watch 与 test_alpha_vantage 共 72 passed。
+  - 04 的 test_probe_time、test_probe_delay、test_probe_premium 在草稿快照上 54 passed。
+- 剩余限制：
+  - 不识别假日与提前收盘，确认不了就回退 Yahoo。
+  - 90D 日线图的 asOf 仍按常规 16:00 收盘。
+  - 前端 `market.ts` 需由 03 同步 `alpha-vantage`、`fallbackReason` 和 `priceType`。
+  - 研究预取和回测来源冻结核查未做。
+
 ### 新闻不接受任何未来时间（AV-01，team/core）
 
 - 改了什么：NEWS_SENTIMENT 的 time_published 按 UTC 读取，晚于当前时刻的文章一律丢弃，展示的原时间文案不变。

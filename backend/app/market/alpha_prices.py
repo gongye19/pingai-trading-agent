@@ -33,9 +33,12 @@ TIMEOUT = httpx.Timeout(4.0, connect=2.0)  # Yahoo must still fit after a miss.
 NEW_YORK = ZoneInfo("America/New_York")
 UTC = ZoneInfo("UTC")
 OPEN, CLOSED = time(9, 30), time(16, 15)  # A US close is final a little after 16:00.
+BELL = time(16)  # A regular session's last bar ends here.
 KEEP = {"daily": 3600, "weekly": 21600, "search": 86400, "quote": 900}
 FAILED = 60  # Seconds a failed read is answered from memory instead of asked again.
-KEPT = 300  # Most replies and failures held at once; the oldest goes first.
+KEPT = 100  # Most replies and failures held at once; the oldest goes first.
+HISTORY = 2000  # Days of a full daily series kept: 5Y charts and 1095-day reads.
+PLACES = Decimal("0.000001")
 # Widest gap between neighbouring bars: a long weekend with a holiday for US
 # sessions, none for crypto, a holiday week for weekly bars; and the oldest the
 # last bar may be.
@@ -168,9 +171,10 @@ def field(row, name):
     return None
 
 
-def table(data, symbol, label, matches, key):
+def table(data, symbol, label, matches, key, stamped=False):
     """The dated rows of the series named `key`, after checking whose they are.
-    Another series in the reply, such as intraday bars, is never read instead."""
+    Another series in the reply, such as intraday bars, is never read instead.
+    With `stamped`, rows carry their time as sent, still without a zone."""
     meta = data.get("Meta Data")
     series = data.get(key)
     if not isinstance(meta, dict) or not isinstance(series, dict) or not series:
@@ -182,7 +186,11 @@ def table(data, symbol, label, matches, key):
     rows = []
     for day, row in series.items():
         try:
-            when = date.fromisoformat(str(day)[:10])
+            when = (
+                datetime.fromisoformat(str(day))
+                if stamped
+                else date.fromisoformat(str(day)[:10])
+            )
         except ValueError:
             continue
         if isinstance(row, dict):
@@ -196,11 +204,66 @@ def meta_value(meta, name):
     return str(field(meta, name) or "").strip().upper()
 
 
+def premium():
+    return alpha_vantage.premium()
+
+
+def split_adjusted(rows):
+    """Raw OHLC divided by every later split, as Yahoo shows it. Dividends are
+    never applied, so adjusted close is not used. Only the last HISTORY days are
+    kept."""
+    # Only rows before today count: a row dated today or later, wrong or not,
+    # never changes an earlier price or where HISTORY starts.
+    today = now().date()
+    rows = [r for r in rows if r[0] < today]
+    if not rows:
+        raise Fallback("out_of_date", f"{SOURCE} has no completed daily bar.")
+    newest = rows[-1][0]
+    rows = [r for r in rows if (newest - r[0]).days <= HISTORY]
+    names = ("1. open", "2. high", "3. low", "4. close")
+    out, factor = [], Decimal(1)
+    try:
+        for day, row in reversed(rows):
+            split = number(field(row, "split coefficient"))
+            if split is None:
+                raise Fallback("no_data", f"{SOURCE} daily bars lack a split factor.")
+            values = ohlc(row)
+            adjusted = {}
+            if values:
+                adjusted = {
+                    n: str((v / factor).quantize(PLACES))
+                    for n, v in zip(names, values, strict=True)
+                }
+            out.append((day, adjusted))
+            factor *= split
+    except ArithmeticError:
+        raise Fallback(
+            "no_data", f"{SOURCE} daily bars hold unusable numbers."
+        ) from None
+    return out[::-1]
+
+
 def daily(symbol):
     """Every daily bar Alpha Vantage gives this key, cached for an hour."""
     kind = plain(symbol)
+    full = kind == "stock" and premium()
 
     def load():
+        if full:
+            data = ask("TIME_SERIES_DAILY_ADJUSTED", symbol=symbol, outputsize="full")
+            rows = table(
+                data,
+                symbol,
+                "daily bars",
+                lambda m: meta_value(m, "Symbol") == symbol,
+                "Time Series (Daily)",
+            )
+            return {
+                "function": "TIME_SERIES_DAILY_ADJUSTED",
+                "label": "split-adjusted completed daily bars",
+                "zone": NEW_YORK.key,
+                "rows": split_adjusted(rows),
+            }
         if kind == "crypto":
             data = ask("DIGITAL_CURRENCY_DAILY", symbol=symbol, market="USD")
             rows = table(
@@ -224,7 +287,8 @@ def daily(symbol):
         )
         return {"function": "TIME_SERIES_DAILY", "zone": NEW_YORK.key, "rows": rows}
 
-    return remembered(f"alpha:DAILY:{symbol}", KEEP["daily"], load)
+    key = f"alpha:DAILY{':FULL' if full else ''}:{symbol}"
+    return remembered(key, KEEP["daily"], load)
 
 
 def ohlc(row):
@@ -280,8 +344,9 @@ def bars(symbol, days):
     for prior, bar in zip(rows, rows[1:], strict=False):
         if kind == "stock" and not GAP[0] <= bar[1] / prior[4] <= GAP[1]:
             raise Fallback("split", f"{SOURCE} {symbol} bars jump on {bar[0]}.")
+    label = found.get("label", "completed daily bars")
     return {
-        "source": f"{SOURCE} · {found['function']}",
+        "source": f"{SOURCE} · {found['function']} · {label}",
         "zone": found["zone"],
         "daily": kind == "crypto",
         "bars": [r[:5] for r in rows[1:]],
@@ -289,12 +354,30 @@ def bars(symbol, days):
     }
 
 
+def weeks(bars):
+    """Monday-to-Friday bars from daily ones: first open, highest high, lowest low,
+    last close, dated by the week's first session."""
+    out = []
+    for bar in bars:
+        if out and bar[0].isocalendar()[:2] == out[-1][0].isocalendar()[:2]:
+            day, o, h, low, _ = out[-1]
+            out[-1] = (day, o, max(h, bar[2]), min(low, bar[3]), bar[4])
+        else:
+            out.append(bar)
+    return out
+
+
 def weekly(symbol, days):
-    """Weekly bars over the last `days` for a plain US ticker, raw prices only
+    """Weekly bars over the last `days` for a plain US ticker. With Premium they
+    are built from split-adjusted daily bars; otherwise raw weekly prices, only
     when no split falls inside them."""
     symbol = asset(symbol)
     if plain(symbol) != "stock":
         raise Fallback("no_access", f"{SOURCE} weekly bars here cover US stocks only.")
+    if premium():
+        daily_bars = bars(symbol, days)["bars"]
+        # A week is dated by its first session; its close is from the last.
+        return {"bars": weeks(daily_bars), "last": daily_bars[-1][0], "dropped": []}
 
     def load():
         data = ask("TIME_SERIES_WEEKLY_ADJUSTED", symbol=symbol)
@@ -322,6 +405,211 @@ def weekly(symbol, days):
     return {"bars": [r[:5] for r in rows[1:]], "dropped": []}
 
 
+# Chart range: bar size, look-back days and seconds a reply is kept.
+INTRADAY = {"1D": ("5min", 1, 60), "7D": ("30min", 7, 300), "30D": ("60min", 30, 300)}
+DELAY = timedelta(minutes=40)  # 15 minutes' delay, a bar's length and some slack.
+LATE = timedelta(minutes=15)  # Premium stock bars and quotes are this far behind.
+
+
+def opens(t, step, zone):
+    """The bar starting at t holds its day's 09:30 open."""
+    return t <= datetime.combine(t.date(), OPEN, zone) < t + step
+
+
+def inside(t, step, zone):
+    """The bar starting at t lies within regular hours, never before or after."""
+    day = t.date()
+    return datetime.combine(day, OPEN, zone) < t + step and t < datetime.combine(
+        day, BELL, zone
+    )
+
+
+def weekday_after(day):
+    day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def rings(t, step, zone):
+    """The bar starting at t holds its day's regular 16:00 close, however bars of
+    this size are aligned."""
+    return t < datetime.combine(t.date(), BELL, zone) <= t + step
+
+
+def session_open(current):
+    return current.weekday() < 5 and OPEN <= current.time() < CLOSED
+
+
+def intraday(symbol, period):
+    """Intraday bars for a chart range with Premium: 15-minute delayed bars for a
+    US stock (1D, 7D, 30D when they cover it), 5-minute bars for crypto (1D only).
+    Times are used exactly as sent. 1D also gives the previous session's last
+    close, never one from the same day."""
+    symbol = asset(symbol)
+    kind = plain(symbol)
+    if not premium() or period not in INTRADAY or (kind == "crypto" and period != "1D"):
+        raise Fallback("no_access", f"{SOURCE} has no {period} intraday bars here.")
+    interval, days, seconds = INTRADAY[period]
+    step = timedelta(minutes=int(interval.removesuffix("min")))
+
+    def described(data, zones):
+        """Only bars of this size in the zone they are read in; a Premium stock
+        reply must say its bars are delayed."""
+        meta = data.get("Meta Data")
+        if not isinstance(meta, dict):
+            return
+        marked = "DATA DELAYED BY 15 MINUTES" in meta_value(meta, "Information")
+        if kind == "stock" and not marked:
+            raise Fallback("no_access", f"{SOURCE} did not mark {symbol} as delayed.")
+        if (
+            meta_value(meta, "Interval") != interval.upper()
+            or meta_value(meta, "Time Zone") not in zones
+        ):
+            raise Fallback(
+                "no_data", f"{SOURCE} {symbol} bars are not {interval} in {zones[0]}."
+            )
+
+    def load():
+        if kind == "crypto":
+            data = ask(
+                "CRYPTO_INTRADAY",
+                symbol=symbol,
+                market="USD",
+                interval=interval,
+                outputsize="full",
+            )
+            described(data, ("UTC",))
+            rows = table(
+                data,
+                symbol,
+                "intraday bars",
+                lambda m: (
+                    meta_value(m, "Digital Currency Code") == symbol
+                    and meta_value(m, "Market Code") == "USD"
+                ),
+                f"Time Series Crypto ({interval})",
+                stamped=True,
+            )
+            return {"zone": "UTC", "rows": rows}
+        data = ask(
+            "TIME_SERIES_INTRADAY",
+            symbol=symbol,
+            interval=interval,
+            entitlement="delayed",
+            extended_hours="false",
+            adjusted="false",
+            outputsize="full",
+        )
+        described(data, ("US/EASTERN", "AMERICA/NEW_YORK"))
+        rows = table(
+            data,
+            symbol,
+            "intraday bars",
+            lambda m: meta_value(m, "Symbol") == symbol,
+            f"Time Series ({interval})",
+            stamped=True,
+        )
+        return {"zone": NEW_YORK.key, "rows": rows}
+
+    found = remembered(f"alpha:INTRADAY:{symbol}:{interval}", seconds, load)
+    zone = ZoneInfo(found["zone"])
+    current = now(zone)
+    rows = [(t.replace(tzinfo=zone), r) for t, r in found["rows"]]
+    # Nothing from the future: a delayed stock bar starts 15 minutes back or more.
+    latest = current - (LATE if kind == "stock" else timedelta())
+    rows = [(t, r) for t, r in rows if t <= latest]
+    times = [t for t, _ in rows]
+    if not rows or len(set(times)) != len(times):
+        raise Fallback("no_data", f"{SOURCE} {symbol} intraday bars are unusable.")
+    if kind == "crypto":
+        expected = current.date()
+        fresh = current - times[-1] <= DELAY
+    elif session_open(current):
+        expected = current.date()
+        fresh = current - times[-1] <= DELAY
+    else:
+        # A shut market needs the session's regular last bar; an early close or a
+        # holiday that cannot be confirmed leaves the chart to Yahoo.
+        expected = last_session(current)
+        fresh = rings(times[-1], step, zone)
+    if times[-1].date() != expected or not fresh:
+        raise Fallback(
+            "out_of_date", f"{SOURCE} {symbol} intraday bars end {times[-1]}."
+        )
+    if period == "1D":
+        start = datetime.combine(expected, time(), zone)
+        prior = [(t, r) for t, r in rows if t < start]
+        kept = [(t, r) for t, r in rows if t >= start]
+    else:
+        start = current - timedelta(days=days)
+        prior = [(t, r) for t, r in rows if t < start]
+        if not prior:
+            raise Fallback(
+                "incomplete", f"{SOURCE} {symbol} {interval} bars start after {start}."
+            )
+        kept = prior[-1:] + [(t, r) for t, r in rows if t >= start]
+    if not kept:
+        raise Fallback("no_data", f"{SOURCE} has no {symbol} bars in {period}.")
+    out = []
+    for t, r in kept:
+        values = ohlc(r)
+        if values is None:
+            raise Fallback("no_data", f"{SOURCE} {symbol} bar at {t} is incomplete.")
+        if kind == "stock" and not inside(t, step, zone):
+            raise Fallback("incomplete", f"{SOURCE} {symbol} bar at {t} is off hours.")
+        if out:
+            last = out[-1]
+            # Crypto never pauses. A US session has every bar from its open to
+            # its close, and the next session is the next weekday.
+            if kind == "crypto" or t.date() == last[0].date():
+                if t - last[0] != step:
+                    raise Fallback(
+                        "incomplete", f"{SOURCE} {symbol} bars skip {last[0]}."
+                    )
+            elif not (
+                rings(last[0], step, zone)
+                and opens(t, step, zone)
+                and t.date() == weekday_after(last[0].date())
+            ):
+                raise Fallback(
+                    "incomplete", f"{SOURCE} {symbol} bars miss a session near {t}."
+                )
+            if kind == "stock" and not GAP[0] <= values[0] / last[4] <= GAP[1]:
+                raise Fallback("split", f"{SOURCE} {symbol} bars jump at {t}.")
+        out.append((t, *values))
+    # 1D shows the whole day from its first bar: the open, or crypto's midnight.
+    first = out[0][0]
+    if period == "1D" and not (
+        first == start if kind == "crypto" else opens(first, step, zone)
+    ):
+        raise Fallback("incomplete", f"{SOURCE} {symbol} bars start at {first}.")
+    if period != "1D":
+        out = out[1:]
+    previous = None
+    if period == "1D" and prior:
+        t, r = prior[-1]
+        values = ohlc(r)
+        # The previous session's regular last bar (crypto 23:55), else left empty.
+        last = (
+            t + step == start
+            if kind == "crypto"
+            else rings(t, step, zone) and expected == weekday_after(t.date())
+        )
+        if values and last:
+            previous = values[3]
+            # A jump overnight looks like a split: no fake fall or rise is shown.
+            if kind == "stock" and not GAP[0] <= out[0][1] / previous <= GAP[1]:
+                raise Fallback("split", f"{SOURCE} {symbol} bars jump at {first}.")
+    if not out:
+        raise Fallback("no_data", f"{SOURCE} has no {symbol} bars in {period}.")
+    return {
+        "bars": out,
+        "previousClose": previous,
+        "priceType": "delayed" if kind == "stock" else "latest",
+    }
+
+
 def last_session(current):
     """The latest US weekday whose close is final. Holidays are not known here, so
     a holiday makes the quote look old and Yahoo answers instead."""
@@ -335,25 +623,34 @@ def last_session(current):
 
 
 def quote(symbol):
-    """The latest close, only while the US market is shut and the close is the last
-    session's: during trading hours a close is not the current price."""
+    """The latest close while the US market is shut and the close is the last
+    session's. With Premium, while it is open, the 15-minute delayed price of
+    today. Both are dated by their trading day only: no time is given, so none is
+    made up, not even a close on a short session."""
     symbol = asset(symbol)
     if plain(symbol) != "stock":
         raise Fallback("unsupported_symbol", f"{SOURCE} quotes here are US stocks.")
     current = now()
-    if current.weekday() < 5 and OPEN <= current.time() < CLOSED:
+    trading = session_open(current)
+    delayed = premium()
+    if trading and not delayed:
         raise Fallback(
             "out_of_date", f"{SOURCE} gives the last close only; the market is open."
         )
 
     def load():
-        data = ask("GLOBAL_QUOTE", symbol=symbol)
-        row = data.get("Global Quote")
+        params = {"entitlement": "delayed"} if delayed else {}
+        data = ask("GLOBAL_QUOTE", symbol=symbol, **params)
+        # While trading, only a reply marked 15 minutes delayed is called so.
+        row = None if trading else data.get("Global Quote")
+        if delayed and not row:
+            row = data.get("Global Quote - DATA DELAYED BY 15 MINUTES")
         if not isinstance(row, dict) or not row:
             raise Fallback("no_data", f"{SOURCE} has no quote for {symbol}.")
         return row
 
-    row = remembered(f"alpha:QUOTE:{symbol}", KEEP["quote"], load)
+    key = f"alpha:QUOTE{':DELAYED' if delayed else ''}:{symbol}"
+    row = remembered(key, 60 if trading else KEEP["quote"], load)
     if meta_value(row, "symbol") != symbol:
         raise Fallback("unsupported_symbol", f"{SOURCE} quoted another symbol.")
     price = number(field(row, "price"))
@@ -363,14 +660,21 @@ def quote(symbol):
         day = None
     if price is None or day is None:
         raise Fallback("no_data", f"{SOURCE} quote for {symbol} is incomplete.")
-    if day != last_session(current):
-        raise Fallback("out_of_date", f"{SOURCE} close for {symbol} is from {day}.")
-    return {
+    if day != (current.date() if trading else last_session(current)):
+        raise Fallback("out_of_date", f"{SOURCE} price for {symbol} is from {day}.")
+    found = {
         "price": str(price),
-        "source": f"{SOURCE} · GLOBAL_QUOTE close {day}",
         "venue": VENUE,
+        "tradingDay": day.isoformat(),
+    }
+    if trading:
+        return found | {
+            "source": f"{SOURCE} · GLOBAL_QUOTE delayed 15 min {day}",
+            "priceType": "delayed",
+        }
+    return found | {
+        "source": f"{SOURCE} · GLOBAL_QUOTE close {day}",
         "priceType": "close",
-        "asOf": datetime.combine(day, time(16), NEW_YORK).isoformat(),
     }
 
 
