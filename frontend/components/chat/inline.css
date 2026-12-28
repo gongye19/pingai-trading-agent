@@ -230,6 +230,10 @@
 .answer-steps summary::-webkit-details-marker {
   display: none;
 }
+.reply-phase {
+  color: var(--blue);
+  font-weight: 560;
+}
 .process-time {
   display: inline-flex;
   align-items: center;
@@ -363,7 +367,7 @@
   }
   @media (forced-colors: none) {
     .step-start .step-name,
-    .pending-steps .step-heading:only-child span:first-child {
+    .pending-steps .reply-phase {
       background: linear-gradient(105deg, #3659ac 40%, #80a6ec 50%, #3659ac 60%) 100% center / 260%
         100%;
       background-clip: text;

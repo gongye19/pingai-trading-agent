@@ -1,4 +1,25 @@
-import type { Progress, StepProgress } from "./sessions";
+import type { Progress, ReplyPhase, StepProgress } from "./sessions";
+
+// Only the latest stream event changes the phase. Earlier text may precede another call.
+export function phaseLabel(
+  phase: ReplyPhase,
+  rows: Progress[],
+  tr: (en: string, zh: string) => string,
+) {
+  switch (phase) {
+    case "syncing": return tr("Syncing conversation", "正在同步对话");
+    case "waiting": return tr("Waiting for model response", "等待模型响应");
+    case "approval": return tr("Waiting for review result", "等待审批结果");
+    case "refreshing": return tr("Refreshing review status", "正在更新审批状态");
+    case "streaming": return tr("Streaming answer", "正在输出回答");
+    case "progress": {
+      const active = rows.filter((row) => row.status === "start").length;
+      if (!active) return tr("Preparing answer", "正在整理回答");
+      return tr(active === 1 ? "Running a tool" : "Running " + active + " tools",
+        active === 1 ? "正在调用工具" : "正在调用 " + active + " 个工具");
+    }
+  }
+}
 
 // Legacy stage events describe the same work as the individual tool calls.
 export function stepTrail(steps: Progress[]) {

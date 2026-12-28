@@ -243,12 +243,13 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       if (signal.aborted) return;
       request.phase = "reply";
     }
-    const live = createPreview();
+    const live = createPreview("syncing");
     place(base.id, id, { ...turn, [preview]: live });
     let result: Turn;
     try {
       await flushSessions();
       signal.throwIfAborted();
+      live.requestPhase("waiting");
       result = toTurn(
         await askModel(base, turn.question, live.append, live.progress, {
           requestId: id,
@@ -269,11 +270,13 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
       return approvalState(approval, [...trades, ...items], revision) === "ready";
     });
     // Only a prior approval needs reconciliation before unlocking the thread.
-    const finished = { ...result, steps: live.steps(), durationMs: live.elapsed() };
-    if (reviewing) await refresh();
+    if (reviewing) {
+      live.requestPhase("refreshing");
+      await refresh();
+    }
     if (signal.aborted) return;
     requests.finish(base.id, id);
-    place(base.id, id, finished);
+    place(base.id, id, { ...result, steps: live.steps(), durationMs: live.elapsed() });
     if (!reviewing && (result.approval || result.tools?.length)) void refresh();
   }
   async function decide(sessionId: string, index: number, approval: Approval, approve: boolean) {
@@ -284,7 +287,7 @@ export function useResearch(trials: Trial[], write: Dispatch<SetStateAction<Stud
     if (!request) return;
     submitted.current.add(approval.run);
     const pending = request.id,
-      live = createPreview();
+      live = createPreview("approval");
     const shell: Turn = {
       question: tr("Request review", "请求复核"),
       answer: tr("Continuing…", "正在继续…"),

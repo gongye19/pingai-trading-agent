@@ -1,10 +1,11 @@
 import { Check, ChevronRight, Clock3, Minus, X } from "lucide-react";
-import { failureLabel, resultCount, stepTrail } from "../../lib/chat/step-trail";
+import { failureLabel, phaseLabel, resultCount, stepTrail } from "../../lib/chat/step-trail";
 import {
   useRef,
   useLayoutEffect,
   useEffect,
   useState,
+  useSyncExternalStore,
   useDeferredValue,
   useMemo,
   type ReactNode,
@@ -217,6 +218,12 @@ export function stepLabel(step: StepProgress, tr: (en: string, zh: string) => st
 }
 
 type Live = ReturnType<typeof createPreview>;
+function LivePhase({ live, rows }: { live: Live; rows: Progress[] }) {
+  const tr = useText();
+  const phase = useSyncExternalStore(live.subscribe, live.phase, live.phase);
+  return <span className="reply-phase">{phaseLabel(phase, rows, tr)}</span>;
+}
+
 function Duration({ ms }: { ms: number }) {
   const tr = useText();
   const seconds = Math.floor(ms / 1000),
@@ -337,13 +344,10 @@ export function Steps({
   if (!live && !rows.length && durationMs == null) return null;
   const heading = (
     <>
-      <span>
-        {rows.length
-          ? tr(rows.length === 1 ? "1 step" : rows.length + " steps", rows.length + " 个步骤")
-          : live
-            ? tr("Responding", "正在回复")
-            : tr("Response time", "回复用时")}
-      </span>
+      {live && <LivePhase live={live} rows={rows} />}
+      {rows.length ? (
+        <span>{tr(rows.length === 1 ? "1 step" : rows.length + " steps", rows.length + " 个步骤")}</span>
+      ) : !live && <span>{tr("Response time", "回复用时")}</span>}
       {failed > 0 && (
         <span className="steps-failed">{tr(failed + " failed", failed + " 项失败")}</span>
       )}

@@ -185,13 +185,23 @@ export function progressStep(value: unknown): Progress | undefined {
     return { stage: stage as StageProgress["stage"], status };
 }
 
-export function createPreview() {
+type RequestPhase = "syncing" | "waiting" | "approval" | "refreshing";
+export type ReplyPhase = RequestPhase | "progress" | "streaming";
+
+export function createPreview(initial: RequestPhase = "waiting") {
   const start = performance.now();
+  let phase: ReplyPhase = initial;
   let steps: Progress[] = [];
   let latest: StepProgress | undefined;
   let text = "";
   const listeners = new Set<() => void>();
+  function update(next: ReplyPhase) {
+    phase = next;
+    listeners.forEach((notify) => notify());
+  }
   return {
+    phase: () => phase,
+    requestPhase: (next: RequestPhase) => update(next),
     elapsed: () => Math.round(performance.now() - start),
     steps: () => steps,
     // The call that changed last, so the title can say what just finished.
@@ -213,11 +223,12 @@ export function createPreview() {
             ? [...steps, event]
             : steps.map((s, i) => (i === index ? event : s));
       }
-      listeners.forEach((notify) => notify());
+      update("progress");
     },
     append(delta: string) {
+      if (!delta) return;
       text += delta;
-      listeners.forEach((notify) => notify());
+      update("streaming");
     },
     read: () => text,
     subscribe(notify: () => void) {
