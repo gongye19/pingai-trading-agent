@@ -82,3 +82,52 @@ def test_earlier_ends_with_the_interrupted_messages(clients, monkeypatch):
     )
     # The cancellation the user typed last is what the check must see.
     assert seen[0][1] == tuple(prior) and not op(a)["items"]
+
+
+DAILY = dict(
+    kind="alert",
+    symbol="ETH",
+    threshold=3,
+    basis="utc_open",
+    direction="below",
+    interval=300,
+    lasts="today",
+)
+
+
+@pytest.mark.parametrize(
+    "question,terms",
+    [
+        ("Alert me if ETH drops 3% today, do not buy or sell.", {}),
+        ("今天 ETH 跌 3% 提醒我，不要买卖。", {}),
+        ("Alert me if ETH drops 3% today, do not buy or sell $100 of it.", {}),
+        ("今天 ETH 跌 3% 提醒我，不要买卖 100 美元的 ETH。", dict(side="buy", usd=100)),
+        (
+            "Alert me if ETH drops 3% today, do not buy or sell.",
+            dict(side="sell", usd=100),
+        ),
+    ],
+)
+def test_a_notice_under_order_words_is_a_plain_alert(
+    clients, monkeypatch, signed_exchange, question, terms
+):
+    a, _ = clients
+    seen = verdict(monkeypatch, True)
+    model(monkeypatch, prepare(**DAILY, **terms), "OK.")
+    reply = post(a, "chat", session_id="s", question=question)
+    (item,) = op(a)["items"]
+    assert item["state"] == "active" and not reply["approval"]
+    assert not item["spec"].get("side") and not item["spec"].get("usd")
+    # The check sees the alert after its order terms are dropped.
+    assert not seen[0][2].get("side") and not signed_exchange[-1]
+
+
+def test_an_order_that_lost_its_side_is_left_to_the_check(clients, monkeypatch):
+    a, _ = clients
+    seen = verdict(monkeypatch, False)
+    model(monkeypatch, prepare(**DAILY), "OK.")
+    question = "If ETH drops 3% today, buy $100 of it."
+    reply = post(a, "chat", session_id="s", question=question)
+    assert not op(a)["items"] and not reply["approval"]
+    (call,) = seen
+    assert call[0] == question and not call[2].get("side")

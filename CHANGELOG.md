@@ -4,6 +4,13 @@
 
 ## 2026-12-28
 
+### 纯提醒不再被条件单守卫拦下（team/core）
+
+- 改了什么：`prepare_action` 的条件单守卫不再拦截无方向提醒，改由意图判定区分“只提醒”和丢了方向的带单；判定提示补充“无方向提醒只通知，用户要求触发时买卖则为 false”。否定交易的范围覆盖并列动词（do not buy or sell、不要买卖、不要买或卖），不新增词。
+- 为什么：00 和 04 发现 “Alert me if ETH drops 3% today, do not buy or sell.” 与「不要买卖」在判定前被 “Preserve the conditional order as one alert.” 拦下；带 100 美元时未剥离交易参数，替身放行后生成错误带单审批。
+- 验证：`test_intent_db.py` 12 通过，`test_intent.py` 13 通过；04 的 `test_qa_percent_notice_db.py` 与 `test_qa_notice_amount_db.py` 在工作区全部通过；汇总见本日最后一条。
+- 限制：真实模型漏掉方向的带单由意图判定拒绝，替身放行时会建纯提醒（不交易）；未跑真实 GLM。
+
 ### 金额与比例各归其位，连续误调不再 502（team/core）
 
 - 改了什么：新增 `tracking.misread`，在 `ask_details` 和 `prepare_action` 提醒上统一校验数字角色：百分比及其推算值不能当价格或金额，`utc_open` 的跌幅必须是用户写的百分比，同一个只写过一次的数字不能同时填价格和预算。`ask_details` 连续无效触发 `OutputRetriesExceeded` 时返回服务端澄清（已创建卡片则提示查看卡片），不再 502。提示词为“今天跌 3% 买 100 美元”增加 `basis utc_open` 极简示例。

@@ -695,7 +695,9 @@ def build(model, model_settings=None):
         typed = tracking.segments(deps.question, deps.history)
         continued = len(typed) > 1
         conditional = continued or tracking.requested(said)
-        if conditional and not deps.control and not order:
+        # A notify-only alert under order words is left to the intent check below,
+        # which tells "only notify me" from an order that lost its side.
+        if conditional and not deps.control and action.kind != "alert":
             if not controls.replace_order_with_notice(deps.question):
                 return {
                     "error": "policy_blocked",

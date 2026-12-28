@@ -94,6 +94,8 @@ def test_check_tells_an_order_alert_from_a_reminder():
     for phrase in (
         "An alert with a side buys or sells automatically when it triggers.",
         "A request only to be notified or reminded is false for an alert with a side.",
+        "An alert without a side only notifies: it is false when the user asked to "
+        "buy or sell when it triggers.",
         "A symbol, side, amount, price or direction different from what the user "
         "asked is false.",
         "When unsure, reply false.",
