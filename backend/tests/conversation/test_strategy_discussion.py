@@ -248,3 +248,62 @@ def test_a_strategy_turn_is_an_ordinary_model_turn(monkeypatch):
     ((offered, thinking),) = got
     assert WRITES <= offered and "price_history" in offered and thinking == "enabled"
     assert deps.answer == "缺两项：基准价和最多加几次？"
+
+
+PERCENT = "If ETH drops 3% today, buy $100 of it."
+
+
+@pytest.mark.parametrize(
+    "change",
+    [dict(threshold=3), dict(threshold=1940), dict(usd=3), dict(threshold=None)],
+)
+def test_a_percentage_is_never_a_price_or_an_amount(monkeypatch, change):
+    created = written(monkeypatch)
+    terms = dict(symbol="ETH", side="buy", usd=100) | change
+    asks = call("ask_details", intent="conditional_order", **terms)
+    seen = use(monkeypatch, asks, "请说明是相对今天开盘跌 3% 吗？")
+    deps = ask(PERCENT)
+    # The model is told to use the percent-from-open alert, and nothing is asked.
+    assert "basis utc_open" in str(seen[-1][-1]) and not deps.asked
+    assert deps.form is None and not created
+
+
+def test_an_alert_priced_at_a_percentage_is_refused(monkeypatch):
+    created = written(monkeypatch)
+    alert = dict(
+        kind="alert", symbol="ETH", side="buy", usd=100, direction="below", threshold=3
+    )
+    seen = use(monkeypatch, call("prepare_action", action=alert), "好的。")
+    deps = ask(PERCENT)
+    (refusal,) = returns(seen)
+    assert refusal["error"] == "clarification_required"
+    assert "basis utc_open" in refusal["detail"]
+    assert not created and not deps.actions and deps.approval is None
+
+
+@pytest.mark.parametrize(
+    "value,texts,expected",
+    [
+        (3, ["If ETH drops 3% today, buy $100"], True),
+        (1940, ["If ETH drops 3% today, buy $100"], True),
+        (100, ["If ETH drops 3% today, buy $100"], False),
+        (3, ["跌3%到3美元"], False),
+        (1900, ["drops to 1900"], False),
+        (1900, ["drops to $1,900, then 3% more"], False),
+        (None, ["3%"], False),
+        ("2.5", ["涨 2.5 ％"], True),
+        (3, ["If ETH drops 3 percent today, buy $100"], True),
+        (3, ["If ETH drops 3 pct today, buy $100"], True),
+        (3, ["If ETH drops 3 per cent today, buy $100"], True),
+        (1940, ["ETH 跌百分之三就买 100 美元"], True),
+        (100, ["ETH 跌百分之三就买 100 美元"], False),
+    ],
+)
+def test_converted(value, texts, expected):
+    assert tracking.converted(value, texts) is expected
+
+
+def test_a_price_equal_to_a_stated_percentage_is_that_percentage():
+    texts = ["If ETH drops 3% today, buy $3 of it."]
+    assert tracking.converted(3, texts, price=True)
+    assert not tracking.converted(3, texts)  # As the amount, $3 is what they wrote.

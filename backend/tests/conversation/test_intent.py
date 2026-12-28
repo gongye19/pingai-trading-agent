@@ -19,11 +19,13 @@ def glm(monkeypatch):
 
     def respond(request):
         sent.append(json.loads(request.content))
-        reply = replies.pop(0)
+        reply, finish = replies.pop(0), "stop"
         if isinstance(reply, Exception):
             raise reply
+        if isinstance(reply, tuple):
+            reply, finish = reply
         message = dict(role="assistant", content=reply)
-        choice = dict(index=0, message=message, finish_reason="stop")
+        choice = dict(index=0, message=message, finish_reason=finish)
         body = dict(id="1", object="chat.completion", created=1, choices=[choice])
         return httpx.Response(200, json=body | {"model": "glm-5.4"})
 
@@ -40,7 +42,18 @@ def ask(question="现在买入20美元ETH", earlier=("a", "b", "c")):
 
 @pytest.mark.parametrize(
     "reply,expected",
-    [("true", True), ("True.", True), ("false", False), ("yes", False), ("", False)],
+    [
+        ("true", True),
+        ("True.", True),
+        ("false", False),
+        ("yes", False),
+        ("", False),
+        ("...true...", False),
+        ("true or false", False),
+        (("true", "length"), False),
+        (("true", "content_filter"), False),
+        (("true", "tool_calls"), False),
+    ],
 )
 def test_only_a_plain_true_allows(glm, reply, expected):
     sent, replies = glm
@@ -72,3 +85,17 @@ def test_timeout_is_no(glm, monkeypatch):
     replies.append("true")
     monkeypatch.setattr(intent, "SECONDS", 0)
     assert ask() is False
+
+
+def test_check_tells_an_order_alert_from_a_reminder():
+    from app.conversation import intent
+
+    words = " ".join(intent.CHECK.split())
+    for phrase in (
+        "An alert with a side buys or sells automatically when it triggers.",
+        "A request only to be notified or reminded is false for an alert with a side.",
+        "A symbol, side, amount, price or direction different from what the user "
+        "asked is false.",
+        "When unsure, reply false.",
+    ):
+        assert phrase in words

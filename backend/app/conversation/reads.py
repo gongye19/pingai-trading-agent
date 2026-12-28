@@ -102,6 +102,8 @@ class Deps:
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     prior_questions: tuple[str, ...] = ()
+    # The user's earlier messages, oldest first, ending with interrupted ones.
+    said: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
     window: int | None = None
     pending: dict[tuple, asyncio.Task] = field(default_factory=dict)

@@ -210,6 +210,33 @@ def unquoted(text):
     return QUOTED.sub(" ", text or "")
 
 
+# A percentage in any unit: 3%, 3 ％, 3 percent, 3 per cent, 3 pct, 百分之三.
+PERCENT = re.compile(
+    r"百分之\s*([\d.]+|[零一二两三四五六七八九十百点]+)|"
+    r"(\d+(?:\.\d+)?)\s*(?:[%％]|per\s*cent\b|percent\b|pct\b)",
+    re.I,
+)
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
+def percent_in(texts):
+    return bool(PERCENT.search(" ".join(texts)))
+
+
+def converted(value, texts, price=False):
+    """The user wrote a percentage and this figure is not a number they wrote: it is
+    the percentage, or a figure worked out from it. A price equal to a percentage
+    they wrote is that percentage, even when the same number is also an amount."""
+    joined = re.sub(r"(?<=\d),(?=\d{3})", "", " ".join(texts))
+    found = [a or b for a, b in PERCENT.findall(joined)]
+    if value is None or not found:
+        return False
+    value = Decimal(str(value))
+    shares = {Decimal(n) for n in found if NUMBER.fullmatch(n)}
+    plain = {Decimal(n) for n in NUMBER.findall(PERCENT.sub(" ", joined))}
+    return value not in plain or (price and value in shares)
+
+
 def repeating(question, history):
     """A repeated rule is in play, stated now or in the recent turns of this session.
     An order alert would drop its repetition, so none is proposed for it."""

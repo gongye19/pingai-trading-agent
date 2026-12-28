@@ -18,8 +18,14 @@ SECONDS = 8
 CHECK = """You check one proposed action before it is created. Reply with only the
 word true or the word false.
 true: the user's latest message asks now for this action to be created or sent: a
-trade, an order or price alert, a scheduled research task or a strategy going live.
-A message that answers the assistant's question about this same request counts.
+trade, an alert, a scheduled research task or a strategy going live. A message that
+answers the assistant's question about this same request counts.
+An alert with a side buys or sells automatically when it triggers. It is true only
+when the user asked for that trade. A request only to be notified or reminded is
+false for an alert with a side.
+A symbol, side, amount, price or direction different from what the user asked is
+false. Defaults the user left open, such as how long it lasts or how often it
+checks, are fine.
 false: the message translates or quotes words, asks what something means, discusses
 pros, cons or risks, is hypothetical, declines, postpones or withdraws a request, or
 asks for something else. When unsure, reply false."""
@@ -48,7 +54,10 @@ async def judge(question: str, earlier: tuple[str, ...], proposal: dict) -> bool
                 json.dumps(words, ensure_ascii=False, default=str),
                 model_settings=settings,
             )
-        return result.output.strip().strip(".").lower() == "true"
+        # A cut-off, filtered or otherwise unfinished reply is not an answer.
+        if result.response.finish_reason != "stop":
+            return False
+        return result.output.strip().lower() in ("true", "true.")
     except Exception as exc:
         # Diagnosable without logging the question or credentials.
         log.warning("Intent check failed: %s", type(exc).__name__)

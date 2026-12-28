@@ -51,11 +51,19 @@ def test_chat_streams_a_trade_approval_and_runs_it_once(
     # The model's words beside the card never stream; the server's text does.
     assert events == [
         REVIEW | {"status": "start"},
-        step(1, "prepare_trade", "start")
-        | {"symbol": "ETH", "detail": {"side": "buy", "usd": "20"}},
+        # The proposal's terms show once the server accepted them.
+        step(1, "prepare_trade", "start") | {"symbol": "ETH"},
         REVIEW | {"status": "done"},
         step(1, "prepare_trade", "done")
-        | {"detail": {"state": "review", "quantity": "0.0099", "price": "2010.0"}},
+        | {
+            "detail": {
+                "side": "buy",
+                "usd": "20",
+                "state": "review",
+                "quantity": "0.0099",
+                "price": "2010.0",
+            }
+        },
         {"type": "delta", "text": agent.WAITING},
     ]
     reply = done["reply"]
@@ -123,11 +131,12 @@ def test_notification_progress_and_persisted_action_agree(
             expected,
             expected,
         ]
-        start = next(x for x in lines if "step" in x)
-        assert start["symbol"] == "ETH"
-        assert start["detail"]["direction"] == "below"
-        assert start["detail"]["threshold"] == "5"
-        assert start["detail"]["basis"] == "utc_open"
+        start, done = [x for x in lines if "step" in x]
+        # The terms show once the server accepted the proposal.
+        assert start["symbol"] == "ETH" and "detail" not in start
+        assert done["detail"]["direction"] == "below"
+        assert done["detail"]["threshold"] == "5"
+        assert done["detail"]["basis"] == "utc_open"
         assert bool(lines[-1]["reply"]["approval"]) == (
             expected == "prepare_order_alert"
         )

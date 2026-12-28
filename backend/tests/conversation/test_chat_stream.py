@@ -472,12 +472,11 @@ def test_ndjson_shows_tool_stages_without_tool_details(monkeypatch):
         progress("market", "done"),
         step(1, "check_price", "done") | {"detail": {"price": "2000"}},
         progress("review", "start"),
-        step(2, "prepare_trade", "start")
-        | eth
-        | {"detail": {"side": "buy", "usd": "100"}},
+        # The proposal's terms show only once the server accepted them.
+        step(2, "prepare_trade", "start") | eth,
         # Paused for review: the order was prepared, nothing was sent.
         progress("review", "done"),
-        step(2, "prepare_trade", "done"),
+        step(2, "prepare_trade", "done") | {"detail": {"side": "buy", "usd": "100"}},
         # The model's words beside the card are held; only the server's text shows.
         {"type": "delta", "text": agent.WAITING},
         {"type": "done", "reply": {"answer": agent.WAITING, "waiting": True}},

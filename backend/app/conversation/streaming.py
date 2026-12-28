@@ -269,6 +269,12 @@ def failed(part):
     return isinstance(content, dict) and "error" in content
 
 
+def joined(*parts):
+    """One detail from the accepted proposal and the call's result."""
+    detail = {k: v for part in parts for k, v in part.get("detail", {}).items()}
+    return {"detail": detail} if detail else {}
+
+
 class Steps:
     """Each tool call as a numbered step: start, then done or failed."""
 
@@ -282,21 +288,27 @@ class Steps:
             about = described(event.part, self.approved)
             if not about:
                 return
+            proposing = event.part.tool_name == "prepare_action" and not self.approved
             if event.part.tool_name == "prepare_action":
                 self.approved = False  # Only the first call was approved.
             self.count += 1
             key, symbol = about
-            self.open[event.tool_call_id] = self.count, key
+            asked = details.requested(event.part.tool_name, arguments(event.part))
             line = {"step": self.count, "action": key, "status": "start"}
-            line.update(details.requested(event.part.tool_name, arguments(event.part)))
-            self.emit(line | ({"symbol": symbol} if symbol else {}))
+            # A new proposal's terms show only once the server accepted them.
+            held = asked if proposing else {}
+            self.open[event.tool_call_id] = self.count, key, held
+            shown = {} if held else asked
+            self.emit(line | shown | ({"symbol": symbol} if symbol else {}))
         elif isinstance(event, FunctionToolResultEvent):
             step = self.open.pop(event.tool_call_id, None)
             if step:
                 status = "failed" if failed(event.part) else "done"
                 line = {"step": step[0], "action": step[1], "status": status}
                 if status == "done":
-                    line.update(details.completed(step[1], event.part.content))
+                    line.update(
+                        joined(step[2], details.completed(step[1], event.part.content))
+                    )
                 else:
                     line["reason"] = reason(event.part)
                 self.emit(line)
@@ -304,14 +316,16 @@ class Steps:
     def finish(self, reply=None, *, interrupted=False):
         """A call paused for review was prepared; any other open call was cut off,
         by the reply's time or usage limit, or by an error that ended the turn."""
-        for call_id, (number, key) in self.open.items():
+        for call_id, (number, key, held) in self.open.items():
             ready = not interrupted and key.startswith("prepare_")
             line = {
                 "step": number,
                 "action": key,
                 "status": "done" if ready else "failed",
             }
-            if not ready:
+            if ready:
+                line.update(held)  # Paused for review: the server accepted the terms.
+            else:
                 line["reason"] = "unavailable" if interrupted else "budget"
             if ready and key == "prepare_trade" and reply:
                 pending = reply.get("approval") or {}
@@ -322,9 +336,15 @@ class Steps:
                         and card.get("id") == pending.get("id")
                     ):
                         line.update(
-                            details.completed(
-                                key,
-                                {"status": card.get("state"), "spec": card.get("spec")},
+                            joined(
+                                held,
+                                details.completed(
+                                    key,
+                                    {
+                                        "status": card.get("state"),
+                                        "spec": card.get("spec"),
+                                    },
+                                ),
                             )
                         )
                         break
