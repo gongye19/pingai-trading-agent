@@ -3,18 +3,23 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
-const screens = [
+export const screens = [
   ["research", Sparkles, "Deep research", "深度研究", "NVDA, SOXX and QQQ analysis", "NVDA、SOXX 与 QQQ 对比分析"],
   ["backtest", ChartCandlestick, "Backtests", "策略回测", "180-day ETH backtest with P&L and trade markers", "ETH 180 天回测的盈亏与成交标记"],
   ["ideas", Lightbulb, "Ideas", "想法验证", "Questions and findings", "研究问题与验证结果"],
   ["overview", LayoutGrid, "Overview", "首页", "Watchlist, market updates and signals", "自选行情、市场资讯与信号"],
 ] as const;
 
-export function ProductPreview({ zh, ref }: { zh: boolean; ref: RefObject<HTMLElement | null> }) {
-  const [index, select] = useState(0);
+export function ProductPreview({ zh, ref, index, select }: {
+  zh: boolean;
+  ref: RefObject<HTMLElement | null>;
+  index: number;
+  select: (index: number) => void;
+}) {
   const [visible, reveal] = useState(false);
   // The first screen and hash deep links do not need full-resolution screenshots.
   useEffect(() => {
+    if (visible) return;
     if (!ref.current || !("IntersectionObserver" in window)) {
       reveal(true);
       return;
@@ -27,7 +32,7 @@ export function ProductPreview({ zh, ref }: { zh: boolean; ref: RefObject<HTMLEl
     }, { threshold: 0.01 });
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, visible]);
   const viewer = useRef<HTMLDialogElement>(null);
   const tr = (en: string, cn: string) => zh ? cn : en;
   const label = (i: number) => screens[i][zh ? 3 : 2];

@@ -8,7 +8,7 @@ import { signalUpdates } from "../../lib/signals/monitors.ts";
 import { backgroundTasks } from "../../lib/chat/sessions.ts";
 
 // Exercise the actual button handlers with fixed workspace records and no network.
-function component(path, mocks) {
+function component(path, mocks, globals = {}) {
   const file = new URL("../../components/" + path, import.meta.url);
   const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
     fileName: path,
@@ -16,6 +16,7 @@ function component(path, mocks) {
   });
   const exports = {};
   runInNewContext(outputText, {
+    ...globals,
     exports,
     require: (id) => (id === "react/jsx-runtime" ? jsx : mocks),
   });
@@ -138,16 +139,53 @@ test("Overview guide fills its own editable new-chat draft without sending", () 
 test("the landing page defaults to English and waits for a workspace entry", () => {
   const mocks = {
     useEffect: () => {},
+    useLayoutEffect: () => {},
     useState: (value) => [value, () => {}],
     useRef: () => ({ current: null }),
     workspaceStatus: () => assert.fail("unexpected probe"),
   };
   const { Landing } = component("landing/landing.tsx", mocks);
   const { Entry } = component("landing/entry.tsx", { ...mocks, Landing });
-  const [landing, workspace] = Entry({ researchOnly: true }).props.children;
+  const [activity, workspace] = Entry({ researchOnly: true }).props.children;
+  assert.equal(activity.props.mode, "visible");
+  const landing = activity.props.children;
   assert.equal(workspace, false);
   assert.equal(landing.type, Landing);
   assert.equal(Landing(landing.props).props.lang, "en");
+});
+
+test("Back restores the footer preview per history entry, a new homepage starts at the top", () => {
+  let restore, index = 0;
+  const history = {
+    state: { router: "preserved" },
+    replaceState(state) { this.state = state; },
+  };
+  const window = { scrollY: 0, scrollTo(x, y) { this.scrollY = y; } };
+  const mocks = {
+    useEffect() {},
+    useLayoutEffect(fn) { restore = fn; },
+    useRef: () => ({ current: null }),
+    useState: (v) => typeof v === "number" ? [index, (i) => { index = i; }] : [v, () => {}],
+  };
+  const { screens } = component("landing/product-preview.tsx", mocks);
+  const { Landing } = component("landing/landing.tsx", { ...mocks, screens }, {
+    window, history, location: { hash: "" },
+  });
+  const render = () => Landing({}).props.children[1].props.children;
+  render()[1].props.select(2);
+  window.scrollY = 1032;
+  render()[2].props.children.at(-1).props.onClick();
+  const footer = history.state;
+  assert.equal(footer.router, "preserved");
+  history.state = null;
+  restore();
+  assert.equal(window.scrollY, 0);
+  render()[1].props.select(1);
+  render()[0].props.children[1].props.onClick();
+  history.state = footer;
+  restore();
+  assert.equal(window.scrollY, 1032);
+  assert.equal(render()[1].props.index, 2);
 });
 
 test("English and Chinese product previews use the same four local screens in either direction", () => {
@@ -156,11 +194,9 @@ test("English and Chinese product previews use the same four local screens in ei
     const { ProductPreview } = component("landing/product-preview.tsx", {
       useRef: () => ({ current: null }),
       useEffect: () => {},
-      useState: (init) => typeof init === "number"
-        ? [index, (next) => { index = next; }]
-        : [true, () => {}],
+      useState: () => [true, () => {}],
     });
-    const render = () => ProductPreview({ zh });
+    const render = () => ProductPreview({ zh, index, select: (next) => { index = next; } });
     const shot = () => render().props.children[1].props.children[1].props.children[0].props.src;
     for (const [i, name] of ["research", "backtest", "ideas", "overview"].entries()) {
       const tabs = render().props.children[0].props.children;
