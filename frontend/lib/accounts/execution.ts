@@ -73,6 +73,28 @@ export function fillNotice(result: Trade["result"], tr: Translate) {
 
 // A renewed delegation, even for the same account, needs a new approval.
 // Missing IDs on both sides preserve the existing manual signer contract.
+export function reviewWalletIssue(
+  reviewed: string | null | undefined,
+  current: string | null | undefined,
+  tr: Translate,
+) {
+  if (!current)
+    return tr(
+      "No Testnet wallet connected. Connect it, then request a new review.",
+      "尚未连接测试网钱包。请先连接，再重新发起复核。",
+    );
+  if (!reviewed)
+    return tr(
+      "This request was created without a wallet. Decline and request a new review.",
+      "创建请求时未绑定钱包，请拒绝后重新发起复核。",
+    );
+  if (reviewed.toLowerCase() !== current.toLowerCase())
+    return tr(
+      "The bound wallet changed. Decline and ask again.",
+      "绑定钱包已变更，请拒绝后重新发起。",
+    );
+}
+
 export function changedAgent(
   spec: { agentId?: string | null },
   current: string | null | undefined,

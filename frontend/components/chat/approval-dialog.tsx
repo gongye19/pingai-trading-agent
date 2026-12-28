@@ -12,6 +12,7 @@ import type { Approval } from "../../lib/api/research";
 import {
   changedAgent,
   executionNotice,
+  reviewWalletIssue,
   hasExecutionMode,
   incompleteTrade,
   tradeSize,
@@ -37,11 +38,12 @@ export function ApprovalCard({
   const item = [...items, ...trades].find((x) => x.id === approval.id && x.kind === approval.kind);
   if (!item) return null;
   const trade = item.kind === "trade" ? item : undefined;
-  const mismatch = trade
-    ? !trade.address || trade.address !== address
-    : item.kind === "alert" && (!item.spec.account || item.spec.account !== address);
+  const needsWallet = trade || (item.kind === "alert" && item.spec.side);
+  const walletIssue = needsWallet && !offline && !loading
+    ? reviewWalletIssue(item.kind === "trade" ? item.address : item.spec.account, address, tr)
+    : undefined;
   const replaced =
-    (trade || (item.kind === "alert" && item.spec.side)) && changedAgent(item.spec, agentId);
+    needsWallet && !offline && !loading && !walletIssue && changedAgent(item.spec, agentId);
   const invalidAlert = item.kind === "alert" && !reviewableCondition(item.spec);
   const title =
     item.kind === "strategy"
@@ -76,7 +78,7 @@ export function ApprovalCard({
           )}
         </p>
       )}
-      {trade && !signing && (
+      {needsWallet && !loading && !offline && !walletIssue && !replaced && !signing && (
         <p role="alert">{tr("Testnet signing is disabled.", "测试网签名未启用。")}</p>
       )}
       {replaced && (
@@ -87,14 +89,7 @@ export function ApprovalCard({
           )}
         </p>
       )}
-      {mismatch && (
-        <p role="alert">
-          {tr(
-            "The bound wallet changed. Decline and ask again.",
-            "绑定钱包已变更，请拒绝后重新发起。",
-          )}
-        </p>
-      )}
+      {walletIssue && <p role="alert">{walletIssue}</p>}
       <div className="actions">
         <button type="button" className="secondary" disabled={busy} onClick={() => decide(false)}>
           {tr("Decline", "拒绝")}
@@ -110,7 +105,7 @@ export function ApprovalCard({
               ? !signing || incompleteTrade(item.spec)
               : cannotActivate(item, address, signing, agentId)) ||
             invalidAlert ||
-            mismatch ||
+            !!walletIssue ||
             !!replaced ||
             (item.kind === "strategy" &&
               (offline ||

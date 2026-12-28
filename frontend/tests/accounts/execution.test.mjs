@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { executionNotice, fillNotice, hasExecutionMode, receiptState } from "../../lib/accounts/execution.ts";
+import { reviewWalletIssue, executionNotice, fillNotice, hasExecutionMode, receiptState } from "../../lib/accounts/execution.ts";
 
 const en = (text) => text;
 const zh = (_, text) => text;
@@ -32,4 +32,12 @@ test("a price, a submission or a zero quantity cannot establish a fill", () => {
     fillNotice({ totalSz: "0.0100", avgPx: "3000.12" }, zh),
     "已成交数量 0.0100 @ 3000.12",
   );
+});
+
+test("a missing wallet is distinct from an unbound draft or a changed address", () => {
+  assert.match(reviewWalletIssue(null, undefined, en), /No Testnet wallet/);
+  assert.match(reviewWalletIssue("0xabc", null, zh), /尚未连接/);
+  assert.match(reviewWalletIssue(null, "0xabc", en), /created without/);
+  assert.match(reviewWalletIssue("0xabc", "0xdef", zh), /已变更/);
+  assert.equal(reviewWalletIssue("0xAbC", "0xabc", en), undefined);
 });
