@@ -1,13 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight, Globe2, ShieldCheck } from "lucide-react";
-import { ProductPreview } from "./product-preview";
-import { Mark, Wordmark } from "../shared/art";
+import { ProductPreview, screens } from "./product-preview";
+import { Wordmark } from "../shared/art";
 import "./landing.css";
 
 export function Landing({ researchOnly }: { researchOnly: boolean }) {
   const [zh, setZh] = useState(false);
   const tr = (en: string, cn: string) => zh ? cn : en;
   const preview = useRef<HTMLElement>(null);
+  const [index, select] = useState(0);
+  function rememberPreview() {
+    history.replaceState({ ...history.state, landing: { index, y: window.scrollY } }, "");
+  }
+  useLayoutEffect(() => {
+    if (location.hash) return;
+    // Activity has made the full landing page measurable again. An explicit
+    // return from the sidebar creates a new entry without a saved position.
+    const saved = history.state?.landing;
+    if (Number.isInteger(saved?.index) && screens[saved.index]) select(saved.index);
+    window.scrollTo(0, Number.isFinite(saved?.y) ? saved.y : 0);
+  }, []);
   useEffect(() => {
     try {
       const saved = localStorage.getItem("pingai-landing-language");
@@ -24,7 +36,6 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
     <div data-landing="" lang={zh ? "zh-CN" : "en"}>
       <header className="lp-head">
         <span className="lp-brand" role="img" aria-label="PingAI">
-          <Mark size={34} />
           <Wordmark width={103} />
         </span>
         <nav aria-label={tr("Homepage", "首页")}>
@@ -43,11 +54,11 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
       <main>
         <section className="lp-intro">
           <h1 aria-label="PingAI"><Wordmark /></h1>
-          <a className="lp-primary" href="#overview" data-enter-workspace="">
+          <a className="lp-primary" href="#overview" onClick={rememberPreview} data-enter-workspace="">
             {open}<ArrowUpRight />
           </a>
         </section>
-        <ProductPreview ref={preview} zh={zh} />
+        <ProductPreview ref={preview} zh={zh} index={index} select={select} />
         <footer className="lp-boundary">
           <ShieldCheck size={28} />
           <div>
@@ -58,7 +69,7 @@ export function Landing({ researchOnly }: { researchOnly: boolean }) {
               : tr("Backtests use historical data. Tracking and automated strategies start only after you confirm. Orders go to Hyperliquid Testnet only.",
                 "回测使用历史数据。条件跟踪和自动策略仅在你确认后启动，订单只发送至 Hyperliquid 测试网。")}</p>
           </div>
-          <a className="lp-primary" href="#overview">{open}<ArrowUpRight size={18} /></a>
+          <a className="lp-primary" href="#overview" onClick={rememberPreview}>{open}<ArrowUpRight size={18} /></a>
         </footer>
       </main>
     </div>

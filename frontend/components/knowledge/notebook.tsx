@@ -42,7 +42,6 @@ import { useText } from "../shared/language";
 import { Sheet } from "../workspace/panels";
 import { ImportSource } from "./import-source";
 import { NotebookChat } from "./notebook-chat";
-import { Mark } from "../shared/art";
 
 type Props = {
   data: Studio;
@@ -501,7 +500,6 @@ export function Notebook({
             <summary>{tr("Insights & connections", "整理与关联")}</summary>
             <div className="book-heading">
               <h2>
-                <Mark size={20} />
                 {tr("Insights", "整理与关联")}
               </h2>
               <small>{tr("Local", "本地整理")}</small>

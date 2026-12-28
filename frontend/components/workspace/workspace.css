@@ -564,9 +564,6 @@ select {
   .reply {
     gap: 6px;
   }
-  .reply > .mark {
-    width: 20px;
-  }
   .idea {
     padding: 14px;
   }

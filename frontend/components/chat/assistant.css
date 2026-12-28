@@ -54,8 +54,7 @@
   margin-top: 14px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .step-spin,
-  .running-task .mark {
+  .step-spin {
     animation: turn 1.2s linear infinite;
   }
   @keyframes turn {

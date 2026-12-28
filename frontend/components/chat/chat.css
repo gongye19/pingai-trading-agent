@@ -270,9 +270,6 @@ main[data-view="notebook"] .content {
   place-items: center;
   min-height: 0;
 }
-.chat-welcome .mark {
-  color: #a9aaae;
-}
 .write-area {
   position: relative;
   flex: none;
@@ -461,10 +458,6 @@ main[data-view="notebook"] .content {
 @media (max-height: 660px) {
   .chat-welcome {
     gap: 10px;
-  }
-  .chat-welcome .mark {
-    width: 34px;
-    height: 34px;
   }
   .prompt-list {
     margin-bottom: 9px;

@@ -1,20 +1,5 @@
 import { isStock, known, type Asset } from "../../lib/local/demo";
 
-export function Mark({ size = 34 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 40 40"
-      aria-hidden="true"
-      className="mark"
-    >
-      <rect width="40" height="40" rx="11" fill="#000" />
-      <path fill="#fff" fillRule="evenodd" d="M9 31V9H23Q32 9 32 17.5Q32 26 23 26H17V31ZM17 15V20H21Q24 20 24 17.5Q24 15 21 15Z" />
-    </svg>
-  );
-}
-
 // Custom display lettering. Keep the accessible heading independent of the artwork.
 export function Wordmark({ width }: { width?: number }) {
   return (

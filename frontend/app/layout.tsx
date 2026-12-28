@@ -17,6 +17,7 @@ import "../components/workspace/workbench.css";
 
 export const metadata: Metadata = {
   title: "PingAI · Investment workspace",
+  icons: { icon: "data:," },
   description: "Explore ideas, model trading rules and track simulated results.",
 };
 export default function Layout({ children }: { children: ReactNode }) {

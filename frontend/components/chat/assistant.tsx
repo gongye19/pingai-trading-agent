@@ -27,8 +27,8 @@ import {
 } from "../../lib/chat/sessions";
 import { alertPrompt } from "../../lib/chat/alert-form";
 import { AlertEditor } from "./alert-form";
+import { Wordmark } from "../shared/art";
 import { Answer, Steps } from "./answer";
-import { Mark } from "../shared/art";
 import { workspacePage } from "../../lib/chat/commands";
 import { nav } from "../workspace/navigation";
 import { SessionList } from "./session-list";
@@ -230,8 +230,8 @@ export function Assistant({
           }}
         >
           {!session || empty ? (
-            <div className="chat-welcome">
-              <Mark size={48} />
+            <div className="chat-welcome" role="img" aria-label="PingAI">
+              <Wordmark width={156} />
             </div>
           ) : (
             <div className="thread-content" key={session.id}>
@@ -282,11 +282,7 @@ export function Assistant({
                   ) : (
                     <article key={i} data-pending={!!pending}>
                       {visibleQuestion(turns[i]) && <div className="question">{question}</div>}
-                      <div
-                        className="reply"
-                        data-continuation={!!decision && !!turns[i - 1]?.approval}
-                      >
-                        <Mark size={25} />
+                      <div className="reply">
                         <div>
                           {pending && live ? (
                             <PendingAnswer live={live} />

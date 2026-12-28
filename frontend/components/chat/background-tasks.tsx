@@ -4,7 +4,6 @@ import { LoaderCircle } from "lucide-react";
 import { type BackgroundTask, ideaReceipt, type Turn } from "../../lib/chat/sessions";
 import type { Trial } from "../../lib/local/studio";
 import { usd } from "../../lib/api/market";
-import { Mark } from "../shared/art";
 import { useText } from "../shared/language";
 import { RecordCard } from "./record-card";
 import { receiptState } from "../../lib/accounts/execution";
@@ -79,7 +78,6 @@ export function TaskReceipt({
     <article className="task-receipt">
       {opened && idea && <IdeaDetail item={idea} close={() => show(false)} />}
       <div className="reply">
-        <Mark size={25} />
         <div>
           {idea ? (
             <RecordCard

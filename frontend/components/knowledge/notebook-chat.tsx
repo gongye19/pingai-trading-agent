@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookOpen, SquarePen } from "lucide-react";
 import type { Note } from "../../lib/local/demo";
 import { heading, type BookChat } from "../../lib/knowledge/notebook";
-import { Mark } from "../shared/art";
 import { useText } from "../shared/language";
 
 export function NotebookChat({
@@ -48,7 +47,6 @@ export function NotebookChat({
       <div className="book-scroll">
         {!messages.length && (
           <div className="book-intro">
-            <Mark size={40} />
             <h2>{tr("What would you like to explore?", "想从这些资料里了解什么？")}</h2>
             <p>
               {tr(
@@ -76,7 +74,6 @@ export function NotebookChat({
           <article key={i}>
             <p className="book-bubble">{m.question}</p>
             <strong>
-              <Mark size={19} />
               {tr("Selected excerpts", "所选资料摘录")}
             </strong>
             {m.quotes.map(({ sourceId, text }, j) => {

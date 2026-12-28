@@ -104,12 +104,7 @@ main .content {
   .shell.collapsed main {
     margin-left: 64px;
   }
-  .collapsed .sidebar .brand-row {
-    flex-direction: column;
-    min-height: 105px;
-    gap: 8px;
-  }
-  .collapsed :is(.brand .wordmark, .nav-label, .account-trigger b, .dock-icon) {
+  .collapsed :is(.brand, .nav-label, .account-trigger b, .dock-icon) {
     display: none;
   }
   .collapsed .sidebar .brand-row,
