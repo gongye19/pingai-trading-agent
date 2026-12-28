@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { overviewQuote, quoteInterval, type Chart, type ChartRange } from "../../lib/api/market";
+import { cachedQuote, overviewQuote, quoteInterval, type Chart, type ChartRange } from "../../lib/api/market";
 import { ApiError, workspaceScope } from "../../lib/api/research";
 
 export type ChartState = { chart?: Chart; error?: "unsupported" | "empty" | "unavailable" };
@@ -36,10 +36,13 @@ export function useCharts(symbols: string[], range: ChartRange) {
       }
       active.delete(symbol);
       if (!live || scope !== workspaceScope()) return;
-      set((prev) => ({
-        key, scope,
-        data: { ...(prev?.key === key && prev.scope === scope ? prev.data : {}), [symbol]: row },
-      }));
+      set((prev) => {
+        const data = prev?.key === key && prev.scope === scope ? prev.data : {};
+        const old = data[symbol]?.chart;
+        const next = old && row.error === "unavailable"
+          ? { ...row, chart: { ...old, stale: true } } : row;
+        return { key, scope, data: { ...data, [symbol]: next } };
+      });
       timers.set(symbol, setTimeout(() => {
         timers.delete(symbol);
         if (!document.hidden) void load(symbol);
@@ -58,7 +61,7 @@ export function useCharts(symbols: string[], range: ChartRange) {
       set((prev) => {
         if (prev?.key !== key || prev.scope !== scope) return prev;
         const data = { ...prev.data };
-        delete data[symbol];
+        if (!data[symbol]?.chart) delete data[symbol];
         return { ...prev, data };
       });
       void load(symbol);
@@ -73,7 +76,13 @@ export function useCharts(symbols: string[], range: ChartRange) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, scope]);
-  const data = state?.key === key && state.scope === scope ? state.data : {};
+  const data: Record<string, ChartState> = state?.key === key && state.scope === scope ? { ...state.data } : {};
+  // A hot switch should never paint an empty chart before the effect resolves.
+  for (const symbol of symbols) {
+    if (data[symbol]) continue;
+    const chart = cachedQuote(symbol, range);
+    if (chart) data[symbol] = { chart };
+  }
   return {
     loading: symbols.some((symbol) => !data[symbol]),
     data,

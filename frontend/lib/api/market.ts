@@ -77,12 +77,20 @@ export function marketChart(symbol: string, range: ChartRange = "1D") {
 // Only the Overview reuses successful responses, and only until their next refresh.
 export const quoteInterval = (range: ChartRange) => range === "1D" ? 60000 : 300000;
 
+export function cachedQuote(symbol: string, range: ChartRange) {
+  const hit = currentReads().quotes.get(symbol + "|" + range);
+  return hit && hit.until > Date.now() ? hit.chart : undefined;
+}
+
 export async function overviewQuote(symbol: string, range: ChartRange): Promise<Quote> {
   const { quotes } = currentReads();
   const key = symbol + "|" + range;
   const hit = quotes.get(key);
   if (hit && hit.until > Date.now()) return hit;
   const chart = await marketChart(symbol, range);
+  if (chart.symbol !== symbol || chart.range !== range ||
+      (chart.venue && testnet(symbol) !== (chart.venue === "hyperliquid-testnet")))
+    throw new Error("Mismatched chart");
   // The server is refreshing a stale copy. Check once early, then back off as usual.
   const delay = chart.stale && !hit?.chart.stale ? 10000 : quoteInterval(range);
   const quote = { chart, until: Date.now() + delay };

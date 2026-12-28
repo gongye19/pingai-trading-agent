@@ -1,9 +1,9 @@
+import { AssetPicker, useQuoteIntent } from "./asset-picker";
 import { QuoteStatus, QuoteTime } from "./quote-age";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowDownRight,
   ArrowUpRight,
-  ChevronDown,
   ChevronRight,
   Plus,
   Search,
@@ -97,14 +97,17 @@ export function Watchlist({
   const tr = useText();
   const [range, setRange] = useState<ChartRange>("1D");
   const [editing, edit] = useState(false);
-  const history = useCharts(symbol && range !== "1D" ? [symbol] : [], range);
-  const { data, retry } = range === "1D" ? daily : history;
+  const intent = useQuoteIntent();
+  const preview = !!symbol && !symbols.includes(symbol);
+  const history = useCharts(symbol && (preview || range !== "1D") ? [symbol] : [], range);
+  const { data, retry } = !preview && range === "1D" ? daily : history;
   const state = symbol ? data[symbol] : undefined;
   const loading = !state;
   const chart = state?.chart;
-  const provider = (s: string) => quoteProvider(s, data[s]?.chart);
+  const picker = <AssetPicker symbols={symbols} daily={daily.data} symbol={symbol}
+    chart={chart} range={range} select={select} />;
   const editor = editing && (
-    <WatchEditor symbols={symbols} quotes={data} save={save} close={() => edit(false)} />
+    <WatchEditor symbols={symbols} quotes={{ ...daily.data, ...data }} save={save} close={() => edit(false)} />
   );
   if (initializing)
     return (
@@ -118,7 +121,9 @@ export function Watchlist({
   if (!symbol)
     return (
       <section className="card performance quotes">
-        <h2>{tr("Watchlist")}</h2>
+        <div className="line quote-head"><div className="quote-choice">
+          <h2>{tr("Watchlist")}</h2><span className="divider" />{picker}
+        </div></div>
         <div className="empty stack">
           <p>
             {tr("Follow assets to see their prices here.", "添加想关注的标的，在这里查看行情。")}
@@ -147,23 +152,13 @@ export function Watchlist({
         <div className="quote-choice">
           <h2>{tr("Watchlist")}</h2>
           <span className="divider" />
-          <label className="symbol-picker">
-            <Coin asset={spot ? chart.name.replace(/\/.*$/, "") : entryAsset(symbol)} size={24} />
-            <b title={label}>{label}</b>
-            <Venue entry={symbol} chart={chart} />
-            <ChevronDown size={15} />
-            <select
-              aria-label={tr("Select asset", "选择标的")}
-              value={symbol}
-              onChange={(e) => select(e.target.value)}
-            >
-              {symbols.map((s) => (
-                <option value={s} key={s}>
-                  {entryLabel(s)} · {provider(s) ?? tr("Public", "公开行情")}
-                </option>
-              ))}
-            </select>
-          </label>
+          {picker}
+          {preview && (symbols.length < WATCH_LIMIT ? (
+            <button className="subtle preview-add" disabled={!chart || !(Number(chart.price) > 0) || !chart.points.length}
+              onClick={() => save(watchChange(symbol, true))}>
+              <Plus size={14} />{tr("Add to watchlist", "加入自选")}
+            </button>
+          ) : <small>{tr("Watchlist full", "自选已满")}</small>)}
         </div>
         <button
           className="icon-btn"
@@ -201,7 +196,10 @@ export function Watchlist({
         <div className="quote-range">
           <div className="seg" role="group" aria-label={tr("Chart period")}>
             {chartRanges.map((r) => (
-              <button key={r} data-range={r} aria-pressed={range === r} onClick={() => setRange(r)}>
+              <button key={r} data-range={r} aria-pressed={range === r}
+                onPointerEnter={() => intent.warm(symbol, r)} onPointerLeave={intent.cancel}
+                onFocus={() => intent.warm(symbol, r)} onBlur={intent.cancel}
+                onClick={() => { intent.cancel(); setRange(r); }}>
                 {r}
               </button>
             ))}
@@ -211,6 +209,7 @@ export function Watchlist({
               <span>{chart.source || quoteProvider(symbol, chart)} · {chart.interval}</span>
               <QuoteTime chart={chart} />
               <QuoteStatus chart={chart} />
+              {state?.error && <button className="subtle" onClick={() => retry(symbol)}>{tr("Retry", "重试")}</button>}
             </small>
           )}
         </div>
@@ -226,9 +225,9 @@ export function Watchlist({
           currency={chart.currency}
         />
       ) : (
-        <div className="plot quote-state" role={loading ? "status" : "alert"}>
+        <div className="plot quote-state" aria-busy={loading} role={loading ? "status" : "alert"}>
           {loading ? (
-            <p>{tr("Loading prices…", "正在加载行情…")}</p>
+            <p>{label} · {range} · {tr("Loading prices…", "正在加载行情…")}</p>
           ) : (
             <p>
               {chart

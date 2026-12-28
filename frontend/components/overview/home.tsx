@@ -40,10 +40,15 @@ export function HomeOverview({
     ],
     ops.loading,
   );
-  const symbol = data.watchSymbol && symbols.includes(data.watchSymbol) ? data.watchSymbol : symbols[0];
+  const [preview, previewAsset] = useState<string>();
+  const symbol = preview ?? (data.watchSymbol && symbols.includes(data.watchSymbol) ? data.watchSymbol : symbols[0]);
   const daily = useCharts(symbols, "1D");
   const initializing = data.watchlist === undefined && ops.loading;
-  const choose = (watchSymbol: string) => save(() => ({ watchSymbol }));
+  const choose = (watchSymbol: string) => {
+    if (!symbols.includes(watchSymbol)) return previewAsset(watchSymbol);
+    previewAsset(undefined);
+    save(() => ({ watchSymbol }));
+  };
   const [failed, fail] = useState(false);
   async function openEvent(e: WorkEvent, item?: WorkItem) {
     fail(false);
@@ -83,7 +88,13 @@ export function HomeOverview({
           symbols={symbols}
           symbol={symbol}
           select={choose}
-          save={(change) => save((prev) => ({ watchlist: change(prev.watchlist ?? symbols) }))}
+          save={(change) => {
+            save((prev) => {
+              const watchlist = change(prev.watchlist ?? symbols);
+              return { watchlist, watchSymbol: preview && watchlist.includes(preview) ? preview : prev.watchSymbol };
+            });
+            if (preview && change(symbols).includes(preview)) previewAsset(undefined);
+          }}
           ask={ask}
         />
         <MarketUpdates
