@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Export only tracked service files, never the checkout's environment or data.
 set -euo pipefail
-project=806d8ef4-eb04-488b-941c-031da2be596c
 sha=$(git rev-parse HEAD)
+if (( $# > 1 )) || [[ $# == 1 && $1 != --check ]]; then
+  echo "Usage: bash scripts/railway-release.sh [--check]" >&2
+  exit 2
+fi
 if [[ ${1:-} != --check ]]; then
   : "${RAILWAY_TOKEN:?Missing production project token}"
-  [[ $sha == "${GITHUB_SHA:?}" && $GITHUB_REF == refs/heads/main && $GITHUB_EVENT_NAME == push ]]
+  : "${RAILWAY_PROJECT_ID:?Missing Railway project ID}"
+  : "${PINGAI_PUBLIC_ORIGIN:?Missing production HTTPS origin}"
+  [[ $PINGAI_PUBLIC_ORIGIN =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || exit 1
+  [[ $sha == "${GITHUB_SHA:?}" && $GITHUB_REF == refs/heads/main && $GITHUB_EVENT_NAME == push ]] || exit 1
 fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -33,11 +39,11 @@ for service in api worker web; do
   echo "PingAI $sha $service"
   if [[ ${1:-} == --check ]]; then continue; fi
   # Without --detach, Railway CLI waits for SUCCESS and fails on a bad deploy.
-  (cd "$dir" && railway up --no-gitignore --project "$project" -e production \
+  (cd "$dir" && railway up --no-gitignore --project "$RAILWAY_PROJECT_ID" -e production \
     -s "$service" -m "PingAI $sha $service" >"$stage/$service.log" 2>&1) || {
       echo "::error::Check the private Railway $service build and deployment logs."
       exit 1
     }
 done
 if [[ ${1:-} == --check ]]; then exit 0; fi
-curl -fsS --retry 4 --max-time 15 https://pingai-workspace.up.railway.app/health >/dev/null
+curl -fsS --retry 4 --max-time 15 "$PINGAI_PUBLIC_ORIGIN/health" >/dev/null

@@ -2,20 +2,30 @@
 
 [三环境发布](../../AGENTS.md#三环境发布) · [访客验收](delivery-scope.md#公网访客与钱包) · [进度与性能](todo.md#公网访客与性能)
 
-生产基线 `d179ee5` 为访客研究版。当前目标与本机共用完整的测试网工作台。数据、会话、钱包和密钥独立，公开示例只作展示。保留访客额度和服务端审批。
+Railway 默认开启访客研究模式。本站显式启用完整的测试网工作台，与本地使用同一套代码。会话、账户、数据库和钱包授权独立。仅预置自选代码，行情、新闻和个人记录按实际来源展示。
 
-[GitHub Actions](../../.github/workflows/checks.yml) 对 push 和 PR 运行检查。只对通过检查且仍是 main 顶端的 push 串行发布。部署项目令牌仅授予 PingAI production，存放在私有仓库 Actions 的 `RAILWAY_TOKEN`。禁止再并行配置第二个部署触发器。
+[GitHub Actions](../../.github/workflows/checks.yml) 对 push 和 PR 运行检查。其他仓库默认只检查。要部署自己的 Railway 项目，先在 `production` 环境创建下表的服务并完成配置，再到 GitHub 的 **Settings → Secrets and variables → Actions** 设置以下三项。
+
+| 类型 | 名称 | 内容 |
+| --- | --- | --- |
+| Secret | `RAILWAY_TOKEN` | 仅允许访问目标项目 production 环境的项目令牌 |
+| Variable | `RAILWAY_PROJECT_ID` | 目标 Railway 项目的 ID |
+| Variable | `PINGAI_PUBLIC_ORIGIN` | 与运行环境一致的 Web 来源，例如 `https://pingai.example.com`，末尾不加斜杠 |
+
+两个变量都存在时，检查通过且仍在 main 顶端的 push 才会发布。只设变量未设令牌会导致发布失败。仅使用此触发器，避免同时启用 Railway 的 GitHub 自动部署。把发布权限限制在受信任的主分支维护者。
 
 ## 从空项目到生产
 
-首次接入依次完成 3101、3100、用户验收。日常授权更新 main 前核对完整 SHA、回退版本、迁移与配置。发布脚本从同一个提交[导出三个服务](../../scripts/railway-release.sh)，写入 REVISION，依次等待 API、Worker 和 Web 部署成功，再检查 Web 健康状态。失败时检查已更新服务的版本，按下文回退或在 main 以新提交修正。旧提交的 CI 重跑不会覆盖新版本。
+使用小写服务名 `api`、`worker`、`web`。脚本直接上传每个服务的构建目录，Railway 服务根目录保持默认，配置文件使用根目录下的 `railway.toml`。不要再加一层仓库子路径。
+
+本仓库首次接入依次完成 3101、3100、用户验收。日常授权更新 main 前核对完整 SHA、回退版本、迁移与配置。发布脚本从同一个提交[导出三个服务](../../scripts/railway-release.sh)，写入 REVISION，依次等待 API、Worker 和 Web 部署成功，再检查 Web 健康状态。失败时检查已更新服务的版本，按下文回退或在 main 以新提交修正。旧提交的 CI 重跑不会覆盖新版本。
 
 | 顺序与服务 | 来源与启动 | 访问与验证 |
 | --- | --- | --- |
 | 1. Postgres | 新建[官方 PostgreSQL 服务](https://docs.railway.com/databases/postgresql)，独立持久卷和空库。确认镜像包含 pgvector，迁移角色可创建 `vector` 扩展 | 仅私网。检查备份、扩展和迁移版本，不导入本机账号、会话、订单或密钥 |
-| 2. api | 根目录 `/backend`，配置 [`/backend/railway.toml`](../../backend/railway.toml)，Railpack、Python 3.13、锁文件依赖。先迁移，再由 Uvicorn 监听 `$PORT` | 显式设 `PORT=8000`，单副本单进程起步。[并发与停止状态](../../backend/app/conversation/chat_turns.py)在进程内。检查 `/api/v1/status` 后另测访客初始化及数据库读写 |
-| 3. worker | 同一提交、同一后端根目录，常驻运行 `python -m app.worker`。迁移完成后用 `/backend/railway.worker.toml` 启动，失败最多重试 10 次，不复用 API 的 HTTP 探针 | 无域名，关闭休眠，先一副本。核实[任务领取](../../backend/app/worker.py)、租约、完成回执和重启不重复执行。监测最后心跳和最老待办时长 |
-| 4. web | 根目录 `/frontend`，配置 [`/frontend/railway.toml`](../../frontend/railway.toml)，Node.js 24、`npm run build`、`./node_modules/.bin/next start -H 0.0.0.0`，使用 `$PORT`，探针 `/health` 仅检查 Web 存活 | 仅为 Web [生成 HTTPS 域名](https://docs.railway.com/networking/public-networking)。配置站点来源并核对边缘请求头，放行前验证访客隔离 |
+| 2. api | 导出 `backend/` 及 [`railway.toml`](../../backend/railway.toml)，Railpack、Python 3.13、锁文件依赖。先迁移，再由 Uvicorn 监听 `$PORT` | 显式设 `PORT=8000`，单副本单进程起步。[并发与停止状态](../../backend/app/conversation/chat_turns.py)在进程内。检查 `/api/v1/status` 后另测访客初始化及数据库读写 |
+| 3. worker | 同一提交、同一后端根目录，常驻运行 `python -m app.worker`。迁移完成后将 [`railway.worker.toml`](../../backend/railway.worker.toml) 作为该服务的 `railway.toml` 启动，失败最多重试 10 次，不复用 API 的 HTTP 探针 | 无域名，关闭休眠，先一副本。核实[任务领取](../../backend/app/worker.py)、租约、完成回执和重启不重复执行。监测最后心跳和最老待办时长 |
+| 4. web | 导出 `frontend/` 及 [`railway.toml`](../../frontend/railway.toml)，Node.js 24、`npm run build`、`./node_modules/.bin/next start -H 0.0.0.0`，使用 `$PORT`，探针 `/health` 仅检查 Web 存活 | 仅为 Web [生成 HTTPS 域名](https://docs.railway.com/networking/public-networking)。配置站点来源并核对边缘请求头，放行前验证访客隔离 |
 
 ### 网络与变量
 
@@ -29,9 +39,9 @@
 | --- | --- |
 | Web、API、Worker | 同配 `PINGAI_PUBLIC_ORIGIN`（小写 HTTPS 域名来源，不带端口、路径或末尾斜杠）和 `PINGAI_SERVICE_TOKEN`（随机 32–256 个可见 ASCII 字符，不含空格） |
 | Web | 仅服务端读取 `API_BASE_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:8000`，目标主机须为 `<服务名>.railway.internal`。运行期验证[私网 DNS](https://docs.railway.com/networking/private-networking/how-it-works)和 API 的 `::` 监听可达，构建阶段不依赖私网 |
-| API、Worker | 同设私网 `DATABASE_URL`、`GLM_PROFILE=standard`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL=glm-5.4`。按站主指定采用 3100 的 Coding 地址。两个后端服务构建用 `RAILPACK_BUILD_CMD=python install_embeddings.py` 及 `RAILPACK_BUILD_APT_PACKAGES=curl`，验证 E5 两个文件的哈希。 |
+| API、Worker | 同设私网 `DATABASE_URL`、`GLM_PROFILE=standard`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL=glm-5.4`。`standard` 表示读取这组变量，实际接口由 `LLM_BASE_URL` 指定。本站选用与 3100 一致的 Coding 地址。自行部署时使用自己的模型配置。两个后端服务构建用 `RAILPACK_BUILD_CMD=python install_embeddings.py` 及 `RAILPACK_BUILD_APT_PACKAGES=curl`，验证 E5 两个文件的哈希。 |
 | 测试网存储 | API 和 Worker 使用同一把独立生成的 32 字节 Base64 编码 `PINGAI_AGENT_KEY`，用于加密本环境授权。不得上传主账户私钥或复用本机密钥。 |
-| 订阅数据 | 仅授权后在测试网后端分别配置 `PINGAI_HOSTED_ALPHA_VANTAGE=1` 加行情配置或 `PINGAI_HOSTED_TREG=1` 加 `TREG_TOKEN`。不读取本机文件。缺省走公开回退，X 私有源关闭。 |
+| 订阅数据 | 仅授权后在测试网后端分别配置 `PINGAI_HOSTED_ALPHA_VANTAGE=1` 加[行情配置](../modules/sources/README.md#选源与回退)或 `PINGAI_HOSTED_TREG=1` 加 `TREG_TOKEN`。不读取本机文件。缺省走公开回退，X 私有源关闭。 |
 
 [Railway 请求头规范](https://docs.railway.com/networking/public-networking/specs-and-limits)列出 `X-Real-IP` 作为客户端来源。以下为 PingAI 的业务请求校验，需另测真实边缘对伪造头的处理。
 
