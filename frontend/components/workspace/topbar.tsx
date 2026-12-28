@@ -1,5 +1,5 @@
 import { NotebookBadge } from "../knowledge/notebook-badge";
-import { ArrowLeft, Menu } from "lucide-react";
+import { ArrowLeft, BookOpen, Menu } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useText } from "../shared/language";
@@ -13,6 +13,7 @@ export function Topbar({
   search,
   go,
   openMenu,
+  guide,
   bell,
 }: {
   view: string;
@@ -23,6 +24,7 @@ export function Topbar({
   search: (q: string) => void;
   go: (to: string) => void;
   openMenu: () => void;
+  guide: (question: string) => void;
   bell: ReactNode;
 }) {
   const tr = useText();
@@ -50,6 +52,24 @@ export function Topbar({
           view === "ideas" ||
           view === "experiments" ||
           view === "strategies") && <ListTools view={view} query={query} search={search} />}
+        {view === "overview" && (
+          <button
+            className="secondary"
+            type="button"
+            data-start-guide=""
+            onClick={() =>
+              guide(
+                tr(
+                  "I’m new to PingAI. What can I do here, how do the main features work, and what’s a good first step?",
+                  "我是第一次用 PingAI。这里能做什么？请介绍主要功能和用法，再告诉我第一步可以怎么做。",
+                ),
+              )
+            }
+          >
+            <BookOpen />
+            {tr("Getting started", "新手指南")}
+          </button>
+        )}
         {bell}
       </div>
     </header>
