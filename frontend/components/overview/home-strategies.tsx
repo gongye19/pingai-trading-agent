@@ -1,3 +1,4 @@
+import { MarketExamples } from "../shared/market-examples";
 import { ChevronRight } from "lucide-react";
 import { recentNet, usd } from "../../lib/api/market";
 import { itemName, type WorkItem } from "../../lib/api/operations";
@@ -32,6 +33,13 @@ export function HomeStrategies({
   if (verified && !rows.length) {
     const reports = trials.filter(t => serverTrial(t) && !t.archived &&
       t.state === "Completed" && Number.isFinite(t.result?.net)).slice(0, 5);
+    if (ops.researchOnly && !reports.length)
+      return (
+        <section className="card">
+          <Heading title={tr("Strategies")} action={() => go("strategies")} />
+          <MarketExamples kind="strategies" />
+        </section>
+      );
     if (reports.length) return (
       <section className="card historical-backtests">
         <Heading title={tr("Historical backtests", "历史回测")} action={() => go("experiments")} />

@@ -1,3 +1,4 @@
+import { MarketExamples } from "../shared/market-examples";
 import { filterTracking, noFilters } from "../../lib/signals/tracking-filters";
 import { TrackingFilters } from "./tracking-filters";
 import { Field } from "./monitor-meta";
@@ -74,6 +75,17 @@ export function WatchList({
     return () => cancelAnimationFrame(frame);
   }, [focus, loading, tracking]);
   if (tracking && researchOnly) return null;
+  if (researchOnly && enabled && !offline && !loading && !archive.length &&
+      !monitorGroups(items, "signals", "").all.length)
+    return (
+      <section className="monitor">
+        <div className="line monitor-tools">
+          <small>{tr("Past price moves · no active alerts", "历史价格变化 · 未开启提醒")}</small>
+          <button className="secondary" onClick={ask}>{tr("Ask PingAI", "询问 PingAI")} <ArrowUpRight size={15} /></button>
+        </div>
+        <MarketExamples kind="signals" query={query} />
+      </section>
+    );
   const Icon = tracking ? Crosshair : Radio;
   return (
     <section className="monitor">

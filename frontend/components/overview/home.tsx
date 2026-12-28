@@ -36,6 +36,7 @@ export function HomeOverview({
       ...ops.items
         .filter((i) => i.kind === "strategy" || i.kind === "alert")
         .map((i) => i.spec.symbol),
+      ...(ops.researchOnly ? ["BTC", "ETH", "SOL", "AVAX", "NVDA", "AAPL", "GOOGL", "SPY"] : []),
       ...data.trials.map((t) => t.remote?.plan.symbol ?? t.rule?.symbol),
     ],
     ops.loading,

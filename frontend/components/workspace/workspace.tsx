@@ -1,4 +1,5 @@
 "use client";
+import { MarketExamples } from "../shared/market-examples";
 import { WorkspaceLoading } from "./loading";
 import { IdeaList } from "../experiments/ideas";
 
@@ -457,6 +458,8 @@ function WorkspaceView({
               </header>
               {view === "ideas" ? (
                 <IdeaList key={signals.target.revision} focus={signals.target.id} query={query} />
+              ) : remote.researchOnly && remote.enabled && !remote.offline && !remote.loading && !data.trials.length ? (
+                <MarketExamples kind="backtests" query={query} />
               ) : (
                 <Experiments data={data} query={query} open={experiment} />
               )}
