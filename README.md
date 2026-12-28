@@ -72,7 +72,7 @@ make db
 
 **数据与费用**　本机模式下研究 API 限回环访问。GLM 可收到问题、同会话片段、任务与结果摘要、相关记忆以及工具结果，后者可能包含账户地址、持仓与成交。向量计算在本地完成。策略回测日线来自 Yahoo Finance 或 Hyperliquid Testnet。仅本机的主 Agent 和后台研究 Agent 可使用服务端已有的 treg 凭据自动发起[可能计费的查询](docs/modules/sources/README.md)。模型关闭时 AI Workspace 提示离线或提供页面入口，不能代为执行或伪造结果。
 
-**可选研究来源（本机）**　首次启动无需 Alpha Vantage。密钥只交给本机后端，不要在聊天、网页或仓库填写。候选版的研究行情、Premium 与仅季度 EPS 开关见[选源与回退](docs/modules/sources/README.md#选源与回退)。[本机抽查](docs/modules/sources/README.md#本机接口实测)已取得美股延迟 15 分钟的数据，实时请求被拒。扩展功能仍在[分项验收](docs/development/todo.md#alpha-vantage-优先接入)。公网禁用 Alpha Vantage，Testnet 核价与交易不使用研究报价。
+**可选研究来源（本机）**　首次启动无需 Alpha Vantage。密钥只交给本机后端，不要在聊天、网页或仓库填写。研究行情、Premium 与仅季度 EPS 开关见[选源与回退](docs/modules/sources/README.md#选源与回退)。[本机抽查](docs/modules/sources/README.md#本机接口实测)已取得美股延迟 15 分钟的数据，实时请求被拒。见[分项验收](docs/development/todo.md#alpha-vantage-优先接入)。公网禁用 Alpha Vantage，Testnet 核价与交易不使用研究报价。
 
 ## 体验工作区
 

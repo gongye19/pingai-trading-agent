@@ -12,7 +12,7 @@
 
 ## 研究来源与交易依据
 
-[AV-04 本地草稿](../../development/todo.md#alpha-vantage-优先接入)按用户选择，以 00 的本机抽查决定哪些数据可优先尝试。运行版 `e996268` 仅在基本面和个股新闻工具中使用 Alpha Vantage。以下扩展待组合验收。
+[AV-04 本地草稿](../../development/todo.md#alpha-vantage-优先接入)按用户选择，以 00 的本机抽查决定哪些数据可优先尝试。组合版 `376043e` 已通过选源专项复测。
 
 ### 本机接口实测
 
@@ -41,7 +41,7 @@
 
 ### 选源与回退
 
-**本机启用计划，待 00 验收。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。拟另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求 Alpha。
+**本机启用条件。** 本机后端配置密钥且 `ALPHA_VANTAGE_PRICES=1` 时才启用研究行情。另设 `ALPHA_VANTAGE_PREMIUM=1` 启用下表扩展，`ALPHA_VANTAGE_EARNINGS_ONLY=0` 允许查询公司概况和新闻。无密钥或[公网模式](../../development/railway.md#网络与变量)（含 Railway）不请求 Alpha。
 
 | 场景 | Premium 选源与验收重点 |
 | --- | --- |
@@ -55,13 +55,15 @@
 
 **未开 Premium。** 沿用 `e65b012` 的选源规则。美股日线取 `compact`，5 年图取 `TIME_SERIES_WEEKLY_ADJUSTED` 的原始 OHLC，复权收盘只辅助识别拆股。盘中图走 Yahoo，美股 Alpha 报价仅用休市收盘。`ALPHA_VANTAGE_EARNINGS_ONLY=1` 只限制公司与新闻查询，见[原有抽查](../../development/todo.md#研究来源与工作区入口)。BTC 兑换报价、外汇日线和 Alpha 国债收益率只测到接口可读，`treasury_yields` 沿用美国财政部数据。
 
+**研究预取。** 公司估值问题先找美股代码，名称匹配后再查价，分别列出搜索与报价来源。一轮预取最多两次 Alpha 请求。首次搜索已回退时，报价沿用 Yahoo。指数月度表现和主题新闻仍用 Yahoo。美债收益率曲线取自美国财政部。
+
 **分钟图校验。** 按序列键、间隔和时区校验。美股须带 15 分钟延迟标记，剔除最近 15 分钟内的 K 线。盘中末根距当前不得超过 40 分钟，收盘后须覆盖纽约 16:00。常规时段外、时段内缺根、缺工作日、隔夜开盘与前收比值超出 0.55–1.8，或 7 天、30 天窗口前无样本，均整段回退。未识别节假日与提前收盘，可能因此回退。
 
 **自动回退。** Alpha 行情连接超时 2 秒、读取超时 4 秒。超时、限流、权限不足、错标的或币种、异常 OHLC、过期、重复日期、覆盖不足或未处理的拆股跳变，整段改查 Yahoo，不拼接或缩短区间。只读取对应粒度的序列键。加密日线不接受标为其他币种的价格。带 `message` 的人工示例拒用。无可靠结果时说明缺口。
 
-**展示与追溯。** 图表按区间读取 `venue` 和 `priceType`，旧响应可读 `source`。图表的 `close` 表示日线或周线收盘，`delayed` 表示美股延迟 15 分钟，`latest` 表示最新可得值，Yahoo 标可能延迟，Alpha 加密分钟图标加密资产盘中。Testnet 单笔报价为 `mid`。分钟图 `asOf` 取末根时间，美股日周图按最后交易日纽约 16:00 记时。`fetchedAt` 是读取时间。`stale` 单独标记缓存旧值。Yahoo 有 `fallbackReason` 才标回退，原因支持悬停或键盘聚焦查看。见[桌面验收](../../design/ui-references.md#交互验收)。
+**展示与追溯。** 图表按区间读取 `venue` 和 `priceType`，旧响应可读 `source`。图表的 `close` 表示日线或周线收盘，`delayed` 表示美股延迟 15 分钟，`latest` 表示最新可得值，Yahoo 标可能延迟，Alpha 加密分钟图标加密资产盘中。Testnet 单笔报价为 `mid`。分钟图 `asOf` 取末根时间，美股日周图按最后交易日纽约 16:00 记时，仅作为日期基准。桌面按交易日显示，不将它当作当天实际休市时刻。加密日线的 UTC 次日零点归到前一个交易日。`fetchedAt` 是读取时间。`stale` 单独标记缓存旧值。Yahoo 有 `fallbackReason` 才标回退，原因支持悬停或键盘聚焦查看。见[桌面验收](../../design/ui-references.md#交互验收)。
 
-**请求保护。** 多个程序共用额度。本机拟设 `ALPHA_VANTAGE_PER_MINUTE=30`、`ALPHA_VANTAGE_PER_DAY=3000`，分别按过去 60 秒和 UTC 日计算。缺省或无效时按 5 和 25。API 与 Worker 各进程分开计数，缓存命中不计，不能据此推算上游剩余额度。端点明确要求 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
+**请求保护。** 多个程序共用额度。3100 的进程保护值为 `ALPHA_VANTAGE_PER_MINUTE=30`、`ALPHA_VANTAGE_PER_DAY=3000`，分别按过去 60 秒和 UTC 日计算。缺省或无效时按 5 和 25。API 与 Worker 各进程分开计数，缓存命中不计，不能据此推算上游剩余额度。端点明确要求 Premium 时仅暂停该端点一小时，限流或密钥无效时暂停该进程全部 Alpha 请求一小时。
 
 **隔离验收。** 用[固定响应](../../../backend/tests/automation/test_alpha_vantage.py)核对成功、并发、超时、额度耗尽、人工示例与空结果。无密钥、公网误配、指定 Testnet 与订单核对均应有零次 Alpha 请求。不得向上游发送账户、钱包或私人会话，密钥不进入前端、模型上下文、引用链接或日志。
 
