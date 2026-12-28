@@ -73,6 +73,7 @@ export function chartProblem(
 // The person's own entries with Yahoo Finance or Hyperliquid Testnet prices. Nothing is
 // shown without data.
 export function Watchlist({
+  daily,
   symbols,
   initializing,
   choice,
@@ -80,6 +81,7 @@ export function Watchlist({
   save,
   ask,
 }: {
+  daily: ReturnType<typeof useCharts>;
   symbols: string[];
   initializing: boolean;
   choice?: string;
@@ -91,8 +93,10 @@ export function Watchlist({
   const [range, setRange] = useState<ChartRange>("1D");
   const [editing, edit] = useState(false);
   const symbol = choice && symbols.includes(choice) ? choice : symbols[0];
-  const { data, loading, retry } = useCharts(symbol ? [symbol] : [], range);
+  const history = useCharts(symbol && range !== "1D" ? [symbol] : [], range);
+  const { data, retry } = range === "1D" ? daily : history;
   const state = symbol ? data[symbol] : undefined;
+  const loading = !state;
   const chart = state?.chart;
   const editor = editing && <WatchEditor symbols={symbols} save={save} close={() => edit(false)} />;
   if (initializing)
@@ -229,7 +233,7 @@ export function Watchlist({
                 ? tr("Not enough prices to draw", "价格点不足")
                 : chartProblem(state, tr, symbol)}{" "}
               {state?.error === "unavailable" && (
-                <button className="subtle" onClick={retry}>
+                <button className="subtle" onClick={() => retry(symbol)}>
                   {tr("Retry", "重试")}
                 </button>
               )}

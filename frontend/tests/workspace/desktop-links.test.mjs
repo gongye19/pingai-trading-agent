@@ -31,6 +31,7 @@ test("Signals View all always navigates, only a message opens its own record", a
     useOps: () => ops,
     useState: (v) => [v, () => {}],
     shownWatchlist: () => [],
+    useCharts: () => ({}),
     delivery: () => ({ title: event.title }),
     signalUpdates,
   };
@@ -78,4 +79,29 @@ test("opening a running task never cancels it, even with identical titles", () =
   assert.deepEqual(calls, [["idea", "i"], ["trial", "r"]]);
   runButtons[1].props.onClick();
   assert.deepEqual(calls.at(-1), ["cancel", "r"]);
+});
+
+test("Overview shares the daily retry result between the chart and Market updates", () => {
+  const daily = {
+    data: { BTC: { error: "unavailable" } },
+    retry() { daily.data.BTC = { chart: { symbol: "BTC", range: "1D" } }; },
+  };
+  const { HomeOverview } = component("overview/home.tsx", {
+    useText: () => (en) => en,
+    useOps: () => ({ items: [] }),
+    useState: (v) => [v, () => {}],
+    shownWatchlist: () => ["BTC"],
+    useCharts: (symbols, range) => {
+      assert.equal(range, "1D");
+      assert.deepEqual(symbols, ["BTC"]);
+      return daily;
+    },
+  });
+  const home = HomeOverview({ data: { trials: [] } });
+  const [chart, feed] = home.props.children.find((node) =>
+    node?.props?.className === "dashboard home-grid").props.children;
+  assert.equal(chart.props.daily.data.BTC.error, "unavailable");
+  feed.props.daily.retry();
+  assert.equal(chart.props.daily.data.BTC.chart.symbol, "BTC");
+  assert.equal(chart.props.daily, feed.props.daily);
 });
