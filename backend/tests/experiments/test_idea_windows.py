@@ -85,6 +85,27 @@ def test_missing_period_asks_then_accepts_a_specific_offer(monkeypatch):
         ("不要改为近90天", 90, "近90天", False),
         ("过去1.5个月", 150, "", False),
         ("last 45 days", 45, "", True),
+        (
+            "Backtest the last 180 days, hold two days. Do not publish or trade.",
+            180,
+            "180 days",
+            True,
+        ),
+        (
+            "Past 365 days, 20-day simple moving average. "
+            "No live orders or publication.",
+            365,
+            "365 days",
+            True,
+        ),
+        ("Backtest 30 or 60 days. Do not trade.", 60, "60 days", False),
+        (
+            "Do not run the 90 day backtest. No live orders or publication.",
+            90,
+            "",
+            False,
+        ),
+        ("Do not publish or backtest over 90 days.", 90, "", False),
         ("last 45 days", 30, "30 days", False),
         # A comparison bar is a rule input; real second windows still refuse.
         (

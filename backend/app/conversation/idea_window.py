@@ -143,6 +143,18 @@ def intervals(text):
     return days
 
 
+# A stand-alone exclusion of live execution is not a choice between
+# historical windows. Exclude only that clause in the lookback validator.
+# The model, the approval checks and the saved request see the original text.
+LIVE_EXCLUSION = re.compile(
+    r"\b(?:do not|don['’]t|no)\s+(?:live\s+)?"
+    r"(?:publish|publication|orders?|trad(?:e|ing))"
+    r"(?:\s+(?:or|and)\s+(?:live\s+)?(?:publish|publication|orders?|trad(?:e|ing)))?"
+    r"(?=\s*(?:[.!;]|$))",
+    re.I,
+)
+
+
 def chosen_window(deps, days: int, quote: str) -> bool:
     """A quote is supporting evidence, never a way to select part of a request."""
     if re.search(
@@ -165,6 +177,7 @@ def chosen_window(deps, days: int, quote: str) -> bool:
         if len(current) != 2 or REFERENCE.search(current[-1]):
             return False
         question = current[-1].strip()
+    question = LIVE_EXCLUSION.sub("", question)
     if not question or WAIT.search(question):
         return False
     source = question
@@ -183,7 +196,7 @@ def chosen_window(deps, days: int, quote: str) -> bool:
         if quote in question:
             quote = ""
     elif quote and quote in deps.question:
-        quote = CORRECTION.split(quote)[-1].strip()
+        quote = LIVE_EXCLUSION.sub("", CORRECTION.split(quote)[-1]).strip()
         if not quote:
             return False
     if ALTERNATIVES.search(source) or intervals(source) != {days}:
