@@ -7,8 +7,8 @@ import pytest
 
 from app.contracts import Action, direct_order_requested
 from app.conversation import task_state, tracking
-from app.conversation.interpreter import Reading
 from app.market import markets
+from tests.support.readings import valid
 
 QUESTION = "英伟达到200就买一张合约 五倍杠杆"
 FIRST = dict(
@@ -70,7 +70,7 @@ def draft(*steps):
     """The open draft after each (message, reading) in turn."""
     current = None
     for question, reading in steps:
-        reading = Reading.model_validate(reading)
+        reading = valid(reading)
         current = task_state.apply(current, reading, question, question).draft
     return current
 
@@ -161,9 +161,7 @@ def test_a_later_message_corrects_an_earlier_term():
 def test_a_size_quoted_beside_contracts_is_not_a_quantity():
     wrong = dict(value=1, unit="quantity", quote="一张合约")
     reading = FIRST | {"terms": FIRST["terms"] | {"amount": wrong}}
-    outcome = task_state.apply(
-        None, Reading.model_validate(reading), QUESTION, QUESTION
-    )
+    outcome = task_state.apply(None, valid(reading), QUESTION, QUESTION)
     assert outcome.rejected == ["amount"] and "amount" not in outcome.draft["terms"]
 
 
@@ -199,6 +197,7 @@ def test_mid_sets_an_unstated_direction(monkeypatch, price, direction):
         threshold=200,
         direction=direction,
         basis="price",
+        market="perp",
         price=price,
         interval=300,
         lasts="7d",

@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.conversation import agent, intent
-from tests.support.readings import read
+from tests.support.readings import read, valid
 from tests.support.workspace import model, op, post, prepare
 
 ORDER = dict(kind="order", symbol="ETH", side="buy", usd=20)
@@ -211,17 +211,16 @@ def test_review_card_count_is_not_a_contract_size(
 
 def test_card_and_actual_contract_counts_are_distinct():
     from app.conversation import task_state, tracking
-    from app.conversation.interpreter import Reading
 
     text = "一张审批卡，今天 BTC 跌到 30000 买入两张合约"
     assert tracking.extended(text)
     amount = dict(value=2, unit="contracts", quote="两张合约")
     reading = dict(act="new", task="tracking", terms=dict(amount=amount))
-    draft = task_state.apply(None, Reading.model_validate(reading), text, text).draft
+    draft = task_state.apply(None, valid(reading), text, text).draft
     assert tracking.from_draft(draft)["contracts"] == 2
     # Two contracts are never read as a quantity of two coins.
     amount |= dict(unit="quantity")
-    outcome = task_state.apply(None, Reading.model_validate(reading), text, text)
+    outcome = task_state.apply(None, valid(reading), text, text)
     assert outcome.rejected == ["amount"]
 
 

@@ -644,7 +644,10 @@ def test_an_alert_without_its_price_says_what_is_missing(monkeypatch, desk):
     read(monkeypatch, dict(act="new", task="alert", terms=dict(symbols=ETH)))
     use(monkeypatch, "好的，我会在 ETH 到价时提醒你。")
     done = Chat().say("ETH 到价提醒我")
-    assert done.answer == "尚未创建。已记录：标的 ETH。还缺：触发价格。"
+    assert (
+        done.answer == "尚未创建。已记录：标的 ETH；市场：Hyperliquid Testnet 永续。"
+        "还缺：触发价格。"
+    )
     assert not desk
 
 
@@ -684,7 +687,10 @@ def test_postponing_an_order_creates_nothing_and_says_what_is_kept(monkeypatch, 
     seen = use(monkeypatch, call("prepare_action", action=order), "好的。")
     done = Chat().say(ask)
     assert not desk and returns(seen)[0]["held"]
-    assert done.answer.startswith("好的，先不开始。已记录：标的 ETH；跌到或低于 2,000")
+    assert done.answer.startswith(
+        "好的，先不开始。已记录：标的 ETH；市场：Hyperliquid Testnet 永续；"
+        "跌到或低于 2,000"
+    )
 
 
 ORDER_ASK = "ETH 跌到 2000 美元就买 100 美元"

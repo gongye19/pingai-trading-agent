@@ -222,6 +222,8 @@ def form(found):
         threshold=figure(found["threshold"]) if found["threshold"] else None,
         direction=direction,
         basis="price",
+        # Testnet conditional orders run on perps; spot never reaches a form.
+        market="perp",
         price=found.get("price"),
         interval=int(found["interval"]) if found["interval"] else 300,
         lasts=found["lasts"] or "7d",
@@ -379,11 +381,15 @@ def clarify(question, found):
     kept = noted(found, zh)
     ask = "\n".join(f"- {question_for(g, found, zh)}" for g in gaps(found))
     if zh:
-        head = f"{ZH}。" + (f"\n已记下：{'，'.join(kept)}。" if kept else "")
+        head = f"{ZH}。\n市场：Hyperliquid Testnet 永续。" + (
+            f"\n已记下：{'，'.join(kept)}。" if kept else ""
+        )
         return (
             f"{head}\n还需确认：\n{ask}\n\n只触发一次。尚未创建任务、调整杠杆或下单。"
         )
-    head = f"{EN}." + (f"\nNoted: {', '.join(kept)}." if kept else "")
+    head = f"{EN}.\nMarket: Hyperliquid Testnet perp." + (
+        f"\nNoted: {', '.join(kept)}." if kept else ""
+    )
     return (
         f"{head}\nStill needed:\n{ask}\n\nIt triggers once. No task, leverage "
         "change or order has been made."

@@ -60,6 +60,10 @@ DETAIL = {
     "the user to choose one. Nothing created.",
     "spot_market": "The user asked for spot or the share itself. Testnet runs perps "
     "only; never substitute a perp. Nothing created.",
+    "perp_symbol": "The user asked for a perp, but the symbol is not a Testnet perp "
+    "code. Never use the stock quote instead. Nothing created.",
+    "market_lookup": "The Hyperliquid listing could not be read, so the stated "
+    "market cannot be checked. Nothing created; the user may try again later.",
 }
 
 
@@ -523,14 +527,15 @@ class Turn:
 
 def listed(draft):
     """Mark each symbol of an alert or order that Hyperliquid lists, so a spot
-    request on a listed coin is refused. A failed lookup counts as listed."""
+    request on a listed coin is refused. A failed lookup is marked None: a spot
+    request is refused as if listed, and an explicit perp is not created."""
     from app.market import markets
 
     def mark(symbol):
         try:
             return symbol | {"listed": bool(markets.venue(symbol["ticker"]))}
         except Exception:
-            return symbol | {"listed": True}
+            return symbol | {"listed": None}
 
     entry = draft["terms"].get("symbols")
     if not entry:

@@ -5,6 +5,13 @@ None, or a used-up script, means no valid reading (as after a timeout)."""
 from app.conversation import interpreter, task_state
 
 
+def valid(item):
+    """A scripted reading. The market type is a required field; a script that
+    leaves it out reads as a message that names no market (INT-02 S3a.1). A test
+    of a reading without the field calls Reading.model_validate itself."""
+    return interpreter.Reading.model_validate({"market": "unstated"} | item)
+
+
 def read(monkeypatch, *readings):
     queue = list(readings)
     calls = []
@@ -12,7 +19,7 @@ def read(monkeypatch, *readings):
     async def scripted(latest, earlier, before, draft):
         calls.append(dict(latest=latest, earlier=earlier, before=before, draft=draft))
         item = queue.pop(0) if queue else None
-        return None if item is None else interpreter.Reading.model_validate(item)
+        return None if item is None else valid(item)
 
     monkeypatch.setattr(interpreter, "read", scripted)
     return calls
@@ -26,7 +33,7 @@ def by_question(monkeypatch, readings):
     async def scripted(latest, earlier, before, draft):
         calls.append(dict(latest=latest, earlier=earlier, before=before, draft=draft))
         item = readings.get(latest)
-        return None if item is None else interpreter.Reading.model_validate(item)
+        return None if item is None else valid(item)
 
     monkeypatch.setattr(interpreter, "read", scripted)
     return calls

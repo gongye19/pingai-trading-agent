@@ -27,7 +27,9 @@ TERMS = dict(
 
 
 def reading(act="new", task="strategy", **terms):
-    return Reading.model_validate(dict(act=act, task=task, terms=terms))
+    return Reading.model_validate(
+        dict(act=act, task=task, market="unstated", terms=terms)
+    )
 
 
 def apply(draft, said, act="new", task="strategy", started=None, **terms):
@@ -356,7 +358,7 @@ def test_nested_values_are_decoded_once_and_strictly():
     terms = json.dumps(dict(window=dict(days=90, quote="90天")))
     assert (
         Reading.model_validate(
-            dict(act="new", task="idea", terms=terms)
+            dict(act="new", task="idea", market="unstated", terms=terms)
         ).terms.window.days
         == 90
     )
@@ -367,7 +369,9 @@ def test_nested_values_are_decoded_once_and_strictly():
         "window 90",
     ):
         with pytest.raises(ValidationError):
-            Reading.model_validate(dict(act="new", task="idea", terms=bad))
+            Reading.model_validate(
+                dict(act="new", task="idea", market="unstated", terms=bad)
+            )
 
 
 def reply(*parts, finish="tool_call"):
@@ -380,7 +384,12 @@ def reply(*parts, finish="tool_call"):
     return FunctionModel(respond), seen
 
 
-GOOD = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}}}'
+GOOD = (
+    '{"act":"new","task":"idea","market":"unstated",'
+    '"terms":{"window":{"days":90,"quote":"90天"}}}'
+)
+# The market type is required: a reading that leaves it out is not a reading.
+NO_MARKET = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}}}'
 
 
 @pytest.mark.parametrize(
@@ -392,7 +401,12 @@ GOOD = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}
         ([ToolCallPart("reading", GOOD)], "length", False),
         ([ToolCallPart("reading", GOOD)], "content_filter", False),
         (
-            [ToolCallPart("reading", '{"act":"cancel","act":"new","task":"idea"}')],
+            [
+                ToolCallPart(
+                    "reading",
+                    '{"act":"cancel","act":"new","task":"idea","market":"unstated"}',
+                )
+            ],
             "tool_call",
             False,
         ),
@@ -400,7 +414,7 @@ GOOD = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}
             [
                 ToolCallPart(
                     "reading",
-                    '{"act":"new","task":"idea","terms":{"window":{"days":9,"days":90,"quote":"90天"}}}',
+                    '{"act":"new","task":"idea","market":"unstated","terms":{"window":{"days":9,"days":90,"quote":"90天"}}}',
                 )
             ],
             "tool_call",
@@ -409,7 +423,9 @@ GOOD = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}
         (
             [
                 ToolCallPart("reading", GOOD),
-                ToolCallPart("reading", '{"act":"cancel","task":"idea"}'),
+                ToolCallPart(
+                    "reading", '{"act":"cancel","task":"idea","market":"unstated"}'
+                ),
             ],
             "tool_call",
             False,
@@ -420,6 +436,7 @@ GOOD = '{"act":"new","task":"idea","terms":{"window":{"days":90,"quote":"90天"}
             False,
         ),
         ([TextPart("new idea")], "stop", False),
+        ([ToolCallPart("reading", NO_MARKET)], "tool_call", False),
     ],
 )
 def test_one_request_and_one_unambiguous_reading(monkeypatch, parts, finish, ok):
@@ -862,7 +879,8 @@ def test_the_order_recap_says_approval_still_comes_first():
     draft = order().draft
     text = task_text.recap(draft, True)
     assert text.startswith(
-        "请确认条件单条款：标的 ETH；跌到或低于 2,000 美元时触发；买入"
+        "请确认条件单条款：标的 ETH；市场：Hyperliquid Testnet 永续；"
+        "跌到或低于 2,000 美元时触发；买入"
     )
     assert "批准前不会下单" in text
     assert "有效期 7 天" in text and "每 300 秒检查一次" in text
@@ -1069,3 +1087,123 @@ def test_a_named_zone_is_the_searchs_zone():
     there = Action(**base, zone="America/New_York")
     assert task_state.news_mismatch(draft, there) == []
     assert "America/New_York" in task_text.recap(draft, True)
+
+
+def marked(draft, said, act, task, field, clear=(), **terms):
+    """A reading with the required market field set (INT-02 S3a.1)."""
+    reading = Reading.model_validate(
+        dict(act=act, task=task, market=field, clear=list(clear), terms=terms)
+    )
+    return task_state.apply(draft, reading, said, said).draft
+
+
+def test_spot_in_the_market_field_alone_holds_until_a_quoted_perp():
+    said = "ETH 现货跌到 1900 美元就买 25 美元"
+    terms = dict(
+        symbols=[dict(ticker="ETH", quote="ETH")],
+        trigger=dict(
+            price=1900, direction="below", direction_quote="跌到", quote="1900 美元"
+        ),
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=25, unit="usd", quote="25 美元"),
+    )
+    # The term was left out; the required field still says spot.
+    order = marked(None, said, "new", "tracking", "spot", **terms) | {"id": 1}
+    assert order["terms"]["market"]["value"] == {"kind": "spot"}
+    assert task_state.blocked(order) == "spot_market"
+    more = dict(amount=dict(value=25, unit="usd", quote="25美元"))
+    for market, clear in (("unstated", ["market"]), ("perp", []), ("unstated", [])):
+        later = marked(
+            order, "仅补 25美元", "update", "tracking", market, clear, **more
+        )
+        assert task_state.blocked(later) == "spot_market", (market, clear)
+    # A quoted perp term is the user's own change of market.
+    perp = dict(market=dict(kind="perp", quote="永续"))
+    changed = marked(order, "改成永续", "update", "tracking", "perp", **perp)
+    assert changed["terms"]["market"]["value"]["kind"] == "perp"
+    assert task_state.blocked(changed) is None
+    # A field of spot beside a quoted perp term is spot.
+    both = marked(order, "改成永续", "update", "tracking", "spot", **perp)
+    assert task_state.blocked(both) == "spot_market"
+
+
+@pytest.mark.parametrize(
+    "ticker,listed,reason",
+    [
+        ("NVDA", False, "perp_symbol"),
+        ("NVDA", None, "market_lookup"),
+        ("NVDA", True, None),
+        ("xyz:NVDA", None, None),
+    ],
+)
+def test_a_stated_perp_is_never_watched_on_a_stock_quote(ticker, listed, reason):
+    said = f"只盯 {ticker} 永续，跌到 190 美元就通知我"
+    alert = dict(
+        symbols=[dict(ticker=ticker, quote=ticker)],
+        trigger=dict(
+            price=190, direction="below", direction_quote="跌到", quote="190 美元"
+        ),
+    )
+    for market, term in (("perp", {}), ("unstated", dict(kind="perp", quote="永续"))):
+        extra = dict(market=term) if term else {}
+        draft = marked(None, said, "new", "alert", market, **alert, **extra)
+        symbol = draft["terms"]["symbols"]["value"][0] | {"listed": listed}
+        draft["terms"]["symbols"]["value"] = [symbol]
+        assert task_state.blocked(draft) == reason
+        if reason:
+            assert task_text.blocked(draft, reason, True).startswith("尚未创建")
+    # A spot request whose lookup failed is refused as if the coin were listed.
+    spot = marked(None, said, "new", "alert", "spot", **alert)
+    spot["terms"]["symbols"]["value"][0]["listed"] = None
+    assert task_state.blocked(spot) == "spot_market"
+
+
+def test_a_failed_market_lookup_is_not_a_listing(monkeypatch):
+    from app.conversation import tasks
+    from app.market import markets
+
+    def down(ticker):
+        raise TimeoutError
+
+    monkeypatch.setattr(markets, "venue", down)
+    draft = marked(
+        None,
+        "NVDA 跌到 190 提醒我",
+        "new",
+        "alert",
+        "unstated",
+        symbols=[dict(ticker="NVDA", quote="NVDA")],
+    )
+    (symbol,) = tasks.listed(draft)["terms"]["symbols"]["value"]
+    assert symbol["listed"] is None
+
+
+@pytest.mark.parametrize(
+    "ticker,quote,said,ok",
+    [
+        ("xyz:NVDA", "NVDA", "只盯 abc:NVDA，跌到 190 提醒我", False),
+        ("abc:NVDA", "NVDA", "只盯 abc:NVDA，跌到 190 提醒我", True),
+        ("ETH", "ETH 换为 xyz:NVDA", "ETH 换为 xyz:NVDA，价格改成 190", False),
+        ("xyz:NVDA", "ETH 换为 xyz:NVDA", "ETH 换为 xyz:NVDA，价格改成 190", True),
+        ("xyz:NVDA", "NVDA", "NVDA 永续跌到 190 提醒我", True),
+        ("ETH", "ETH", "Buy ETH spot", True),
+    ],
+)
+def test_a_quote_inside_a_longer_code_names_that_code(ticker, quote, said, ok):
+    assert task_state.named_as(ticker, quote, said) is ok
+
+
+def test_the_recap_names_the_testnet_perp_when_no_market_was_stated():
+    said = "ETH 跌到 1900 美元就买 25 美元"
+    terms = dict(
+        symbols=[dict(ticker="ETH", quote="ETH")],
+        trigger=dict(
+            price=1900, direction="below", direction_quote="跌到", quote="1900 美元"
+        ),
+    )
+    order = marked(None, said, "new", "tracking", "unstated", **terms)
+    assert "市场：Hyperliquid Testnet 永续" in task_text.recap(order, True)
+    alert = marked(None, said, "new", "alert", "unstated", **terms)
+    stock = alert["terms"]["symbols"]["value"][0] | {"listed": False}
+    alert["terms"]["symbols"]["value"] = [stock]
+    assert "永续" not in task_text.recap(alert, True)

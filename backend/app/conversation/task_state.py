@@ -323,7 +323,7 @@ def verified(name, term, said, kind=None, assets=()):
     if not located(term.quote, said):
         return False
     if name == "symbol":
-        return named_as(term.ticker, term.quote)
+        return named_as(term.ticker, term.quote, said)
     if name == "search":
         return plain(term.query) in plain(said)
     quote = unicodedata.normalize("NFKC", term.quote)
@@ -384,11 +384,26 @@ CODE = re.compile(
 )
 
 
-def named_as(ticker, quote):
+DEX = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]+:[A-Za-z0-9]+(?![A-Za-z0-9])")
+
+
+def named_as(ticker, quote, said=""):
     """No asset code typed in the quote names another asset than the ticker. A
-    code with its dex (xyz:NVDA) must be that exact market; a bare code (NVDA,
-    ETH) matches the same coin on any listing (xyz:NVDA, ETH-USD)."""
-    codes = CODE.findall(unicodedata.normalize("NFKC", quote))
+    quote cut from a longer code (NVDA of abc:NVDA) names that code. When the quote
+    holds a code with its dex (xyz:NVDA), the ticker must be one of those exact
+    markets; otherwise a bare code (NVDA, ETH) matches the same coin on any
+    listing (xyz:NVDA, ETH-USD)."""
+    quote = unicodedata.normalize("NFKC", quote)
+    text = unicodedata.normalize("NFKC", said)
+    codes = CODE.findall(quote)
+    for cut in re.finditer(re.escape(quote.strip()), text, re.IGNORECASE):
+        codes += [
+            m[0]
+            for m in DEX.finditer(text)
+            if m.start() < cut.end() and cut.start() < m.end()
+        ]
+    if dexed := [c for c in codes if ":" in c]:
+        return any(c.casefold() == ticker.casefold() for c in dexed)
 
     def base(code):
         return code.casefold().rsplit(":", 1)[-1].removesuffix("-usd")
@@ -554,6 +569,7 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     for name in doubled(accepted, said):
         del accepted[name]
         rejected.append(name)
+    stated = market_stated(reading, kind, accepted)
     changing = act != "new"
     if changing and draft and draft["kind"] == kind:
         base = draft
@@ -570,6 +586,19 @@ def apply(draft, reading: Reading | None, said, question, started=None):
         base = fresh(kind, question)
     terms = {n: t for n, t in base["terms"].items() if n not in reading.clear}
     terms |= accepted
+    kept = (value(base, "market") or {}).get("kind")
+    if kept == "spot" and "market" not in accepted:
+        # Only the user's quoted market term replaces a stored spot: never a
+        # clear, nor the field alone.
+        terms["market"] = base["terms"]["market"]
+    now = (terms.get("market") or {}).get("value", {}).get("kind")
+    if stated and now != stated:
+        # The required market field: spot in it or in the quoted term always
+        # holds; a perp the field alone states never replaces a stored spot.
+        if not (stated == "perp" and kept == "spot"):
+            terms["market"] = {"value": {"kind": stated}, "source": "user"}
+    if stated == "spot" and "market" in rejected:
+        rejected.remove("market")
     # A change that did not match the user's words leaves the old value in doubt:
     # it needs an explicit confirmation of the recap before anything runs.
     for name in rejected:
@@ -582,6 +611,19 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     if base is not draft and draft:
         changed = True  # The previous open draft is replaced.
     return Outcome(new, act, changed=changed, rejected=rejected)
+
+
+def market_stated(reading, kind, accepted):
+    """The market type to store from the reading's required field, or None. A quoted
+    perp term stands; a field or term of spot is spot."""
+    if kind not in ("alert", "tracking"):
+        return None
+    term = (accepted.get("market") or {}).get("value", {}).get("kind")
+    if "spot" in (reading.market, term):
+        return "spot"
+    if term == "perp":
+        return None
+    return "perp" if reading.market == "perp" else None
 
 
 def news_mismatch(draft, action):
@@ -664,10 +706,22 @@ def blocked(draft):
     if (value(draft, "market") or {}).get("kind") == "spot":
         symbols = value(draft, "symbols") or ()
         # Testnet orders are perps; a spot alert cannot watch a perp's mid. A
-        # symbol not checked against Hyperliquid counts as listed there.
-        listed = any(":" in s["ticker"] or s.get("listed", True) for s in symbols)
+        # symbol not checked against Hyperliquid, or whose lookup failed, counts
+        # as listed there.
+        listed = any(
+            ":" in s["ticker"] or s.get("listed", True) is not False for s in symbols
+        )
         if draft["kind"] == "tracking" or listed:
             return "spot_market"
+    if (value(draft, "market") or {}).get("kind") == "perp":
+        symbols = value(draft, "symbols") or ()
+        # A perp the user asked for is never watched on a stock quote, nor
+        # created while Hyperliquid's listing could not be read.
+        bare = [s.get("listed", True) for s in symbols if ":" not in s["ticker"]]
+        if None in bare:
+            return "market_lookup"
+        if False in bare:
+            return "perp_symbol"
     if draft["kind"] in ("alert", "tracking"):
         symbols, trigger = value(draft, "symbols"), value(draft, "trigger") or {}
         if symbols and len(symbols) > 1:

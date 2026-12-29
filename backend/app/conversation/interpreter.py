@@ -289,6 +289,8 @@ Also = Literal["trade", "news", "alert", "tracking", "idea", "strategy"]
 class Reading(Strict):
     act: Literal["new", "update", "confirm", "cancel", "defer", "discuss", "other"]
     task: Literal["idea", "strategy", "alert", "tracking", "news", "none"] = "none"
+    # Required, so a reading cannot drop the market type by leaving a term out.
+    market: Literal["perp", "spot", "unstated"]
     terms: nested(Terms) = Field(default_factory=Terms)
     clear: nested(list[Name]) = Field(default_factory=list, max_length=len(TERMS))
     also: nested(list[Also]) = Field(default_factory=list, max_length=6)
@@ -329,6 +331,11 @@ act, judged from what the user means, never from particular words:
 A message that changes terms and approves is update. One that states terms and
 also postpones is defer. For confirm, cancel, defer and discuss, task is the kind
 of the task the message refers to, or none when it refers to something else.
+
+market, in every reading: spot when the user wants spot coins or the share itself
+(a stock, not a contract), perp when the user asks for a perpetual or contract,
+unstated when the message and the conversation it continues say neither. Use
+unstated for tasks that are not alerts or orders.
 
 terms: only what the latest message itself states or changes, never a term taken
 from the draft, from the assistant's reply or from your own suggestion. Each term

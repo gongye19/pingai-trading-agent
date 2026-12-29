@@ -102,6 +102,19 @@ BLOCKED = {
         "on perpetuals only; they cannot use spot or the share itself, and will not "
         "be switched to a perp. Choose the perp, or a notify-only share price alert.",
     ),
+    "perp_symbol": (
+        "尚未创建。要求的是 Hyperliquid Testnet 永续合约，但标的不是 Testnet 上的"
+        "永续代码，也不会改按股票行情。请写明准确的永续代码，例如 xyz:NVDA。",
+        "Nothing created. You asked for a Hyperliquid Testnet perpetual, but the "
+        "symbol is not a Testnet perp code, and the stock quote will not be used "
+        "instead. Please give the exact perp code, for example xyz:NVDA.",
+    ),
+    "market_lookup": (
+        "尚未创建。暂时读不到 Hyperliquid Testnet 的市场列表，无法核对你指定的市场，"
+        "请稍后再试。",
+        "Nothing created. The Hyperliquid Testnet market list could not be read, so "
+        "the market you stated cannot be checked. Please try again later.",
+    ),
     "hold_to_end_too_long": (
         "尚未开始。持有到期末需要每笔持有 {days} 个交易日，超过回测上限 365，"
         "不能安全表达，也不会截断成 365 天提前卖出。请把回测区间缩短到 365 天以内，"
@@ -276,6 +289,20 @@ def trigger_text(trigger, zh):
     return f"触发价 {price} 美元" if zh else f"trigger level {price} USD"
 
 
+PERP = ("市场：Hyperliquid Testnet 永续", "market: Hyperliquid Testnet perp")
+
+
+def perp_by_default(draft):
+    """An order, or an alert on a Hyperliquid market, with no market type stated
+    runs on the Testnet perp, and the recap says so for the user to check."""
+    if draft["kind"] == "tracking":
+        return True
+    symbols = value(draft, "symbols") or ()
+    return bool(symbols) and all(
+        ":" in s["ticker"] or s.get("listed", True) is True for s in symbols
+    )
+
+
 def watch_terms(draft, zh):
     """A price alert's or conditional order's terms, as stored."""
     parts = []
@@ -288,7 +315,9 @@ def watch_terms(draft, zh):
         add("symbols", f"标的 {tickers}" if zh else tickers)
     if market := value(draft, "market"):
         spot = market["kind"] == "spot"
-        add("market", pick(("现货", "spot") if spot else ("永续", "perp"), zh))
+        add("market", pick(("市场：现货", "market: spot") if spot else PERP, zh))
+    elif perp_by_default(draft):
+        parts.append(pick(PERP, zh))
     if trigger := value(draft, "trigger"):
         add("trigger", trigger_text(trigger, zh))
     if trade := value(draft, "trade"):
