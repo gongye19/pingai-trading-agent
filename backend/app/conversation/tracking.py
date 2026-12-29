@@ -381,18 +381,17 @@ def clarify(question, found):
     kept = noted(found, zh)
     ask = "\n".join(f"- {question_for(g, found, zh)}" for g in gaps(found))
     if zh:
-        head = f"{ZH}。\n市场：Hyperliquid Testnet 永续。" + (
-            f"\n已记下：{'，'.join(kept)}。" if kept else ""
-        )
+        # The web form reads the first lines (frontend/lib/chat/alert-form.ts), so
+        # the market the order runs on is named last.
+        head = f"{ZH}。" + (f"\n已记下：{'，'.join(kept)}。" if kept else "")
         return (
             f"{head}\n还需确认：\n{ask}\n\n只触发一次。尚未创建任务、调整杠杆或下单。"
+            "\n市场：Hyperliquid Testnet 永续。"
         )
-    head = f"{EN}.\nMarket: Hyperliquid Testnet perp." + (
-        f"\nNoted: {', '.join(kept)}." if kept else ""
-    )
+    head = f"{EN}." + (f"\nNoted: {', '.join(kept)}." if kept else "")
     return (
         f"{head}\nStill needed:\n{ask}\n\nIt triggers once. No task, leverage "
-        "change or order has been made."
+        "change or order has been made.\nMarket: Hyperliquid Testnet perp."
     )
 
 

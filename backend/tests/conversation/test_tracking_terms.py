@@ -114,6 +114,11 @@ def test_first_question_keeps_given_terms_and_asks_the_rest():
     for kept in ("买入", "1 张", "200 美元", "5 倍杠杆"):
         assert kept in reply
     assert "尚未创建任务、调整杠杆或下单" in reply
+    # The web form reads the kept terms from the second line (contract counts);
+    # the Testnet perp is named on the last line (INT-02 S3a.2).
+    lines = reply.split("\n")
+    assert lines[1].startswith("已记下：") and "，1 张，" in lines[1]
+    assert lines[-1] == "市场：Hyperliquid Testnet 永续。"
 
 
 def test_same_session_details_complete_the_order():

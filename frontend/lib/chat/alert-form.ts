@@ -4,6 +4,8 @@ export type AlertForm = {
   threshold: number | null;
   direction: "above" | "below" | null;
   basis: "price";
+  // Testnet conditional orders run on perps; older replies have no market.
+  market?: "perp";
   price: string | null;
   missing?: string[];
   interval: number;
