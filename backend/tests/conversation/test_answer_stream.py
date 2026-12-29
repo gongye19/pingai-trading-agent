@@ -8,6 +8,8 @@ from tests.support.models import trading
 from tests.support.readings import control, read, valid
 from tests.support.streaming import streamed, tool
 
+ETH_ID = "11111111-1111-1111-1111-111111111111"
+
 
 @pytest.fixture(autouse=True)
 def ordinary(monkeypatch):
@@ -148,8 +150,12 @@ def test_specific_or_past_order_receipts_still_stop(monkeypatch):
         control("Explain volatility", "delete", quote="Explain"),
         control("Explain volatility", "delete", act="cancel", quote="Explain"),
         None,
+        # 00: postponing or dropping an alert, order or search with none being set
+        # up can only mean one that exists; the server asks which control is meant.
+        dict(act="defer", task="alert"),
+        dict(act="cancel", task="news"),
     ],
-    ids=["control", "control-cancelled", "unread"],
+    ids=["control", "control-cancelled", "unread", "existing-defer", "existing-cancel"],
 )
 def test_a_control_or_unread_message_streams_no_model_words(monkeypatch, reading):
     """The model's words never stream before the reading: about controls only the
@@ -162,3 +168,20 @@ def test_a_control_or_unread_message_streams_no_model_words(monkeypatch, reading
     assert out == [] and not done.actions
     if reading:
         assert "Deleted" not in done.answer and "Nothing changed" in done.answer
+
+
+def test_a_control_the_model_tried_asks_and_never_says_none_was_asked(monkeypatch):
+    """00: the reading missed a control the model tried. The server cannot confirm
+    one, so it asks for the operation and task instead of saying none was asked."""
+    from app.conversation import task_text
+
+    streamed(
+        monkeypatch,
+        [tool("prepare_action", action=dict(kind="pause", target=ETH_ID))],
+        ["[[answer]]\n", "Paused it."],
+    )
+    out = []
+    done = ask(out)
+    assert not done.actions and not done.approval and out == []
+    assert done.answer == task_text.CONTROL_UNSURE[1]
+    assert "does not ask" not in done.answer

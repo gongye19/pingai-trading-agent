@@ -624,8 +624,11 @@ TASK_ID = re.compile(
 
 def control_request(reading, said):
     """The control the latest message asks for, as checked filters, or None when it
-    asks for none. An unchecked control comes back with `unread` set."""
-    if reading is None or reading.task != "control" or reading.act != "new":
+    asks for none. An unchecked control comes back with `unread` set. Controls
+    have no draft, so an answer naming which task (update) asks for one too."""
+    if reading is None or reading.task != "control":
+        return None
+    if reading.act not in ("new", "update"):
         return None
     control = reading.terms.control
     if control is None or not located(control.quote, said):

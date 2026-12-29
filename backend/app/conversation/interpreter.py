@@ -332,7 +332,8 @@ again on every move. alert = be notified once when a price condition is met,
 without trading. tracking = one Testnet order placed once, automatically, when a
 price condition is met. news = a news or post search repeated on a schedule
 (every hour, every day at 9:00). control = pause, resume, delete or run now
-alerts, tracking orders or scheduled searches that already exist. none =
+alerts, tracking orders or scheduled searches that already exist, including one
+the assistant has just created or the user calls "it" or "that one". none =
 anything else: research, quotes, immediate orders, a one-off news lookup,
 account questions, chat.
 
@@ -354,6 +355,10 @@ act, judged from what the user means, never from particular words:
 A message that changes terms and approves is update. One that states terms and
 also postpones is defer. For confirm, cancel, defer and discuss, task is the kind
 of the task the message refers to, or none when it refers to something else.
+cancel and defer are only about a task still being set up. Asking to pause, stop
+for a while, resume, delete or run an alert, order or search that already exists
+is task control with act new, also when it answers which one; cancel or defer
+with task control only when the user withdraws or postpones that operation.
 
 market, in every reading: spot when the user wants spot coins or the share itself
 (a stock, not a contract), perp when the user asks for a perpetual or contract,
@@ -403,7 +408,8 @@ character. Leave a term out when unsure.
   scheduled searches) only when the user names one; state active, paused or
   ended only when the user limits it to those; every true when the user means
   all that match; count only when the user gives how many; targets the exact
-  task ids the user wrote. The assets go in symbols.
+  task ids the user wrote. The assets go in symbols. When the user refers to a
+  task without naming it ("it", "that alert"), leave symbols and targets out.
 - search: for news, what to search for, copied from the user's own words.
 - source: for news, Hacker News, Yahoo Finance or X (Twitter), only when named.
 - cadence, for news: how often to search, in seconds. daily: the time of day

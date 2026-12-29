@@ -166,7 +166,26 @@ class Turn:
         is about monitor controls, which only the server answers, or it could not
         be read, so nothing it says can be checked."""
         await self.settle()
-        return self.task_named == "control" or self.act_named is None
+        return (
+            self.task_named == "control"
+            or self.act_named is None
+            or self.about_existing()
+        )
+
+    def about_existing(self):
+        """Cancelling or postponing an alert, order or search while none of that
+        kind is being set up: only one already created can be meant, and neither
+        act changes it. The server answers and asks for the operation and task."""
+        outcome = self.outcome
+        if outcome is None or outcome.cancelled:
+            return False
+        if self.act_named not in ("cancel", "defer"):
+            return False
+        if self.task_named not in task_text.CREATED:
+            return False
+        draft = outcome.draft
+        pending = draft and draft["state"] == "open"
+        return not (pending and draft["kind"] == self.task_named)
 
     async def retire(self, draft):
         if self.stored and draft.get("id"):
@@ -469,11 +488,14 @@ class Turn:
                 self.act_named, self.control_op, self.zh
             )
             return
-        if deps.control_tried and not deps.actions and not deps.approval:
-            # The model's own control was refused; its words about it never stand.
+        unsure = deps.control_tried or self.about_existing()
+        if unsure and not deps.actions and not deps.approval:
+            # A control the model tried itself, or a cancel or postponement of a
+            # task that already exists: the server cannot confirm which control is
+            # meant, so it asks; the model's words about it never stand.
             self.answered = True
             unread = self.act_named is None
-            text = task_text.CONTROL_UNREAD if unread else task_text.CONTROL_NONE
+            text = task_text.CONTROL_UNREAD if unread else task_text.CONTROL_UNSURE
             deps.answer = task_text.pick(text, self.zh)
             return
         if self.started or self.offered or self.answered or deps.approval:

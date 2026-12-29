@@ -43,10 +43,31 @@ def test_a_control_is_checked_against_the_message(fields, ok):
 
 
 @pytest.mark.parametrize("act", ["discuss", "defer", "cancel", "confirm", "other"])
-def test_only_a_new_request_asks_for_a_control(act):
+def test_only_a_request_asks_for_a_control(act):
     question = "能暂停两个 Signals 吗？"
     reading = control(question, "pause", act=act, count=2)
     assert task_state.control_request(valid(reading), question) is None
+
+
+def test_an_answer_naming_the_task_asks_for_the_control(jobs):
+    """Controls have no draft: naming which task after the server asked (update)
+    asks for it as a new request does, and still finds the one job only."""
+    found = checked("ETH 那条", "pause", ("ETH", "ETH"), act="update")
+    request = controls.resolve("u", found, controls.LIMIT)
+    assert request.valid and [j["target"] for j in request.jobs] == [ETH_ID]
+
+
+def test_a_task_called_it_is_found_only_when_one_matches(monkeypatch):
+    """00: "pause it for now" names no asset or id. The only job is found; with
+    more, even one already paused, the server asks which one and changes nothing."""
+    found = checked("先暂时停掉它", "pause")
+    one = [JOBS[0]]
+    monkeypatch.setattr(work, "monitor_jobs", lambda owner, ended=False: one)
+    request = controls.resolve("u", found, controls.LIMIT)
+    assert request.valid and [j["target"] for j in request.jobs] == [ETH_ID]
+    monkeypatch.setattr(work, "monitor_jobs", lambda owner, ended=False: list(JOBS))
+    request = controls.resolve("u", found, controls.LIMIT)
+    assert not request.valid and "尚未操作" in request.answer(True, False)
 
 
 def test_a_mixed_set_of_ids_and_assets_never_drops_one(jobs):

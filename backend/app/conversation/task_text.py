@@ -95,10 +95,14 @@ CONTROL_UNREAD = (
     "Nothing changed. Please say which task to pause, resume, delete or run, for "
     "example by symbol or task ID.",
 )
-CONTROL_NONE = (
-    "尚未操作。这条消息没有要求暂停、恢复、删除或立即运行任务。",
-    "Nothing changed. This message does not ask to pause, resume, delete or run "
-    "a task.",
+# A message whose control could not be confirmed: the server asks, never assumes
+# the user asked for none.
+CONTROL_UNSURE = (
+    "尚未操作，已有的提醒、条件单和定时搜索保持原样。如要暂停、恢复、删除或立即运行"
+    "其中某条，请写明操作和标的或任务编号。",
+    "Nothing changed; existing alerts, conditional orders and scheduled searches "
+    "stay as they are. To pause, resume, delete or run one now, name the operation "
+    "and its symbol or task ID.",
 )
 NOT_READ = (
     "未能确认这条消息的要求，本条回复没有创建、修改或执行任何任务。请再说一次。",
