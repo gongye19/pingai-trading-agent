@@ -1,10 +1,15 @@
 """Only the user's chosen evaluation window may reach the experiment queue."""
 
+from dataclasses import replace
+from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
 
 from app.automation import work
+from app.contracts import Plan
+from app.experiments.replay import replay
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan, returns
 from tests.support.workspace import model, op, post, wait_for_job
@@ -158,3 +163,71 @@ def test_reject_early_exit_instead_of_asking_for_the_window(
     reply, results, read = attempt(a, monkeypatch, "backtest", question, 90)
     no_start(a, reply, results, read)
     assert "365" in reply["answer"]
+
+
+@pytest.mark.parametrize("hold", [5, 90])
+def test_confirm_ma_backtest(clients, monkeypatch, hold):
+    a, b = clients
+    offer = (
+        "基准是过去 10 天均价，窗口 90 天，买入后不卖出。"
+        "持有期设为 90 个交易日。多笔可能同时持有，或者结果有偏差。"
+        "请回复“确认”，我就按以上方式启动 90 天回测。"
+    )
+    turns = [
+        dict(
+            question="过去90天，Google每次下跌3%就买100美元，测试这个策略",
+            answer="请确认基准、持有期和初始资金。",
+            model="test",
+        ),
+        dict(
+            question="相对过去10天均价，买入后不卖出。初始资金10000吧",
+            answer=offer,
+            model="test",
+        ),
+    ]
+    session = dict(
+        id="here", title="Research", scope=dict(entry="workspace"), turns=turns
+    )
+    post(a, "sessions", version=0, sessions=[session], trials=[])
+    proposed = plan(
+        days=90,
+        hold=hold,
+        capital=10000,
+        amount=100,
+        mode="python",
+        condition="收盘价低于含当日的10日均价至少3%",
+        code=(
+            "def signal(closes): return len(closes)>=10 and "
+            "closes[-1]*1000 <= sum(closes[-10:])*97"
+        ),
+        checks=[
+            dict(closes=[100] * 9 + [95], expected=True),
+            dict(closes=[100] * 10, expected=False),
+        ],
+    )
+    # Include enough history for the Python signal warm-up and two qualifying days.
+    data = bars()
+    data = [
+        replace(data[0], day=data[0].day - timedelta(days=i)) for i in range(40, 0, -1)
+    ] + data
+    data[-39] = replace(data[-39], close=Decimal("94"), low=Decimal("94"))
+    data[-38] = replace(data[-38], close=Decimal("94"), low=Decimal("94"))
+    read = Mock(side_effect=feed(data))
+    monkeypatch.setattr(market_data, "series", read)
+    step = call("propose_strategy", plan=proposed.model_dump(), window_quote="确认")
+    seen = model(monkeypatch, step, "收到。")
+    reply = post(a, "chat", session_id="here", question="确认")
+    if hold == 5:
+        no_start(a, reply, returns(seen), read)
+        assert "365" in reply["answer"]
+        return
+    item = wait_for_job(work.claim)
+    assert item and str(item["id"]) == reply["id"] == returns(seen)[0]["id"]
+    assert item["kind"] == "experiment" and not work.claim()
+    assert str(item["owner"]) == post(a, "identity")["id"]
+    path = f"/api/v1/runs/{reply['id']}"
+    assert a.get(path).status_code == 200 and b.get(path).status_code == 404
+    assert not op(a)["trades"]
+    read.assert_called_once()
+    result = replay(Plan(**item["spec"]), data)["result"]
+    assert result["open"] >= 2 and not result["sales"] and result["drawdown"] > 0

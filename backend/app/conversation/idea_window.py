@@ -42,6 +42,13 @@ OFFER = re.compile(
     r"\b(?:recommend|suggest|propose|default|shall we|how about|would you like)\b",
     re.I,
 )
+# A direct invitation to start a named backtest on confirmation. Keep the
+# action attached to the invitation, not to a duration elsewhere in the reply.
+START_OFFER = re.compile(
+    r'请回复\s*[“「"]?确认[”」"]?\s*[，,]\s*我(?:就|会|将)?'
+    r"(?:按(?:以上|上述|这个)(?:方式|方案|规则))?(?:立即|直接)?"
+    r"(?:启动|开始)\s*(?:过去|近)?\s*\d+\s*天的?回测"
+)
 CONFIRM = re.compile(
     r"(?:好[的啊]?|行|可以|确认|同意|是的?|"
     r"(?:好[的啊]?[，, ]*)?就?(?:按|用|采用)(?:你的?)?(?:默认|建议|推荐|这个)"
@@ -81,7 +88,7 @@ RULE_BEFORE = re.compile(
     re.I,
 )
 RULE_AFTER = re.compile(
-    r"\s*(?:均线|移动平均|一次|调仓|持有期|后卖出|"
+    r"\s*(?:(?:的\s*)?(?:均线|均价|移动平均|平均(?:价|收盘价))|一次|调仓|持有期|后卖出|"
     # Up to two describing words may come first: "20-day simple moving average".
     r"(?:[a-z]+\s+){0,2}?(?:moving average|holding|interval|SMA|EMA)\b)",
     re.I,
@@ -181,25 +188,42 @@ def chosen_window(deps, days: int, quote: str) -> bool:
     if not question or WAIT.search(question):
         return False
     source = question
+    choices = question
     quote = quote.strip()
     if CONFIRM.fullmatch(question):
         source = getattr(deps, "window_offer", "")
         # A recommendation elsewhere in a report cannot authorize its past period.
         sentences = re.split(r"[。！？!?\n]|\.\s+", source)
+        direct = any(
+            START_OFFER.fullmatch(s.strip().replace("**", ""))
+            and intervals(s) == {days}
+            for s in sentences
+        )
         if (
             source.lstrip().startswith("{")
             or REFERENCE.search(source)
-            or not any(OFFER.search(s) and intervals(s) == {days} for s in sentences)
+            or DEFER.search(source)
+            or not (
+                direct
+                or any(OFFER.search(s) and intervals(s) == {days} for s in sentences)
+            )
             or re.search(r"不(?:建议|推荐)|\b(?:not|don't)\b", source, re.I)
         ):
             return False
+        choices = source
+        if direct:
+            # A separate caveat can contain “or”. Still check every duration
+            # and suggestion, including alternatives outside the invitation.
+            choices = "。".join(
+                s for s in sentences if LENGTH.search(s) or OFFER.search(s)
+            )
         if quote in question:
             quote = ""
     elif quote and quote in deps.question:
         quote = LIVE_EXCLUSION.sub("", CORRECTION.split(quote)[-1]).strip()
         if not quote:
             return False
-    if ALTERNATIVES.search(source) or intervals(source) != {days}:
+    if ALTERNATIVES.search(choices) or intervals(source) != {days}:
         return False
     return not quote or (quote in source and intervals(quote) == {days})
 

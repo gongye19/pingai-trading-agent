@@ -9,6 +9,7 @@ the agent never holds signing keys.
 
 import asyncio
 import json
+import logging
 import os
 import re
 from contextlib import asynccontextmanager
@@ -76,7 +77,7 @@ from app.conversation import (
     trade_intent,
 )
 from app.conversation.explanations import explaining
-from app.conversation.idea_window import chosen_window, original_question
+from app.conversation.idea_window import CONFIRM, chosen_window, original_question
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
@@ -86,6 +87,8 @@ from app.knowledge import memory
 from app.market import market_data
 
 __all__ = ["BUDGET", "TOOL_BUDGET", "Deps"]
+
+log = logging.getLogger(__name__)
 
 PROMPT = (
     trade_intent.CAPABILITIES
@@ -182,7 +185,8 @@ and propose_strategy always get a single explicit look-back first. When absent
 recommend one appropriate duration and ask for confirmation. Never start on an
 assumption, a delegation or a default. A brief confirmation is valid only for
 one duration explicitly offered in the immediately preceding reply. Copy the
-exact choice into window_quote. A week is 7 days, a month 30, a year 365.
+exact choice into window_quote (on confirmation copy just the latest user reply).
+A week is 7 days, a month 30, a year 365.
 Keep the hypothesis and method from the same conversation
 when they reply with just a duration. Run only the selected window, no automatic
 comparison. Call validate_idea once per requested check. It runs in the background
@@ -272,7 +276,10 @@ exited at the open after the holding sessions, daily closes, no costs.
 If a recurring purchase has no exit rule, ask how long to hold each purchase.
 Never invent a one-day exit. For holding through the end of a historical test,
 explain how a fixed hold as long as the look-back can model this and ask for
-confirmation before using it. Use python mode
+confirmation before using it. State one concrete calendar window in the confirmation
+question. Each qualifying day can add another lot if cash permits. Open lots
+are marked at each daily close for equity and drawdown, never forcibly sold at
+the end. For a confirmed no-sale test up to 365 days set hold=days. Use python mode
 for logic the DSL fields cannot express. Never read N days as N percent. Example python
 for a close above the previous 3-session mean: def signal(closes): return
 len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true and
@@ -856,18 +863,24 @@ def build(model, model_settings=None):
         if restricted(deps) or deps.research is not None:
             return read_only
         # A fixed early sale must not replace an explicit buy-and-hold request.
+        terms = deps.question
+        if CONFIRM.fullmatch(terms.strip()) and deps.window_offer and deps.history:
+            terms = deps.history[-1][0] + "\n" + deps.window_offer
         if plan.hold < plan.days and re.search(
             r"(?:持有|持仓)(?:到|至)(?:今天|现在|期末|回测结束)|"
+            r"(?:买入后|一直|全程|期间)不卖出?|"
             r"\bhold(?:ing)? (?:until|through|to) (?:now|today|the end)\b",
-            tracking.unquoted(deps.question),
+            tracking.unquoted(terms),
             re.I,
         ):
+            log.warning("Backtest declined: early_exit")
             deps.needs_exit = True
             return {
                 "error": "clarification_required",
                 "detail": "The plan sells before the end. Clarify the holding period.",
             }
         if not chosen_window(deps, plan.days, window_quote):
+            log.warning("Backtest declined: window_consent")
             return need_window(deps)
         if deps.plan:
             return {
@@ -878,6 +891,7 @@ def build(model, model_settings=None):
         try:
             await asyncio.to_thread(verify, plan)
         except InvalidSignal as exc:
+            log.warning("Backtest declined: invalid_signal")
             raise ModelRetry(
                 f"{exc}. Correct the implementation without changing the hypothesis."
             ) from exc

@@ -153,6 +153,27 @@ def test_window_choice(question, days, quote, allowed):
         ("I suggest the last 3 months.", "Yes", 90, "Yes", True),
         ("I suggest the last 3 months.", "Yes", 30, "", False),
         ("I suggest 30 or 60 days.", "OK", 60, "", False),
+        (
+            "过去10天均价。请回复“确认”，我就按以上方式启动 90 天回测。",
+            "确认",
+            90,
+            "90 天",
+            True,
+        ),
+        (
+            "过去10天均价。请回复“确认”，我就按以上方式启动 90 天回测。",
+            "确认",
+            10,
+            "10天",
+            False,
+        ),
+        ("请回复**“确认”**，我将启动**90天回测**。", "确认", 90, "确认", True),
+        ("过去10天的均价。建议回测90天。", "确认", 90, "", True),
+        ("请回复确认，我会启动90天回测。或者选30天。", "确认", 90, "", False),
+        ("30或90天。请回复确认，我会启动90天回测。", "确认", 90, "", False),
+        ("请回复确认，我会启动90天回测。先不启动。", "确认", 90, "", False),
+        ("请回复确认，我会启动90天回测。", "确认", 90, "10天", False),
+        ("请回复确认，我会启动90天回测。", "暂不启动", 90, "", False),
     ],
 )
 def test_consent_requires_the_last_reply_to_offer_one_window(
