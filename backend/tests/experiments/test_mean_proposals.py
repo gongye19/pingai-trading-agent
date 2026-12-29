@@ -177,6 +177,7 @@ def test_explicit_inclusion_agrees_with_basis(today, word):
 )
 def test_no_early_start_while_clarifying_the_holding_rule(monkeypatch, question):
     # Without a valid reading of this message, an attempted start starts nothing.
+    read(monkeypatch, None)
     seen = use(
         monkeypatch, call("propose_strategy", plan=plan(days=90).model_dump()), "收到。"
     )

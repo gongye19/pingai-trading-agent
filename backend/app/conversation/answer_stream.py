@@ -75,7 +75,9 @@ def channel(handler, deps, read_tools):
     """Inspect only the leading protocol line, never the user's words.
 
     A previous write, even a failed one, locks this turn to checked server text.
-    Interrupt a late tool at the model event boundary, before its dispatch.
+    So does a reading of the message as about monitor controls, or no reading:
+    the first word waits for the reading. Interrupt a late tool at the model
+    event boundary, before its dispatch.
     """
     blocked = False
 
@@ -121,6 +123,12 @@ def channel(handler, deps, read_tools):
                         continue
                     deps.live_answer = True
                     chunk = final_text(head)
+                    if deps.task and await deps.task.held():
+                        # The reading decides before the first word is shown: a
+                        # message about controls, or one that could not be read,
+                        # gets only the server's checked text, at the end.
+                        blocked = True
+                        continue
                 # Wait for the remainder of a short status clause. Never flash
                 # a partial execution receipt while waiting for its last token.
                 pending += chunk

@@ -66,7 +66,6 @@ from app.conversation import (
     answer_stream,
     approvals,
     chat_turns,
-    controls,
     drafts,
     evidence,
     follow_up,
@@ -264,12 +263,11 @@ Tool errors carry a kind: venue_unsupported (Hyperliquid lacks it), not_implemen
 source, a shorter window or dropping an unfinished bar, and say what you did),
 policy_blocked or unavailable. Tell the user which one applies.
 Tracking means alerts with an attached order (side), including paused ones.
-Signals means other alerts and research tasks. For monitor controls, context.jobs
-lists the user's matching workspace records, including paused jobs. Use one
-prepare_action per target, using its exact target UUID. Delete uses kind delete,
-never pause or exchange cancellation. Pause, resume, run and delete only offer
-cards for separate confirmation. Never claim completion. If counts or targets
-are unclear ask which items. Do not create anything else in a control turn.
+Signals means other alerts and research tasks. To pause, resume, run or delete
+existing alerts or tasks, never call prepare_action: the server reads the user's
+words, matches the workspace records and offers the cards for separate
+confirmation. Answer in one short sentence, never claim a change, and create
+nothing else in that reply.
 For explicit requests to monitor or schedule research, use prepare_action. Plain
 alerts and research tasks start immediately. A vague concern, a negation or a
 hypothetical is not a request to start a task. Clarify missing thresholds first.
@@ -360,6 +358,7 @@ def asking_details(ctx):
 WRITES = {"prepare_action", "propose_strategy", "validate_idea", "suggest_memory"}
 # Cards the intent check confirms before they are created.
 JUDGED = TRADES | {"alert", "task", "publish"}
+CONTROLS = frozenset({"delete", "pause", "resume", "run"})
 NOTHING = (
     "本轮未创建或执行任何操作。请换个说法或补充条款后重试。",
     "Nothing was created or run in this reply. Rephrase or add the missing terms.",
@@ -615,7 +614,7 @@ def plan_object(value):
 async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     """Ask the user for what is still missing. Ends the reply; writes nothing."""
     deps = ctx.deps
-    held = deps.workspace_experiments is not None or deps.control
+    held = deps.workspace_experiments is not None
     if held or explaining(deps.question) or deps.swap or deps.no_action:
         raise ModelRetry("Answer in text. Nothing is asked for or created here.")
     if deps.research is not None:
@@ -694,11 +693,7 @@ def build(model, model_settings=None):
     read_only = {"error": "policy_blocked", "detail": "Explain only. No actions."}
 
     def restricted(deps):
-        return (
-            deps.workspace_experiments is not None
-            or deps.control
-            or explaining(deps.question)
-        )
+        return deps.workspace_experiments is not None or explaining(deps.question)
 
     async def allow_write(ctx, definition):
         return definition if ctx.deps.writes else None
@@ -730,13 +725,15 @@ def build(model, model_settings=None):
         deps = ctx.deps
         if deps.workspace_experiments is not None:
             return read_only
-        if deps.control and not deps.control.accept(action):
+        if action.kind in CONTROLS:
+            # The server finds the jobs from the user's words and offers the
+            # cards itself (INT-02 S3b); a target chosen here is never used.
+            deps.control_tried = True
             return {
-                "error": "clarification_required",
-                "detail": "Confirm exact monitor targets and operation.",
+                "error": "policy_blocked",
+                "detail": "The server offers monitor controls from the user's "
+                "words. Answer in one short sentence; claim no change.",
             }
-        if not deps.control and action.kind == "delete":
-            return read_only
         if ctx.tool_call_approved:
             meta = ctx.tool_call_metadata or {}
             outcome = await asyncio.to_thread(execute, deps.owner, meta)
@@ -775,7 +772,7 @@ def build(model, model_settings=None):
                 return refusal
             deps.tracking_checked = deps.tracking_checked or bool(action.side)
             claim = deps.task
-        elif action.kind == "task" and not deps.control:
+        elif action.kind == "task":
             # A scheduled search comes from the stored draft, or beside another
             # task only when the reading found one asked.
             if not deps.task:
@@ -784,17 +781,12 @@ def build(model, model_settings=None):
             if refusal:
                 return refusal
             claim = deps.task if drafted else None
-        elif action.kind in TRADES and deps.task and not deps.control:
+        elif action.kind in TRADES and deps.task:
             # Beside a drafted task, a trade only when the reading found one asked.
             if refusal := await deps.task.trade():
                 return refusal
         unread_kind = action.kind not in TRADES | {"alert", "task"}
-        if (
-            deps.task
-            and not deps.control
-            and unread_kind
-            and (await deps.task.watching())
-        ):
+        if deps.task and unread_kind and (await deps.task.watching()):
             return {
                 "error": "policy_blocked",
                 "detail": "The user asked for a conditional order. Preserve it as "
@@ -815,7 +807,7 @@ def build(model, model_settings=None):
                 "reason": "budget",
                 "detail": "One approval at a time. Ask for the next after this one.",
             }
-        if not deps.control and action.kind in JUDGED:
+        if action.kind in JUDGED:
             # A separate short check of the user's words, before anything is written.
             earlier = deps.said[-intent.EARLIER :]
             proposal = action.model_dump(mode="json", exclude_none=True)
@@ -1097,7 +1089,7 @@ def build(model, model_settings=None):
                     + ("." if made else " and nothing was executed or started.")
                     + " Say only what the tool results show."
                 ) from None
-        if d.control or d.asked:
+        if d.asked:
             return answer
         if d.swapped:
             # The server chose the check, so the server says what started.
@@ -1446,16 +1438,11 @@ async def ask(
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
         deps.reads.append(deps.workspace_experiments)
-    elif owner and controls.requested(tracking.unquoted(question)):
-        deps.control = await asyncio.to_thread(
-            controls.resolve, owner, question, MAX_CARDS
-        )
-        context = (context or {}) | {"jobs": deps.control.jobs[:12]}
     deps.decisions = (context or {}).get("decisionRecords")
     deps.said = tuple(q for q, _ in history or ()) + tuple(
         (context or {}).get("interruptedQuestions", ())
     )
-    if not deps.control and deps.workspace_experiments is None:
+    if deps.workspace_experiments is None:
         deps.swap = follow_up.inherit(question, (context or {}).get("latestCheck"))
         deps.no_action = bool(
             deps.swap or follow_up.hypothetical(question) or follow_up.asking(question)
@@ -1464,7 +1451,7 @@ async def ask(
             deps.answer = follow_up.out_of_range(question)
             await public_access.unused()
             return deps
-    if not deps.control and deps.workspace_experiments is None and not deps.swap:
+    if deps.workspace_experiments is None and not deps.swap:
         if found := evidence.topic(question):
             # Ground an opinion or a worry in dated evidence before the model replies.
             deps.research = await prefetch(found, question, deps, events)
@@ -1482,7 +1469,7 @@ async def ask(
         and deps.research is None
         and not explaining(question)
     )
-    if deps.writes and not deps.swap and not deps.control:
+    if deps.writes and not deps.swap:
         # Read beside the model: tools and the end of the reply wait for it.
         interrupted = tuple((context or {}).get("interruptedQuestions", ()))
         deps.task = tasks.Turn(owner, session, question, interrupted)
@@ -1493,15 +1480,13 @@ async def ask(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
     )
-    if events and deps.writes and not deps.swap and not deps.control:
+    if events and deps.writes and not deps.swap:
         deps.stream_protocol = True
         events = answer_stream.channel(events, deps, reads.TOOLS.tools)
     if deps.swap and events:
         events = swap_steps(events, deps.swap)
     try:
         done = await run(deps, prompt, events=events)
-        if done.control:
-            done.control.finish(done)
         if done.task:
             await done.task.finish(done)
         return done

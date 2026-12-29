@@ -6,14 +6,53 @@ from app import worker
 from app.automation import signals as evaluator
 from app.market import markets
 from tests.support.models import call, returns
+from tests.support.readings import by_question, control
 from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
 REQUEST = "帮我把目前两个tracking删了"
+# How the interpreter reads each request (INT-02 S3b): the server, not the model,
+# finds the rows from these terms.
+READINGS = {
+    REQUEST: control(REQUEST, "delete", category="tracking", count=2),
+    "只删除 ETH 和 BTC 这两个 Tracking。": control(
+        "只删除 ETH 和 BTC 这两个 Tracking。",
+        "delete",
+        ("ETH", "ETH"),
+        ("BTC", "BTC"),
+        category="tracking",
+        count=2,
+    ),
+    "暂时不删这两个 Tracking 了，保留原样。": control(
+        "暂时不删这两个 Tracking 了，保留原样。", "delete", act="cancel"
+    ),
+    "删掉 sol 和 doge 这两个 tracking": control(
+        "删掉 sol 和 doge 这两个 tracking",
+        "delete",
+        ("SOL", "sol"),
+        ("DOGE", "doge"),
+        category="tracking",
+        count=2,
+    ),
+    "把这两个Tracking删了，算了，改成恢复运行。": control(
+        "把这两个Tracking删了，算了，改成恢复运行。",
+        "resume",
+        category="tracking",
+        count=2,
+    ),
+    "能删除这两个 Tracking 吗？": control(
+        "能删除这两个 Tracking 吗？", "delete", act="discuss"
+    ),
+    "把这两个 tracking 删了？我只问问。": control(
+        "把这两个 tracking 删了？我只问问。", "delete", act="discuss"
+    ),
+    "别删除这两个 tracking": control("别删除这两个 tracking", "delete", act="cancel"),
+}
 
 
 @pytest.fixture
 def workspace(clients, signed_exchange, monkeypatch):
     a, _ = clients
+    by_question(monkeypatch, READINGS)
     rows = markets.directory()
     nvda = dict(rows[0], coin="xyz:NVDA", base="NVDA", dex="xyz")
     monkeypatch.setattr(markets, "directory", lambda: rows + [nvda])
@@ -83,7 +122,15 @@ def test_delete_never_offers_substitute(
     model(monkeypatch, call("workspace_records"), steps[mistake], "请指定要删的两条。")
     reply = post(a, "chat", session_id="remove", question=REQUEST)
     assert not sent and op(a)["items"] == before
-    assert not reply["actions"] and not reply["approval"] and not op(a)["trades"]
+    assert not reply["approval"] and not op(a)["trades"]
+    # The model's targets are never used. The server offers exactly the two
+    # Tracking rows the user named, or nothing when two do not match.
+    cards = reply["actions"]
+    if count == 2:
+        assert {c["id"] for c in cards} == {r["id"] for r in tracks}
+        assert all(c["operation"] == "delete" for c in cards)
+    else:
+        assert not cards and "请明确" in reply["answer"]
 
 
 def request_deletion(a, monkeypatch, question, targets):
@@ -144,7 +191,9 @@ def test_three_tracks_require_a_choice_before_review(
     reply, results = request_deletion(a, monkeypatch, REQUEST, targets)
     assert not reply["actions"] and "已删除" not in reply["answer"]
     assert all(word in reply["answer"] for word in ("Tracking", "3", "请明确"))
-    assert any(r.get("error") == "clarification_required" for r in results)
+    # The model's own delete calls are refused; the server matched three rows.
+    assert any(r.get("error") == "policy_blocked" for r in results)
+    assert not any("card" in r for r in results)
     assert not sent
 
 
@@ -202,5 +251,7 @@ def test_count_alone_is_not_consent_to_delete(
     _, tracks, sent = workspace
     # Model chose two valid IDs and claimed success despite the user's wording.
     reply, _ = request_deletion(a, monkeypatch, question, tracks)
-    assert not sent and not reply["actions"]
+    # A changed mind may resume them; nothing deletes without the user's words.
+    assert not sent and all(c["operation"] != "delete" for c in reply["actions"])
+    assert bool(reply["actions"]) == question.endswith("改成恢复运行。")
     assert "已删除" not in reply["answer"]

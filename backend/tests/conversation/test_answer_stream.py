@@ -1,8 +1,23 @@
 import asyncio
 
-from app.conversation import agent, streaming
+import pytest
+
+from app.automation import work
+from app.conversation import agent, interpreter, streaming
 from tests.support.models import trading
+from tests.support.readings import control, read, valid
 from tests.support.streaming import streamed, tool
+
+
+@pytest.fixture(autouse=True)
+def ordinary(monkeypatch):
+    """Each message reads as an ordinary question about no task. The first word
+    of a live answer waits for this reading (INT-02 S3b)."""
+
+    async def reading(*args):
+        return valid(dict(act="other"))
+
+    monkeypatch.setattr(interpreter, "read", reading)
 
 
 def ask(out):
@@ -125,3 +140,25 @@ def test_specific_or_past_order_receipts_still_stop(monkeypatch):
         streamed(monkeypatch, ["[[answer]]\n", *text])
         assert ask(out).answer == agent.NOTHING[1]
         assert "filled" not in "".join(out) and "placed" not in "".join(out)
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        control("Explain volatility", "delete", quote="Explain"),
+        control("Explain volatility", "delete", act="cancel", quote="Explain"),
+        None,
+    ],
+    ids=["control", "control-cancelled", "unread"],
+)
+def test_a_control_or_unread_message_streams_no_model_words(monkeypatch, reading):
+    """The model's words never stream before the reading: about controls only the
+    server answers, and an unread message cannot be checked."""
+    read(monkeypatch, reading)
+    monkeypatch.setattr(work, "monitor_jobs", lambda owner, ended=False: [])
+    streamed(monkeypatch, ["[[answer]]\n", "Deleted ", "the ETH alert."])
+    out = []
+    done = ask(out)
+    assert out == [] and not done.actions
+    if reading:
+        assert "Deleted" not in done.answer and "Nothing changed" in done.answer

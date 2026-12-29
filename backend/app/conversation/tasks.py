@@ -15,12 +15,15 @@ import re
 from pydantic_ai import ModelRetry
 
 from app import public_access
+from app.contracts import Action
 from app.conversation import (
     chat_turns,
+    controls,
     drafts,
     interpreter,
     task_state,
     task_text,
+    tools,
     tracking,
 )
 from app.errors import Conflict
@@ -90,6 +93,8 @@ class Turn:
         self.act_named = None  # What the reading says the message does with it.
         self.also = ()  # Separate requests the reading found in the same message.
         self.searched = False  # A scheduled search was written this reply.
+        self.control = None  # The checked monitor control this message asks for.
+        self.control_op = None  # The operation a message about controls names.
 
     @property
     def stored(self):
@@ -127,6 +132,9 @@ class Turn:
         self.task_named = reading.task if reading else None
         self.act_named = reading.act if reading else None
         self.also = tuple(reading.also) if reading else ()
+        self.control = task_state.control_request(reading, self.question)
+        if reading and reading.task == "control" and reading.terms.control:
+            self.control_op = reading.terms.control.op
         opened = self.prior if self.open_before else None
         started = self.prior if self.prior and not opened else None
         if started and started["kind"] in task_text.CREATED:
@@ -152,6 +160,13 @@ class Turn:
                 outcome = task_state.Outcome(opened, None)
         self.outcome = outcome
         return outcome
+
+    async def held(self):
+        """Whether the model's words must wait for the server's text: the message
+        is about monitor controls, which only the server answers, or it could not
+        be read, so nothing it says can be checked."""
+        await self.settle()
+        return self.task_named == "control" or self.act_named is None
 
     async def retire(self, draft):
         if self.stored and draft.get("id"):
@@ -444,6 +459,23 @@ class Turn:
         """The server states what this message did to the draft. The model's words
         about a draft are never trusted to state it, streamed or not."""
         outcome = await self.settle()
+        if self.control is not None and self.owner:
+            return await self.controls(deps)
+        if self.task_named == "control" and not deps.actions and not deps.approval:
+            # About controls without asking for one now (cancelled, postponed,
+            # discussed): nothing changes, and the server says so, never the model.
+            self.answered = True
+            deps.answer = task_text.control_unchanged(
+                self.act_named, self.control_op, self.zh
+            )
+            return
+        if deps.control_tried and not deps.actions and not deps.approval:
+            # The model's own control was refused; its words about it never stand.
+            self.answered = True
+            unread = self.act_named is None
+            text = task_text.CONTROL_UNREAD if unread else task_text.CONTROL_NONE
+            deps.answer = task_text.pick(text, self.zh)
+            return
         if self.started or self.offered or self.answered or deps.approval:
             return
         if deps.unmet:
@@ -457,6 +489,33 @@ class Turn:
         deps.answer = await self.reply(outcome, deps.answer)
         if self.form:
             deps.form = self.form
+
+    async def controls(self, deps):
+        """Monitor controls from the user's checked words alone: the server finds
+        the jobs and proposes one card each. A card runs only by its own command
+        with the current revision; nothing here pauses, resumes, runs or deletes."""
+        self.answered = True
+        if self.control.get("unread"):
+            deps.answer = task_text.pick(task_text.CONTROL_UNREAD, self.zh)
+            return
+        found = await asyncio.to_thread(
+            controls.resolve, self.owner, self.control, controls.LIMIT
+        )
+        deps.control = found
+        cards = []
+        if found.valid:
+            try:
+                for job in found.jobs:
+                    action = Action(kind=found.operation, target=job["target"])
+                    cards.append(
+                        await chat_turns.write(
+                            tools.dispatch, self.owner, action, self.session, True
+                        )
+                    )
+            except Exception:
+                cards = []  # Proposals only: none is shown unless all are.
+        deps.actions.extend(c for c in cards if c not in deps.actions)
+        deps.answer = found.answer(self.zh, bool(cards))
 
     async def reply(self, outcome, answer):
         if said := await self.state(outcome):
@@ -475,7 +534,12 @@ class Turn:
                 return task_text.pick(task_text.UNREAD, zh), True
             # Unread with a draft pending: the model cannot know what was kept,
             # so its words about it are replaced by what the server holds.
-            return (task_text.pick(task_text.UNCHANGED, zh), True) if live else None
+            if live:
+                return task_text.pick(task_text.UNCHANGED, zh), True
+            # Unread with nothing pending: nothing the model says can be checked,
+            # and a claimed change would be false, so the server says nothing
+            # was created, changed or run (INT-02 S3b).
+            return task_text.pick(task_text.NOT_READ, zh), True
         if outcome.cancelled:
             return task_text.cancelled(draft, zh), True
         if live and draft["kind"] == "tracking" and public_access.research_only():

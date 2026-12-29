@@ -65,6 +65,7 @@ class Deps:
     local_only: bool = False
     workspace_experiments: dict | None = None
     control: controls.Request | None = None
+    control_tried: bool = False  # The model called a control the server refused.
     decisions: list[dict] | None = None
     access: str | None = None
     calls: int = 0

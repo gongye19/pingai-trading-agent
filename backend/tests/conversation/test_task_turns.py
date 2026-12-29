@@ -7,7 +7,7 @@ import pytest
 
 from app.conversation import agent, interpreter
 from tests.support.models import bars, call, feed, plan, returns, use
-from tests.support.readings import from_news, read
+from tests.support.readings import from_news, read, valid
 
 FIRST = "测试下这个策略，过去90天，GOOGL 跌3% 买入100美元"
 STATED = dict(
@@ -195,7 +195,7 @@ def test_ordinary_answers_do_not_wait_for_the_reading(monkeypatch, lab):
 
     async def late(latest, earlier, before, draft):
         await asyncio.wait_for(answered.wait(), 5)  # Deadlocks if the model waits.
-        return None
+        return valid(dict(act="other"))
 
     monkeypatch.setattr(interpreter, "read", late)
 

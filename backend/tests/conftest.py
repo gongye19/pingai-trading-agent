@@ -64,13 +64,14 @@ def intent_allows(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def unread_tasks(monkeypatch):
-    """The task reading is a model call. Without a scripted reading it is unavailable,
-    so nothing starts from an idea or backtest draft (tests.support.readings)."""
+    """The task reading is a model call. Without a scripted reading a message reads
+    as about no task, so nothing starts from a draft (tests.support.readings). A
+    test of a failed reading scripts None."""
 
-    async def unavailable(latest, earlier, before, draft):
-        return None
+    async def ordinary(latest, earlier, before, draft):
+        return interpreter.Reading(act="other", market="unstated")
 
-    monkeypatch.setattr(interpreter, "read", unavailable)
+    monkeypatch.setattr(interpreter, "read", ordinary)
 
 
 @pytest.fixture(autouse=True)

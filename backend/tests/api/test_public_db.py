@@ -253,7 +253,9 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
         lasts="today",
     )
     question = "今天跌到1900买入20美元ETH"
-    read(monkeypatch, from_action(question, terms), from_action(question, terms))
+    # The last message ("next") reads as about no task.
+    plain = dict(act="other")
+    read(monkeypatch, from_action(question, terms), from_action(question, terms), plain)
     alert = prepare(**terms)
     seen = model(monkeypatch, alert, alert, "last credit")
 

@@ -19,7 +19,13 @@ import logging
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field, StrictBool, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 from pydantic_ai import Agent, ToolOutput
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.usage import UsageLimits
@@ -53,6 +59,7 @@ TERMS = (
     "source",
     "daily",
     "market",
+    "control",
 )
 Name = Literal[TERMS]
 LONGEST = 8000  # Characters of one JSON-encoded nested value.
@@ -229,6 +236,17 @@ class Search(Term):
     query: str = Field(min_length=1, max_length=150, description="What to search for")
 
 
+class Control(Term):
+    op: Literal["pause", "resume", "delete", "run"]
+    category: Literal["tracking", "signal"] | None = None
+    state: Literal["active", "paused", "ended"] | None = None
+    every: StrictBool = False
+    count: int | None = Field(default=None, ge=1, le=200)
+    targets: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F-]{36}$")]] = (
+        Field(default_factory=list, max_length=12)
+    )
+
+
 class Source(Term):
     name: Literal["Hacker News", "Yahoo Finance", "X"]
 
@@ -280,6 +298,7 @@ class Terms(Strict):
     source: nested(Source | None) = None
     daily: nested(Daily | None) = None
     market: nested(Market | None) = None
+    control: nested(Control | None) = None
 
 
 # Separate requests in the same message, besides the task read above.
@@ -288,7 +307,9 @@ Also = Literal["trade", "news", "alert", "tracking", "idea", "strategy"]
 
 class Reading(Strict):
     act: Literal["new", "update", "confirm", "cancel", "defer", "discuss", "other"]
-    task: Literal["idea", "strategy", "alert", "tracking", "news", "none"] = "none"
+    task: Literal[
+        "idea", "strategy", "alert", "tracking", "news", "control", "none"
+    ] = "none"
     # Required, so a reading cannot drop the market type by leaving a term out.
     market: Literal["perp", "spot", "unstated"]
     terms: nested(Terms) = Field(default_factory=Terms)
@@ -310,8 +331,10 @@ rule, holding, capital, size per trade), including a rule that buys or sells
 again on every move. alert = be notified once when a price condition is met,
 without trading. tracking = one Testnet order placed once, automatically, when a
 price condition is met. news = a news or post search repeated on a schedule
-(every hour, every day at 9:00). none = anything else: research, quotes,
-immediate orders, a one-off news lookup, account questions, chat.
+(every hour, every day at 9:00). control = pause, resume, delete or run now
+alerts, tracking orders or scheduled searches that already exist. none =
+anything else: research, quotes, immediate orders, a one-off news lookup,
+account questions, chat.
 
 act, judged from what the user means, never from particular words:
 - new: starts a new task of that kind, even with terms missing.
@@ -375,6 +398,12 @@ character. Leave a term out when unsure.
 - cadence: how often to check, in seconds.
 - reduce: only true when the order may only reduce or close a position, false
   when it explicitly opens one.
+- control: for control, op (pause, resume, delete, or run once now); category
+  tracking (orders that trade when they fire) or signal (plain alerts and
+  scheduled searches) only when the user names one; state active, paused or
+  ended only when the user limits it to those; every true when the user means
+  all that match; count only when the user gives how many; targets the exact
+  task ids the user wrote. The assets go in symbols.
 - search: for news, what to search for, copied from the user's own words.
 - source: for news, Hacker News, Yahoo Finance or X (Twitter), only when named.
 - cadence, for news: how often to search, in seconds. daily: the time of day

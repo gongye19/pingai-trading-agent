@@ -144,3 +144,12 @@ def from_news(question, action, act="new", **extra):
     else:
         values["cadence"] = dict(seconds=a.get("interval", 300))
     return stated(question, "news", act, **(values | extra))
+
+
+def control(question, op, *symbols, act="new", **fields):
+    """A monitor control as read from the question: the operation and filters,
+    with the assets as (ticker, quote) pairs (INT-02 S3b)."""
+    terms = dict(control=dict(op=op, quote=fields.pop("quote", question), **fields))
+    if symbols:
+        terms["symbols"] = [dict(ticker=t, quote=q) for t, q in symbols]
+    return dict(act=act, task="control", terms=terms)

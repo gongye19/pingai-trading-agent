@@ -14,7 +14,6 @@ from app.conversation import (
     agent,
     approvals,
     chat_turns,
-    controls,
     explanations,
     follow_up,
     library,
@@ -107,9 +106,7 @@ async def chat(query: Chat, request: Request):
         streaming.ndjson(
             run,
             # The server writes these answers, so model text is never shown first.
-            stream_text=not (
-                controls.requested(query.question) or follow_up.shaped(query.question)
-            ),
+            stream_text=not follow_up.shaped(query.question),
         )
         if streaming.wanted(request)
         else await run()

@@ -157,6 +157,7 @@ def test_ask_details_with_every_term_gets_the_servers_account(monkeypatch):
 
 
 def test_ask_details_without_a_reading_says_so_and_asks_nothing(monkeypatch):
+    read(monkeypatch, None)
     created = written(monkeypatch)
     use(monkeypatch, call("ask_details", **ASKED))
     deps = ask(ONE_OFF)

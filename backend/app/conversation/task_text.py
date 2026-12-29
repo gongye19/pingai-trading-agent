@@ -55,6 +55,7 @@ NOUN = {
     "alert": ("提醒", "alert"),
     "tracking": ("条件单", "conditional order"),
     "news": ("定时检索", "scheduled search"),
+    "control": ("任务控制", "monitor control"),
 }
 LASTS = {
     "today": ("今天（UTC）", "today (UTC)"),
@@ -89,6 +90,65 @@ NOTHING_OFFERED = (
     "没有待确认的条款，未启动任何任务。",
     "There are no terms awaiting confirmation, so nothing started.",
 )
+CONTROL_UNREAD = (
+    "尚未操作。请写明要暂停、恢复、删除或立即运行哪一条任务，例如标的或任务编号。",
+    "Nothing changed. Please say which task to pause, resume, delete or run, for "
+    "example by symbol or task ID.",
+)
+CONTROL_NONE = (
+    "尚未操作。这条消息没有要求暂停、恢复、删除或立即运行任务。",
+    "Nothing changed. This message does not ask to pause, resume, delete or run "
+    "a task.",
+)
+NOT_READ = (
+    "未能确认这条消息的要求，本条回复没有创建、修改或执行任何任务。请再说一次。",
+    "This message could not be confirmed, so nothing was created, changed or run "
+    "in this reply. Please say it again.",
+)
+CONTROL_KEPT = (
+    "好的，尚未操作，任务保持原样。",
+    "OK. Nothing changed; the tasks stay as they are.",
+)
+CONTROL_EFFECT = {
+    "pause": (
+        "暂停后任务不再检查或运行，之后可以恢复。",
+        "Once paused, a task stops checking or running until it is resumed.",
+    ),
+    "resume": (
+        "恢复后任务按原来的设置继续运行。",
+        "Once resumed, a task runs again with its settings.",
+    ),
+    "delete": (
+        "删除后任务停止并从列表中隐藏，已有的通知和审计记录保留。",
+        "Deleting stops a task and hides it; its notifications and audit records stay.",
+    ),
+    "run": (
+        "立即运行会按当前设置执行一次。",
+        "Running now checks once with the current settings.",
+    ),
+}
+CONTROL_HOW = (
+    "要操作时请写明任务（标的或编号），服务端会为每条生成确认卡片，确认后才执行。"
+    "这条消息尚未操作。",
+    "To do it, name the tasks (symbol or ID); each gets a card to confirm before "
+    "anything runs. Nothing changed in this message.",
+)
+
+
+def control_unchanged(act, op, zh):
+    """A message about controls that asks for none now: what stays, and how a
+    control would be asked for. Fixed text: nothing was paused, resumed, run or
+    deleted in this reply."""
+    if act in ("cancel", "defer"):
+        return pick(CONTROL_KEPT, zh)
+    effect = pick(CONTROL_EFFECT[op], zh) if op in CONTROL_EFFECT else ""
+    return (
+        effect + pick(CONTROL_HOW, zh)
+        if zh
+        else " ".join(x for x in (effect, pick(CONTROL_HOW, zh)) if x)
+    )
+
+
 BLOCKED = {
     "news_schedule": (
         "尚未创建。同时给了检索频率和每天的时间，请二选一：按固定频率，还是每天固定时间。",

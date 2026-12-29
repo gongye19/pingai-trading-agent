@@ -10,6 +10,8 @@ from app.conversation import agent
 from app.main import app
 from tests.api.test_public import HEADERS, configure
 from tests.support.models import call
+from tests.support.nvda import READINGS
+from tests.support.readings import by_question
 from tests.support.workspace import P, model, op, post
 
 QUESTION = "英伟达到200就买一张合约 五倍杠杆"
@@ -29,6 +31,8 @@ def test_clarification_spends_one_daily_model_credit(clients, monkeypatch):
     monkeypatch.setattr(agent, "config", lambda: ("fixture", "fixture", ""))
     with TestClient(app, base_url="https://api.internal", headers=HEADERS) as web:
         web.post(P + "identity").raise_for_status()
+        # The interpreter reads the order's terms; the server asks for the rest.
+        by_question(monkeypatch, READINGS)
         asks = call("ask_details", intent="conditional_order", side="buy")
         seen = model(monkeypatch, asks, "answered")
         reply = post(web, "chat", session_id="nvda", question=QUESTION)

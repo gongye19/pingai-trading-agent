@@ -516,6 +516,9 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     `started` the conversation's latest started draft, which a change copies."""
     if reading is None:
         return Outcome(draft, None)
+    if reading.task == "control":
+        # Controls act on existing jobs once, from this message alone: no draft.
+        return Outcome(draft, "other")
     act = reading.act
     changes = {n for n in TERMS if getattr(reading.terms, n) is not None}
     if act == "confirm" and (changes or reading.clear):
@@ -611,6 +614,36 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     if base is not draft and draft:
         changed = True  # The previous open draft is replaced.
     return Outcome(new, act, changed=changed, rejected=rejected)
+
+
+TASK_ID = re.compile(
+    r"(?<![0-9A-Za-z-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9A-Za-z-])",
+    re.IGNORECASE,
+)
+
+
+def control_request(reading, said):
+    """The control the latest message asks for, as checked filters, or None when it
+    asks for none. An unchecked control comes back with `unread` set."""
+    if reading is None or reading.task != "control" or reading.act != "new":
+        return None
+    control = reading.terms.control
+    if control is None or not located(control.quote, said):
+        return {"unread": True}
+    if control.count is not None and control.count not in figures(control.quote):
+        return {"unread": True}
+    targets = [t.lower() for t in control.targets]
+    # Each id is a whole one the user wrote, never the middle of a longer token.
+    written = {m.lower() for m in TASK_ID.findall(unicodedata.normalize("NFKC", said))}
+    if any(t not in written for t in targets):
+        return {"unread": True}
+    symbols = reading.terms.symbols or ()
+    if symbols and not verified("symbols", symbols, said):
+        return {"unread": True}
+    return dumped(control) | {
+        "targets": targets,
+        "tickers": [s.ticker for s in symbols],
+    }
 
 
 def market_stated(reading, kind, accepted):
