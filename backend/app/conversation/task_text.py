@@ -37,6 +37,8 @@ UNCHANGED = (
     "I couldn't confirm whether this message changes the pending terms, so they "
     "stay as they were and nothing started.",
 )
+NOT_NOW = ("好的，先不开始。", "OK, not starting yet.")
+NOTHING_STARTED = ("未启动任何任务。", "Nothing started.")
 READY_LATER = (
     "要开始时告诉我，我会先列出条款请你确认。",
     "When you want to start, say so and I'll list the terms for you to confirm.",
@@ -260,13 +262,34 @@ def recorded(draft, zh):
             (f"本金 {usd} 美元" if zh else f"${usd} capital")
             + suggested(draft, "capital", zh)
         )
-    if "hold" in terms and side:
+    if "hold" in terms and side and ("window" in terms or not hold_to_end(draft)):
         parts.append(hold_text(draft, zh) + suggested(draft, "hold", zh))
+    elif "hold" in terms:
+        # Without a period the hold has no session count yet.
+        parts.append(
+            pick(("每笔一直持有到回测结束", "keep every position to the end"), zh)
+            if hold_to_end(draft)
+            else pick(("每笔持有 {} 个交易日", "hold each for {} sessions"), zh).format(
+                value(draft, "hold")["sessions"]
+            )
+        )
+        parts[-1] += suggested(draft, "hold", zh)
     if hypothesis := value(draft, "hypothesis"):
         parts.append(hypothesis["text"])
     if benchmark := (value(draft, "benchmark") or {}).get("ticker"):
         parts.append(f"对比 {benchmark}" if zh else f"against {benchmark}")
     return ("；" if zh else "; ").join(parts)
+
+
+def needed(draft, gaps, zh):
+    basis = value(draft, "basis") or {}
+    if basis.get("kind") == "sma" and basis.get("include_today") is None:
+        label = pick(
+            ("均价是否含当日收盘", "whether the mean includes today's close"), zh
+        )
+        rest = names([g for g in gaps if g != "basis"], zh)
+        return ("、" if zh else ", ").join(x for x in (rest, label) if x)
+    return names(gaps, zh)
 
 
 def progress(draft, gaps, zh, deferred=False):
@@ -276,8 +299,12 @@ def progress(draft, gaps, zh, deferred=False):
     if zh:
         text = "好的，先不开始。" if deferred else "尚未开始。"
         text += f"已记录：{kept}。" if kept else ""
-        return text + (f"还缺：{names(gaps, zh)}。" if gaps else "") + later
+        return text + (f"还缺：{needed(draft, gaps, zh)}。" if gaps else "") + later
     text = "OK, not starting yet. " if deferred else "Nothing started. "
     text += f"Recorded: {kept}. " if kept else ""
-    text += f"Still needed: {names(gaps, zh)}. " if gaps else ""
+    text += f"Still needed: {needed(draft, gaps, zh)}. " if gaps else ""
     return (text + later).strip()
+
+
+def hold_to_end(draft):
+    return bool((value(draft, "hold") or {}).get("to_end"))

@@ -57,6 +57,7 @@ class Turn:
         self.offered = False
         self.started = False
         self.refused = False  # A start was refused: no further start this reply.
+        self.asked = False  # The model asked its own question about the draft.
         self.task_named = None  # The kind of task the reading says this is about.
 
     @property
@@ -195,6 +196,24 @@ class Turn:
         if outcome.act is None:
             self.offered = True
             return task_text.pick(task_text.UNREAD, self.zh)
+        if outcome.act not in task_state.START:
+            # Suggestions are recorded only when the user asks to go ahead with
+            # the task; otherwise nothing is offered and the server says what it
+            # holds.
+            self.offered = True
+            fallback = (
+                task_text.NOT_NOW
+                if outcome.act == "defer"
+                else task_text.NOTHING_STARTED
+            )
+            answer = await self.reply(outcome, task_text.pick(fallback, self.zh))
+            draft = outcome.draft
+            if answer == task_text.pick(fallback, self.zh) and draft:
+                if draft["state"] == "open":
+                    gaps = task_state.missing(draft)
+                    deferred = outcome.act == "defer"
+                    answer = task_text.progress(draft, gaps, self.zh, deferred)
+            return answer
         draft = outcome.draft
         if not draft or draft["state"] != "open":
             raise ModelRetry("Nothing is pending to suggest terms for. Answer in text.")
@@ -226,15 +245,19 @@ class Turn:
         """The server states what this message did to the draft. The model's words
         about a draft are never trusted to state it, streamed or not."""
         outcome = await self.settle()
-        if self.started or self.offered or deps.approval or deps.asked:
+        if self.started or self.offered or deps.approval:
             return
+        if deps.asked and not self.asked:
+            return  # A conditional-order question; not about this draft.
+        deps.answer = await self.reply(outcome, deps.answer)
+
+    async def reply(self, outcome, answer):
         if said := await self.state(outcome):
             text, replace = said
-            deps.answer = text if replace else joined(deps.answer, text)
+            answer = text if replace else joined(answer, text)
         if outcome.rejected:
-            deps.answer = joined(
-                deps.answer, task_text.rejected(outcome.rejected, self.zh)
-            )
+            answer = joined(answer, task_text.rejected(outcome.rejected, self.zh))
+        return answer
 
     async def state(self, outcome):
         """The server's text, and whether it replaces the model's."""
@@ -243,11 +266,13 @@ class Turn:
         if outcome.act is None:
             if self.attempted:
                 return task_text.pick(task_text.UNREAD, zh), True
-            # An ordinary answer stands, but it cannot have changed the draft.
-            return (task_text.pick(task_text.UNCHANGED, zh), False) if live else None
+            # Unread with a draft pending: the model cannot know what was kept,
+            # so its words about it are replaced by what the server holds.
+            return (task_text.pick(task_text.UNCHANGED, zh), True) if live else None
         if outcome.cancelled:
             return task_text.cancelled(draft, zh), True
-        about = live and (outcome.changed or self.task_named == draft["kind"])
+        named = (draft or {}).get("kind"), "none"
+        about = live and (outcome.changed or self.task_named in named)
         if outcome.act == "defer" and about:
             if reason := task_state.blocked(draft):
                 return task_text.blocked(draft, reason, zh), True
@@ -264,10 +289,10 @@ class Turn:
             asking = task_state.needs_confirmation(draft) or outcome.act == "confirm"
             if asking and not confirmed:
                 return await self.ask_to_confirm(draft, draft), True
-            if self.attempted:
-                # A start was tried and did not happen; the model's words about
-                # why stand, the server adds that nothing started.
-                return task_text.progress(draft, [], zh), False
+            if self.attempted or self.asked:
+                # Nothing started. A failed start keeps the model's account of why;
+                # a question of its own about the draft is replaced.
+                return task_text.progress(draft, [], zh), self.asked
             return None
         if outcome.act == "confirm" and self.attempted:
             return task_text.pick(task_text.NOTHING_OFFERED, zh), True

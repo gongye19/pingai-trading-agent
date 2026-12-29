@@ -532,3 +532,27 @@ def test_raw_finish_reason_decides_for_a_real_provider():
     assert not interpreter.finished(
         NS(provider_name=None, finish_reason=None, provider_details=None)
     )
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [{}, dict(window=dict(days=90, quote="还是过去90天"))],
+    ids=["plain", "same-window"],
+)
+@pytest.mark.parametrize("state", ["offered", "confirmed"])
+def test_postponing_voids_an_offer_or_confirmation(state, terms):
+    draft = stored(
+        apply(None, f"{ASK}，持有4天", **TERMS, hold=dict(sessions=4, quote="持有4天"))
+    )
+    draft |= {"offered": draft["version"]}
+    if state == "confirmed":
+        draft |= {"confirmed": draft["version"]}
+    said = "还是过去90天，先搁置，我还没决定"
+    later = task_state.apply(draft, reading("defer", **terms), said, said)
+    assert later.changed and later.draft["offered"] is None
+    assert later.draft["confirmed"] is None
+    # Even a postponement the reading tied to no task voids it.
+    loose = task_state.apply(draft, reading("defer", "none"), said, said)
+    assert loose.draft["offered"] is None and loose.draft["confirmed"] is None
+    again = task_state.apply(later.draft, reading("confirm"), "确认", "确认")
+    assert not again.confirmed and not task_state.ready(again.draft, "confirm")

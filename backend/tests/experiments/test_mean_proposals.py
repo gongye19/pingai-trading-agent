@@ -151,12 +151,9 @@ def test_clarify_mean_and_holding_in_one_question(monkeypatch, tool):
     seen = use(monkeypatch, answer, answer)
     d = asyncio.run(agent.ask(MEAN, [], owner="u", session="s"))
     assert not d.plan_id and len(seen) == 1
-    # The model's own question stands; plain text gives way to the server's state.
-    if tool:
-        assert d.answer == question
-    else:
-        assert d.answer.startswith("尚未开始。已记录：标的 GOOGL")
-        assert d.answer.endswith("还缺：基准价。")
+    # Asked through the tool or in text, the server states what it holds.
+    assert d.answer.startswith("尚未开始。已记录：标的 GOOGL")
+    assert d.answer.endswith("还缺：均价是否含当日收盘。")
 
 
 @pytest.mark.parametrize("today,word", [(False, "不包含当天"), (True, "包含当天")])

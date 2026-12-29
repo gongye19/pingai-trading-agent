@@ -306,6 +306,10 @@ def apply(draft, reading: Reading | None, said, question, started=None):
         act == "defer" and bool(changes or reading.clear)
     )
     if not merging or reading.task == "none":
+        if act == "defer" and draft and (draft["offered"] or draft["confirmed"]):
+            # Postponing voids what was offered or confirmed: starting later needs
+            # the terms recapped and confirmed again.
+            return Outcome(postponed(draft), act, changed=True)
         return Outcome(draft, act if reading.task != "none" else "other")
     kind = reading.task
     accepted, rejected = {}, []
@@ -337,9 +341,15 @@ def apply(draft, reading: Reading | None, said, question, started=None):
             terms[name] = terms[name] | {"source": "disputed"}
     # A change that could not be kept still voids an earlier confirmation.
     new, changed = revised(base, terms, force=bool(rejected))
+    if act == "defer" and (new["offered"] or new["confirmed"]):
+        new, changed = postponed(new), True
     if base is not draft and draft:
         changed = True  # The previous open draft is replaced.
     return Outcome(new, act, changed=changed, rejected=rejected)
+
+
+def postponed(draft):
+    return draft | {"offered": None, "confirmed": None}
 
 
 def missing(draft):

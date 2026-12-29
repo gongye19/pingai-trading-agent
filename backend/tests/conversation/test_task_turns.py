@@ -487,10 +487,101 @@ def test_postponing_a_change_that_did_not_match_keeps_nothing(monkeypatch, lab):
         "还缺：持有方式、本金、基准价。" in later
         and "未能在原话中核对到：本金" in later
     )
-    # Without a reading the model's answer stands, but the draft did not change.
+    # Without a reading the model cannot know what was kept: the server says.
     use(monkeypatch, "已把本金改为3000。")
     unread = chat.say("本金3千美元").answer
-    assert unread.startswith("已把本金改为3000。") and unread.endswith(
-        "条款保持不变，未启动任何任务。"
+    assert (
+        unread == "未能确认这条消息是否改动了待定条款，条款保持不变，未启动任何任务。"
     )
     assert not lab
+
+
+def test_postponing_a_recap_needs_a_new_recap(monkeypatch, lab):
+    chat = Chat()
+    hold = dict(hold=dict(to_end=True, quote="持有到期末"))
+    read(
+        monkeypatch,
+        strategy(**STATED, basis=BASIS, capital=CAPITAL, **hold),
+        dict(act="defer", task="strategy"),
+        dict(act="confirm", task="strategy"),
+        dict(act="confirm", task="strategy"),
+    )
+    use(monkeypatch, "收到")
+    first = chat.say(f"{FIRST}，按前收算，本金10000美元，持有到期末")
+    assert first.answer.startswith("请确认回测条款")
+    use(monkeypatch, "好的")
+    assert chat.say("先搁置，我还没决定").answer.startswith("好的，先不开始。")
+    use(monkeypatch, call("propose_strategy", plan=spec()), "开始")
+    assert chat.say("确认").answer.startswith("请确认回测条款") and not lab
+    use(monkeypatch, call("propose_strategy", plan=spec()))
+    assert chat.say("确认").plan_id and len(lab) == 1
+
+
+def test_no_offer_while_the_user_postpones(monkeypatch, lab):
+    chat = Chat()
+    hold = dict(hold=dict(sessions=4, quote="持有4天"))
+    stated = {k: v for k, v in STATED.items() if k != "window"}
+    read(
+        monkeypatch,
+        strategy("defer", **stated, basis=BASIS, capital=CAPITAL, **hold),
+        dict(act="confirm", task="strategy"),
+    )
+    offer = call("offer_terms", terms=dict(window=dict(days=90)))
+    use(monkeypatch, offer)
+    later = chat.say("GOOGL 跌3% 买入100美元，按前收算，本金10000美元，持有4天，先别跑")
+    assert (
+        later.answer.startswith("好的，先不开始。") and "还缺：回测区间" in later.answer
+    )
+    use(monkeypatch, call("propose_strategy", plan=spec(hold=4)), "开始")
+    assert not chat.say("确认").plan_id and not lab
+
+
+def test_hold_to_the_end_without_a_period_is_stated_not_a_crash(monkeypatch, lab):
+    stated = {k: v for k, v in STATED.items() if k != "window"}
+    hold = dict(hold=dict(to_end=True, quote="一直持有"))
+    read(monkeypatch, strategy(**stated, **hold))
+    use(monkeypatch, "回测多长时间？")
+    answer = Chat().say("GOOGL 跌3% 买入100美元，一直持有").answer
+    assert "每笔一直持有到回测结束" in answer and "还缺：回测区间" in answer
+    assert not lab
+
+
+@pytest.mark.parametrize("act", ["other", "discuss", "defer"])
+def test_an_offer_needs_a_request_to_go_ahead(monkeypatch, lab, act):
+    chat = Chat()
+    stated = {k: v for k, v in STATED.items() if k != "window"}
+    rest = dict(basis=BASIS, capital=CAPITAL, hold=dict(sessions=4, quote="持有4天"))
+    read(
+        monkeypatch,
+        strategy(**stated, **rest),
+        dict(act=act, task="strategy" if act != "other" else "none"),
+        dict(act="confirm", task="strategy"),
+    )
+    use(monkeypatch, "回测多长时间？")
+    chat.say("GOOGL 跌3% 买入100美元，按前收算，本金10000美元，持有4天")
+    use(monkeypatch, call("offer_terms", terms=dict(window=dict(days=90))))
+    reply = chat.say("这个策略一般怎么评估？").answer
+    assert "（建议）" not in reply and "还缺：回测区间" in reply
+    use(monkeypatch, call("propose_strategy", plan=spec(hold=4)), "开始")
+    assert not chat.say("确认").plan_id and not lab
+
+
+@pytest.mark.parametrize(
+    "reading_",
+    [dict(act="cancel", task="strategy"), dict(act="defer", task="strategy"), None],
+    ids=["cancel", "defer", "unread"],
+)
+def test_a_model_question_never_claims_a_start(monkeypatch, lab, reading_):
+    chat = Chat()
+    hold = dict(hold=dict(sessions=4, quote="持有4天"))
+    read(
+        monkeypatch,
+        strategy(**STATED, basis=BASIS, capital=CAPITAL, **hold),
+        reading_,
+    )
+    use(monkeypatch, "收到")
+    chat.say(f"{FIRST}，按前收算，本金10000美元，持有4天，先列条款")
+    false = "已启动回测，是否还想调整窗口？"
+    use(monkeypatch, call("ask_details", intent="strategy", question=false))
+    answer = chat.say("算了").answer
+    assert "已启动" not in answer and not lab

@@ -609,6 +609,7 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     if details.intent == "strategy":
         if deps.task:
             await deps.task.settle()  # Keep the user's stated terms in the draft.
+            deps.task.asked = True  # The server states the draft, not this text.
         if not (details.question or "").strip():
             raise ModelRetry("Put the one short question in question.")
         deps.asked = True
