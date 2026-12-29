@@ -1,5 +1,7 @@
 """INT-04. Server effects after reloading history or changing workspace mode."""
 
+from importlib.util import find_spec
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -60,6 +62,19 @@ def check(symbol):
 def test_swap_after_reload_is_scoped(clients, monkeypatch, scope):
     a, b = clients
     first = "45天前买入 NVDA 持有到今天赚了多少？"
+    # The pre-S1 baseline has only the main model. Keep the same HTTP assertions
+    # there and supply the separate reading on versions that use it.
+    if find_spec("app.conversation.interpreter") is not None:
+        from tests.support.readings import idea, read
+
+        original = idea(
+            symbols=[dict(ticker="NVDA", quote="NVDA")],
+            window=dict(days=45, quote="45天前"),
+            hypothesis=dict(text="NVDA holding return", quote="持有到今天赚了多少"),
+        )
+        swap_terms = dict(symbols=[dict(ticker="MSFT", quote="MSFT")])
+        change = dict(act="update", task="idea", terms=swap_terms)
+        read(monkeypatch, original, change, change)
     model(monkeypatch, check("NVDA"), "Checking.")
     reply = post(a, "chat", question=first, session_id="original")
     (item,) = reply["actions"]
