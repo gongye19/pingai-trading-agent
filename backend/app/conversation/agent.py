@@ -81,6 +81,7 @@ from app.conversation.idea_window import (
     CONFIRM,
     NO_SALE,
     chosen_window,
+    duration_only,
     intervals,
     original_question,
 )
@@ -281,6 +282,9 @@ state it. Testnet only: never place real-money or Mainnet orders.
 Strategy backtests: one symbol, entries at the next open (long buys, short sells),
 exited at the open after the holding sessions, daily closes, no costs.
 If a recurring purchase has no exit rule, ask how long to hold each purchase.
+"一直持有" means hold through the end. When the user supplies only missing
+terms, keep the previously selected window and recap it for confirmation.
+Never substitute an Idea, alert or trade for a backtest awaiting confirmation.
 Never invent a one-day exit. For holding through the end of a historical test,
 explain how a fixed hold as long as the look-back can model this and ask for
 confirmation before using it. Ask in one short sentence with the actual number of
@@ -709,11 +713,11 @@ def build(model, model_settings=None):
         deps = ctx.deps
         if deps.needs_window or deps.needs_exit:
             return None
-        # A no-sale clarification with only an indicator period cannot pass
-        # chosen_window. Offer the tool again on confirmation or a new lookback.
+        # A follow-up cannot start a backtest without a new lookback or a
+        # confirmation. This depends on the window, not the wording of the exit.
         if (
             deps.history
-            and NO_SALE.search(deps.question)
+            and not CONFIRM.fullmatch(deps.question.strip())
             and not intervals(deps.question)
         ):
             return None
@@ -920,13 +924,10 @@ def build(model, model_settings=None):
         terms = deps.question
         if CONFIRM.fullmatch(terms.strip()) and deps.window_offer and deps.history:
             terms = deps.history[-1][0] + "\n" + deps.window_offer
-        if plan.hold < plan.days and re.search(
-            r"(?:持有|持仓)(?:到|至)(?:今天|现在|期末|回测结束)|"
-            r"(?:买入后|一直|全程|期间)不卖出?|"
-            r"\bhold(?:ing)? (?:until|through|to) (?:now|today|the end)\b",
-            tracking.unquoted(terms),
-            re.I,
-        ):
+        elif deps.history and duration_only(terms) and intervals(terms):
+            # A duration reply to the previous window prompt keeps the user's exit.
+            terms = deps.history[-1][0]
+        if plan.hold < plan.days and NO_SALE.search(tracking.unquoted(terms)):
             log.warning("Backtest declined: early_exit")
             deps.needs_exit = True
             return {

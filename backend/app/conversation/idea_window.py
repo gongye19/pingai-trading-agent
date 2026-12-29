@@ -165,7 +165,13 @@ LIVE_EXCLUSION = re.compile(
 )
 
 
-NO_SALE = re.compile(r"不卖|持有到|持有至|持仓到")
+# Use the same exit semantics for the recap and the early-sale check.
+NO_SALE = re.compile(
+    r"不卖|(?:持有|持仓)(?:到|至)(?:今天|现在|今|(?:回测)?期末|回测结束|最后|结束)|"
+    r"(?<!不)(?<!不要)(?<!不想)(?<!别)(?:一直|始终|全程)持有(?!\s*(?:到|至|[0-9]))|"
+    r"\bhold(?:ing)? (?:indefinitely|(?:until|through|to) (?:now|today|the end))\b",
+    re.I,
+)
 
 
 def confirmed_hold(deps, days, source):
@@ -184,7 +190,10 @@ def confirmed_hold(deps, days, source):
     recap = (
         re.search(r"[？?]", source)
         and re.search(r"确认[^。！？?\n]{0,20}回测", source)
-        and re.search(r"不卖|持有[^。！？?\n]{0,24}(?:到|至)期末", source)
+        and (
+            NO_SALE.search(source)
+            or re.search(r"持有[^。！？?\n]{0,24}(?:到|至)期末", source)
+        )
     )
     if not re.search(r"回测|窗口|区间", source):
         return ""
@@ -194,7 +203,7 @@ def confirmed_hold(deps, days, source):
         source,
     ):
         return ""
-    if not recap and not re.search(r"不卖|持有到|持有至|持有期", source):
+    if not recap and not (NO_SALE.search(source) or "持有期" in source):
         return ""
     if not intervals(recent[-1]) and len(recent) > 1:
         question = recent[0]

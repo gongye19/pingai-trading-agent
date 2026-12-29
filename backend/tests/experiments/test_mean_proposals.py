@@ -167,6 +167,11 @@ def test_explicit_inclusion_agrees_with_basis(today, word):
     [
         ("相对过去10天均价，买入后不卖出。初始资金10000吧", False),
         ("相对过去10天收盘均价，持有到期末。", False),
+        ("每笔买入后一直持有，初始资金10000吧", False),
+        ("本金一万美元，买完就放着", False),
+        ("每笔持有5天，初始资金10000", False),
+        ("Hold each purchase indefinitely, starting with $10000", False),
+        ("每笔买入后一直持有，改成过去60天回测", True),
         ("相对10日均价，不卖出，回测过去90天", True),
         ("确认", True),
     ],

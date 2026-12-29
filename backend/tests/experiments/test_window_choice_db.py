@@ -11,7 +11,9 @@ from app.automation import work
 from app.contracts import Plan
 from app.experiments.replay import replay
 from app.market import market_data
+from tests.support.http import stream
 from tests.support.models import bars, call, feed, plan, returns
+from tests.support.streaming import streamed, tool
 from tests.support.workspace import model, op, post, wait_for_job
 
 RULE = "回测 GOOGL 较前收跌3%买100美元，持有7天，本金1000美元。"
@@ -258,3 +260,57 @@ def test_no_repeated_backtest_tool_after_window_refusal(clients, monkeypatch):
     assert "propose_strategy" in seen.offered[0]
     assert "propose_strategy" not in seen.offered[1]
     assert not reply["id"] and not work.claim()
+
+
+@pytest.mark.parametrize("hold", [5, 90])
+@pytest.mark.parametrize("reply", ["确认", "过去90天"])
+def test_hold_indefinitely_followup_in_chat(clients, monkeypatch, hold, reply):
+    monkeypatch.setattr(
+        "app.conversation.agent.config", lambda: ("fixture", "configured", "")
+    )
+    a, b = clients
+    first = "过去 90 天，google每次下跌 3%，就买入 100 美元 测试下这个策略"
+    terms = "每笔买入后一直持有，初始资金10000吧"
+    offer = (
+        "确认这样回测吗：GOOGL 较前收跌 3% 就买 100 美元，"
+        "回测过去 90 天，每笔一直持有，初始资金 10000 美元？"
+    )
+    if reply != "确认":
+        offer = "尚未开始。请确认要验证多长的历史区间？"
+    turns = [
+        dict(
+            question=first,
+            answer="按前收计算，每笔持有多久？初始资金多少？",
+            model="test",
+        ),
+        dict(question=terms, answer=offer, model="test"),
+    ]
+    session = dict(
+        id="here", title="Research", scope=dict(entry="workspace"), turns=turns
+    )
+    post(a, "sessions", version=0, sessions=[session], trials=[])
+    read = Mock(side_effect=feed(bars))
+    monkeypatch.setattr(market_data, "series", read)
+    spec = plan(days=90, hold=hold, capital=10000).model_dump()
+    streamed(
+        monkeypatch,
+        [tool("propose_strategy", plan=spec, window_quote="过去90天")],
+        ["收到。"],
+    )
+    events = stream(a, "chat", session_id="here", question=reply)
+    assert events[-1]["type"] == "done"
+    r = events[-1]["reply"]
+    assert not r["approval"] and not op(a)["trades"]
+    if hold == 5:
+        assert not r["id"] and not work.claim()
+        assert "365" in r["answer"]
+        read.assert_not_called()
+        return
+    assert [e["status"] for e in events if e.get("action") == "start_backtest"] == [
+        "start",
+        "done",
+    ]
+    job = wait_for_job(work.claim)
+    assert str(job["id"]) == r["id"] and not work.claim()
+    assert job["spec"]["hold"] == job["spec"]["days"] == 90
+    assert b.get(f"/api/v1/runs/{r['id']}").status_code == 404
