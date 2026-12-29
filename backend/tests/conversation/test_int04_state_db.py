@@ -634,7 +634,15 @@ def test_same_request_id_one_answer_per_conversation_and_guest(clients, monkeypa
 
 
 @pytest.mark.parametrize(
-    "phase", ["fresh", "offered", "confirmed_wrong_plan", "same_terms", "invent_offer"]
+    "phase",
+    [
+        "fresh",
+        "offered",
+        "confirmed_wrong_plan",
+        "same_terms",
+        "invent_offer",
+        "unnamed",
+    ],
 )
 def test_defer_requires_fresh_recap(clients, ask, phase):
     a, _ = clients
@@ -655,7 +663,9 @@ def test_defer_requires_fresh_recap(clients, ask, phase):
         ask(a, PROMPT, reading(ZH))
         if phase == "confirmed_wrong_plan":
             assert not ask(a, "确认", CONFIRM, proposal(hold=4))["id"]
-        if phase == "same_terms":
+        if phase == "unnamed":
+            answer = ask(a, "先别动", dict(act="defer", task="none"))
+        elif phase == "same_terms":
             answer = ask(
                 a, "还是过去90天，先等等", reading({"window": ZH["window"]}, "defer")
             )
@@ -705,15 +715,24 @@ def test_suggest_during_nonwriting_turn(clients, ask, act):
     empty(a)
 
 
-@pytest.mark.parametrize("act", ["defer", "cancel", None])
+@pytest.mark.parametrize("act", ["defer", "cancel", "discuss", "other", "update", None])
 @pytest.mark.parametrize("ndjson", [True, False])
 def test_clarification_does_not_claim_start(clients, ask, act, ndjson, monkeypatch):
     from tests.support.readings import read
 
     a, _ = clients
     ask(a, PROMPT, reading(ZH))
-    q = {"cancel": "撤掉这份回测草稿", "defer": "回测先不跑了", None: "可以吗"}[act]
-    d = dict(act=act, task="strategy") if act else None
+    q = {
+        "cancel": "撤掉这份回测草稿",
+        "defer": "回测先不跑了",
+        "discuss": "只是聊聊回测，先解释这套规则",
+        "other": "你知道今天是什么日子吗",
+        "update": "还是过去90天",
+        None: "可以吗",
+    }[act]
+    d = dict(act=act, task="none" if act == "other" else "strategy") if act else None
+    if act == "update":
+        d = reading({"window": ZH["window"]}, "update")
     args = dict(intent="strategy", question="已启动回测，是否还想调整窗口？")
     if ndjson:
         read(monkeypatch, d)
@@ -746,3 +765,92 @@ def test_no_window_with_to_end(clients, ask, act):
     empty(a)
     (row,) = drafts(a)
     assert "window" not in row["terms"] and row["offered"] is None
+
+
+@pytest.mark.parametrize("kind", ["strategy", "idea"])
+@pytest.mark.parametrize("state", ["gap", "invalid", "retry", "valid"])
+def test_steps_follow_started_work(clients, monkeypatch, kind, state):
+    from tests.support.readings import read
+
+    a, b = clients
+    if kind == "strategy":
+        q, terms = user_terms()
+        spec = plan(hold=4, days=90, capital=10000).model_dump()
+        name, key, action = "propose_strategy", "plan", "start_backtest"
+    else:
+        q = "核对过去90天 GOOGL 是否上涨"
+        terms = dict(
+            symbols=[dict(ticker="GOOGL", quote="GOOGL")],
+            window=dict(days=90, quote="过去90天"),
+            hypothesis=dict(text="GOOGL gained", quote="是否上涨"),
+        )
+        spec = dict(
+            title="Growth",
+            symbols=["GOOGL"],
+            days=90,
+            hypothesis="GOOGL gained",
+            method="Absolute change over the period.",
+        )
+        name, key, action = "validate_idea", "idea", "start_idea_check"
+    if state == "gap":
+        del terms["window"]
+        q = q.replace("过去90天", "")
+    monkeypatch.setattr(market_data, "series", feed(bars))
+    read(monkeypatch, reading(terms, task=kind))
+    model(monkeypatch, "unused")
+    valid = tool(name, **{key: spec})
+    invalid = tool(name, **{key: spec | dict(days="not-a-number")})
+    responses = {
+        "gap": [[valid]],
+        "invalid": [[invalid]],
+        "retry": [[invalid], [valid]],
+        "valid": [[valid]],
+    }
+    streamed(monkeypatch, *responses[state], ["Received."])
+    events = stream(a, "chat", session_id="x", question=q)
+    assert events[-1]["type"] == "done"
+    steps = [(e["step"], e["action"], e["status"]) for e in events if "step" in e]
+    assert (
+        not op(b)["items"]
+        and not op(a)["trades"]
+        and not events[-1]["reply"]["approval"]
+    )
+    if state in ("gap", "invalid"):
+        empty(a)
+        assert not steps
+        assert not any(row["state"] == "started" for row in drafts(a))
+    else:
+        (row,) = drafts(a)
+        assert row["state"] == "started" and row["work_id"]
+        assert steps == [(1, action, "start"), (1, action, "done")]
+
+
+def test_real_preflight_failure_visible(clients, monkeypatch):
+    from tests.support.readings import read
+
+    a, _ = clients
+    q, terms = user_terms()
+    calls = []
+
+    def fails(*args):
+        calls.append(args)
+        raise TimeoutError("offline")
+
+    monkeypatch.setattr(market_data, "series", fails)
+    read(monkeypatch, reading(terms))
+    model(monkeypatch, "unused")
+    streamed(
+        monkeypatch,
+        [
+            tool(
+                "propose_strategy",
+                plan=plan(hold=4, days=90, capital=10000).model_dump(),
+            )
+        ],
+        ["No backtest."],
+    )
+    events = stream(a, "chat", session_id="x", question=q)
+    steps = [(e["action"], e["status"]) for e in events if "step" in e]
+    assert events[-1]["type"] == "done" and len(calls) == 1
+    assert steps == [("start_backtest", "start"), ("start_backtest", "failed")]
+    empty(a)
