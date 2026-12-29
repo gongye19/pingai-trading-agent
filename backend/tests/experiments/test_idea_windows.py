@@ -392,3 +392,49 @@ def test_confirm_holding_requires_matching_user_window(
     assert agent.chosen_window(deps, 90, quote, hold_to_end=True) is allowed
     assert not agent.chosen_window(deps, 90, quote)
     assert not agent.chosen_window(deps, 10, quote, hold_to_end=True)
+
+
+RECAP = (
+    "确认这样回测吗：GOOGL 收盘价较 10 日均价（包含当日收盘价）"
+    "下跌 3% 时买入 100 美元，"
+    "回测过去 90 天，每笔持有 90 个交易日到期末不卖出，初始资金 10000 美元？"
+)
+
+
+@pytest.mark.parametrize("quote", ["确认", "过去90天", "90天", "过去 90 天", ""])
+@pytest.mark.parametrize(
+    "offer",
+    [
+        RECAP,
+        "确认回测过去 90 天，10 日均价包含当日收盘价，每笔持有 90 个交易日到期末吗？",
+    ],
+)
+def test_hold_recap_uses_the_chosen_period(quote, offer):
+    deps = reads.Deps(
+        "确认",
+        window_offer=offer,
+        history=(
+            ("过去 90 天，google每次下跌 3%，就买入 100 美元 测试下这个策略", ""),
+            ("相对过去10天均价，买入后不卖出。初始资金10000吧", offer),
+        ),
+    )
+    assert agent.chosen_window(deps, 90, quote, hold_to_end=True)
+    for wrong in ("10日", "过去60天", "30天或90天", "90个交易日", "持有90天"):
+        assert not agent.chosen_window(deps, 90, wrong, hold_to_end=True)
+
+
+@pytest.mark.parametrize(
+    "terms,offer",
+    [
+        ("不卖出，先别跑", RECAP),
+        ("买入后不卖出", RECAP + "还是用 30 天？"),
+        ("买入后不卖出", RECAP.replace("过去 90 天", "过去 30 天")),
+        ("买入后不卖出", RECAP.replace("过去 90 天", "一个区间")),
+        ("买入后不卖出", RECAP + "是否要排除今天？"),
+    ],
+)
+def test_invalid_hold_recap_cannot_use_original_quote(terms, offer):
+    deps = reads.Deps(
+        "确认", window_offer=offer, history=(("回测过去90天", ""), (terms, offer))
+    )
+    assert not agent.chosen_window(deps, 90, "过去90天", hold_to_end=True)

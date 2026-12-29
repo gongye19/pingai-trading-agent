@@ -921,7 +921,17 @@ def build(model, model_settings=None):
         if not chosen_window(
             deps, plan.days, window_quote, hold_to_end=plan.hold == plan.days
         ):
-            log.warning("Backtest declined: window_consent")
+            # Distinguish a mismatched model quotation from missing consent.
+            # Never log either the conversation or the model's arguments.
+            reason = (
+                "quote_mismatch"
+                if window_quote
+                and chosen_window(
+                    deps, plan.days, "", hold_to_end=plan.hold == plan.days
+                )
+                else "unconfirmed_window"
+            )
+            log.warning("Backtest declined: window_consent reason=%s", reason)
             return need_window(deps)
         if deps.plan:
             return {

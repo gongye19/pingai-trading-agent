@@ -165,6 +165,9 @@ LIVE_EXCLUSION = re.compile(
 )
 
 
+NO_SALE = re.compile(r"不卖|持有到|持有至|持仓到")
+
+
 def confirmed_hold(deps, days, source):
     """A final hold question can be separate from the stated backtest window.
 
@@ -174,21 +177,26 @@ def confirmed_hold(deps, days, source):
     if not source or not deps.history:
         return ""
     recent = [q for q, _ in deps.history[-2:]]
-    if not re.search(r"不卖|持有到|持有至|持仓到", recent[-1]):
+    if not NO_SALE.search(recent[-1]):
         return ""
-    if not re.search(r"回测|窗口|区间", source) or not re.search(
+    # The invitation may precede the terms ("确认这样回测吗：…？").
+    # Require one question and the same period independently in both turns.
+    recap = (
+        re.search(r"[？?]", source)
+        and re.search(r"确认[^。！？?\n]{0,20}回测", source)
+        and re.search(r"不卖|持有[^。！？?\n]{0,24}(?:到|至)期末", source)
+    )
+    if not re.search(r"回测|窗口|区间", source):
+        return ""
+    if not recap and not re.search(
         r"确认后(?:我|我们)?(?:就|会|将)?(?:立即|直接)?(?:开始|启动|进行|跑)(?:回测|实验)|"
         r"(?:确认用|确认按|是否确认)[^。！？\n]{0,60}(?:持有|不卖)[^。！？\n]{0,40}[吗？?]",
         source,
     ):
         return ""
-    if not re.search(r"不卖|持有到|持有至|持有期", source):
+    if not recap and not re.search(r"不卖|持有到|持有至|持有期", source):
         return ""
     if not intervals(recent[-1]) and len(recent) > 1:
-        if re.search(r"别|取消|暂缓|先不|只讨论|不(?:想|要|用|回测)", recent[-1]):
-            return ""
-        if DEFER.search(recent[-1]) or WAIT.search(recent[-1]):
-            return ""
         question = recent[0]
     else:
         question = recent[-1]
@@ -231,6 +239,15 @@ def chosen_window(deps, days: int, quote: str, *, hold_to_end=False) -> bool:
     if CONFIRM.fullmatch(question):
         source = getattr(deps, "window_offer", "")
         if hold_to_end:
+            if len(re.findall(r"[？?]+", source)) > 1:
+                return False
+            latest = deps.history[-1][0] if deps.history else ""
+            if NO_SALE.search(latest) and (
+                DEFER.search(latest)
+                or WAIT.search(latest)
+                or re.search(r"别|取消|暂缓|先不|只讨论|不(?:想|要|用|回测)", latest)
+            ):
+                return False
             confirmed = confirmed_hold(deps, days, source)
         # A recommendation elsewhere in a report cannot authorize its past period.
         sentences = re.split(r"[。！？!?\n]|\.\s+", source)

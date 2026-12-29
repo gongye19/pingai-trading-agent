@@ -167,16 +167,23 @@ def test_reject_early_exit_instead_of_asking_for_the_window(
 
 @pytest.mark.parametrize("hold", [5, 90])
 @pytest.mark.parametrize("structured", [False, True])
-def test_confirm_ma_backtest(clients, monkeypatch, hold, structured):
+@pytest.mark.parametrize("quote", ["确认", "过去90天"])
+def test_confirm_ma_backtest(clients, monkeypatch, hold, structured, quote):
     a, b = clients
     offer = (
         "基准是过去 10 天均价，窗口 90 天，买入后不卖出。"
         "持有期设为 90 个交易日。多笔可能同时持有，或者结果有偏差。"
         "请回复“确认”，我就按以上方式启动 90 天回测。"
     )
+    if quote == "过去90天":
+        offer = (
+            "确认这样回测吗：GOOGL 收盘价较 10 日均价（包含当日收盘价）"
+            "下跌 3% 时买入 100 美元，"
+            "回测过去 90 天，每笔持有 90 个交易日到期末不卖出，初始资金 10000 美元？"
+        )
     turns = [
         dict(
-            question="过去90天，Google每次下跌3%就买100美元，测试这个策略",
+            question="过去 90 天，Google每次下跌3%就买100美元，测试这个策略",
             answer="请确认基准、持有期和初始资金。",
             model="test",
         ),
@@ -221,7 +228,7 @@ def test_confirm_ma_backtest(clients, monkeypatch, hold, structured):
             "mode": "dsl",
             "basis": {"sessions": 10, "include_today": True},
         }
-    step = call("propose_strategy", plan=spec, window_quote="确认")
+    step = call("propose_strategy", plan=spec, window_quote=quote)
     seen = model(monkeypatch, step, "收到。")
     reply = post(a, "chat", session_id="here", question="确认")
     if hold == 5:
