@@ -264,7 +264,10 @@ def test_no_repeated_backtest_tool_after_window_refusal(clients, monkeypatch):
 
 @pytest.mark.parametrize("hold", [5, 90])
 @pytest.mark.parametrize("reply", ["确认", "过去90天"])
-def test_hold_indefinitely_followup_in_chat(clients, monkeypatch, hold, reply):
+@pytest.mark.parametrize("basis_reply", [False, True])
+def test_hold_indefinitely_followup_in_chat(
+    clients, monkeypatch, hold, reply, basis_reply
+):
     monkeypatch.setattr(
         "app.conversation.agent.config", lambda: ("fixture", "configured", "")
     )
@@ -285,6 +288,13 @@ def test_hold_indefinitely_followup_in_chat(clients, monkeypatch, hold, reply):
         ),
         dict(question=terms, answer=offer, model="test"),
     ]
+    if basis_reply:
+        turns[-1]["answer"] = (
+            "回测过去90天。从哪个价格算起？前一日收盘价还是当日开盘价？"
+        )
+        turns.append(
+            dict(question="相对前一交易日收盘价。", answer=offer, model="test")
+        )
     session = dict(
         id="here", title="Research", scope=dict(entry="workspace"), turns=turns
     )

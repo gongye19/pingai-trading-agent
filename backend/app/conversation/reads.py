@@ -77,6 +77,7 @@ class Deps:
     # Successful reads by call, so a repeated search costs no time or money.
     seen: dict[tuple, dict] = field(default_factory=dict)
     window_offer: str = ""
+    selecting_basis: bool = False
     needs_window: bool = False
     needs_exit: bool = False
     # The user's messages for a conditional order in this session, if any.
@@ -506,7 +507,7 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
     # A symbol swap needs no reads; none also skips thinking.
-    if ctx.deps.swap:
+    if ctx.deps.swap or ctx.deps.selecting_basis:
         return False
     if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False

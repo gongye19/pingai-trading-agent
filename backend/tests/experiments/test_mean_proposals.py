@@ -188,3 +188,27 @@ def test_no_early_start_while_clarifying_the_holding_rule(
     assert not d.plan_id
     assert ("propose_strategy" in seen.offered[0]) is available
     assert d.answer == "请确认方案。"
+
+
+@pytest.mark.parametrize(
+    "answer", ["相对前一交易日收盘价。", "前一日收盘价", "当日开盘价"]
+)
+def test_selecting_basis_is_a_clarification_not_a_manual_calculation(
+    monkeypatch, answer
+):
+    history = [
+        ("过去90天GOOGL跌3%买100美元，测试这个策略", "持有多久？"),
+        (
+            "每笔买入后一直持有，初始资金10000吧",
+            "回测过去90天。从哪个价格算起？前一日收盘价还是当日开盘价？",
+        ),
+    ]
+    recap = "确认回测过去90天，按所选基准下跌3%买入100美元，每笔一直持有吗？"
+    seen = use(monkeypatch, recap)
+    d = asyncio.run(agent.ask(answer, history, owner="u", session="s"))
+    assert d.answer == recap and not d.plan_id and not d.actions
+    assert not seen.offered[0]
+    # A separate research question still has its tools.
+    seen = use(monkeypatch, "查询价格。")
+    asyncio.run(agent.ask("前一交易日收盘价是多少？", history, owner="u", session="s"))
+    assert "price_history" in seen.offered[0]

@@ -174,15 +174,44 @@ NO_SALE = re.compile(
 )
 
 
+def selecting_basis(history, question):
+    """A short answer to the last price-basis question supplies no new window."""
+    if len(history) < 2:
+        return False
+    request, _ = history[-2]
+    terms, prompt = history[-1]
+    return bool(
+        NO_SALE.search(terms)
+        and re.search(r"回测|测试|策略|实验", request)
+        and len(intervals(request)) == 1
+        and not prompt.lstrip().startswith("{")
+        and re.search(r"基准|从哪|算起|相对|参考价", prompt)
+        and re.search(r"[?？]", prompt)
+        and re.fullmatch(
+            r"(?:按|相对|相比|以|用|选)?\s*(?:前收(?:盘价?)?|"
+            r"(?:前|上)(?:一|个|一个)?(?:交易)?[日天]收盘价?|"
+            r"当[日天]开盘价?|上(?:一)?次买入价)(?:为基准)?[。.!！]?",
+            question.strip(),
+        )
+    )
+
+
+def holding_history(history):
+    """Only a directly adjacent basis selection may bridge the exit and recap."""
+    if history and selecting_basis(history[:-1], history[-1][0]):
+        return history[:-1]
+    return history
+
+
 def confirmed_hold(deps, days, source):
     """A final hold question can be separate from the stated backtest window.
 
     Require both the user's choice and a matching recap. Only the immediately
-    preceding no-sale clarification can connect the two turns.
+    preceding no-sale clarification and optional basis choice can connect them.
     """
     if not source or not deps.history:
         return ""
-    recent = [q for q, _ in deps.history[-2:]]
+    recent = [q for q, _ in holding_history(deps.history)[-2:]]
     if not NO_SALE.search(recent[-1]):
         return ""
     # The invitation may precede the terms ("确认这样回测吗：…？").
@@ -250,7 +279,8 @@ def chosen_window(deps, days: int, quote: str, *, hold_to_end=False) -> bool:
         if hold_to_end:
             if len(re.findall(r"[？?]+", source)) > 1:
                 return False
-            latest = deps.history[-1][0] if deps.history else ""
+            history = holding_history(deps.history)
+            latest = history[-1][0] if history else ""
             if NO_SALE.search(latest) and (
                 DEFER.search(latest)
                 or WAIT.search(latest)

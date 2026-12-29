@@ -438,3 +438,26 @@ def test_invalid_hold_recap_cannot_use_original_quote(terms, offer):
         "确认", window_offer=offer, history=(("回测过去90天", ""), (terms, offer))
     )
     assert not agent.chosen_window(deps, 90, "过去90天", hold_to_end=True)
+
+
+@pytest.mark.parametrize(
+    "terms,choice,allowed",
+    [
+        ("一直持有，初始10000", "相对前一交易日收盘价。", True),
+        ("一直持有，先别跑", "相对前一交易日收盘价。", False),
+        ("一直持有，初始10000", "换个话题，前收是多少？", False),
+        ("每笔持有五天", "前一日收盘价", False),
+    ],
+)
+def test_basis_reply_keeps_only_adjacent_active_terms(terms, choice, allowed):
+    offer = "回测过去 90 天，前收跌 3% 买入 100 美元。确认按一直持有到期末执行吗？"
+    deps = reads.Deps(
+        "确认",
+        window_offer=offer,
+        history=(
+            ("回测过去90天", "持有多久？"),
+            (terms, "从哪个价格算起？前收还是当日开盘价？"),
+            (choice, offer),
+        ),
+    )
+    assert agent.chosen_window(deps, 90, "过去90天", hold_to_end=True) is allowed

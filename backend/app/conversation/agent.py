@@ -82,8 +82,10 @@ from app.conversation.idea_window import (
     NO_SALE,
     chosen_window,
     duration_only,
+    holding_history,
     intervals,
     original_question,
+    selecting_basis,
 )
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
@@ -685,6 +687,17 @@ def build(model, model_settings=None):
         return {"full": ALPHA, "earnings": ALPHA_EARNINGS}.get(alpha_vantage.mode(), "")
 
     @agent.instructions
+    def basis_choice(ctx: RunContext[Deps]) -> str:
+        if not ctx.deps.selecting_basis:
+            return ""
+        return (
+            "The user just selected the price basis for the pending backtest. "
+            "Ask ONE confirmation question summarizing the chosen lookback, "
+            "symbol, price basis, threshold, amount, capital and hold to the end. "
+            "Do not calculate or report results. Do not start anything yet."
+        )
+
+    @agent.instructions
     def swapping(ctx: RunContext[Deps]) -> str:
         if not (s := ctx.deps.swap):
             return ""
@@ -923,10 +936,10 @@ def build(model, model_settings=None):
         # A fixed early sale must not replace an explicit buy-and-hold request.
         terms = deps.question
         if CONFIRM.fullmatch(terms.strip()) and deps.window_offer and deps.history:
-            terms = deps.history[-1][0] + "\n" + deps.window_offer
+            terms = holding_history(deps.history)[-1][0] + "\n" + deps.window_offer
         elif deps.history and duration_only(terms) and intervals(terms):
             # A duration reply to the previous window prompt keeps the user's exit.
-            terms = deps.history[-1][0]
+            terms = holding_history(deps.history)[-1][0]
         if plan.hold < plan.days and NO_SALE.search(tracking.unquoted(terms)):
             log.warning("Backtest declined: early_exit")
             deps.needs_exit = True
@@ -1462,6 +1475,7 @@ async def ask(
     deps = Deps(question, owner, session, history=tuple(history or ()))
     if history and not (context or {}).get("skipWindowOffer"):
         deps.window_offer = history[-1][1]
+        deps.selecting_basis = selecting_basis(history, question)
     deps.local_only = bool((context or {}).get("localOnly"))
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
@@ -1503,6 +1517,7 @@ async def ask(
     deps.writes = (
         deps.workspace_experiments is None
         and deps.research is None
+        and not deps.selecting_basis
         and not explaining(question)
     )
     prompt = json.dumps(
