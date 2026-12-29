@@ -224,6 +224,25 @@ def test_all_explicit_ids_survive_symbol_filter(ask, clients, case, streaming):
     )
 
 
+@pytest.mark.parametrize(
+    ("template", "valid"),
+    [
+        ("{}", True),
+        ("({}).", True),
+        ("b{}", False),
+        ("{}f", False),
+        ("{}-0", False),
+    ],
+)
+def test_control_target_must_be_a_whole_id(ask, clients, template, valid):
+    target = job(clients[0])["id"]
+    # The interpreter returned a known ID, possibly cut out of a longer one.
+    typed = template.format(target.upper())
+    question = f"Pause the alert with ID {typed}"
+    result = ask(question, reading(question, targets=[target]), streaming=True)
+    assert [card["id"] for card in result] == ([target] if valid else [])
+
+
 @pytest.mark.parametrize("during", ["read", "model", "both"])
 def test_stop_control_mid_turn(clients, monkeypatch, during):
     a, b = clients
