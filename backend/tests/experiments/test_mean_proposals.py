@@ -147,6 +147,7 @@ def test_clarify_mean_and_holding_in_one_question(monkeypatch, tool):
         )
     )
     assert len(seen) == 2 and d.answer == offer and not d.plan_id
+    assert all("propose_strategy" not in available for available in seen.offered)
     d.question = "确认"
     d.window_offer = d.answer
     assert agent.chosen_window(d, 90, "确认", hold_to_end=True)
@@ -159,3 +160,26 @@ def test_explicit_inclusion_agrees_with_basis(today, word):
     proposal(today=today, condition=condition).materialize()
     with pytest.raises(InvalidSignal):
         proposal(today=not today, condition=condition).materialize()
+
+
+@pytest.mark.parametrize(
+    "question,available",
+    [
+        ("相对过去10天均价，买入后不卖出。初始资金10000吧", False),
+        ("相对过去10天收盘均价，持有到期末。", False),
+        ("相对10日均价，不卖出，回测过去90天", True),
+        ("确认", True),
+    ],
+)
+def test_no_early_start_while_clarifying_the_holding_rule(
+    monkeypatch, question, available
+):
+    seen = use(monkeypatch, "请确认方案。")
+    d = asyncio.run(
+        agent.ask(
+            question, [("GOOGL 回测过去90天", "基准是什么？")], owner="u", session="s"
+        )
+    )
+    assert not d.plan_id
+    assert ("propose_strategy" in seen.offered[0]) is available
+    assert d.answer == "请确认方案。"

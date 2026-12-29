@@ -77,7 +77,13 @@ from app.conversation import (
     trade_intent,
 )
 from app.conversation.explanations import explaining
-from app.conversation.idea_window import CONFIRM, chosen_window, original_question
+from app.conversation.idea_window import (
+    CONFIRM,
+    NO_SALE,
+    chosen_window,
+    intervals,
+    original_question,
+)
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
@@ -700,7 +706,16 @@ def build(model, model_settings=None):
         return None if ctx.deps.swap else await allow_write(ctx, definition)
 
     async def allow_strategy(ctx, definition):
-        if ctx.deps.needs_window or ctx.deps.needs_exit:
+        deps = ctx.deps
+        if deps.needs_window or deps.needs_exit:
+            return None
+        # A no-sale clarification with only an indicator period cannot pass
+        # chosen_window. Offer the tool again on confirmation or a new lookback.
+        if (
+            deps.history
+            and NO_SALE.search(deps.question)
+            and not intervals(deps.question)
+        ):
             return None
         return await allow_other(ctx, definition)
 

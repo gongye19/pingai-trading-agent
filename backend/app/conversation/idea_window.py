@@ -88,7 +88,7 @@ RULE_BEFORE = re.compile(
     re.I,
 )
 RULE_AFTER = re.compile(
-    r"\s*(?:(?:的\s*)?(?:均线|均价|移动平均|平均(?:价|收盘价))|一次|调仓|持有期|后卖出|"
+    r"\s*(?:(?:的\s*)?(?:均线|(?:收盘)?均价|移动平均|平均(?:价|收盘价))|一次|调仓|持有期|后卖出|"
     # Up to two describing words may come first: "20-day simple moving average".
     r"(?:[a-z]+\s+){0,2}?(?:moving average|holding|interval|SMA|EMA)\b)",
     re.I,
