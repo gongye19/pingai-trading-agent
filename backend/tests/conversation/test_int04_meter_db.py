@@ -21,8 +21,8 @@ interpreter = pytest.importorskip(
     reason="Requires INT-02",
     exc_type=ModuleNotFoundError,
 )
-if "trigger" not in interpreter.Terms.model_fields:
-    pytest.skip("Requires the S2 interpreter", allow_module_level=True)
+if "market" not in interpreter.Terms.model_fields:
+    pytest.skip("Requires the S3a interpreter", allow_module_level=True)
 
 READ = interpreter.read
 JUDGE = intent.judge
@@ -39,7 +39,12 @@ ACTION = dict(
 TERMS = dict(
     symbols=[dict(ticker="ETH", quote="ETH")],
     trade=dict(side="buy", quote="Buy"),
-    trigger=dict(price=1900, direction="below", quote="falls to $1900"),
+    trigger=dict(
+        price=1900,
+        direction="below",
+        direction_quote="falls to",
+        quote="falls to $1900",
+    ),
     amount=dict(value=25, unit="usd", quote="$25"),
     lasts=dict(period="today", quote="today"),
 )

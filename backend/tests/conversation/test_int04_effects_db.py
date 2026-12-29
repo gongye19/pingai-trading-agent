@@ -41,6 +41,8 @@ def daily_move(monkeypatch, *, trade=True):
         lasts=dict(period="today", quote="今天" if trade else "today"),
         cadence=dict(seconds=300, quote="五分钟" if trade else "5 minutes"),
     )
+    if hasattr(readings, "from_news"):
+        terms["trigger"]["direction_quote"] = "跌" if trade else "drops"
     if trade:
         terms.update(
             amount=dict(value=25, unit="usd", quote="25 美元"),

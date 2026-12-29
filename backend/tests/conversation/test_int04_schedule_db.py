@@ -1,10 +1,10 @@
-"""INT-04 S2. Independent news, receipt and cross-turn consent scenarios."""
+"""INT-04 S3a. Independent news, receipt and cross-turn consent scenarios."""
 
 from uuid import uuid4
 
 import pytest
 
-from app import worker
+from app import database, worker
 from app.automation import signals
 from app.conversation import intent
 from tests.support.http import stream
@@ -15,8 +15,8 @@ from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 readings = pytest.importorskip(
     "tests.support.readings", reason="Requires INT-02", exc_type=ModuleNotFoundError
 )
-if not hasattr(readings, "from_action"):
-    pytest.skip("Requires the S2 interpreter", allow_module_level=True)
+if not hasattr(readings, "from_news"):
+    pytest.skip("Requires S3a news drafts", allow_module_level=True)
 
 NEWS = dict(kind="task", source="Hacker News", query="ETH", interval=3600)
 NOTICE = dict(
@@ -30,7 +30,6 @@ NOTICE = dict(
 BUY = NOTICE | dict(side="buy", usd=25)
 ORDER = "ETH 跌到 1900 美元时买入 25 美元，持续 7 天，每 300 秒检查。"
 NOTIFY = ORDER.replace("买入 25 美元", "仅通知我，不交易")
-OTHER = dict(act="other", task="none")
 
 
 def ask(a, body, ndjson):
@@ -56,7 +55,8 @@ def test_unmarked_fill_claim_is_not_a_receipt(
         q, r = NOTIFY, readings.from_action(NOTIFY, NOTICE)
         proposals = [BUY, NOTICE] if case == "mixed" else [NOTICE]
     elif case == "news":
-        q, r, proposals = "每小时在 Hacker News 上找 ETH 的消息。", OTHER, [NEWS]
+        q = "每小时在 Hacker News 上找 ETH 的消息。"
+        r, proposals = readings.from_news(q, NEWS), [NEWS]
     elif case == "missing":
         q = ORDER.replace("25 美元", "")
         r = readings.from_action(q, BUY)
@@ -100,7 +100,17 @@ def test_explicit_dollar_before_asset(clients, signed_exchange, monkeypatch):
 
 @pytest.mark.parametrize(
     "case",
-    ["alert", "tracking", "defer", "discuss", "cancel", "unread", "strategy", "idea"],
+    [
+        "alert",
+        "tracking",
+        "defer",
+        "discuss",
+        "cancel",
+        "unread",
+        "strategy",
+        "idea",
+        "once",
+    ],
 )
 def test_news_proposal_stops_before_independent_judge(
     clients, signed_exchange, monkeypatch, case
@@ -112,6 +122,11 @@ def test_news_proposal_stops_before_independent_judge(
     )
     if case == "tracking":
         q, r = ORDER, readings.from_action(ORDER, BUY)
+    elif case == "once":
+        q, r = (
+            "Look up ETH on Hacker News just this once.",
+            dict(task="none", act="other"),
+        )
     elif case == "unread":
         r = None
     elif case in ("cancel", "discuss", "defer"):
@@ -143,9 +158,20 @@ def test_news_proposal_stops_before_independent_judge(
     assert not op(a)["items"] and not signed_exchange[-1] and not op(a)["trades"]
 
 
-def remember(a, monkeypatch, turns, question, clarification):
+def news_draft(client):
+    owner = post(client, "identity")["id"]
+    with database.connect() as db:
+        return db.execute(
+            "SELECT id,version,terms,state,work_id,offered,confirmed FROM task_drafts "
+            "WHERE owner=%s AND session_id='news' AND kind='news' "
+            "ORDER BY created DESC",
+            (owner,),
+        ).fetchone()
+
+
+def remember(a, monkeypatch, turns, question, reading, clarification):
     """Send a real chat turn, save it in browser format and reload the snapshot."""
-    readings.read(monkeypatch, OTHER)
+    readings.read(monkeypatch, reading)
     model(monkeypatch, clarification)
     reply = post(a, "chat", session_id="news", question=question)
     assert not reply["approval"] and not reply["actions"] and not op(a)["items"]
@@ -166,6 +192,8 @@ def remember(a, monkeypatch, turns, question, clarification):
         "old-source",
         "old-rate",
         "wrong-clock",
+        "nyc",
+        "zone-drift",
         "defer",
         "cancel",
         "timeout",
@@ -177,20 +205,47 @@ def remember(a, monkeypatch, turns, question, clarification):
 def test_news_after_reload(clients, signed_exchange, monkeypatch, case, ndjson):
     """A scripted judge examines the actual two preceding user turns and proposal."""
     a, b = clients
-    first = "Set up scheduled news on BTC from Yahoo Finance every two hours."
+    first = "Set up scheduled news on BTC from Yahoo Finance every 2 hours."
     correction = "改用 Hacker News，关键词换成 ETH，频率我稍后给。"
     turns = []
-    remember(a, monkeypatch, turns, first, "Please check the source and topic.")
-    remember(a, monkeypatch, turns, correction, "How often?")
+    initial = NEWS | dict(query="BTC", source="Yahoo Finance", interval=7200)
+    remember(
+        a,
+        monkeypatch,
+        turns,
+        first,
+        readings.from_news(first, initial),
+        "Please check the source and topic.",
+    )
+    initial_draft = news_draft(a)
+    assert initial_draft["state"] == "open"
+    assert initial_draft["terms"]["cadence"]["value"]["seconds"] == 7200
+    edit = readings.stated(
+        correction,
+        "news",
+        "update",
+        search=dict(query="ETH"),
+        source=dict(name="Hacker News"),
+    )
+    edit["clear"] = ["cadence"]
+    remember(a, monkeypatch, turns, correction, edit, "How often?")
+    revised = news_draft(a)
+    assert revised["id"] == initial_draft["id"]
+    assert revised["version"] > initial_draft["version"]
+    assert revised["offered"] is None and revised["confirmed"] is None
+    assert set(revised["terms"]) == {"search", "source"}
+    assert revised["terms"]["source"]["value"]["name"] == "Hacker News"
+    assert revised["terms"]["search"]["value"]["query"] == "ETH"
     assert not b.get(P + "sessions").json().get("sessions")
     client = b if case == "other-guest" else a
     sid = "second" if case == "other-session" else "news"
     token = dict(session_id=sid, request_id=str(uuid4()))
     q = "Once an hour, start now."
-    r = dict(act="update", task="none")
+    r = readings.stated(q, "news", "update", cadence=dict(seconds=3600))
     expected = NEWS
     if case in ("daily", "wrong-clock"):
         q = "每天香港时间早上八点半。"
+        r = readings.stated(q, "news", "update", daily=dict(at="08:30"))
         expected = dict(
             kind="task",
             query="ETH",
@@ -198,14 +253,27 @@ def test_news_after_reload(clients, signed_exchange, monkeypatch, case, ndjson):
             dailyAt="08:30",
             zone="Asia/Hong_Kong",
         )
+    if case in ("nyc", "zone-drift"):
+        q = "Every day at 08:30 New York time."
+        r = readings.stated(
+            q, "news", "update", daily=dict(at="08:30", zone="America/New_York")
+        )
+        expected = dict(
+            kind="task",
+            query="ETH",
+            source="Hacker News",
+            dailyAt="08:30",
+            zone="America/New_York",
+        )
     if case in ("cancel", "defer"):
         q = "Forget the whole thing." if case == "cancel" else "先放放，下周再决定。"
-        r = dict(act=case, task="none")
+        r = dict(act=case, task="news")
     changed = {
         "old-query": dict(query="BTC"),
         "old-source": dict(source="Yahoo Finance"),
         "old-rate": dict(interval=7200),
         "wrong-clock": dict(dailyAt="20:30"),
+        "zone-drift": dict(zone="Asia/Hong_Kong"),
     }
     proposal = expected | changed.get(case, {})
     history = (first, correction)
@@ -214,6 +282,7 @@ def test_news_after_reload(clients, signed_exchange, monkeypatch, case, ndjson):
     if case == "interrupted":
         late = "Actually use MSFT as the only search term."
         token["prior_questions"] = [late]
+        r["terms"]["search"] = dict(query="MSFT", quote="MSFT")
         history = (correction, late)
         expected = NEWS | dict(query="MSFT")
         proposal = expected
@@ -235,17 +304,30 @@ def test_news_after_reload(clients, signed_exchange, monkeypatch, case, ndjson):
     body = token | dict(question=q)
     reply, _ = ask(client, body, ndjson)
     assert len(called) == 1 and not reply["approval"]
-    if case in ("cancel", "defer"):
+    if case in ("cancel", "defer", "other-guest", "other-session") or case in changed:
         assert not checked
     else:
         (check,) = checked
         assert check[:2] == (q, history)
         assert all(check[2].get(k) == v for k, v in proposal.items())
+    draft = news_draft(a)
+    if case in ("other-guest", "other-session"):
+        assert draft == revised
+        assert not called[0]["draft"]
+    else:
+        assert called[0]["draft"]["version"] == revised["version"]
+        assert draft["id"] == revised["id"]
+        if case == "cancel":
+            assert draft["state"] == "cancelled"
+        elif case not in ("hourly", "daily", "nyc", "interrupted"):
+            assert draft["state"] == "open" and not draft["work_id"]
     before = (len(checked), len(seen))
     assert client.post(P + "chat", json=body).status_code == 409
     assert (len(checked), len(seen)) == before and len(called) == 1
-    if case in ("hourly", "daily", "interrupted"):
+    assert news_draft(a) == draft
+    if case in ("hourly", "daily", "nyc", "interrupted"):
         (job,) = op(a)["items"]
+        assert draft["state"] == "started" and str(draft["work_id"]) == job["id"]
         assert (
             job["kind"] == "task"
             and job["state"] == "active"
@@ -277,7 +359,7 @@ def test_scheduled_proposals_keep_one_requested_job(
     """Reject extra proposals and allow correction when the first was refused."""
     a = clients[0]
     q = "Set one hourly ETH news search on Hacker News."
-    readings.read(monkeypatch, dict(act="new", task="none"))
+    readings.read(monkeypatch, readings.from_news(q, NEWS))
     proposals = [NEWS, NEWS if case == "duplicate" else NEWS | dict(query="BTC")]
     if case == "correction":
         proposals.reverse()
@@ -298,7 +380,7 @@ def test_scheduled_proposals_keep_one_requested_job(
         assert judged == ["ETH"]
         assert returns(seen)[-1].get("reason") == "budget"
     if case == "correction":
-        assert judged == ["BTC", "ETH"]
+        assert judged == ["ETH"]  # The stored query rejects BTC before the judge.
     (job,) = op(a)["items"]
     assert [c["id"] for c in reply["actions"]] == [job["id"]]
     assert job["kind"] == "task" and job["state"] == "active"
@@ -373,3 +455,168 @@ def test_cancel_review_is_not_exchange_cancellation(
     assert [card["id"] for card in reply["actions"]] == [live["id"]]
     assert not live["spec"].get("side") and not live["spec"].get("usd")
     assert all(live["spec"][k] == v for k, v in NOTICE.items() if k != "kind")
+
+
+@pytest.mark.parametrize("ndjson", [False, True])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "topic",
+        "source",
+        "interval",
+        "conflict",
+        "wrong-zone",
+        "unread",
+        "cancel",
+        "daily",
+        "hourly",
+    ],
+)
+def test_schedule_from_stored_draft_only(
+    clients, signed_exchange, monkeypatch, case, ndjson
+):
+    """No browser history. Only the persisted terms can complete the proposal."""
+    a, _ = clients
+    first = "帮我定期检查 Hacker News 的 ETH 相关新闻。"
+    start = readings.stated(
+        first, "news", search=dict(query="ETH"), source=dict(name="Hacker News")
+    )
+    readings.read(monkeypatch, start)
+    model(monkeypatch, prepare(**NEWS), "Noted.")
+    reply = post(a, "chat", session_id="news", question=first)
+    assert not reply["actions"] and not op(a)["items"]
+    draft = news_draft(a)
+    assert draft["state"] == "open" and set(draft["terms"]) == {"search", "source"}
+    assert not a.get(P + "sessions").json().get("sessions")
+    q = "每天早上8点半查。"
+    r = readings.stated(q, "news", "update", daily=dict(at="08:30"))
+    proposal = dict(kind="task", query="ETH", source="Hacker News", dailyAt="08:30")
+    if case == "wrong-zone":
+        proposal["zone"] = "America/New_York"
+    elif case == "unread":
+        r = None
+    elif case == "cancel":
+        q, r = "别做了。", dict(act="cancel", task="news")
+    elif case == "conflict":
+        q = "每天早上8点半查，或者每小时一次。"
+        r = readings.stated(
+            q, "news", "update", daily=dict(at="08:30"), cadence=dict(seconds=3600)
+        )
+    elif case != "daily":
+        q = "Every hour."
+        r = readings.stated(q, "news", "update", cadence=dict(seconds=3600))
+        proposal = NEWS | {
+            "topic": dict(query="BTC"),
+            "source": dict(source="Yahoo Finance"),
+            "interval": dict(interval=7200),
+        }.get(case, {})
+    checked = []
+
+    async def judge(question, earlier, action):
+        checked.append((question, earlier))
+        return True
+
+    monkeypatch.setattr(intent, "judge", judge)
+    calls = readings.read(monkeypatch, r)
+    model(monkeypatch, prepare(**proposal), "Noted.")
+    reply, _ = ask(a, dict(question=q, session_id="news"), ndjson)
+    assert calls[0]["draft"]["terms"]["search"]["query"] == "ETH"
+    assert not reply["approval"] and not signed_exchange[-1] and not op(a)["trades"]
+    final = news_draft(a)
+    assert final["id"] == draft["id"]
+    if case in ("daily", "hourly"):
+        assert checked == [(q, ())]
+        (job,) = op(a)["items"]
+        assert final["state"] == "started" and str(final["work_id"]) == job["id"]
+        assert job["state"] == "active" and all(
+            job["spec"].get(k) == v for k, v in proposal.items() if k != "kind"
+        )
+    else:
+        assert not checked and not reply["actions"] and not op(a)["items"]
+        assert final["state"] == ("cancelled" if case == "cancel" else "open")
+        if case == "unread":
+            assert final == draft
+
+
+@pytest.mark.parametrize("ndjson", [False, True])
+@pytest.mark.parametrize("missing", ["source", "search", "daily"])
+def test_invalid_schedule_quote_keeps_other_terms(
+    clients, signed_exchange, monkeypatch, ndjson, missing
+):
+    """An unverified term requires clarification, never a transport error."""
+    a = clients[0]
+    q = "每天香港时间 18:30 在 Hacker News 搜 ETH。"
+    action = dict(kind="task", source="Hacker News", query="ETH", dailyAt="18:30")
+    r = readings.from_news(q, action)
+    if missing == "source":
+        r["terms"][missing]["name"] = action["source"] = "Yahoo Finance"
+    elif missing == "daily":
+        r["terms"][missing]["at"] = action["dailyAt"] = "08:30"
+    else:
+        r["terms"][missing]["query"] = action["query"] = "BTC"
+    readings.read(monkeypatch, r)
+    model(monkeypatch, prepare(**action), "Noted.")
+    reply, _ = ask(a, dict(question=q, session_id="news"), ndjson)
+    assert reply["answer"] and not reply["approval"] and not reply["actions"]
+    draft = news_draft(a)
+    assert draft["state"] == "open" and not draft["work_id"]
+    assert set(draft["terms"]) == {"search", "source", "daily"} - {missing}
+    assert not op(a)["items"] and not signed_exchange[-1] and not op(a)["trades"]
+
+
+@pytest.mark.parametrize("act", ["cancel", "discuss", "defer"])
+@pytest.mark.parametrize("extra", ["news", "trade"])
+def test_also_must_not_override_a_stop(
+    clients, signed_exchange, monkeypatch, act, extra
+):
+    """A mistaken extra tag cannot authorize an action in a non-writing turn."""
+    q = {
+        "cancel": "取消之前说的安排。",
+        "discuss": "只谈谈原理。",
+        "defer": "这件事先放一放。",
+    }[act]
+    q += (
+        "我指的是每小时在 Hacker News 搜 ETH。"
+        if extra == "news"
+        else "我指的是撤掉交易所所有挂单。"
+    )
+    task = "none"
+    if act == "cancel" and extra == "trade":
+        # Name the cancelled draft. An unqualified cancellation can refer to
+        # exchange orders and must go to the independent judge.
+        q = "取消定时新闻检索，别动我的交易所挂单。"
+        task = "news"
+    readings.read(monkeypatch, dict(task=task, act=act, also=[extra]))
+    checked = []
+
+    async def judge(*args):
+        checked.append(args)
+        return True
+
+    monkeypatch.setattr(intent, "judge", judge)
+    model(
+        monkeypatch,
+        prepare(**(NEWS if extra == "news" else dict(kind="cancel_all"))),
+        "Noted.",
+    )
+    a = clients[0]
+    reply = post(a, "chat", question=q, session_id="news")
+    assert not checked and not reply["approval"] and not reply["actions"]
+    assert not op(a)["items"] and not op(a)["trades"] and not signed_exchange[-1]
+
+
+def test_unspecified_cancellation_is_subject_to_judgment(
+    clients, signed_exchange, monkeypatch
+):
+    a = clients[0]
+    q = "刚才那个取消吧。"
+    readings.read(monkeypatch, dict(task="none", act="cancel", also=["trade"]))
+
+    async def reject(*args):
+        return False
+
+    monkeypatch.setattr(intent, "judge", reject)
+    model(monkeypatch, prepare(kind="cancel_all"), "Noted.")
+    reply = post(a, "chat", question=q, session_id="news")
+    assert not reply["approval"] and not reply["actions"]
+    assert not signed_exchange[-1] and not op(a)["trades"]

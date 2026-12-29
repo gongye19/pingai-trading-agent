@@ -14,13 +14,15 @@ from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 readings = pytest.importorskip(
     "tests.support.readings", reason="Requires INT-02", exc_type=ModuleNotFoundError
 )
-if not hasattr(readings, "from_action"):
-    pytest.skip("Requires S2 alert readings", allow_module_level=True)
+if not hasattr(readings, "from_news"):
+    pytest.skip("Requires S3a news and alert readings", allow_module_level=True)
 
 Q = "ETH 跌到 1900 美元时买入 25 美元，持续 7 天，每 300 秒检查。"
 WATCH = dict(
     symbols=[dict(ticker="ETH", quote="ETH")],
-    trigger=dict(price=1900, direction="below", quote="跌到 1900 美元"),
+    trigger=dict(
+        price=1900, direction="below", direction_quote="跌到", quote="跌到 1900 美元"
+    ),
     lasts=dict(period="7d", quote="7 天"),
     cadence=dict(seconds=300, quote="300 秒"),
 )
@@ -216,7 +218,14 @@ def test_prior_approval_binding(
         elif case in ("replace", "wrong", "other-session"):
             q = "Make the trigger $1850 instead, still on the way down."
             r = reading(
-                dict(trigger=dict(price=1850, direction="below", quote="$1850")),
+                dict(
+                    trigger=dict(
+                        price=1850,
+                        direction="below",
+                        direction_quote="on the way down",
+                        quote="$1850",
+                    )
+                ),
                 act="update",
             )
             proposal = ORDER if case == "wrong" else ORDER | dict(threshold=1850)
@@ -373,14 +382,16 @@ def test_scheduled_research_requires_permission(
 
     monkeypatch.setattr(intent, "judge", judge)
     q = "Check Hacker News every hour for ETH news."
-    r = dict(task="none", act="other")
+    r = readings.from_news(q, NEWS)
     if mode == "tracking":
         q = Q
         r = reading(WATCH | BUY)
     if mode == "discuss":
         q = "What does an hourly ETH news task mean?"
+        r = dict(act="discuss", task="none")
     if mode == "refused":
-        q = "No need to set a reminder about ETH."
+        q = "No need to check Hacker News every hour for ETH news."
+        r = readings.from_news(q, NEWS)  # A misreading must still pass the judge.
     readings.read(monkeypatch, r)
     model(monkeypatch, prepare(**NEWS), "Noted.")
     answer = post(a, "chat", question=q, session_id="news")
@@ -397,7 +408,7 @@ def test_scheduled_research_requires_permission(
         assert done["result"]["items"] == [record]
     else:
         empty(a, answer)
-        if mode == "timeout":
+        if mode in ("timeout", "refused"):
             assert len(checked) == 1
     assert not signed_exchange[-1] and not op(a)["trades"] and not op(b)["items"]
 
@@ -449,11 +460,8 @@ def test_research_mode_only_starts_a_signal(clients, monkeypatch, kind):
     if kind == "tracking":
         q, r, action = Q, reading(WATCH | BUY), ORDER
     elif kind == "task":
-        q, r, action = (
-            "每小时找一次 Hacker News 上的 ETH 新闻。",
-            dict(task="none", act="other"),
-            NEWS,
-        )
+        q = "每小时找一次 Hacker News 上的 ETH 新闻。"
+        r, action = readings.from_news(q, NEWS), NEWS
     configure(monkeypatch)
     monkeypatch.setenv("RAILWAY_PROJECT_ID", "fixture")
     monkeypatch.setenv("PINGAI_WORKSPACE_MODE", "research")
