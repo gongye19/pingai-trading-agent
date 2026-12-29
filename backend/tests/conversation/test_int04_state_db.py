@@ -508,3 +508,126 @@ def test_draft_stream(clients, ask, monkeypatch, case):
     )
     assert not reply["id"] and not reply["approval"]
     empty(a)
+
+
+@pytest.mark.parametrize(
+    "size,quote,starts",
+    [
+        ("100股", "100", False),
+        ("100张", "100", False),
+        ("100 shares", "100", False),
+        ("100欧元", "100", False),
+        ("100%", "100", False),
+        ("100美元", "跌3% 买入100美元", True),
+        ("100 USD", "跌3% 买入100 USD", True),
+    ],
+)
+def test_ground_unit_at_the_number_in_the_original_turn(
+    clients, ask, size, quote, starts
+):
+    a, _ = clients
+    message, terms = user_terms(size)
+    terms["amount"]["quote"] = quote
+    result = ask(a, message, reading(terms), proposal(hold=4))
+    assert bool(result["id"]) == starts
+    if not starts:
+        empty(a)
+
+
+@pytest.mark.parametrize("requested", [True, False])
+@pytest.mark.parametrize("proposed", [True, False])
+def test_explicit_benchmark(clients, ask, requested, proposed):
+    a, _ = clients
+    clause = "对比 SPY" if requested else "不要基准"
+    question = "核实 XBI 过去35天是不是涨了，" + clause
+    terms = dict(
+        symbols=[dict(ticker="XBI", quote="XBI")],
+        window=dict(days=35, quote="过去35天"),
+        benchmark=dict(ticker="SPY" if requested else None, quote=clause),
+        hypothesis=dict(text="XBI gained", quote="是不是涨了"),
+    )
+    check = call(
+        "validate_idea",
+        idea=dict(
+            title="XBI",
+            symbols=["XBI", "SPY"] if proposed else ["XBI"],
+            days=35,
+            hypothesis="XBI gained",
+            method="Compare XBI with SPY"
+            if proposed
+            else "Absolute holding period return.",
+        ),
+    )
+    result = ask(a, question, reading(terms, task="idea"), check)
+    if requested != proposed:
+        assert not result["actions"]
+        empty(a)
+    else:
+        (item,) = op(a)["items"]
+        assert result["actions"][0]["id"] == item["id"]
+        assert set(item["spec"]["symbols"]) == (
+            {"XBI", "SPY"} if requested else {"XBI"}
+        )
+
+
+@pytest.mark.parametrize("act", ["new", "update", "confirm"])
+def test_repeat_completed_chat_request(clients, monkeypatch, ask, act):
+    from tests.support.readings import read
+
+    a, _ = clients
+    q, terms = user_terms()
+    decision = reading(terms)
+    spec = proposal(hold=4)
+    if act == "update":
+        assert ask(a, q, decision, spec)["id"]
+        q = "改成每笔50美元再测"
+        decision = reading(
+            {"amount": dict(value=50, unit="usd", quote="50美元")}, "update"
+        )
+        spec = proposal(hold=4, amount=50)
+    if act == "confirm":
+        ask(a, PROMPT, reading(ZH))
+        q = "就照你写的执行这次回测吧"
+        decision = CONFIRM
+        spec = proposal()
+    body = dict(question=q, session_id="x", request_id=str(uuid4()))
+
+    def submit():
+        read(monkeypatch, decision)
+        model(monkeypatch, spec, "完成")
+        return a.post(P + "chat", json=body)
+
+    def started():
+        return sorted(e["ref"] for e in op(a)["events"] if e["title"] == "start")
+
+    first = submit()
+    assert first.status_code == 200 and first.json()["id"]
+    before = started()
+    assert first.json()["id"] in before
+    retry = submit()
+    assert retry.status_code in (200, 409)
+    assert started() == before
+    assert (
+        sorted(str(r["work_id"]) for r in drafts(a) if r["state"] == "started")
+        == before
+    )
+
+
+def test_same_request_id_one_answer_per_conversation_and_guest(clients, monkeypatch):
+    from tests.support.readings import read
+
+    a, b = clients
+    request_id = str(uuid4())
+    calls = read(monkeypatch, *[dict(act="other", task="none")] * 4)
+    seen = model(monkeypatch, "One answer.")
+    body = dict(question="Hello!", session_id="first", request_id=request_id)
+    assert a.post(P + "chat", json=body).status_code == 200
+    assert a.post(P + "chat", json=body).status_code == 409
+    assert b.post(P + "chat", json=body).status_code == 200
+    assert a.post(P + "chat", json=body | dict(session_id="other")).status_code == 200
+    assert len(calls) == len(seen) == 3
+    second = streamed(monkeypatch, ["One answer."])
+    retry = stream(a, "chat", **body)
+    assert len(calls) == 3 and not second
+    assert retry[-1]["type"] == "error" and retry[-1]["status"] == 409
+    assert not op(a)["events"] and not op(b)["events"]
