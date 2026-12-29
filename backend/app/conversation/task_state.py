@@ -317,7 +317,20 @@ ORDER_UNITS = {"usd": "usd", "quantity": "base", "contracts": "contract"}
 
 
 def verified(name, term, said, kind=None, assets=()):
-    """The quote is in the user's words and states the term's numbers."""
+    """The quote is in the user's words and states the term's numbers. A trigger
+    has two quotes of the user's words; its price may be proven by either, under
+    the same checks (00: a reading may leave the price quote empty when the
+    direction's words state both)."""
+    if checked(name, term, said, kind, assets):
+        return True
+    if name == "trigger" and term.direction_quote:
+        moved = term.model_copy(update={"quote": term.direction_quote})
+        return checked(name, moved, said, kind, assets)
+    return False
+
+
+def checked(name, term, said, kind=None, assets=()):
+    """One quote of the user's words states the term's numbers."""
     if name == "symbols":
         return all(verified("symbol", t, said) for t in term)
     if not located(term.quote, said):
@@ -614,6 +627,46 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     if base is not draft and draft:
         changed = True  # The previous open draft is replaced.
     return Outcome(new, act, changed=changed, rejected=rejected)
+
+
+# The terms that only say which alert, order or search a message means.
+NAMING = {
+    "alert": frozenset({"symbols", "market"}),
+    "tracking": frozenset({"symbols", "market"}),
+    "news": frozenset({"search", "source"}),
+}
+
+
+def names_only(reading):
+    """The reading states no term of its task beyond those naming which one: an
+    asset or search words point at a task, they do not set one up. Terms of
+    another kind of task are not part of it."""
+    own = KINDS.get(reading.task, ())
+    stated = {n for n in own if getattr(reading.terms, n) is not None}
+    return not reading.clear and stated <= NAMING.get(reading.task, frozenset())
+
+
+def names_other(reading, draft, said):
+    """The reading names an asset or search words that the pending draft of the
+    same kind does not hold, or that the user's words do not bear out, so it
+    cannot be taken to mean that draft."""
+    if reading.task in ("alert", "tracking"):
+        symbols = reading.terms.symbols or ()
+        if symbols and not verified("symbols", symbols, said):
+            return True
+        named = {ticker_key(s.ticker) for s in symbols}
+        held = {ticker_key(s["ticker"]) for s in value(draft, "symbols") or ()}
+        return bool(named and held and not named <= held)
+    if reading.task == "news":
+        term, held = reading.terms.search, value(draft, "search")
+        if term and not verified("search", term, said):
+            return True
+        return bool(term and held and plain(term.query) != plain(held["query"]))
+    return False
+
+
+def ticker_key(ticker):
+    return ticker.upper().removesuffix("-USD")
 
 
 TASK_ID = re.compile(

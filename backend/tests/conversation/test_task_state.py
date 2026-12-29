@@ -1044,6 +1044,67 @@ ETH_ONLY = [dict(ticker="ETH", quote="ETH")]
 
 
 @pytest.mark.parametrize(
+    "trigger,price",
+    [
+        # 00: an empty price quote, with the direction's words stating both.
+        (dict(price=1900, direction="below", direction_quote="跌破 1900 美元"), "1900"),
+        # The direction's words still pass every check: a number not in them, or
+        # another unit beside it, proves nothing.
+        (dict(price=1800, direction="below", direction_quote="跌破 1900 美元"), None),
+        (dict(price=1900, direction="below", direction_quote="不在原话 1900"), None),
+    ],
+)
+def test_a_trigger_price_may_be_proven_by_its_direction_words(trigger, price):
+    said = "ETH 跌破 1900 美元提醒我"
+    draft = apply(None, said, "new", "alert", symbols=ETH_ONLY, trigger=trigger).draft
+    kept = draft["terms"].get("trigger")
+    assert (kept and kept["value"]["price"]) == price
+    shares = dict(price=1900, direction="below", direction_quote="跌破 1900 股")
+    said = "ETH 跌破 1900 股提醒我"
+    draft = apply(None, said, "new", "alert", symbols=ETH_ONLY, trigger=shares).draft
+    assert "trigger" not in draft["terms"]
+
+
+def test_naming_an_asset_or_search_alone_points_at_a_task():
+    """04: "ETH 那条先停一停" names a task; it sets none up. Terms of another kind
+    of task are not part of it."""
+    eth = dict(symbols=ETH_ONLY)
+    assert task_state.names_only(reading("defer", "alert", **eth))
+    assert task_state.names_only(reading("defer", "news", **eth))
+    level = dict(price=2000, direction_quote="", quote="2000")
+    assert not task_state.names_only(reading("defer", "alert", trigger=level, **eth))
+    assert not task_state.names_only(
+        Reading.model_validate(
+            dict(act="defer", task="alert", market="unstated", clear=["trigger"])
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "said,ticker,quote,other",
+    [
+        ("BTC 那条先停一停", "BTC", "BTC", False),
+        ("先停一停", None, None, False),  # Names none: the pending one.
+        ("ETH 那条先停一停", "ETH", "ETH", True),  # Another asset.
+        ("ETH 那条先停一停", "BTC", "ETH", True),  # Not borne out by the words.
+        ("ETH 那条先停一停", "BTC", "BTC", True),  # Not in the words at all.
+    ],
+)
+def test_a_pending_draft_is_meant_only_by_its_own_checked_asset(
+    said, ticker, quote, other
+):
+    pending = dict(kind="alert", terms=dict(symbols=dict(value=[dict(ticker="BTC")])))
+    terms = dict(symbols=[dict(ticker=ticker, quote=quote)]) if ticker else {}
+    found = task_state.names_other(reading("cancel", "alert", **terms), pending, said)
+    assert found is other
+    query = ticker or "BTC"
+    news = dict(kind="news", terms=dict(search=dict(value=dict(query="BTC"))))
+    searched = dict(search=dict(query=query, quote=quote)) if ticker else {}
+    found = task_state.names_other(reading("defer", "news", **searched), news, said)
+    assert found is other
+
+
+@pytest.mark.parametrize(
     "said,term,ok",
     [
         (

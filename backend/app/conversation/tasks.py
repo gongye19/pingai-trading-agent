@@ -95,6 +95,7 @@ class Turn:
         self.searched = False  # A scheduled search was written this reply.
         self.control = None  # The checked monitor control this message asks for.
         self.control_op = None  # The operation a message about controls names.
+        self.existing = False  # Cancels or postpones a task that already exists.
 
     @property
     def stored(self):
@@ -137,6 +138,20 @@ class Turn:
             self.control_op = reading.terms.control.op
         opened = self.prior if self.open_before else None
         started = self.prior if self.prior and not opened else None
+        # Cancelling or postponing an alert, order or search, naming at most its
+        # asset or search words, while none of that kind was being set up before
+        # this message, or only one for another asset or search: only one
+        # already created can be meant, and neither act changes it or copies it
+        # into a draft. A postponement stating the terms of a new one, or of the
+        # pending one, still keeps them, as before.
+        dropping = reading and reading.act in ("cancel", "defer")
+        if dropping and reading.task in task_text.CREATED:
+            same = opened and opened["kind"] == reading.task
+            pointing = reading.act == "cancel" or task_state.names_only(reading)
+            self.existing = bool(
+                pointing
+                and (not same or task_state.names_other(reading, opened, self.said))
+            )
         if started and started["kind"] in task_text.CREATED:
             # A started alert's or order's terms carry only into the next message,
             # and only when it changes them while the card still waits (turning
@@ -146,7 +161,12 @@ class Turn:
             carried = reading and reading.act in ("update", "defer")
             if not (carried and reading.task in task_text.CREATED):
                 started = None
-        outcome = task_state.apply(opened, reading, self.said, self.question, started)
+        if self.existing:
+            outcome = task_state.Outcome(opened, reading.act)
+        else:
+            outcome = task_state.apply(
+                opened, reading, self.said, self.question, started
+            )
         if (
             outcome.changed
             and outcome.draft
@@ -163,29 +183,24 @@ class Turn:
 
     async def held(self):
         """Whether the model's words must wait for the server's text: the message
-        is about monitor controls, which only the server answers, or it could not
-        be read, so nothing it says can be checked."""
+        is about monitor controls, which only the server answers, cancels or
+        postpones a task, or could not be read, so nothing it says can be
+        checked."""
         await self.settle()
+        # A cancel or postponement of a task: the server states what it did to
+        # the draft, or asks which existing task is meant (04: no early claims).
+        dropping = self.act_named in ("cancel", "defer")
         return (
             self.task_named == "control"
             or self.act_named is None
-            or self.about_existing()
+            or (dropping and self.task_named not in (None, "none"))
         )
 
     def about_existing(self):
-        """Cancelling or postponing an alert, order or search while none of that
-        kind is being set up: only one already created can be meant, and neither
-        act changes it. The server answers and asks for the operation and task."""
-        outcome = self.outcome
-        if outcome is None or outcome.cancelled:
-            return False
-        if self.act_named not in ("cancel", "defer"):
-            return False
-        if self.task_named not in task_text.CREATED:
-            return False
-        draft = outcome.draft
-        pending = draft and draft["state"] == "open"
-        return not (pending and draft["kind"] == self.task_named)
+        """A cancel or postponement of an alert, order or search that was not being
+        set up before this message, judged from the state before it: the server
+        answers and asks for the operation and task."""
+        return self.existing
 
     async def retire(self, draft):
         if self.stored and draft.get("id"):

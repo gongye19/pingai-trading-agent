@@ -367,8 +367,8 @@ unstated for tasks that are not alerts or orders.
 
 terms: only what the latest message itself states or changes, never a term taken
 from the draft, from the assistant's reply or from your own suggestion. Each term
-has quote: the exact words of the latest message stating it, copied character for
-character. Leave a term out when unsure.
+has quote, never left empty: the exact words of the latest message stating it,
+copied character for character. Leave a term out when unsure.
 - symbols: the assets as tickers (Nvidia NVDA, 谷歌 GOOGL, Bitcoin BTC-USD). For
   tracking, and for an alert on a coin or a perpetual, the exact Hyperliquid coin
   (ETH, BTC, xyz:NVDA); for an alert on a company's share price, its stock ticker.
@@ -391,7 +391,8 @@ character. Leave a term out when unsure.
 - hypothesis: for an idea, the claim to check in the user's words.
 - trigger: the price level of an alert or tracking order. direction above or
   below only when the user's words say rises to or falls to, with direction_quote
-  copying those words; reaching a price ("到 1900") gives no direction. basis
+  copying those words; reaching a price ("到 1900") gives no direction. quote
+  holds the words with the price even when direction_quote repeats them. basis
   utc_open with price as the percent for a percentage move from the UTC daily open.
   The Testnet mid price is the default; other_price true only when the user ties
   it to a mark, last trade, close or index price.
