@@ -82,6 +82,7 @@ from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
 from app.execution import orders
+from app.experiments.proposal import StrategyProposal
 from app.experiments.sandbox import InvalidSignal, monty_signal
 from app.knowledge import memory
 from app.market import market_data
@@ -279,8 +280,13 @@ explain how a fixed hold as long as the look-back can model this and ask for
 confirmation before using it. Ask in one short sentence with the actual number of
 calendar days, e.g. "确认回测过去 N 天，每笔持有 N 个交易日到期末吗？".
 Never estimate calendar dates. The report supplies the actual range.
-For a 10-session mean including today, use sum(closes[-10:])/10 with a length
-guard. Each qualifying day can add another lot if cash permits. Open lots
+For a single percentage above/below a simple moving average, always use mode
+"dsl" with an object for basis, no code or checks. For example 3% below the
+10-session mean including today: basis={"sessions":10,"include_today":true},
+direction="drops", pct=3. Use include_today=false for the prior sessions only.
+Write the exact period, inclusion, direction and percentage in condition.
+For weighted averages or additional conditions use python instead.
+Each qualifying day can add another lot if cash permits. Open lots
 are marked at each daily close for equity and drawdown, never forcibly sold at
 the end. For a confirmed no-sale test up to 365 days set hold=days. Use python mode
 for logic the DSL fields cannot express. Never read N days as N percent. Example python
@@ -520,8 +526,10 @@ def verify(plan: Plan):
             )
         ):
             raise InvalidSignal(
-                "DSL requires one matching % in condition. For averages, consecutive "
-                "days or other custom logic use python with code and two tests"
+                "DSL requires one matching % in condition. For a simple mean give "
+                "basis={sessions, include_today}. For other custom logic use python "
+                "with code and two tests",
+                "dsl_mismatch",
             )
     else:
         with monty_signal(plan):
@@ -859,7 +867,7 @@ def build(model, model_settings=None):
     @agent.tool(retries=2, prepare=allow_strategy)
     async def propose_strategy(
         ctx: RunContext[Deps],
-        plan: Annotated[Plan, BeforeValidator(plan_object)],
+        plan: Annotated[StrategyProposal, BeforeValidator(plan_object)],
         window_quote: str = "",
     ) -> dict:
         """Create one strategy backtest in Experiments and start it. Only after every
@@ -899,9 +907,10 @@ def build(model, model_settings=None):
                 "detail": "One strategy per reply",
             }
         try:
+            plan = plan.materialize()
             await asyncio.to_thread(verify, plan)
         except InvalidSignal as exc:
-            log.warning("Backtest declined: invalid_signal")
+            log.warning("Backtest declined: invalid_signal reason=%s", exc.reason)
             raise ModelRetry(
                 f"{exc}. Correct the implementation without changing the hypothesis."
             ) from exc

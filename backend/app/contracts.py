@@ -35,6 +35,11 @@ class Check(Strict):
     expected: bool
 
 
+PriceBasis = Literal[
+    "Previous close", "5 sessions ago", "20-session high", "Session open"
+]
+
+
 class Plan(Strict):
     name: str = Field(min_length=1, max_length=80, description="Short title")
     symbol: Symbol = Field(
@@ -70,9 +75,7 @@ class Plan(Strict):
     amount: float = Field(
         ge=1, le=10000000, multiple_of=0.01, description="USD per buy"
     )
-    basis: Literal[
-        "Previous close", "5 sessions ago", "20-session high", "Session open"
-    ] = "Previous close"
+    basis: PriceBasis = "Previous close"
     direction: Literal["drops", "rises"] = "drops"
     side: Literal["long", "short"] = Field(
         default="long",

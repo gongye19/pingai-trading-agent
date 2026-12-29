@@ -19,7 +19,11 @@ from app.errors import Invalid
 
 
 class InvalidSignal(ValueError):
-    pass
+    """Only the fixed reason code is safe for logs."""
+
+    def __init__(self, message: str, reason: str = "unsupported_code"):
+        super().__init__(message)
+        self.reason = reason
 
 
 ALLOWED = {
@@ -47,7 +51,7 @@ def validate(code: str):
     try:
         body = ast.parse(code).body
     except SyntaxError as exc:
-        raise InvalidSignal("Python syntax error") from exc
+        raise InvalidSignal("Python syntax error", "syntax") from exc
     if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
         raise InvalidSignal("Only define signal(closes)")
     fn = body[0]
@@ -108,17 +112,27 @@ def monty_signal(plan: Plan) -> Iterator[Callable[[list[float]], bool]]:
             ) as vm:
                 result = vm.feed_run(program, inputs={"prices": prices})
         except Exception as exc:
-            raise InvalidSignal("Signal failed: " + type(exc).__name__) from exc
+            raise InvalidSignal(
+                "Signal failed: " + type(exc).__name__, "sandbox_error"
+            ) from exc
         if type(result) is not bool:
-            raise InvalidSignal("Return True or False")
+            raise InvalidSignal("Return True or False", "non_boolean")
         return result
 
     with Monty(max_processes=1, checkout_timeout=3, request_timeout=3) as pool:
-        for case in plan.checks:
-            if evaluate(case.closes) != case.expected:
-                raise InvalidSignal("Self-test failed for " + str(case.closes[:30]))
+        for index, case in enumerate(plan.checks, 1):
+            actual = evaluate(case.closes)
+            if actual != case.expected:
+                raise InvalidSignal(
+                    f"Self-test {index} expected {case.expected}, got {actual}. "
+                    "Recompute the fixture and the rule independently. "
+                    "Preserve the requested threshold and today's inclusion.",
+                    "self_test",
+                )
         if evaluate([100.0]) is not False:
-            raise InvalidSignal("Insufficient history must return False")
+            raise InvalidSignal(
+                "Insufficient history must return False", "short_history"
+            )
         yield evaluate
 
 

@@ -123,5 +123,14 @@ def test_http_model_and_tool_schema_stay_strict():
     tools = {t.name: t for t in seen.last_model_request_parameters.function_tools}
     schema = tools["propose_strategy"].parameters_json_schema
     plan = schema["properties"]["plan"]
-    target = schema["$defs"]["Plan"] if "$ref" in plan else plan
+    target = schema["$defs"][plan["$ref"].split("/")[-1]] if "$ref" in plan else plan
     assert target["type"] == "object" and target["additionalProperties"] is False
+    # A mean basis is accepted only by the proposal tool. The HTTP plan
+    # still requires one of the existing persisted bases.
+    basis = target["properties"]["basis"]["anyOf"]
+    mean = next(item for item in basis if "$ref" in item)
+    fields = schema["$defs"][mean["$ref"].split("/")[-1]]
+    assert fields["additionalProperties"] is False
+    assert set(fields["required"]) == {"sessions", "include_today"}
+    with pytest.raises(ValidationError):
+        Plan.model_validate(PLAN | {"basis": {"sessions": 10, "include_today": True}})

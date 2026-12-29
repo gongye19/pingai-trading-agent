@@ -1,0 +1,120 @@
+"""Preflight for model proposals, including both sides of a moving-average rule."""
+
+import asyncio
+
+import pytest
+from pydantic import ValidationError
+
+from app.contracts import Plan
+from app.conversation import agent
+from app.experiments.proposal import StrategyProposal
+from app.experiments.sandbox import InvalidSignal, monty_signal
+from tests.support.models import bars, call, feed, plan, python_plan, returns, use
+
+
+def proposal(n=10, today=True, **changes):
+    spec = plan(days=90, hold=90, capital=10000).model_dump()
+    spec.update(
+        basis=dict(sessions=n, include_today=today), condition=f"收盘低于{n}日均价3%"
+    )
+    return StrategyProposal.model_validate(spec | changes)
+
+
+@pytest.mark.parametrize("today,expected", [(True, False), (False, True)])
+def test_at_97_today_changes_the_mean(today, expected):
+    compiled = proposal(today=today).materialize()
+    assert type(compiled) is Plan and compiled.mode == "python"
+    assert Plan.model_validate_json(compiled.model_dump_json()) == compiled
+    with monty_signal(compiled) as run:
+        assert run([100] * 10 + [97]) is expected
+        assert run([100] * 10 + [96.5])
+        assert not run([100] * 10 + [97.5])
+        assert not run([100] * (8 if today else 9) + [90])
+
+
+@pytest.mark.parametrize("n,today", [(2, True), (3, False), (99, False), (100, True)])
+@pytest.mark.parametrize("direction", ["rises", "drops"])
+def test_decimal_percentage_and_period_limits(n, today, direction):
+    p = proposal(
+        n,
+        today,
+        direction=direction,
+        pct=3.25,
+        condition=f"{direction} 3.25% vs {n}-day mean",
+    ).materialize()
+    with monty_signal(p) as run:
+        assert run([100] * 99 + [110 if direction == "rises" else 90])
+        assert not run([100] * 100)
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "低于20日均价3%",
+        "低于10日均价4%",
+        "高于10日均价3%",
+        "低于10日均价3%（不含当日）",
+        "连续2天低于10日均价3%",
+        "3% below the 10-day EMA",
+        "低于10日均价3%和5%",
+    ],
+)
+def test_never_silently_simplify_conflicting_rule(condition):
+    with pytest.raises(InvalidSignal):
+        proposal(condition=condition).materialize()
+
+
+def test_require_explicit_inputs_and_no_script_override():
+    with pytest.raises(InvalidSignal):
+        proposal(100, False).materialize()
+    with pytest.raises(ValidationError):
+        proposal(code="def signal(closes): return True")
+    for basis in (
+        {"sessions": 10},
+        {"sessions": True, "include_today": True},
+        {"sessions": 2, "include_today": "yes"},
+    ):
+        with pytest.raises(ValidationError):
+            proposal(basis=basis)
+
+
+def test_agent_starts_once_without_generating_a_script(monkeypatch):
+    started = []
+    monkeypatch.setattr(agent.market_data, "series", feed(bars))
+    monkeypatch.setattr(
+        agent.work, "add", lambda *args: started.append(args[2]) or {"id": "exp-1"}
+    )
+    monkeypatch.setattr(agent.work, "change", lambda *args: None)
+    args = proposal().model_dump(exclude_unset=True, exclude={"code", "checks"})
+    seen = use(
+        monkeypatch,
+        call("propose_strategy", plan=args, window_quote="确认"),
+        "已开始。",
+    )
+    d = asyncio.run(
+        agent.ask(
+            "确认",
+            [
+                ("GOOGL 回测过去90天", "基准是什么？"),
+                (
+                    "过去10天均价，不卖出",
+                    "确认回测过去 90 天，每笔持有 90 个交易日到期末吗？",
+                ),
+            ],
+            owner="u",
+            session="s",
+        )
+    )
+    assert d.plan_id == "exp-1" and len(seen) == 2
+    assert returns(seen)[0]["status"] == "backtest_running_in_experiments"
+    assert started == [proposal().materialize().model_dump()]
+
+
+def test_self_test_diagnostics_do_not_log_prices_or_code(monkeypatch, caplog):
+    wrong = python_plan().model_dump()
+    wrong["checks"][0]["closes"] = [98765, 98765]
+    seen = use(monkeypatch, call("propose_strategy", plan=wrong), "请确认规则。")
+    d = asyncio.run(agent.ask("回测过去45天", [], owner="u", session="s"))
+    assert not d.plan_id and "reason=self_test" in caplog.text
+    assert "98765" not in caplog.text and "signal(closes)" not in caplog.text
+    assert "expected True, got False" in str(returns(seen)[0])

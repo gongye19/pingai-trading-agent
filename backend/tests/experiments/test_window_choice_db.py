@@ -166,7 +166,8 @@ def test_reject_early_exit_instead_of_asking_for_the_window(
 
 
 @pytest.mark.parametrize("hold", [5, 90])
-def test_confirm_ma_backtest(clients, monkeypatch, hold):
+@pytest.mark.parametrize("structured", [False, True])
+def test_confirm_ma_backtest(clients, monkeypatch, hold, structured):
     a, b = clients
     offer = (
         "基准是过去 10 天均价，窗口 90 天，买入后不卖出。"
@@ -214,7 +215,13 @@ def test_confirm_ma_backtest(clients, monkeypatch, hold):
     data[-38] = replace(data[-38], close=Decimal("94"), low=Decimal("94"))
     read = Mock(side_effect=feed(data))
     monkeypatch.setattr(market_data, "series", read)
-    step = call("propose_strategy", plan=proposed.model_dump(), window_quote="确认")
+    spec = proposed.model_dump()
+    if structured:
+        spec = proposed.model_dump(exclude={"code", "checks"}) | {
+            "mode": "dsl",
+            "basis": {"sessions": 10, "include_today": True},
+        }
+    step = call("propose_strategy", plan=spec, window_quote="确认")
     seen = model(monkeypatch, step, "收到。")
     reply = post(a, "chat", session_id="here", question="确认")
     if hold == 5:
@@ -230,6 +237,9 @@ def test_confirm_ma_backtest(clients, monkeypatch, hold):
     assert not op(a)["trades"]
     read.assert_called_once()
     result = replay(Plan(**item["spec"]), data)["result"]
+    if structured:
+        assert len(seen) == 2
+        assert result == replay(proposed, data)["result"]
     assert result["open"] >= 2 and not result["sales"] and result["drawdown"] > 0
 
 
