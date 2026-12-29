@@ -568,8 +568,15 @@ def test_an_offer_needs_a_request_to_go_ahead(monkeypatch, lab, act):
 
 @pytest.mark.parametrize(
     "reading_",
-    [dict(act="cancel", task="strategy"), dict(act="defer", task="strategy"), None],
-    ids=["cancel", "defer", "unread"],
+    [
+        dict(act="cancel", task="strategy"),
+        dict(act="defer", task="strategy"),
+        None,
+        dict(act="discuss", task="strategy"),
+        dict(act="other"),
+        strategy("update", window=dict(days=90, quote="还是过去90天")),
+    ],
+    ids=["cancel", "defer", "unread", "discuss", "other", "same-update"],
 )
 def test_a_model_question_never_claims_a_start(monkeypatch, lab, reading_):
     chat = Chat()
@@ -583,5 +590,5 @@ def test_a_model_question_never_claims_a_start(monkeypatch, lab, reading_):
     chat.say(f"{FIRST}，按前收算，本金10000美元，持有4天，先列条款")
     false = "已启动回测，是否还想调整窗口？"
     use(monkeypatch, call("ask_details", intent="strategy", question=false))
-    answer = chat.say("算了").answer
+    answer = chat.say("还是过去90天，算了").answer
     assert "已启动" not in answer and not lab

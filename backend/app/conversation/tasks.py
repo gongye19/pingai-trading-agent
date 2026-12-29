@@ -8,6 +8,7 @@ starts. A reading never approves a card, a trade or a publication.
 """
 
 import asyncio
+import contextvars
 import re
 
 from pydantic_ai import ModelRetry
@@ -20,6 +21,16 @@ from app.conversation import (
     task_text,
 )
 from app.errors import Conflict
+
+# Calls of this reply that got past every check and began to start their work.
+# A stream shows a backtest or idea step only for these (streaming.Steps).
+RUNNING = contextvars.ContextVar("running_starts", default=None)
+
+
+def running(call_id):
+    if (calls := RUNNING.get()) is not None:
+        calls.add(call_id)
+
 
 # A refusal while the draft waits for the user. Nothing ran, so no progress step
 # shows for it (streaming.Steps); the server's reply says what happens next.
@@ -296,6 +307,10 @@ class Turn:
             return None
         if outcome.act == "confirm" and self.attempted:
             return task_text.pick(task_text.NOTHING_OFFERED, zh), True
+        if self.asked and live:
+            # Whatever the reading, the model's own question about a pending draft
+            # is never shown: the server states what it holds.
+            return task_text.progress(draft, task_state.missing(draft), zh), True
         return None
 
 

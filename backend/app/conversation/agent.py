@@ -922,6 +922,7 @@ def build(model, model_settings=None):
             raise ModelRetry(
                 f"{exc}. Correct the implementation without changing the hypothesis."
             ) from exc
+        tasks.running(ctx.tool_call_id)  # From here a cut-off shows as failed.
         try:
             # The same data the run will read, so flaws surface before the card.
             await asyncio.to_thread(
@@ -1017,6 +1018,7 @@ def build(model, model_settings=None):
                 "error": "policy_blocked",
                 "detail": "Already started from these terms. Nothing new started.",
             }
+        tasks.running(ctx.tool_call_id)  # From here a cut-off shows as failed.
         try:
             row, started = await chat_turns.write(
                 work.start_idea,

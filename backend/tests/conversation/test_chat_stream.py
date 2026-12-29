@@ -14,6 +14,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     PartDeltaEvent,
     PartStartEvent,
+    RetryPromptPart,
     TextPart,
     TextPartDelta,
     ThinkingPart,
@@ -29,7 +30,7 @@ from pydantic_ai.models.function import (
 )
 
 from app.api import research
-from app.conversation import agent, reads, streaming
+from app.conversation import agent, reads, streaming, tasks
 from app.errors import Conflict
 from tests.support.models import trading
 from tests.support.streaming import step, streamed, tool
@@ -610,9 +611,19 @@ def test_a_draft_waiting_for_the_user_shows_no_step():
         call = ToolCallPart("propose_strategy", {"plan": {}}, tool_call_id=key)
         steps(FunctionToolCallEvent(call))
         steps(FunctionToolResultEvent(ToolReturnPart("propose_strategy", result, key)))
+    # Arguments sent back to the model to fix did not run either.
+    call = ToolCallPart("propose_strategy", {"plan": {}}, tool_call_id="r")
+    steps(FunctionToolCallEvent(call))
+    retry = RetryPromptPart(
+        "days: field required", tool_name="propose_strategy", tool_call_id="r"
+    )
+    steps(FunctionToolResultEvent(retry))
     # A real failure still shows; waiting for the user is not a failure.
     assert [(e["step"], e["status"]) for e in out] == [(1, "start"), (1, "failed")]
+    # Cut off before it began (arguments refused, then the reply ended): no step.
+    steps(FunctionToolCallEvent(ToolCallPart("validate_idea", {}, tool_call_id="x")))
     steps(FunctionToolCallEvent(ToolCallPart("validate_idea", {}, tool_call_id="c")))
+    tasks.running("c")
     steps.finish()
     assert out[-2:] == [
         {"step": 2, "action": "start_idea_check", "status": "start"},

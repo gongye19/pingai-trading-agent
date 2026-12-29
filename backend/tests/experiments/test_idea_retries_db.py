@@ -61,12 +61,8 @@ def test_invalid_idea_ends_stream_without_scheduling(clients, monkeypatch, args)
     seen = streamed(monkeypatch, [tool("validate_idea", **args)])
     *progress, done = stream(client, "chat", **REQUEST)
     assert done["type"] == "done" and len(seen) == 2
-    assert [e["status"] for e in progress if "step" in e] == [
-        "start",
-        "failed",
-        "start",
-        "failed",
-    ]
+    # Arguments refused before the check began never show as a started step.
+    assert not [e for e in progress if "step" in e]
     reply = done["reply"]
     assert "未启动" in reply["answer"] and "验证" in reply["answer"]
     assert not reply["approval"] and not reply["actions"]

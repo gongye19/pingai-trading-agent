@@ -52,6 +52,7 @@ from pydantic_ai.messages import (
 
 from app.contracts import TRADES, dangerous, notification_only
 from app.conversation import progress as details
+from app.conversation import tasks
 from app.conversation.agent import idea_object, plan_object
 from app.errors import Problem
 
@@ -279,6 +280,13 @@ def held(part):
     return isinstance(content, dict) and content.get("held") is True
 
 
+def unchecked(part):
+    """Arguments refused before the tool ran: a validation error or a retry."""
+    return (
+        isinstance(part, RetryPromptPart) or getattr(part, "outcome", "") == "retried"
+    )
+
+
 def joined(*parts):
     """One detail from the accepted proposal and the call's result."""
     detail = {k: v for part in parts for k, v in part.get("detail", {}).items()}
@@ -290,6 +298,9 @@ class Steps:
 
     def __init__(self, emit, approved=False):
         self.emit, self.approved, self.open, self.count = emit, approved, {}, 0
+        # Shared with the run this stream starts: which drafted calls really began.
+        self.running = set()
+        tasks.RUNNING.set(self.running)
 
     def __call__(self, event):
         if isinstance(event, FunctionToolCallEvent):
@@ -317,7 +328,8 @@ class Steps:
         elif isinstance(event, FunctionToolResultEvent):
             step = self.open.pop(event.tool_call_id, None)
             if step and step[0] is None:
-                if held(event.part):
+                # Held, or arguments sent back to the model to fix: nothing ran.
+                if held(event.part) or unchecked(event.part):
                     return
                 step = self.begin(step)
             if step:
@@ -343,6 +355,8 @@ class Steps:
         by the reply's time or usage limit, or by an error that ended the turn."""
         for call_id, step in self.open.items():
             if step[0] is None:
+                if call_id not in self.running:
+                    continue  # Refused before it began: nothing ran.
                 step = self.begin(step)  # Cut off while running: never hidden.
             number, key, held, _ = step
             ready = not interrupted and key.startswith("prepare_")
