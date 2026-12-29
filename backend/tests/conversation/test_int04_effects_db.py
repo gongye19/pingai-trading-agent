@@ -48,12 +48,22 @@ def daily_move(monkeypatch, *, trade=True):
             amount=dict(value=25, unit="usd", quote="25 美元"),
             trade=dict(side="buy", quote="买入"),
         )
+    follow = (
+        dict(act="cancel", task="tracking") if trade else dict(act="other", task="none")
+    )
+    if not trade and hasattr(readings.interpreter, "Control"):
+        follow = dict(
+            act="new",
+            task="control",
+            terms=dict(
+                symbols=[dict(ticker="ETH", quote="ETH")],
+                control=dict(op="pause", quote="暂停 ETH 提醒"),
+            ),
+        )
     readings.read(
         monkeypatch,
         dict(act="new", task="tracking" if trade else "alert", terms=terms),
-        dict(act="cancel", task="tracking")
-        if trade
-        else dict(act="other", task="none"),
+        follow,
     )
 
 
