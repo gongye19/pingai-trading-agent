@@ -65,6 +65,12 @@ def ask(clients, monkeypatch, signed_exchange):
         if streaming:
             *events, done = stream(a, "chat", **body)
             assert done["type"] == "done" and all(e["type"] != "error" for e in events)
+            # The model's direct control proposal was refused, even when a
+            # server-selected card follows. The monitor stage alone can finish.
+            assert not any(
+                e.get("action") == "control_task" and e.get("status") == "done"
+                for e in events
+            )
             reply = done["reply"]
         else:
             reply = post(a, "chat", **body)
@@ -458,3 +464,48 @@ def test_reading_overrules_mistaken_control_tool(ask, clients, q):
         wrong=row["id"],
         streaming=True,
     )
+
+
+@pytest.mark.parametrize("act", ["new", "cancel", None])
+@pytest.mark.parametrize(
+    "operation, claim",
+    [
+        ("pause", "搞定，ETH 提醒停掉了。"),
+        ("delete", "那条提醒已经帮你删掉了。"),
+        ("run", "刚刚跑完了一遍。"),
+        ("resume", "ETH 提醒恢复运行了。"),
+        ("pause", "Done. I put your ETH alert on hold."),
+        ("delete", "I just removed the ETH alert."),
+        ("run", "I finished running it."),
+        ("resume", "Your ETH alert is back on."),
+    ],
+)
+def test_previews_agree_with_the_control_decision(
+    clients, monkeypatch, operation, claim, act
+):
+    """The main model can finish before the reading. Check every visible prefix."""
+    a = clients[0]
+    row = job(a)
+    if operation == "resume":
+        command(a, row, "pause")
+    before = snapshot(a)
+    q = ("Don't " if act == "cancel" else "") + operation + " my ETH alert."
+    r = reading(q, operation, act=act, category="signal", symbols=["ETH"])
+
+    async def delayed(*args, **kwargs):
+        await asyncio.sleep(0.12)
+        return interpreter.Reading.model_validate(r) if act else None
+
+    monkeypatch.setattr(interpreter, "read", delayed)
+    monkeypatch.setattr(agent, "config", lambda: ("test", "configured", ""))
+    streamed(monkeypatch, ["[[ans", "wer]]\n", claim[:2], claim[2:]])
+    *events, done = stream(a, "chat", question=q, session_id="slow-reading")
+    assert done["type"] == "done" and snapshot(a) == before
+    reply = done["reply"]
+    assert len(reply["actions"]) == int(act == "new")
+    assert claim not in reply["answer"]
+    visible = ""
+    for event in events:
+        if event["type"] == "delta":
+            visible += event["text"]
+            assert reply["answer"].startswith(visible)
