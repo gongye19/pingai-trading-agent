@@ -8,6 +8,7 @@ from app import worker
 from app.automation import signals
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan
+from tests.support.readings import from_plan, read
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
@@ -137,15 +138,11 @@ def test_strategy_runs_without_posting_to_runs(clients, signed_exchange, monkeyp
     a, b = clients
     monkeypatch.setattr(market_data, "series", feed(bars))
     model(monkeypatch, call("propose_strategy", plan=plan().model_dump()), "好的。")
-    reply = post(
-        a,
-        "chat",
-        session_id="research",
-        question=(
-            "回测 GOOGL 近 45 天较前收跌 3% 买 100 美元，"
-            "持有 2 个交易日，本金 1000 美元。"
-        ),
+    question = (
+        "回测 GOOGL 近 45 天较前收跌 3% 买 100 美元，持有 2 个交易日，本金 1000 美元。"
     )
+    read(monkeypatch, from_plan(question, plan()))
+    reply = post(a, "chat", session_id="research", question=question)
     assert reply["id"] and not reply["approval"]
     path = P + "runs/" + reply["id"]
     assert a.get(path).json()["status"] == "Running"

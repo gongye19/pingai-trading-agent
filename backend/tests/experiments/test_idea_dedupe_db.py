@@ -10,6 +10,7 @@ from threading import Barrier
 from app import worker
 from app.automation import work
 from tests.support.models import call, returns
+from tests.support.readings import from_idea, read
 from tests.support.workspace import model, op, post, wait_for_job
 
 IDEA = dict(
@@ -24,12 +25,9 @@ QUESTION = "比较最近90天BTC和ETH涨幅"
 
 def ask(client, monkeypatch, idea=IDEA, session="s"):
     seen = model(monkeypatch, call("validate_idea", idea=idea), "已在后台验证。")
-    reply = post(
-        client,
-        "chat",
-        question=QUESTION.replace("90", str(idea["days"])),
-        session_id=session,
-    )
+    question = QUESTION.replace("90", str(idea["days"]))
+    read(monkeypatch, from_idea(question, idea))
+    reply = post(client, "chat", question=question, session_id=session)
     return returns(seen)[0], reply
 
 

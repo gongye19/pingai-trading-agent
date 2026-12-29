@@ -16,6 +16,7 @@ from app import worker
 from app.conversation import agent, approvals
 from app.experiments import ideas
 from app.main import app
+from tests.support.readings import from_idea, read
 from tests.support.workspace import P, op, post, wait_for_job
 
 ORIGIN = "https://web.example.test"
@@ -222,7 +223,8 @@ def test_worker_observes_site_budget_consumed_by_chat(
             days=14,
         )
         # Two provider calls for the tool and answer, one in another workspace.
-        pending_tools.append(("validate_idea", dict(idea=idea, window_quote="14 days")))
+        pending_tools.append(("validate_idea", dict(idea=idea)))
+        read(monkeypatch, from_idea("Check BTC over 14 days", idea))
         reply = post(b, "chat", session_id="idea", question="Check BTC over 14 days")
         (row,) = reply["actions"]
         assert len(upstream) == 2

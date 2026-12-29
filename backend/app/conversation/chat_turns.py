@@ -1,9 +1,14 @@
-"""Explicit stops within one API process. A disconnected stream is not a stop."""
+"""Explicit stops within one API process. A disconnected stream is not a stop.
+
+A request id is answered once: the database remembers it, so an identical request
+sent again, to this process or another, is refused before it can write anything.
+"""
 
 import asyncio
 from collections import OrderedDict
 from time import monotonic
 
+from app.database import connect
 from app.errors import Conflict
 
 # HTTP requests may arrive out of order. Keep a bounded set of stopped tokens
@@ -20,15 +25,35 @@ def _remember(key):
     _stopped.move_to_end(key)
 
 
+def _first(owner, session, request):
+    with connect() as db:
+        return bool(
+            db.execute(
+                """INSERT INTO chat_requests(owner,session_id,request_id)
+                VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
+                (owner, session, request),
+            ).fetchone()
+        )
+
+
+def _stopping(key):
+    return _stopped.get(key, 0) > monotonic()
+
+
 async def answer(owner, query, respond):
     if not query.request_id:
         return await respond()
     key = owner, query.session_id, query.request_id
-    if key in _active or _stopped.get(key, 0) > monotonic():
+    if key in _active or _stopping(key):
         raise Conflict("This question is already in progress or stopped")
-    task = asyncio.create_task(respond())
-    _active[key] = task
+    _active[key] = None  # Held while the id is recorded.
     try:
+        if not await asyncio.to_thread(_first, *key):
+            raise Conflict("This question was already answered")
+        if _stopping(key):
+            raise Conflict("Reply stopped")
+        task = asyncio.create_task(respond())
+        _active[key] = task
         return await task
     except asyncio.CancelledError:
         if key not in _stopped:

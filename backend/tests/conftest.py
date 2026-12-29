@@ -13,7 +13,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app import database
 from app.automation import alpha_vantage
-from app.conversation import intent
+from app.conversation import intent, interpreter
 from app.execution import testnet
 from app.main import app
 from app.market import hyperliquid, markets
@@ -60,6 +60,26 @@ def intent_allows(monkeypatch):
         return True
 
     monkeypatch.setattr(intent, "judge", allow)
+
+
+@pytest.fixture(autouse=True)
+def unread_tasks(monkeypatch):
+    """The task reading is a model call. Without a scripted reading it is unavailable,
+    so nothing starts from an idea or backtest draft (tests.support.readings)."""
+
+    async def unavailable(latest, earlier, before, draft):
+        return None
+
+    monkeypatch.setattr(interpreter, "read", unavailable)
+
+
+@pytest.fixture(autouse=True)
+def memory_drafts(request, monkeypatch):
+    """Tests without the database keep task drafts in memory with the same rules."""
+    if "clients" not in request.fixturenames:
+        from tests.support.drafts import install
+
+        install(monkeypatch)
 
 
 headers = {"x-pingai": "workspace"}

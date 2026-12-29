@@ -10,6 +10,7 @@ from app import worker
 from app.automation import work
 from tests.support.models import call, plan
 from tests.support.publishing import experiment, start
+from tests.support.readings import from_idea, read
 from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
 
@@ -27,7 +28,9 @@ def test_only_experiments_with_fills_can_be_published(clients, monkeypatch):
         method="比较涨幅",
     )
     model(monkeypatch, call("validate_idea", idea=idea), "研究中。")
-    reply = post(a, "chat", question="比较 ETH 和 BTC 的45天涨幅", session_id="idea")
+    question = "比较 ETH 和 BTC 的45天涨幅"
+    read(monkeypatch, from_idea(question, idea))
+    reply = post(a, "chat", question=question, session_id="idea")
     (research,) = reply["actions"]
     assert research["kind"] == "idea"
     monkeypatch.setattr(

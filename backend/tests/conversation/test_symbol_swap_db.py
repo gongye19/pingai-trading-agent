@@ -12,6 +12,8 @@ from app.errors import Unavailable
 from app.market import market_data
 from tests.support.http import stream
 from tests.support.models import call
+from tests.support.readings import idea as reading
+from tests.support.readings import read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import model, op, post, wait_for_job
 
@@ -89,6 +91,20 @@ class Chat:
         self.sync()
 
 
+def first(monkeypatch):
+    """The reading of Q: an idea about NVDA over the last month."""
+    read(
+        monkeypatch,
+        reading(
+            symbols=[dict(ticker="NVDA", quote="nvidia")],
+            window=dict(days=30, quote="一个月前"),
+            hypothesis=dict(
+                text="一个月前买入 NVDA 至今的收益", quote="现在赚了多少钱"
+            ),
+        ),
+    )
+
+
 def ideas(client):
     return [i for i in op(client)["items"] if i["kind"] == "idea"]
 
@@ -104,9 +120,8 @@ def started(client, reply):
 def chat(clients, monkeypatch):
     a, _ = clients
     c = Chat(a, monkeypatch)
-    reply, _ = c.ask(
-        Q, call("validate_idea", idea=idea("NVDA"), window_quote="一个月前")
-    )
+    first(monkeypatch)
+    reply, _ = c.ask(Q, call("validate_idea", idea=idea("NVDA")))
     assert reply["actions"][0]["spec"]["symbols"] == ["NVDA"]
     c.record(Q, reply)
     c.complete(reply)
@@ -324,9 +339,8 @@ def test_a_past_buy_question_offers_no_trade(clients, monkeypatch):
 def test_an_older_turn_without_cards_still_links_by_question(clients, monkeypatch):
     a, _ = clients
     c = Chat(a, monkeypatch)
-    reply, _ = c.ask(
-        Q, call("validate_idea", idea=idea("NVDA"), window_quote="一个月前")
-    )
+    first(monkeypatch)
+    reply, _ = c.ask(Q, call("validate_idea", idea=idea("NVDA")))
     c.turns.append(dict(question=Q, answer=reply["answer"], model="m"))
     c.sync()
     c.complete(reply)

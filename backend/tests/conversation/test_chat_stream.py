@@ -301,6 +301,11 @@ def test_steps_name_each_call_in_safe_words_only():
     ]
     for i, (name, args) in enumerate(calls):
         steps(FunctionToolCallEvent(ToolCallPart(name, args, tool_call_id=f"c{i}")))
+        if name in streaming.DRAFTED:
+            # A backtest or idea check shows its step once the server ran it.
+            ran = ToolReturnPart(name, {"status": "running"}, tool_call_id=f"c{i}")
+            steps(FunctionToolResultEvent(ran))
+    out[:] = [e for e in out if e["status"] == "start"]
     starts = [(e["action"], e.get("symbol")) for e in out]
     assert starts == [
         ("check_price", "ETH"),
@@ -353,7 +358,7 @@ def test_steps_name_each_call_in_safe_words_only():
     done = {e["action"]: e["status"] for e in out}
     assert done["prepare_trade"] == done["prepare_publish"] == "done"
     assert done["find_hyperliquid_market"] == done["start_alert"] == "failed"
-    assert "check_price" not in done and len(out) == 14
+    assert "check_price" not in done and len(out) == 12
     cut = {e["reason"] for e in out if e["status"] == "failed"}
     assert cut == {"budget"} and all(
         "reason" not in e for e in out if e["status"] == "done"
@@ -589,6 +594,32 @@ def test_idea_window_without_hypothesis_or_titles():
         ),
     ]:
         steps(FunctionToolCallEvent(ToolCallPart(name, args, tool_call_id=name)))
-        assert out[-1]["detail"] == {"days": 60}
-        assert out[-1]["symbol"] == "ETH"
+        steps(FunctionToolResultEvent(ToolReturnPart(name, {"status": "ok"}, name)))
+        start = out[-2]
+        assert start["status"] == "start" and start["detail"] == {"days": 60}
+        assert start["symbol"] == "ETH"
     assert "private" not in str(out)
+
+
+def test_a_draft_waiting_for_the_user_shows_no_step():
+    out = []
+    steps = streaming.Steps(out.append)
+    waiting = {"held": True, "error": "clarification_required", "detail": "Confirm"}
+    failing = {"error": "data_issue", "detail": "Empty rows"}
+    for key, result in (("a", waiting), ("b", failing)):
+        call = ToolCallPart("propose_strategy", {"plan": {}}, tool_call_id=key)
+        steps(FunctionToolCallEvent(call))
+        steps(FunctionToolResultEvent(ToolReturnPart("propose_strategy", result, key)))
+    # A real failure still shows; waiting for the user is not a failure.
+    assert [(e["step"], e["status"]) for e in out] == [(1, "start"), (1, "failed")]
+    steps(FunctionToolCallEvent(ToolCallPart("validate_idea", {}, tool_call_id="c")))
+    steps.finish()
+    assert out[-2:] == [
+        {"step": 2, "action": "start_idea_check", "status": "start"},
+        {
+            "step": 2,
+            "action": "start_idea_check",
+            "status": "failed",
+            "reason": "budget",
+        },
+    ]

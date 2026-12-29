@@ -12,6 +12,7 @@ from app.conversation import agent
 from app.execution import orders, testnet
 from app.market import market_data, markets
 from tests.support.models import bars, call, feed, python_plan
+from tests.support.readings import from_plan, read
 from tests.support.workspace import (
     P,
     command,
@@ -21,6 +22,11 @@ from tests.support.workspace import (
     post,
     prepare,
     wait_for_job,
+)
+
+QUESTION = (
+    "Backtest GOOGL over the last 45 days: buy $100 when it closes 3% under the "
+    "previous close, $1000 capital, hold 2 sessions"
 )
 
 
@@ -126,7 +132,8 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
     a, b = clients
     model(monkeypatch, backtest(), "Backtest card ready")
     monkeypatch.setattr(market_data, "series", feed(bars))
-    question = "Backtest the strategy over the last 45 days"
+    question = QUESTION
+    read(monkeypatch, from_plan(question, python_plan()))
     key = post(a, "chat", question=question, session_id="one")["id"]
     path = "runs/" + key
     publish = dict(kind="publish", target=key, capital=1500, usd=100)
@@ -186,7 +193,8 @@ def test_monty_durable_experiment_publish_and_forward(clients, monkeypatch):
         strategies.evaluate(item | dict(result=result))[0]["changes"]
         == result["changes"]
     )
-    key = post(a, "chat", question="another 45-day backtest")["id"]
+    read(monkeypatch, from_plan(QUESTION, python_plan()))
+    key = post(a, "chat", question=QUESTION)["id"]
     post(a, "runs/" + key)
     job = wait_for_job(work.claim)
     assert a.delete(P + "runs/" + key).json()["status"] == "Cancelled"
@@ -449,7 +457,8 @@ def test_worker_failures_recover_and_stop(clients, monkeypatch):
     model(monkeypatch, backtest(), "Backtest card ready")
     # Pass the chat preflight offline. Only the subsequent worker reads fail.
     monkeypatch.setattr(market_data, "series", feed(bars))
-    key = post(a, "chat", question="Backtest the strategy over the last 45 days")["id"]
+    read(monkeypatch, from_plan(QUESTION, python_plan()))
+    key = post(a, "chat", question=QUESTION)["id"]
     path = "runs/" + key
     post(a, path)
 

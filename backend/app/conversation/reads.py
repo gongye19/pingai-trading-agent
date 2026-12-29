@@ -76,10 +76,8 @@ class Deps:
     series: dict[str, list[float]] = field(default_factory=dict)
     # Successful reads by call, so a repeated search costs no time or money.
     seen: dict[tuple, dict] = field(default_factory=dict)
-    window_offer: str = ""
-    selecting_basis: bool = False
-    needs_window: bool = False
-    needs_exit: bool = False
+    # The conversation's pending idea check or backtest (tasks.Turn), if offered.
+    task: object = None
     # The user's messages for a conditional order in this session, if any.
     # This session's earlier (question, answer) turns, oldest first.
     history: tuple = ()
@@ -106,7 +104,6 @@ class Deps:
     review_failed: bool = False
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
-    prior_questions: tuple[str, ...] = ()
     # The user's earlier messages, oldest first, ending with interrupted ones.
     said: tuple[str, ...] = ()
     # A windowed pass reads exactly the last `window` days, never a longer history.
@@ -507,7 +504,7 @@ async def fundamentals(ctx: RunContext[Deps], ticker: str) -> dict:
 # is the answer instead of another slow round trip that only returns BUDGET.
 def available(ctx, tool):
     # A symbol swap needs no reads; none also skips thinking.
-    if ctx.deps.swap or ctx.deps.selecting_basis:
+    if ctx.deps.swap:
         return False
     if spent(ctx.deps, 0 if tool.name in LOCAL else HEADROOM):
         return False

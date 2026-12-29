@@ -1,0 +1,283 @@
+"""Server-written replies about a pending idea check or backtest.
+
+A confirmation question is generated from the stored draft, so a "yes" can only
+approve exactly the version it describes. Suggested terms are marked as such.
+"""
+
+from decimal import Decimal
+
+from app.conversation.task_state import hold_sessions, value
+
+NAMES = {
+    "symbols": ("标的", "symbol"),
+    "window": ("回测区间", "look-back"),
+    "side": ("多空方向", "long or short"),
+    "entry": ("入场条件", "entry rule"),
+    "basis": ("基准价", "price basis"),
+    "hold": ("持有方式", "holding period"),
+    "capital": ("本金", "capital"),
+    "amount": ("每笔金额", "amount per trade"),
+    "benchmark": ("对比基准", "benchmark"),
+    "hypothesis": ("要验证的假设", "claim to check"),
+}
+BASIS = {
+    "previous_close": ("较前收", "the previous close"),
+    "session_open": ("较当日开盘", "the session open"),
+    "5_sessions_ago": ("较 5 个交易日前收盘", "the close 5 sessions ago"),
+    "20_session_high": ("较 20 日最高收盘", "the 20-session high"),
+    "last_buy": ("较上次买入价", "the last buy price"),
+}
+UNREAD = (
+    "未能确认这条消息的意图，未启动任何任务。请再说一次，或回复「确认」。",
+    "I couldn't confirm what this message asks, so nothing started. Please say it "
+    "again, or reply confirm.",
+)
+UNCHANGED = (
+    "未能确认这条消息是否改动了待定条款，条款保持不变，未启动任何任务。",
+    "I couldn't confirm whether this message changes the pending terms, so they "
+    "stay as they were and nothing started.",
+)
+READY_LATER = (
+    "要开始时告诉我，我会先列出条款请你确认。",
+    "When you want to start, say so and I'll list the terms for you to confirm.",
+)
+NOTHING_OFFERED = (
+    "没有待确认的条款，未启动任何任务。",
+    "There are no terms awaiting confirmation, so nothing started.",
+)
+BLOCKED = {
+    "hold_to_end_too_long": (
+        "尚未开始。持有到期末需要每笔持有 {days} 个交易日，超过回测上限 365，"
+        "不能安全表达，也不会截断成 365 天提前卖出。请把回测区间缩短到 365 天以内，"
+        "或改成固定持有天数。",
+        "Nothing started. Holding every buy to the end needs {days} sessions, over "
+        "the 365-session limit, so it cannot be tested safely and will not be cut to "
+        "365. Shorten the look-back to 365 days or less, or choose a fixed hold.",
+    ),
+    "amount_unit": (
+        "尚未开始。回测只支持每笔固定美元金额，无法按{unit}测试，也不会换算成美元金额。",
+        "Nothing started. Backtests size each buy in US dollars and cannot test "
+        "{unit}; no dollar amount will be substituted.",
+    ),
+    "basis_unsupported": (
+        "尚未开始。回测不支持以上次买入价为基准，也不会改用其他基准。",
+        "Nothing started. Backtests cannot measure from the last buy price, and no "
+        "other basis will be substituted.",
+    ),
+    "one_symbol": (
+        "尚未开始。策略回测一次只测一个标的，请选择一个。",
+        "Nothing started. A strategy backtest tests one symbol; please choose one.",
+    ),
+    "amount_over_capital": (
+        "尚未开始。每笔金额超过了本金，请调整其中一项。",
+        "Nothing started. The amount per trade exceeds the capital; adjust one.",
+    ),
+    "window_too_short": (
+        "尚未开始。策略回测区间至少 7 天。",
+        "Nothing started. A strategy backtest needs a look-back of at least 7 days.",
+    ),
+}
+UNITS = {"contracts": ("合约张数", "contracts"), "quantity": ("数量", "quantities")}
+
+
+def pick(pair, zh):
+    return pair[0] if zh else pair[1]
+
+
+def number(text):
+    return f"{Decimal(str(text)).normalize():,f}"
+
+
+def names(terms, zh):
+    return ("、" if zh else ", ").join(pick(NAMES[n], zh) for n in terms)
+
+
+def missing(terms, zh):
+    if zh:
+        return f"尚未开始。还缺：{names(terms, zh)}。"
+    return f"Nothing started. Still needed: {names(terms, zh)}."
+
+
+def rejected(terms, zh):
+    if zh:
+        return f"未能在原话中核对到：{names(terms, zh)}，这些条款未记录。"
+    kept = names(terms, zh)
+    return f"These terms did not match your words and were not kept: {kept}."
+
+
+def cancelled(draft, zh):
+    strategy = draft["kind"] == "strategy"
+    if zh:
+        return f"已取消待定的{'回测' if strategy else '验证'}，未启动任何任务。"
+    kind = "backtest" if strategy else "check"
+    return f"Cancelled the pending {kind}. Nothing started."
+
+
+def blocked(draft, reason, zh):
+    window = value(draft, "window") or {}
+    unit = (value(draft, "amount") or {}).get("unit", "contracts")
+    return pick(BLOCKED[reason], zh).format(
+        days=window.get("days", ""), unit=pick(UNITS.get(unit, UNITS["contracts"]), zh)
+    )
+
+
+def suggested(draft, name, zh):
+    entry = draft["terms"].get(name)
+    if not entry or entry["source"] == "user":
+        return ""
+    if entry["source"] == "disputed":
+        return (
+            "（未核对到你的修改，仍为原值）" if zh else " (your change was not matched)"
+        )
+    return "（建议）" if zh else " (suggested)"
+
+
+def entry_text(draft, zh):
+    entry, basis = value(draft, "entry"), value(draft, "basis")
+    side = value(draft, "side")["side"]
+    act = pick(("买入", "buy") if side == "long" else ("卖出做空", "sell short"), zh)
+    if entry.get("pct") is None:
+        return (f"入场：{entry['rule']}" if zh else f"enter on: {entry['rule']}") + (
+            suggested(draft, "entry", zh)
+        )
+    pct = number(entry["pct"])
+    falls = entry.get("direction", "drops") == "drops"
+    if basis["kind"] == "sma":
+        today = basis.get("include_today")
+        n = basis["sessions"]
+        if today is None:  # Still to be asked; never shown as a default.
+            reference = f"较 {n} 日均价" if zh else f"the {n}-session mean"
+        else:
+            reference = (
+                f"较 {n} 日均价（{'含' if today else '不含'}当日收盘）"
+                if zh
+                else f"the {n}-session mean "
+                f"({'including' if today else 'excluding'} today's close)"
+            )
+    else:
+        reference = pick(BASIS[basis["kind"]], zh)
+    mark = suggested(draft, "basis", zh)
+    if zh:
+        return f"{reference}{mark}{'跌' if falls else '涨'} {pct}% 时{act}"
+    move = "drop" if falls else "rise"
+    return f"{act} on a {pct}% {move} from {reference}{mark}"
+
+
+def hold_text(draft, zh):
+    hold = value(draft, "hold")
+    sessions = hold_sessions(draft)
+    short = value(draft, "side")["side"] == "short"
+    if hold.get("to_end"):
+        if zh:
+            return f"每笔一直持有到回测结束（按 {sessions} 个交易日上限计，期间不卖出）"
+        return (
+            f"keep every position to the end of the test (modelled as {sessions} "
+            "sessions, never closed early)"
+        )
+    if zh:
+        return f"每笔持有 {sessions} 个交易日后在开盘{'买回' if short else '卖出'}"
+    return f"hold each for {sessions} sessions, then {'buy back' if short else 'sell'}"
+
+
+def recap(draft, zh):
+    """The one confirmation question for this exact draft version."""
+    symbols = ", ".join(s["ticker"] for s in value(draft, "symbols"))
+    days = value(draft, "window")["days"]
+    window = (f"过去 {days} 天" if zh else f"the past {days} days") + suggested(
+        draft, "window", zh
+    )
+    if draft["kind"] == "idea":
+        claim = value(draft, "hypothesis")["text"]
+        benchmark = (value(draft, "benchmark") or {}).get("ticker")
+        versus = (f"，对比 {benchmark}" if zh else f", against {benchmark}") * bool(
+            benchmark
+        )
+        if zh:
+            return (
+                f"请确认验证条款：{claim}；标的 {symbols}{versus}；{window}。"
+                "回复「确认」后开始，或直接说要改的条款。"
+            )
+        return (
+            f"Please confirm the check: {claim}; {symbols}{versus}; {window}. Reply "
+            "confirm to start, or tell me what to change."
+        )
+    side = value(draft, "side")["side"]
+    amount = number(value(draft, "amount")["value"]) + suggested(draft, "amount", zh)
+    capital = number(value(draft, "capital")["usd"]) + suggested(draft, "capital", zh)
+    entry = entry_text(draft, zh)
+    hold = hold_text(draft, zh) + suggested(draft, "hold", zh)
+    if zh:
+        direction = "做多" if side == "long" else "做空"
+        return (
+            f"请确认回测条款：{symbols}，回测{window}；{direction}，{entry}；"
+            f"每笔 {amount} 美元，本金 {capital} 美元；{hold}。"
+            "回复「确认」后开始，或直接说要改的条款。"
+        )
+    return (
+        f"Please confirm the backtest: {symbols}, {window}; {side}, {entry}; "
+        f"${amount} per trade, ${capital} capital; {hold}. Reply confirm to start, "
+        "or tell me what to change."
+    )
+
+
+def recorded(draft, zh):
+    """The terms the server holds, as stored, whether or not they are complete."""
+    terms, parts = draft["terms"], []
+    side = (value(draft, "side") or {}).get("side")
+    if "symbols" in terms:
+        tickers = ", ".join(s["ticker"] for s in value(draft, "symbols"))
+        parts.append(
+            (f"标的 {tickers}" if zh else tickers) + suggested(draft, "symbols", zh)
+        )
+    if "window" in terms:
+        days = value(draft, "window")["days"]
+        parts.append(
+            (f"回测过去 {days} 天" if zh else f"the past {days} days")
+            + suggested(draft, "window", zh)
+        )
+    if side:
+        parts.append(
+            pick(("做多", "long") if side == "long" else ("做空", "short"), zh)
+        )
+    entry = value(draft, "entry")
+    if entry and side and (entry.get("pct") is None or "basis" in terms):
+        parts.append(entry_text(draft, zh))
+    elif entry:
+        parts.append(
+            (f"入场：{entry['rule']}" if zh else f"enter on: {entry['rule']}")
+            + suggested(draft, "entry", zh)
+        )
+    if amount := value(draft, "amount"):
+        size = number(amount["value"])
+        if amount["unit"] == "usd":
+            size = f"每笔 {size} 美元" if zh else f"${size} per trade"
+        else:
+            size = f"每笔 {size} {pick(UNITS[amount['unit']], zh)}"
+        parts.append(size + suggested(draft, "amount", zh))
+    if capital := value(draft, "capital"):
+        usd = number(capital["usd"])
+        parts.append(
+            (f"本金 {usd} 美元" if zh else f"${usd} capital")
+            + suggested(draft, "capital", zh)
+        )
+    if "hold" in terms and side:
+        parts.append(hold_text(draft, zh) + suggested(draft, "hold", zh))
+    if hypothesis := value(draft, "hypothesis"):
+        parts.append(hypothesis["text"])
+    if benchmark := (value(draft, "benchmark") or {}).get("ticker"):
+        parts.append(f"对比 {benchmark}" if zh else f"against {benchmark}")
+    return ("；" if zh else "; ").join(parts)
+
+
+def progress(draft, gaps, zh, deferred=False):
+    """What the server holds and what it still needs; nothing has started."""
+    kept = recorded(draft, zh)
+    later = pick(READY_LATER, zh) if deferred and not gaps else ""
+    if zh:
+        text = "好的，先不开始。" if deferred else "尚未开始。"
+        text += f"已记录：{kept}。" if kept else ""
+        return text + (f"还缺：{names(gaps, zh)}。" if gaps else "") + later
+    text = "OK, not starting yet. " if deferred else "Nothing started. "
+    text += f"Recorded: {kept}. " if kept else ""
+    text += f"Still needed: {names(gaps, zh)}. " if gaps else ""
+    return (text + later).strip()

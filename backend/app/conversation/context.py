@@ -240,9 +240,6 @@ def assemble(owner, query):
         return all(valid.get(r["id"]) == r["version"] for r in t.get("recall", []))
 
     recent = [t for t in turns[-RECENT:] if usable(t)]
-    if recent and (recent[-1] is not turns[-1] or len(recent[-1]["answer"]) > 600):
-        # A filtered or truncated reply is not evidence of a single recommendation.
-        context["skipWindowOffer"] = True
     runs = experiments(
         owner,
         [(t.get("proposal") or {}).get("id") for t in recent if t.get("proposal")],

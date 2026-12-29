@@ -269,6 +269,16 @@ def failed(part):
     return isinstance(content, dict) and "error" in content
 
 
+# A backtest or idea check shows a step only once the server lets it run: a draft
+# still waiting for the user's terms or confirmation is not a failed action.
+DRAFTED = frozenset({"propose_strategy", "validate_idea"})
+
+
+def held(part):
+    content = getattr(part, "content", None)
+    return isinstance(content, dict) and content.get("held") is True
+
+
 def joined(*parts):
     """One detail from the accepted proposal and the call's result."""
     detail = {k: v for part in parts for k, v in part.get("detail", {}).items()}
@@ -291,17 +301,25 @@ class Steps:
             proposing = event.part.tool_name == "prepare_action" and not self.approved
             if event.part.tool_name == "prepare_action":
                 self.approved = False  # Only the first call was approved.
-            self.count += 1
             key, symbol = about
             asked = details.requested(event.part.tool_name, arguments(event.part))
-            line = {"step": self.count, "action": key, "status": "start"}
             # A new proposal's terms show only once the server accepted them.
-            held = asked if proposing else {}
-            self.open[event.tool_call_id] = self.count, key, held
-            shown = {} if held else asked
-            self.emit(line | shown | ({"symbol": symbol} if symbol else {}))
+            kept = asked if proposing else {}
+            shown = {} if kept else asked
+            start = {"action": key, "status": "start"} | shown
+            start |= {"symbol": symbol} if symbol else {}
+            if event.part.tool_name in DRAFTED:
+                self.open[event.tool_call_id] = None, key, kept, start
+                return
+            self.count += 1
+            self.open[event.tool_call_id] = self.count, key, kept, None
+            self.emit({"step": self.count} | start)
         elif isinstance(event, FunctionToolResultEvent):
             step = self.open.pop(event.tool_call_id, None)
+            if step and step[0] is None:
+                if held(event.part):
+                    return
+                step = self.begin(step)
             if step:
                 status = "failed" if failed(event.part) else "done"
                 line = {"step": step[0], "action": step[1], "status": status}
@@ -313,10 +331,20 @@ class Steps:
                     line["reason"] = reason(event.part)
                 self.emit(line)
 
+    def begin(self, step):
+        """Show a drafted call's start once it is known to have run."""
+        _, key, kept, start = step
+        self.count += 1
+        self.emit({"step": self.count} | start)
+        return self.count, key, kept, None
+
     def finish(self, reply=None, *, interrupted=False):
         """A call paused for review was prepared; any other open call was cut off,
         by the reply's time or usage limit, or by an error that ended the turn."""
-        for call_id, (number, key, held) in self.open.items():
+        for call_id, step in self.open.items():
+            if step[0] is None:
+                step = self.begin(step)  # Cut off while running: never hidden.
+            number, key, held, _ = step
             ready = not interrupted and key.startswith("prepare_")
             line = {
                 "step": number,

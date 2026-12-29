@@ -36,6 +36,8 @@ from tests.support.models import (
     trading,
     use,
 )
+from tests.support.readings import idea as idea_reading
+from tests.support.readings import read, strategy
 
 
 def test_parity_and_execution_clock():
@@ -154,6 +156,19 @@ def test_strategy_backtest_is_checked_created_once_and_started(monkeypatch):
     )
     monkeypatch.setattr(agent.work, "change", lambda *a: started.append(a))
     broken = python_plan("return closes.pop()").model_dump()
+    question = "Google每次下跌3%就买100美元，本金1000美元，持有2天，回测近45天"
+    read(
+        monkeypatch,
+        strategy(
+            symbols=[dict(ticker="GOOGL", quote="Google")],
+            window=dict(days=45, quote="回测近45天"),
+            side=dict(side="long", quote="就买"),
+            entry=dict(rule="每次下跌3%", quote="每次下跌3%"),
+            amount=dict(value=100, unit="usd", quote="买100美元"),
+            capital=dict(usd=1000, quote="本金1000美元"),
+            hold=dict(sessions=2, quote="持有2天"),
+        ),
+    )
     seen = use(
         monkeypatch,
         call("propose_strategy", plan=broken),
@@ -161,7 +176,7 @@ def test_strategy_backtest_is_checked_created_once_and_started(monkeypatch):
         call("propose_strategy", plan=plan().model_dump()),
         "Backtest card ready. I compared with the previous close by default.",
     )
-    done = ask("Google每次下跌3%就买，回测近45天", owner="u", session="s")
+    done = ask(question, owner="u", session="s")
     # Invalid code goes back to the model to fix; only one card per reply.
     assert done.plan == python_plan() and done.plan_id == "exp-1"
     assert len(added) == 1 and added[0][1:] == (
@@ -191,7 +206,24 @@ def test_flawed_rows_reach_the_model_which_chooses_to_skip(monkeypatch):
         call("propose_strategy", plan=eth.model_dump() | {"missing": "skip"}),
         "Yahoo had an empty row on 2026-12-26, so I skipped it. Card ready.",
     )
-    done = ask("Backtest buying ETH after a 3% drop over the past 45 days", owner="u")
+    question = (
+        "Backtest buying ETH after a 3% drop from the previous close over the past "
+        "45 days, $100 a buy with $1000 capital, holding 2 days"
+    )
+    read(
+        monkeypatch,
+        strategy(
+            symbols=[dict(ticker="ETH", quote="ETH")],
+            window=dict(days=45, quote="past 45 days"),
+            side=dict(side="long", quote="buying"),
+            entry=dict(rule="3% drop", direction="drops", pct=3, quote="a 3% drop"),
+            basis=dict(kind="previous_close", quote="from the previous close"),
+            amount=dict(value=100, unit="usd", quote="$100 a buy"),
+            capital=dict(usd=1000, quote="$1000 capital"),
+            hold=dict(sessions=2, quote="holding 2 days"),
+        ),
+    )
+    done = ask(question, owner="u", session="s")
     first, second = returns(seen)
     assert first["error"] == "data_issue" and "2026-12-26" in first["detail"]
     assert "No card" in first["note"] and second["id"] == "exp-2"
@@ -289,6 +321,7 @@ def test_glm_request_keeps_price_tools_callable(monkeypatch):
         "validate_idea",
         "suggest_memory",
         "ask_details",
+        "offer_terms",
     }
     # GLM-5.4 thinks while it still reads; once reads are spent the answer skips it.
     built = agent.build(model, agent.settings("glm-5.4"))
@@ -538,17 +571,24 @@ def test_idea_runs_in_the_background_and_reports_computed_figures(monkeypatch):
         days=90,
         method="Compare total return of XBI and ^NDX over the window",
     )
+    question = "生物科技过去三个月跑赢纳斯达克了吗？验证一下"
+    read(
+        monkeypatch,
+        idea_reading(
+            symbols=[dict(ticker="XBI", quote="生物科技")],
+            window=dict(days=90, quote="过去三个月"),
+            hypothesis=dict(text="生物科技跑赢纳斯达克", quote="跑赢纳斯达克"),
+            benchmark=dict(ticker="^NDX", quote="纳斯达克"),
+        ),
+    )
     seen = use(
         monkeypatch,
-        call("validate_idea", idea=idea, window_quote="过去三个月"),
+        call("validate_idea", idea=idea),
         "已开始在后台验证，结果会发到这个对话。",
     )
-    done = ask("生物科技会大涨吗？验证一下过去三个月", owner="u", session="s")
+    done = ask(question, owner="u", session="s")
     assert returns(seen)[0] == {"status": "running_in_background", "id": "idea-1"}
-    assert (
-        added[0][1:] == (idea, "s", "生物科技会大涨吗？验证一下过去三个月")
-        and done.actions[0]["kind"] == "idea"
-    )
+    assert added[0][1:] == (idea, "s", question) and done.actions[0]["kind"] == "idea"
     # The checker fetches, computes in the sandbox and returns a structured finding.
     monkeypatch.setattr(tools.market_data, "series", feed(recent))
     finding = {

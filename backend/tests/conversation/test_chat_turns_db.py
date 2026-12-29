@@ -86,3 +86,26 @@ def test_concurrent_sessions_stop_and_steer(clients, monkeypatch):
         a.post(P + "chat", json={"question": "x", "prior_questions": ["y"]}).status_code
         == 422
     )
+
+
+def test_a_repeated_request_is_answered_once(clients, monkeypatch):
+    a, b = clients
+    asked = []
+
+    async def ask(question, history, context, owner, session, **kw):
+        asked.append((owner, session))
+        return agent.Deps(question, owner, session, answer="started")
+
+    monkeypatch.setattr(agent, "ask", ask)
+    monkeypatch.setattr(agent, "config", lambda: ("test", "fake", ""))
+    same = dict(session_id="A", request_id=str(uuid4()), question="Backtest NVDA")
+    assert a.post(P + "chat", json=same).status_code == 200
+    # Sent again after the first reply, plain or streamed: nothing runs again.
+    assert a.post(P + "chat", json=same).status_code == 409
+    streamed = a.post(P + "chat", json=same, headers={"accept": "application/x-ndjson"})
+    assert "already answered" in streamed.text
+    assert len(asked) == 1
+    # The id belongs to this account and conversation only.
+    assert a.post(P + "chat", json=same | {"session_id": "B"}).status_code == 200
+    assert b.post(P + "chat", json=same).status_code == 200
+    assert len(asked) == 3

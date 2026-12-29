@@ -7,6 +7,7 @@ import pytest
 from app.conversation import agent
 from tests.support.http import stream
 from tests.support.models import call, returns
+from tests.support.readings import from_idea, read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import model, op, post
 
@@ -23,8 +24,14 @@ IDEA = dict(
     days=14,
     method="Compare percentage gains over the chosen period.",
 )
-VALID = dict(idea=IDEA, window_quote="过去14天")
+VALID = dict(idea=IDEA)
 MISSING = dict(idea={k: v for k, v in IDEA.items() if k != "method"})
+
+
+@pytest.fixture(autouse=True)
+def stated(monkeypatch):
+    """Each request states the idea's symbols and period."""
+    read(monkeypatch, *[from_idea(QUESTION, IDEA)] * 3)
 
 
 @pytest.mark.parametrize(
@@ -96,7 +103,7 @@ def test_json_encoded_idea_uses_normal_validation_and_deduplication(
 ):
     client, other = clients
     monkeypatch.setattr(agent, "config", lambda: ("test", "fixture", ""))
-    args = dict(idea=json.dumps(IDEA), window_quote="选过去14天")
+    args = dict(idea=json.dumps(IDEA))
     for _ in range(2):
         seen = streamed(monkeypatch, [tool("validate_idea", **args)], ["已启动。"])
         *events, done = stream(client, "chat", **REQUEST)
@@ -111,7 +118,7 @@ def test_json_encoded_idea_uses_normal_validation_and_deduplication(
 
 def test_json_encoded_idea_cannot_change_selected_days(clients, monkeypatch):
     client, _ = clients
-    args = dict(idea=json.dumps(IDEA | {"days": 90}), window_quote="选过去14天")
+    args = dict(idea=json.dumps(IDEA | {"days": 90}))
     seen = model(monkeypatch, call("validate_idea", **args), "请确认验证时段。")
     reply = post(client, "chat", **REQUEST)
     assert returns(seen)[0]["error"] == "clarification_required"

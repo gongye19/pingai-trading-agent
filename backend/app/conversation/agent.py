@@ -72,21 +72,14 @@ from app.conversation import (
     follow_up,
     intent,
     reads,
+    task_state,
+    tasks,
     tools,
     tracking,
     trade_intent,
 )
 from app.conversation.explanations import explaining
-from app.conversation.idea_window import (
-    CONFIRM,
-    NO_SALE,
-    chosen_window,
-    duration_only,
-    holding_history,
-    intervals,
-    original_question,
-    selecting_basis,
-)
+from app.conversation.interpreter import Terms, one_layer
 from app.conversation.reads import BUDGET, TOOL_BUDGET, Deps, failure
 from app.database import ROOT
 from app.errors import Conflict
@@ -189,17 +182,19 @@ approval in chat and resumes with the result; report the state the tool returned
 Account questions (positions, orders, fills, funding paid, fees, order status) are
 reads: testnet_account, testnet_history, order_status.
 3. Idea to check against history ("how did X do", "does Y usually follow Z", "what if I
-had bought"): use the user's chosen look-back (1 to 1095 calendar days). Distinguish
-look-back from holding periods, indicator inputs and cadence. For both validate_idea
-and propose_strategy always get a single explicit look-back first. When absent
-recommend one appropriate duration and ask for confirmation. Never start on an
-assumption, a delegation or a default. A brief confirmation is valid only for
-one duration explicitly offered in the immediately preceding reply. Copy the
-exact choice into window_quote (on confirmation copy just the latest user reply).
-A week is 7 days, a month 30, a year 365.
-Keep the hypothesis and method from the same conversation
-when they reply with just a duration. Run only the selected window, no automatic
-comparison. Call validate_idea once per requested check. It runs in the background
+had bought"): validate_idea with one look-back (1 to 1095 calendar days). Distinguish
+look-back from holding periods, indicator inputs and cadence. A week is 7 days, a
+month 30, a year 365. context.task is the server's draft of this conversation's
+pending idea check or backtest: its terms, what is missing and whether the user is
+asked to confirm. The server reads the user's words and decides whether it may
+start; a tool error says why not. To suggest values for missing terms, such as one
+appropriate look-back, call offer_terms with only those terms: the server asks the
+user to confirm. Never start on an assumption, a delegation or a default. When the
+user accepts a draft awaiting confirmation, or states every term and asks for it,
+call the tool with exactly the terms in context.task. Keep the hypothesis and method
+from the same conversation when they reply with just a duration. Run only the
+selected window, no automatic comparison. Call validate_idea once per requested
+check. It runs in the background
 and posts the result to this conversation, so never invent its findings. context.results
 holds the stored results of this conversation's finished checks and backtests: answer
 follow-ups about them from there, with the verdict, figures and period.
@@ -230,7 +225,7 @@ asking what something means, discussing pros and risks, hypotheticals and declin
 requests are answered in text, with no prepare_action and no ask_details.
 5. Strategy (a repeatable rule to run with money): clarify every condition first:
 symbol, entry rule, long or short, holding sessions, capital, amount per trade and the
-user-selected backtest window (7–1095 days). Then
+backtest window (7–1095 days). Then
 propose_strategy, which runs the backtest card in Experiments. A repeated rule
 ("每跌3%就买一张合约", "buy one contract for every 3% drop") is a Strategy, never a
 one-off Tracking order: keep its repetition and size as stated (one contract each
@@ -284,17 +279,12 @@ state it. Testnet only: never place real-money or Mainnet orders.
 Strategy backtests: one symbol, entries at the next open (long buys, short sells),
 exited at the open after the holding sessions, daily closes, no costs.
 If a recurring purchase has no exit rule, ask how long to hold each purchase.
-"一直持有" means hold through the end. When the user supplies only missing
-terms, keep the previously selected window and recap it for confirmation.
 Never substitute an Idea, alert or trade for a backtest awaiting confirmation.
-Never invent a one-day exit. For holding through the end of a historical test,
-explain how a fixed hold as long as the look-back can model this and ask for
-confirmation before using it. Ask in one short sentence with the actual number of
-calendar days. If a moving average is involved, combine all terms into ONE
-yes/no question. Preserve the user's inclusion choice. If unspecified, offer
-including the signal day's close explicitly and wait for consent. Never add
-another question about inclusion. Replace N and M with the actual periods:
-"确认回测过去 N 天，M 日均价包含当日收盘价，每笔持有 N 个交易日到期末吗？".
+Never invent a one-day exit. Holding every buy through the end of the test is
+modelled as a hold as long as the look-back (at most 365 days); the server asks
+the user to confirm it. Preserve the user's choice whether a moving average
+includes the signal day's close; if unspecified, suggest it with offer_terms.
+Never write your own confirmation question: the server writes it from the draft.
 Never estimate calendar dates. The report supplies the actual range.
 For a single percentage above/below a simple moving average, always use mode
 "dsl" with an object for basis, no code or checks. For example 3% below the
@@ -304,7 +294,7 @@ Write the exact period, inclusion, direction and percentage in condition.
 For weighted averages or additional conditions use python instead.
 Each qualifying day can add another lot if cash permits. Open lots
 are marked at each daily close for equity and drawdown, never forcibly sold at
-the end. For a confirmed no-sale test up to 365 days set hold=days. Use python mode
+the end. Use python mode
 for logic the DSL fields cannot express. Never read N days as N percent. Example python
 for a close above the previous 3-session mean: def signal(closes): return
 len(closes)>=4 and closes[-1] > sum(closes[-4:-1])/3 with checks [1,2,3,4] true and
@@ -344,6 +334,10 @@ publishing strategies (paper or Testnet) are unavailable here; never offer them.
 ASK_DETAILS = """Ask the user only for what a conditional order or a strategy still
 needs, with the terms they already stated. The server asks for the rest, with a form
 for a conditional order, and the reply ends. Never call it with another tool."""
+OFFER_TERMS = """Suggest values only for the terms context.task still misses, such as
+one appropriate look-back or whether a moving average includes today's close. The
+server asks the user to confirm the whole draft and the reply ends. Never call it
+with another tool or to replace a term the user stated."""
 PERCENT_MOVE = (
     "Each figure keeps the role the user wrote it in. A price or amount must be a "
     "number they wrote: never turn a percentage into one, never use the budget as the "
@@ -602,24 +596,6 @@ def plan_object(value):
     return decoded(value, "plan")
 
 
-def check_mean_offer(answer: str):
-    """A single yes cannot confirm a backtest and separately choose its basis."""
-    if (
-        len(re.findall(r"[?？]+", answer)) > 1
-        and re.search(r"确认|confirm", answer, re.I)
-        and re.search(r"回测|backtest", answer, re.I)
-        and re.search(r"均价|均线|moving average|\bSMA\b", answer, re.I)
-        and re.search(
-            r"(?:包?含|计入)(?:当日|当天|今天|今日)|includ\w* today", answer, re.I
-        )
-    ):
-        raise ModelRetry(
-            "Ask ONE yes/no question containing the selected backtest duration, "
-            "holding rule, and whether the mean includes today's close. "
-            "Honor any explicit exclusion. Do not start yet."
-        )
-
-
 async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     """Ask the user for what is still missing. Ends the reply; writes nothing."""
     deps = ctx.deps
@@ -631,9 +607,10 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     if deps.actions or deps.plan or deps.suggestion or deps.approval:
         raise ModelRetry("Something was created in this reply. Describe it instead.")
     if details.intent == "strategy":
+        if deps.task:
+            await deps.task.settle()  # Keep the user's stated terms in the draft.
         if not (details.question or "").strip():
             raise ModelRetry("Put the one short question in question.")
-        check_mean_offer(details.question)
         deps.asked = True
         return details.question.strip()
     if public_access.research_only():
@@ -661,6 +638,18 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     return tracking.clarify(deps.question, found)
 
 
+async def offer_terms(
+    ctx: RunContext[Deps], terms: Annotated[Terms, BeforeValidator(one_layer)]
+) -> str:
+    """Suggest values for the missing terms of the pending idea check or backtest.
+    Ends the reply: the server asks the user to confirm. Writes nothing else."""
+    deps = ctx.deps
+    if not deps.task or deps.actions or deps.plan or deps.approval:
+        raise ModelRetry("Nothing is pending to suggest terms for. Answer in text.")
+    deps.asked = True
+    return await deps.task.offer(terms)
+
+
 def build(model, model_settings=None):
     agent = Agent(
         model,
@@ -670,6 +659,7 @@ def build(model, model_settings=None):
             str,
             DeferredToolRequests,
             ToolOutput(ask_details, name="ask_details", description=ASK_DETAILS),
+            ToolOutput(offer_terms, name="offer_terms", description=OFFER_TERMS),
         ],
         retries=1,
         model_settings=model_settings,
@@ -685,17 +675,6 @@ def build(model, model_settings=None):
         if ctx.deps.swap:
             return ""
         return {"full": ALPHA, "earnings": ALPHA_EARNINGS}.get(alpha_vantage.mode(), "")
-
-    @agent.instructions
-    def basis_choice(ctx: RunContext[Deps]) -> str:
-        if not ctx.deps.selecting_basis:
-            return ""
-        return (
-            "The user just selected the price basis for the pending backtest. "
-            "Ask ONE confirmation question summarizing the chosen lookback, "
-            "symbol, price basis, threshold, amount, capital and hold to the end. "
-            "Do not calculate or report results. Do not start anything yet."
-        )
 
     @agent.instructions
     def swapping(ctx: RunContext[Deps]) -> str:
@@ -722,22 +701,18 @@ def build(model, model_settings=None):
     async def allow_other(ctx, definition):
         return None if ctx.deps.swap else await allow_write(ctx, definition)
 
-    async def allow_strategy(ctx, definition):
-        deps = ctx.deps
-        if deps.needs_window or deps.needs_exit:
-            return None
-        # A follow-up cannot start a backtest without a new lookback or a
-        # confirmation. This depends on the window, not the wording of the exit.
-        if (
-            deps.history
-            and not CONFIRM.fullmatch(deps.question.strip())
-            and not intervals(deps.question)
-        ):
-            return None
-        return await allow_other(ctx, definition)
-
     async def allow_action(ctx, definition):
         return None if ctx.deps.no_action else await allow_other(ctx, definition)
+
+    def start_refused(ctx):
+        task = ctx.deps.task
+        return bool(task and task.refused and not ctx.deps.swap)
+
+    async def allow_idea(ctx, definition):
+        return None if start_refused(ctx) else await allow_write(ctx, definition)
+
+    async def allow_backtest(ctx, definition):
+        return None if start_refused(ctx) else await allow_other(ctx, definition)
 
     # Check the single pending approval before the next proposal may write.
     @agent.tool(prepare=allow_action, sequential=True)
@@ -911,57 +886,27 @@ def build(model, model_settings=None):
         deps.approval = {"id": str(card["id"]), "kind": card["kind"]}
         raise ApprovalRequired(metadata=deps.approval)
 
-    def need_window(deps):
-        deps.needs_window = True
-        return {
-            "error": "clarification_required",
-            "detail": "Nothing started. Ask the user to choose a single look-back "
-            "or confirm a specific suggested duration.",
-        }
-
-    @agent.tool(retries=2, prepare=allow_strategy)
+    @agent.tool(retries=2, prepare=allow_backtest)
     async def propose_strategy(
         ctx: RunContext[Deps],
         plan: Annotated[StrategyProposal, BeforeValidator(plan_object)],
-        window_quote: str = "",
     ) -> dict:
-        """Create one strategy backtest in Experiments and start it. Only after every
-        condition and the user-selected look-back are clear. Copy the selection
-        into window_quote. Results arrive on the card, so never report them now."""
+        """Create one strategy backtest in Experiments and start it, with exactly the
+        terms of context.task. The server checks that the user asked for it now.
+        Results arrive on the card, so never report them now."""
         deps = ctx.deps
         if asking_details(ctx):
             return ASKING
-        if restricted(deps) or deps.research is not None:
+        if restricted(deps) or deps.research is not None or not deps.task:
             return read_only
-        # A fixed early sale must not replace an explicit buy-and-hold request.
-        terms = deps.question
-        if CONFIRM.fullmatch(terms.strip()) and deps.window_offer and deps.history:
-            terms = holding_history(deps.history)[-1][0] + "\n" + deps.window_offer
-        elif deps.history and duration_only(terms) and intervals(terms):
-            # A duration reply to the previous window prompt keeps the user's exit.
-            terms = holding_history(deps.history)[-1][0]
-        if plan.hold < plan.days and NO_SALE.search(tracking.unquoted(terms)):
-            log.warning("Backtest declined: early_exit")
-            deps.needs_exit = True
-            return {
-                "error": "clarification_required",
-                "detail": "The plan sells before the end. Clarify the holding period.",
-            }
-        if not chosen_window(
-            deps, plan.days, window_quote, hold_to_end=plan.hold == plan.days
-        ):
-            # Distinguish a mismatched model quotation from missing consent.
-            # Never log either the conversation or the model's arguments.
-            reason = (
-                "quote_mismatch"
-                if window_quote
-                and chosen_window(
-                    deps, plan.days, "", hold_to_end=plan.hold == plan.days
-                )
-                else "unconfirmed_window"
-            )
-            log.warning("Backtest declined: window_consent reason=%s", reason)
-            return need_window(deps)
+        task = deps.task
+        if refusal := await task.gate("strategy"):
+            # Never log the conversation or the model's arguments.
+            log.warning("Backtest declined: %s", refusal["error"])
+            return refusal
+        if wrong := task_state.plan_mismatch(task.outcome.draft, plan):
+            log.warning("Backtest declined: mismatch %s", ",".join(wrong))
+            return task.mismatch(wrong)
         if deps.plan:
             return {
                 "error": "policy_blocked",
@@ -989,31 +934,40 @@ def build(model, model_settings=None):
             work.change(deps.owner, row["id"], "start")
             return row
 
-        row = await chat_turns.write(start_backtest)
+        if not await task.claim():
+            return tasks.HELD | {
+                "error": "policy_blocked",
+                "detail": "Already started from these terms. Nothing new started.",
+            }
+        try:
+            row = await chat_turns.write(start_backtest)
+        except Exception:
+            await task.release()
+            raise
+        await task.link(row["id"])
         deps.plan, deps.plan_id = plan, row["id"]
         return {"status": "backtest_running_in_experiments", "id": str(row["id"])}
 
-    @agent.tool(prepare=allow_write)
+    @agent.tool(prepare=allow_idea)
     async def validate_idea(
         ctx: RunContext[Deps],
         idea: Annotated[Idea, BeforeValidator(idea_object)],
-        window_quote: str = "",
     ) -> dict:
         """Check an idea against history in the background. The result is posted to
         this conversation and the Ideas list in Experiments when it is done. The
         same check already running in this conversation is returned, not repeated.
-        Pass two arguments. The first, idea, must be a nested object with all
-        five fields: title (short string), hypothesis (claim), symbols (array of
-        ticker strings), days (integer 1–1095) and method (how to calculate the
-        requested metric, in words). Put window_quote outside idea, copying the
-        user's exact phrase choosing the look-back or confirming a specific offer.
-        Without a choice ask first, don't guess."""
+        idea must be a nested object with all five fields: title (short string),
+        hypothesis (claim), symbols (array of ticker strings), days (integer
+        1–1095) and method (how to calculate the requested metric, in words). Use
+        the symbols and look-back of context.task; the server checks that the user
+        asked for it now."""
         deps = ctx.deps
         if asking_details(ctx):
             return ASKING
         if restricted(deps) or deps.research is not None:
             return read_only
-        question = original_question(deps)
+        task = deps.task
+        question = deps.question
         if deps.swap:
             # Only the new symbol comes from the call; the check is the previous one.
             if deps.swapped or deps.swap_claimed:
@@ -1041,21 +995,41 @@ def build(model, model_settings=None):
             deps.swap_claimed = True
             idea = Idea(**spec)
             question = follow_up.asked(deps.swap, deps.question)
-        elif not chosen_window(deps, idea.days, window_quote):
-            return need_window(deps)
+        elif not task:
+            return read_only
+        else:
+            if refusal := await task.gate("idea"):
+                log.warning("Idea declined: %s", refusal["error"])
+                return refusal
+            if wrong := task_state.idea_mismatch(task.outcome.draft, idea):
+                log.warning("Idea declined: mismatch %s", ",".join(wrong))
+                return task.mismatch(wrong)
+            question = task.outcome.draft["question"] or question
         if sum(a.get("kind") == "idea" for a in deps.actions) >= MAX_IDEAS:
             return {
                 "error": "policy_blocked",
                 "reason": "budget",
                 "detail": "Three idea checks per reply",
             }
-        row, started = await chat_turns.write(
-            work.start_idea,
-            deps.owner,
-            idea.model_dump(),
-            deps.session,
-            question,
-        )
+        if task and not deps.swap and not await task.claim():
+            return tasks.HELD | {
+                "error": "policy_blocked",
+                "detail": "Already started from these terms. Nothing new started.",
+            }
+        try:
+            row, started = await chat_turns.write(
+                work.start_idea,
+                deps.owner,
+                idea.model_dump(),
+                deps.session,
+                question,
+            )
+        except Exception:
+            if task and not deps.swap:
+                await task.release()
+            raise
+        if task and not deps.swap:
+            await task.link(row["id"])
         if all(str(a.get("id")) != str(row["id"]) for a in deps.actions):
             deps.actions.append(work.public(row))
         if deps.swap:
@@ -1116,23 +1090,6 @@ def build(model, model_settings=None):
             return follow_up.reply(d.swapped, d.question)
         if d.swap:
             return follow_up.unconfirmed(d.swap, d.question)
-        if d.needs_exit and not (d.actions or d.plan):
-            return (
-                "尚未开始。策略回测按固定交易日数持有。要让每笔买入都持有到期末，"
-                "可以把持有天数设为整个回测窗口的天数（最多 365 天）。要这样测吗？"
-                if re.search(r"[一-鿿]", d.question)
-                else "Nothing started. Backtests use a fixed holding period. To keep "
-                "every purchase open through the end, should I set it to the length "
-                "of the test window (up to 365 days)?"
-            )
-        if d.needs_window and not (d.actions or d.plan):
-            if re.search(r"[?？]", answer) and not CLAIM.search(answer):
-                return answer.strip()[:6000]
-            return (
-                "尚未开始。请确认要验证多长的历史区间？"
-                if re.search(r"[一-鿿]", d.question)
-                else "Nothing started. What look-back period should I use?"
-            )
         if CLAIM.search(answer) and not (
             d.actions or d.plan or d.suggestion or d.approval
         ):
@@ -1141,8 +1098,6 @@ def build(model, model_settings=None):
                 "rewrite the answer as an offer without saying a card is ready."
             )
         created = d.actions or d.plan or d.suggestion or d.approval or d.memory_saved
-        if d.writes and not created and not d.reads and not refused(ctx):
-            check_mean_offer(answer)
         if d.writes and refused(ctx) and not created:
             # A refused write: only the server says what happened, never the model.
             if d.unmet:
@@ -1473,9 +1428,6 @@ async def ask(
 ) -> Deps:
     """Run one reply. The returned Deps hold the answer, reads and created records."""
     deps = Deps(question, owner, session, history=tuple(history or ()))
-    if history and not (context or {}).get("skipWindowOffer"):
-        deps.window_offer = history[-1][1]
-        deps.selecting_basis = selecting_basis(history, question)
     deps.local_only = bool((context or {}).get("localOnly"))
     deps.workspace_experiments = (context or {}).get("workspaceExperiments")
     if deps.workspace_experiments is not None:
@@ -1486,9 +1438,6 @@ async def ask(
         )
         context = (context or {}) | {"jobs": deps.control.jobs[:12]}
     deps.decisions = (context or {}).get("decisionRecords")
-    deps.prior_questions = tuple(
-        (context or {}).get("interruptedQuestions", ())
-    ) + tuple(q for q, _ in history or ())
     deps.said = tuple(q for q, _ in history or ()) + tuple(
         (context or {}).get("interruptedQuestions", ())
     )
@@ -1517,9 +1466,15 @@ async def ask(
     deps.writes = (
         deps.workspace_experiments is None
         and deps.research is None
-        and not deps.selecting_basis
         and not explaining(question)
     )
+    if deps.writes and not deps.swap and not deps.control:
+        # Read beside the model: tools and the end of the reply wait for it.
+        interrupted = tuple((context or {}).get("interruptedQuestions", ()))
+        deps.task = tasks.Turn(owner, session, question, interrupted)
+        await deps.task.begin(history[-1][1] if history else "")
+        if shown := deps.task.context():
+            context = (context or {}) | {"task": shown}
     prompt = json.dumps(
         {"question": question, "history": history, "context": context or {}},
         ensure_ascii=False,
@@ -1533,6 +1488,8 @@ async def ask(
         done = await run(deps, prompt, events=events)
         if done.control:
             done.control.finish(done)
+        if done.task:
+            await done.task.finish(done)
         return done
     except asyncio.CancelledError:
         if deps.actions:

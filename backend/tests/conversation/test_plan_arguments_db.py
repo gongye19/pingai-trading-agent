@@ -11,6 +11,7 @@ from app.conversation import agent
 from app.market import market_data
 from tests.support.http import stream
 from tests.support.models import bars, call, feed, returns
+from tests.support.readings import from_plan, read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import P, model, op, post
 
@@ -43,10 +44,11 @@ def client(clients, monkeypatch):
     return clients[0]
 
 
-def propose(client, monkeypatch, plan, ndjson, quote="最近180天"):
+def propose(client, monkeypatch, plan, ndjson):
     """The reply, the tool results and the progress events of one proposal."""
-    args = dict(plan=plan, window_quote=quote)
+    args = dict(plan=plan)
     body = dict(session_id="btc", question=QUESTION)
+    read(monkeypatch, from_plan(QUESTION, PLAN))
     if ndjson:
         seen = streamed(
             monkeypatch, [tool("propose_strategy", **args)], ["回测已开始。"]
@@ -101,7 +103,8 @@ INVALID = dict(
 @pytest.mark.parametrize("plan", INVALID.values(), ids=INVALID)
 def test_invalid_string_plan_never_starts(client, monkeypatch, plan, ndjson):
     # One bad attempt is retried, then the model answers without a backtest.
-    args = dict(plan=plan, window_quote="最近180天")
+    args = dict(plan=plan)
+    read(monkeypatch, from_plan(QUESTION, PLAN))
     if ndjson:
         streamed(monkeypatch, [tool("propose_strategy", **args)], ["请确认参数。"])
         events = stream(client, "chat", session_id="btc", question=QUESTION)

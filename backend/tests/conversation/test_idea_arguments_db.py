@@ -9,6 +9,7 @@ from pydantic_ai.models.function import FunctionModel
 from app.conversation import agent
 from tests.support.http import stream
 from tests.support.models import returns
+from tests.support.readings import read, stated
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import op, post
 
@@ -28,6 +29,8 @@ ENCODED = json.dumps(IDEA, ensure_ascii=False)
 def conversation(clients, monkeypatch):
     a, _ = clients
     monkeypatch.setattr(agent, "config", lambda: ("fixture", "configured", ""))
+    symbols, claim = ["BTC", "ETH"], dict(text=QUESTION)
+    read(monkeypatch, stated(QUESTION, "idea", symbols=symbols, hypothesis=claim))
     streamed(monkeypatch, ["要验证多长时间？默认近30天。"])
     done = stream(a, "chat", session_id="compare", question=QUESTION)[-1]
     assert done["type"] == "done"
@@ -40,7 +43,11 @@ def conversation(clients, monkeypatch):
 
 
 def choose(client, monkeypatch, idea, quote="过去14天"):
+    """The user picks the period; the reading quotes it (or misquotes it)."""
     seen = []
+    days = int("".join(c for c in quote if c.isdigit()))
+    window = dict(days=days, quote=quote)
+    read(monkeypatch, dict(act="update", task="idea", terms=dict(window=window)))
 
     async def respond(messages, info):
         retry = any(
@@ -50,7 +57,7 @@ def choose(client, monkeypatch, idea, quote="过去14天"):
         seen.append(messages)
         # GLM sent the same nested string even after a validation retry.
         if len(seen) == 1 or (retry and len(seen) == 2):
-            yield tool("validate_idea", idea=idea, window_quote=quote)
+            yield tool("validate_idea", idea=idea)
         else:
             yield "收到。"
 

@@ -2,6 +2,7 @@
 
 from app.conversation import agent
 from tests.support.http import stream
+from tests.support.readings import from_idea, read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import op, post
 
@@ -24,6 +25,7 @@ def test_retry_after_interrupted_idea_does_not_start_a_second_job(clients, monke
         yield "正在分析…"
         raise ConnectionError("fixture stream interrupted")
 
+    read(monkeypatch, from_idea(request["question"], idea))
     streamed(monkeypatch, [check], interrupted())
     *_, error = stream(a, "chat", **request)
     assert error["type"] == "error" and error["status"] == 502
@@ -32,6 +34,7 @@ def test_retry_after_interrupted_idea_does_not_start_a_second_job(clients, monke
     assert original["session_id"] == request["session_id"]
 
     # Retry resends the same question in the same session after the error.
+    read(monkeypatch, from_idea(request["question"], idea))
     streamed(monkeypatch, [check], ["已收到。"])
     *_, done = stream(a, "chat", **request)
     assert done["type"] == "done"
