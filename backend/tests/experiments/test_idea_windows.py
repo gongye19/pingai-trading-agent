@@ -356,3 +356,39 @@ def test_words_and_indicator_periods_are_not_lookbacks(text, days):
     # "and" is not "an d", "tend" is not "ten d", and an indicator's own period,
     # even with describing words before its name, is not the window.
     assert idea_window.intervals(text) == days
+
+
+HOLD_OFFER = (
+    "基准是10天均价，窗口 90 天，买入后不卖出。持有期设为 90 天，"
+    "每日计价，最后一天按收盘价估值。回测窗口是最近 90 个日历日，"
+    "大约从 2025-06-15 前后到今天。确认用“持有期 = 90 天”来模拟不卖出吗？"
+    "确认后我就开始回测。"
+)
+
+
+@pytest.mark.parametrize(
+    "previous,terms,extra,quote,allowed",
+    [
+        ("回测过去 90 天", "相对过去10天均价，买入后不卖出", "", "确认", True),
+        ("回测过去 90 天", "买入后不卖出", "", "过去90天", True),
+        ("回测过去 90 天", "买入后不卖出", "", "10天", False),
+        ("回测过去 90 天", "买入后不卖出", "还可改为60天。", "", False),
+        ("回测过去 90 天", "买入后不卖出", "先不启动。", "", False),
+        ("回测过去 90 天", "买入后不卖出，先别跑", "", "", False),
+        ("回测过去 90 天", "别跑了，只讨论不卖出", "", "", False),
+        ("回测过去 90 天", "换个问题", "", "", False),
+        ("回测过去 30 天", "买入后不卖出", "", "", False),
+        ("回测过去30天或90天", "买入后不卖出", "", "", False),
+        ("", "买入后不卖出", "", "", False),
+    ],
+)
+def test_confirm_holding_requires_matching_user_window(
+    previous, terms, extra, quote, allowed
+):
+    offer = HOLD_OFFER + extra
+    deps = reads.Deps(
+        "确认", window_offer=offer, history=((previous, ""), (terms, offer))
+    )
+    assert agent.chosen_window(deps, 90, quote, hold_to_end=True) is allowed
+    assert not agent.chosen_window(deps, 90, quote)
+    assert not agent.chosen_window(deps, 10, quote, hold_to_end=True)

@@ -84,7 +84,7 @@ FACTORS = {
 RULE_BEFORE = re.compile(
     r"(?:持有|持仓|持股|每隔?|间隔|频率|调仓周期|"
     r"\bhold(?:ing)?(?:\s+(?:period|it))?|\bevery|\binterval)\s*"
-    r"(?:期|时间)?\s*(?:为|是|:|：|for|of|is)?\s*(?:至少|最多)?\s*$",
+    r"(?:期|时间)?\s*(?:设为|为|是|=|:|：|for|of|is)?\s*(?:至少|最多)?\s*$",
     re.I,
 )
 RULE_AFTER = re.compile(
@@ -144,6 +144,9 @@ def intervals(text):
             continue
         count, unit = match.groups()
         count = number(count.lower())
+        # “最后一天” is an endpoint. “最后30天” still selects a window.
+        if count == 1 and unit in ("天", "日") and before.rstrip().endswith("最后"):
+            continue
         if compared(before, after, count, unit):
             continue
         days.add(count * FACTORS.get(unit.lower().removesuffix("s"), 1))
@@ -162,7 +165,41 @@ LIVE_EXCLUSION = re.compile(
 )
 
 
-def chosen_window(deps, days: int, quote: str) -> bool:
+def confirmed_hold(deps, days, source):
+    """A final hold question can be separate from the stated backtest window.
+
+    Require both the user's choice and a matching recap. Only the immediately
+    preceding no-sale clarification can connect the two turns.
+    """
+    if not source or not deps.history:
+        return ""
+    recent = [q for q, _ in deps.history[-2:]]
+    if not re.search(r"不卖|持有到|持有至|持仓到", recent[-1]):
+        return ""
+    if not re.search(r"回测|窗口|区间", source) or not re.search(
+        r"确认后(?:我|我们)?(?:就|会|将)?(?:立即|直接)?(?:开始|启动|进行|跑)(?:回测|实验)|"
+        r"(?:确认用|确认按|是否确认)[^。！？\n]{0,60}(?:持有|不卖)[^。！？\n]{0,40}[吗？?]",
+        source,
+    ):
+        return ""
+    if not re.search(r"不卖|持有到|持有至|持有期", source):
+        return ""
+    if not intervals(recent[-1]) and len(recent) > 1:
+        if re.search(r"别|取消|暂缓|先不|只讨论|不(?:想|要|用|回测)", recent[-1]):
+            return ""
+        if DEFER.search(recent[-1]) or WAIT.search(recent[-1]):
+            return ""
+        question = recent[0]
+    else:
+        question = recent[-1]
+    if not re.search(r"回测|测试|策略|实验", question):
+        return ""
+    if any(rule.search(question) for rule in (REFERENCE, DEFER, WAIT, ALTERNATIVES)):
+        return ""
+    return question if intervals(question) == {days} else ""
+
+
+def chosen_window(deps, days: int, quote: str, *, hold_to_end=False) -> bool:
     """A quote is supporting evidence, never a way to select part of a request."""
     if re.search(
         r"(?:别|不(?:要|用)?|勿)\s*(?:改|换)|\bnot (?:change|switch)\b",
@@ -189,9 +226,12 @@ def chosen_window(deps, days: int, quote: str) -> bool:
         return False
     source = question
     choices = question
+    confirmed = ""
     quote = quote.strip()
     if CONFIRM.fullmatch(question):
         source = getattr(deps, "window_offer", "")
+        if hold_to_end:
+            confirmed = confirmed_hold(deps, days, source)
         # A recommendation elsewhere in a report cannot authorize its past period.
         sentences = re.split(r"[。！？!?\n]|\.\s+", source)
         direct = any(
@@ -204,14 +244,18 @@ def chosen_window(deps, days: int, quote: str) -> bool:
             or REFERENCE.search(source)
             or DEFER.search(source)
             or not (
-                direct
+                confirmed
+                or direct
                 or any(OFFER.search(s) and intervals(s) == {days} for s in sentences)
             )
             or re.search(r"不(?:建议|推荐)|\b(?:not|don't)\b", source, re.I)
         ):
             return False
         choices = source
-        if direct:
+        if confirmed and not direct:
+            # Hyphens inside a single ISO date are not “30-90 days”.
+            choices = re.sub(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)", "DATE", source)
+        elif direct:
             # A separate caveat can contain “or”. Still check every duration
             # and suggestion, including alternatives outside the invitation.
             choices = "。".join(
@@ -225,6 +269,11 @@ def chosen_window(deps, days: int, quote: str) -> bool:
             return False
     if ALTERNATIVES.search(choices) or intervals(source) != {days}:
         return False
+    if confirmed and quote:
+        compact = re.sub(r"\s+", "", quote)
+        return intervals(quote) == {days} and any(
+            compact in re.sub(r"\s+", "", text) for text in (source, confirmed)
+        )
     return not quote or (quote in source and intervals(quote) == {days})
 
 

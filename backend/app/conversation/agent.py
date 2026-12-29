@@ -276,8 +276,11 @@ exited at the open after the holding sessions, daily closes, no costs.
 If a recurring purchase has no exit rule, ask how long to hold each purchase.
 Never invent a one-day exit. For holding through the end of a historical test,
 explain how a fixed hold as long as the look-back can model this and ask for
-confirmation before using it. State one concrete calendar window in the confirmation
-question. Each qualifying day can add another lot if cash permits. Open lots
+confirmation before using it. Ask in one short sentence with the actual number of
+calendar days, e.g. "确认回测过去 N 天，每笔持有 N 个交易日到期末吗？".
+Never estimate calendar dates. The report supplies the actual range.
+For a 10-session mean including today, use sum(closes[-10:])/10 with a length
+guard. Each qualifying day can add another lot if cash permits. Open lots
 are marked at each daily close for equity and drawdown, never forcibly sold at
 the end. For a confirmed no-sale test up to 365 days set hold=days. Use python mode
 for logic the DSL fields cannot express. Never read N days as N percent. Example python
@@ -665,6 +668,11 @@ def build(model, model_settings=None):
     async def allow_other(ctx, definition):
         return None if ctx.deps.swap else await allow_write(ctx, definition)
 
+    async def allow_strategy(ctx, definition):
+        if ctx.deps.needs_window or ctx.deps.needs_exit:
+            return None
+        return await allow_other(ctx, definition)
+
     async def allow_action(ctx, definition):
         return None if ctx.deps.no_action else await allow_other(ctx, definition)
 
@@ -848,7 +856,7 @@ def build(model, model_settings=None):
             "or confirm a specific suggested duration.",
         }
 
-    @agent.tool(retries=2, prepare=allow_other)
+    @agent.tool(retries=2, prepare=allow_strategy)
     async def propose_strategy(
         ctx: RunContext[Deps],
         plan: Annotated[Plan, BeforeValidator(plan_object)],
@@ -879,7 +887,9 @@ def build(model, model_settings=None):
                 "error": "clarification_required",
                 "detail": "The plan sells before the end. Clarify the holding period.",
             }
-        if not chosen_window(deps, plan.days, window_quote):
+        if not chosen_window(
+            deps, plan.days, window_quote, hold_to_end=plan.hold == plan.days
+        ):
             log.warning("Backtest declined: window_consent")
             return need_window(deps)
         if deps.plan:

@@ -231,3 +231,13 @@ def test_confirm_ma_backtest(clients, monkeypatch, hold):
     read.assert_called_once()
     result = replay(Plan(**item["spec"]), data)["result"]
     assert result["open"] >= 2 and not result["sales"] and result["drawdown"] > 0
+
+
+def test_no_repeated_backtest_tool_after_window_refusal(clients, monkeypatch):
+    a, _ = clients
+    step = call("propose_strategy", plan=plan(days=90, hold=90).model_dump())
+    seen = model(monkeypatch, step, "请确认回测区间？")
+    reply = post(a, "chat", session_id="here", question="确认")
+    assert "propose_strategy" in seen.offered[0]
+    assert "propose_strategy" not in seen.offered[1]
+    assert not reply["id"] and not work.claim()
