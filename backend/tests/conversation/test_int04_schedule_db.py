@@ -8,6 +8,7 @@ from app import worker
 from app.automation import signals
 from app.conversation import intent
 from tests.support.http import stream
+from tests.support.models import returns
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
@@ -269,7 +270,7 @@ def test_news_after_reload(clients, signed_exchange, monkeypatch, case, ndjson):
 
 
 @pytest.mark.parametrize("serial", [False, True])
-@pytest.mark.parametrize("case", ["duplicate", "extra", "correction"])
+@pytest.mark.parametrize("case", ["duplicate", "extra", "correction", "overruled"])
 def test_scheduled_proposals_keep_one_requested_job(
     clients, signed_exchange, monkeypatch, serial, case
 ):
@@ -284,13 +285,18 @@ def test_scheduled_proposals_keep_one_requested_job(
 
     async def judge(question, earlier, proposal):
         judged.append(proposal["query"])
+        if case == "overruled":
+            return True  # Even a permissive judge cannot add a second search.
         return question == q and all(proposal.get(k) == v for k, v in NEWS.items())
 
     monkeypatch.setattr(intent, "judge", judge)
     steps = [prepare(**p) for p in proposals]
-    model(monkeypatch, *(steps if serial else [steps]), "Noted.")
+    seen = model(monkeypatch, *(steps if serial else [steps]), "Noted.")
     reply = post(a, "chat", session_id="news", question=q)
     assert judged and "ETH" in judged
+    if case == "overruled":
+        assert judged == ["ETH"]
+        assert returns(seen)[-1].get("reason") == "budget"
     if case == "correction":
         assert judged == ["BTC", "ETH"]
     (job,) = op(a)["items"]
@@ -298,3 +304,72 @@ def test_scheduled_proposals_keep_one_requested_job(
     assert job["kind"] == "task" and job["state"] == "active"
     assert all(job["spec"].get(k) == v for k, v in NEWS.items() if k != "kind")
     assert not reply["approval"] and not op(a)["trades"] and not signed_exchange[-1]
+
+
+@pytest.mark.parametrize("extra", ["trade", "news"])
+@pytest.mark.parametrize("case", ["allowed", "omitted", "wrong", "refused", "timeout"])
+def test_separate_request_needs_both_checks(
+    clients, signed_exchange, monkeypatch, extra, case
+):
+    a = clients[0]
+    q = "ETH 低于 1900 美元提醒我"
+    alert = dict(kind="alert", symbol="ETH", threshold=1900, direction="below")
+    r = readings.from_action(q, alert)
+    q += (
+        "，另请现在撤掉交易所所有挂单"
+        if extra == "trade"
+        else "，另每小时去 Hacker News 搜 ETH"
+    )
+    other = "news" if extra == "trade" else "trade"
+    if case != "omitted":
+        r["also"] = [other if case == "wrong" else extra]
+    readings.read(monkeypatch, r)
+    checked = []
+
+    async def judge(question, earlier, proposal):
+        checked.append(proposal["kind"])
+        if case == "timeout":
+            raise TimeoutError
+        return case != "refused"
+
+    monkeypatch.setattr(intent, "judge", judge)
+    action = NEWS if extra == "news" else dict(kind="cancel_all")
+    model(monkeypatch, prepare(**action), "Noted.")
+    reply = post(a, "chat", question=q, session_id="extra")
+    snapshot = op(a)
+    assert checked == ([] if case in ("omitted", "wrong") else [action["kind"]])
+    assert not signed_exchange[-1]
+    if case != "allowed":
+        assert not reply["actions"] and not reply["approval"]
+        assert not snapshot["items"] and not snapshot["trades"]
+    elif extra == "trade":
+        assert reply["approval"]["kind"] == "trade" and not snapshot["items"]
+    else:
+        (job,) = snapshot["items"]
+        assert job["kind"] == "task" and job["state"] == "active"
+        assert not reply["approval"] and not snapshot["trades"]
+
+
+@pytest.mark.parametrize("ndjson", [False, True])
+def test_cancel_review_is_not_exchange_cancellation(
+    clients, signed_exchange, monkeypatch, ndjson
+):
+    a = clients[0]
+    replace = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
+    alert = dict(kind="alert", symbol="ETH", direction="below", threshold=1900)
+    readings.read(
+        monkeypatch,
+        readings.from_action(ORDER, BUY),
+        readings.from_action(replace, alert, "update"),
+    )
+    model(monkeypatch, prepare(**BUY), "Review.")
+    first = post(a, "chat", question=ORDER, session_id="replace")
+    old = dict(run=first["approval"]["run"], approve=True)
+    model(monkeypatch, prepare(kind="cancel_all"), prepare(**NOTICE), "Noted.")
+    reply, _ = ask(a, dict(question=replace, session_id="replace"), ndjson)
+    assert not reply["approval"] and not signed_exchange[-1] and not op(a)["trades"]
+    assert a.post(P + "chat/approve", json=old).status_code == 409
+    (live,) = [i for i in op(a)["items"] if i["state"] == "active"]
+    assert [card["id"] for card in reply["actions"]] == [live["id"]]
+    assert not live["spec"].get("side") and not live["spec"].get("usd")
+    assert all(live["spec"][k] == v for k, v in NOTICE.items() if k != "kind")
