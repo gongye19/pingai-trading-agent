@@ -1,6 +1,7 @@
 """INT-04. HTTP effects of scripted proposals, independent of language accuracy."""
 
 from concurrent.futures import ThreadPoolExecutor
+from importlib.util import find_spec
 from threading import Barrier
 
 import pytest
@@ -26,7 +27,36 @@ REQUEST = (
 )
 
 
+def daily_move(monkeypatch, *, trade=True):
+    """On S2 supply the interpreter separately from the proposed action."""
+    if find_spec("tests.support.readings") is None:
+        return
+    from tests.support import readings
+
+    if not hasattr(readings, "from_action"):
+        return
+    terms = dict(
+        symbols=[dict(ticker="ETH", quote="ETH")],
+        trigger=dict(price=2, basis="utc_open", direction="below", quote="2%"),
+        lasts=dict(period="today", quote="今天" if trade else "today"),
+        cadence=dict(seconds=300, quote="五分钟" if trade else "5 minutes"),
+    )
+    if trade:
+        terms.update(
+            amount=dict(value=25, unit="usd", quote="25 美元"),
+            trade=dict(side="buy", quote="买入"),
+        )
+    readings.read(
+        monkeypatch,
+        dict(act="new", task="tracking" if trade else "alert", terms=terms),
+        dict(act="cancel", task="tracking")
+        if trade
+        else dict(act="other", task="none"),
+    )
+
+
 def review(client, monkeypatch):
+    daily_move(monkeypatch)
     model(monkeypatch, "unused")
     streamed(
         monkeypatch,
@@ -81,6 +111,7 @@ def test_track_decision_once(clients, signed_exchange, monkeypatch, decision_typ
 def test_unconfirmed_proposal_cannot_become_a_receipt(
     clients, signed_exchange, monkeypatch, timeout
 ):
+    daily_move(monkeypatch)
     checked = []
 
     async def judge(question, earlier, proposal):
@@ -107,6 +138,7 @@ def test_unconfirmed_proposal_cannot_become_a_receipt(
 
 def test_notice_and_reviewed_control(clients, signed_exchange, monkeypatch):
     a, b = clients
+    daily_move(monkeypatch, trade=False)
     model(monkeypatch, prepare(**SIGNAL), "Monitoring.")
     notice = post(
         a,
