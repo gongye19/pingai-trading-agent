@@ -5,11 +5,35 @@ import pytest
 from app.conversation import agent
 from tests.support.models import call
 from tests.support.nvda import COIN, configure
+from tests.support.readings import by_question
 from tests.support.workspace import model, op, post, prepare
 
 BUY = "帮我跟踪xyz:NVDA 合约价格跌到200就买入20美元，"
 SELL = "帮我跟踪xyz:NVDA 合约价格涨到200就卖出20美元，"
 SCHEDULE = "，有效24小时，每60秒检查一次，只触发一次。"
+
+
+def understood(question, text, buying):
+    """What the interpreter reads: the order, and whether it may open a position
+    in the user's words (`text`, such as 只减仓 or 开空)."""
+    intent = text.removesuffix(SCHEDULE)
+    terms = dict(
+        symbols=[dict(ticker=COIN, quote="xyz:NVDA")],
+        trigger=dict(
+            price=200,
+            direction="below" if buying else "above",
+            quote="跌到200" if buying else "涨到200",
+        ),
+        trade=dict(
+            side="buy" if buying else "sell", quote="买入" if buying else "卖出"
+        ),
+        amount=dict(value=20, unit="usd", quote="20美元"),
+        reduce=dict(only=intent != "开空", quote=intent),
+    )
+    if SCHEDULE in question:
+        terms["lasts"] = dict(period="24h", quote="有效24小时")
+        terms["cadence"] = dict(seconds=60, quote="每60秒")
+    return dict(act="new", task="tracking", terms=terms)
 
 
 @pytest.fixture
@@ -34,6 +58,7 @@ def conditional_order(clients, signed_exchange, monkeypatch):
             **proposal,
         )
         seen = model(monkeypatch, action, *then, "请确认。")
+        by_question(monkeypatch, {question: understood(question, text, buying)})
         reply = post(a, "chat", session_id="conditional", question=question)
         state = op(a)
         assert not sent and not state["trades"]

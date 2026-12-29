@@ -2,6 +2,7 @@
 
 import pytest
 
+from tests.support.readings import read
 from tests.support.workspace import model, op, post, prepare
 
 BUY = "现在买入100美元ETH"
@@ -65,6 +66,18 @@ def test_utc_alert_keeps_only_requested_terms(
     clients, signed_exchange, monkeypatch, buy
 ):
     a, _ = clients
+    # What each message states, in the user's own words.
+    terms = dict(
+        symbols=[dict(ticker="ETH", quote="ETH")],
+        trigger=dict(price=3, basis="utc_open", direction="below", quote="跌 3%"),
+        lasts=dict(period="today", quote="今天"),
+    )
+    if buy:
+        terms |= dict(
+            trade=dict(side="buy", quote="买"),
+            amount=dict(value=100, unit="usd", quote="100 美元"),
+        )
+    read(monkeypatch, dict(act="new", task="tracking" if buy else "alert", terms=terms))
     reply = ask(
         a,
         monkeypatch,
@@ -75,6 +88,12 @@ def test_utc_alert_keeps_only_requested_terms(
         threshold=3,
         lasts="today",
     )
+    if not buy:
+        # A notice was asked: the model's order is refused, never stripped into
+        # an alert or sent for review (INT-02 S2).
+        assert not op(a)["items"] and not reply["actions"] and not reply["approval"]
+        assert not op(a)["trades"] and not signed_exchange[-1]
+        return
     (item,) = op(a)["items"]
     assert item["id"] == reply["actions"][0]["id"] and item["kind"] == "alert"
     spec = item["spec"]

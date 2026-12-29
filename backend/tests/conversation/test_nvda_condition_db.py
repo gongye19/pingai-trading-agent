@@ -12,14 +12,18 @@ from tests.support.nvda import (
     INFERRED,
     LEVERAGE,
     QUESTION,
+    READINGS,
     configure,
 )
+from tests.support.readings import by_question
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import P, model, op, post, prepare
 
 
 @pytest.fixture
 def nvda(signed_exchange, monkeypatch):
+    # The interpreter reads only the user's words in each message.
+    by_question(monkeypatch, READINGS)
     return configure(signed_exchange, monkeypatch)
 
 

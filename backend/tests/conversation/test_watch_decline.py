@@ -7,6 +7,7 @@ import pytest
 
 from app.conversation import agent
 from tests.support.models import call, use
+from tests.support.readings import from_action, read
 
 DECLINED = [
     "英伟达跌5%也不要告诉我",
@@ -90,5 +91,13 @@ def test_prepare_action_refuses_a_declined_watch_before_creating_it(
 
 
 def test_prepare_action_still_starts_a_reminder_that_declines_buying(monkeypatch):
+    read(monkeypatch, from_action(KEPT[0], ALERT))
     created, tool = run(monkeypatch, KEPT[0], ALERT)
     assert created == ["alert"] and tool["status"] == "active"
+
+
+def test_a_reminder_read_as_one_never_gains_the_models_order(monkeypatch):
+    read(monkeypatch, from_action(KEPT[0], ALERT))
+    created, tool = run(monkeypatch, KEPT[0], ALERT | dict(side="buy", usd=100))
+    assert not created and tool["error"] == "clarification_required"
+    assert "pending task kind is alert" in tool["detail"]

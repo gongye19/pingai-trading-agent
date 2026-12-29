@@ -556,3 +556,309 @@ def test_postponing_voids_an_offer_or_confirmation(state, terms):
     assert loose.draft["offered"] is None and loose.draft["confirmed"] is None
     again = task_state.apply(later.draft, reading("confirm"), "确认", "确认")
     assert not again.confirmed and not task_state.ready(again.draft, "confirm")
+
+
+# Price alerts and conditional orders (INT-02 S2).
+ORDER_ASK = "ETH 跌到 2000 美元就买入 100 美元，有效 7 天，每 5 分钟检查一次"
+ORDER = dict(
+    symbols=[dict(ticker="ETH", quote="ETH")],
+    trigger=dict(price=2000, direction="below", quote="跌到 2000 美元"),
+    trade=dict(side="buy", quote="买入"),
+    amount=dict(value=100, unit="usd", quote="100 美元"),
+    lasts=dict(period="7d", quote="有效 7 天"),
+    cadence=dict(seconds=300, quote="每 5 分钟"),
+)
+
+
+def order(said=ORDER_ASK, act="new", draft=None, **change):
+    return apply(draft, said, act, "tracking", **(ORDER | change))
+
+
+def test_a_complete_order_in_the_users_words_is_ready():
+    outcome = order()
+    assert not outcome.rejected and not task_state.missing(outcome.draft)
+    assert not task_state.blocked(outcome.draft)
+    assert task_state.ready(outcome.draft, "new")
+
+
+@pytest.mark.parametrize(
+    "said,term,ok",
+    [
+        # A percent move is never a price, and a price is never a percent move.
+        ("ETH 跌 3% 就买", dict(trigger=dict(price=3, quote="跌 3%")), False),
+        (
+            "ETH 跌 3% 就买",
+            dict(trigger=dict(price=3, basis="utc_open", quote="跌 3%")),
+            True,
+        ),
+        (
+            "ETH 跌百分之三就买",
+            dict(trigger=dict(price=3, basis="utc_open", quote="跌百分之三")),
+            True,
+        ),
+        (
+            "ETH 跌到 3 美元",
+            dict(trigger=dict(price=3, basis="utc_open", quote="跌到 3 美元")),
+            False,
+        ),
+        ("ETH 跌到 1,940 就买", dict(trigger=dict(price=1940, quote="1,940")), True),
+        ("ETH 跌 3% 就买", dict(trigger=dict(price=1940, quote="跌 3%")), False),
+        # Each size keeps its unit: dollars, the coin itself, or contracts.
+        ("买 2 张", dict(amount=dict(value=2, unit="usd", quote="买 2 张")), False),
+        ("买 2 张", dict(amount=dict(value=2, unit="quantity", quote="2 张")), False),
+        ("买 2 张", dict(amount=dict(value=2, unit="contracts", quote="2 张")), True),
+        ("买 $2", dict(amount=dict(value=2, unit="contracts", quote="$2")), False),
+        (
+            "买 0.5 ETH",
+            dict(amount=dict(value="0.5", unit="quantity", quote="0.5 ETH")),
+            True,
+        ),
+        ("买 3% 仓位", dict(amount=dict(value=3, unit="usd", quote="3%")), False),
+        # An order's size names its unit; the coin's name is a quantity (04).
+        ("买入 25 ETH", dict(amount=dict(value=25, unit="usd", quote="25 ETH")), False),
+        ("买入 25", dict(amount=dict(value=25, unit="usd", quote="买入 25")), False),
+        ("买入 25", dict(amount=dict(value=25, unit="quantity", quote="25")), False),
+        ("买入 25U", dict(amount=dict(value=25, unit="usd", quote="25U")), True),
+        # USDT is a coin, not a dollar unit. A dollar sign before a coin name is
+        # dollars of that coin, never a quantity of it (04).
+        (
+            "买入 25 USDT",
+            dict(amount=dict(value=25, unit="usd", quote="25 USDT")),
+            False,
+        ),
+        (
+            "买入 $25 ETH",
+            dict(amount=dict(value=25, unit="usd", quote="$25 ETH")),
+            True,
+        ),
+        (
+            "买入 $25 ETH",
+            dict(amount=dict(value=25, unit="quantity", quote="$25 ETH")),
+            False,
+        ),
+        (
+            "买入 25 USDC",
+            dict(amount=dict(value=25, unit="usd", quote="25 USDC")),
+            True,
+        ),
+        # A length of time or a multiple is never the trigger price (04).
+        ("持续 7 天", dict(trigger=dict(price=7, quote="持续 7 天")), False),
+        ("每 300 秒", dict(trigger=dict(price=300, quote="每 300 秒")), False),
+        ("2倍", dict(trigger=dict(price=2, quote="2倍")), False),
+        ("有效 5 天", dict(leverage=dict(times=5, quote="有效 5 天")), False),
+        ("leverage 5", dict(leverage=dict(times=5, quote="leverage 5")), True),
+        ("leverage = 5", dict(leverage=dict(times=5, quote="leverage = 5")), True),
+        # A space ends an English unit word; it does not join it to the next (04).
+        (
+            "Actually use 15 USD instead.",
+            dict(amount=dict(value=15, unit="usd", quote="15 USD")),
+            True,
+        ),
+        (
+            "买 0.01 ETH instead",
+            dict(amount=dict(value="0.01", unit="quantity", quote="0.01 ETH")),
+            True,
+        ),
+        (
+            "valid 24 h then stop",
+            dict(lasts=dict(period="24h", quote="24 h")),
+            True,
+        ),
+        ("5x", dict(leverage=dict(times=5, quote="5x")), True),
+        ("每 25 秒", dict(amount=dict(value=25, unit="usd", quote="每 25 秒")), False),
+        ("逐仓25倍", dict(amount=dict(value=25, unit="usd", quote="逐仓25倍")), False),
+        ("每 25 秒", dict(cadence=dict(seconds=1500, quote="每 25 秒")), False),
+        ("每 25 秒", dict(cadence=dict(seconds=60, quote="每 25 秒")), False),
+        ("每 300 分钟", dict(cadence=dict(seconds=18000, quote="每 300 分钟")), True),
+        ("每 300 分钟", dict(cadence=dict(seconds=300, quote="每 300 分钟")), False),
+        ("每小时检查", dict(cadence=dict(seconds=3600, quote="每小时")), True),
+        (
+            "every 2 hours",
+            dict(cadence=dict(seconds=7200, quote="every 2 hours")),
+            True,
+        ),
+        ("持续 24 分钟", dict(lasts=dict(period="24h", quote="持续 24 分钟")), False),
+        (
+            "今天，每 24 分钟",
+            dict(lasts=dict(period="today", quote="今天，每 24 分钟")),
+            False,
+        ),
+        ("五倍杠杆", dict(leverage=dict(times=5, quote="五倍杠杆")), True),
+        ("五倍杠杆", dict(leverage=dict(times=3, quote="五倍杠杆")), False),
+        ("有效24小时", dict(lasts=dict(period="24h", quote="有效24小时")), True),
+        # Latin units end before Chinese text too (00, real GLM run).
+        ("24h内有效", dict(lasts=dict(period="24h", quote="24h内有效")), True),
+        ("每5min检查", dict(cadence=dict(seconds=300, quote="每5min检查")), True),
+        ("300s一次", dict(cadence=dict(seconds=300, quote="300s一次")), True),
+        ("300shares", dict(cadence=dict(seconds=300, quote="300shares")), False),
+        ("有效一周", dict(lasts=dict(period="7d", quote="有效一周")), True),
+        ("有效7天", dict(lasts=dict(period="30d", quote="有效7天")), False),
+        ("今天有效", dict(lasts=dict(period="today", quote="今天")), True),
+        ("每5分钟", dict(cadence=dict(seconds=300, quote="每5分钟")), True),
+        ("每 60 秒", dict(cadence=dict(seconds=60, quote="每 60 秒")), True),
+        ("每5分钟", dict(cadence=dict(seconds=600, quote="每5分钟")), False),
+    ],
+)
+def test_order_terms_are_checked_against_the_users_words(said, term, ok):
+    eth = [dict(ticker="ETH", quote="买")] if "买" in said else None
+    outcome = apply(None, said, "new", "tracking", symbols=eth, **term)
+    (name,) = term
+    assert (name in outcome.draft["terms"]) is ok
+    assert (outcome.rejected == [name]) is not ok
+
+
+def test_one_number_written_once_cannot_be_the_price_and_the_size():
+    said = "ETH 到 100 美元就买"
+    outcome = apply(
+        None,
+        said,
+        "new",
+        "tracking",
+        trigger=dict(price=100, quote="到 100 美元"),
+        amount=dict(value=100, unit="usd", quote="100 美元"),
+    )
+    assert sorted(outcome.rejected) == ["amount", "trigger"]
+    said = "ETH 到 100 就买 100 美元"
+    outcome = apply(
+        None,
+        said,
+        "new",
+        "tracking",
+        trigger=dict(price=100, quote="到 100"),
+        amount=dict(value=100, unit="usd", quote="100 美元"),
+    )
+    assert not outcome.rejected
+
+
+def test_an_alert_keeps_no_order_terms():
+    said = "ETH 跌到 2000 美元提醒我，买入 100 美元"
+    kept = ("symbols", "trigger", "trade", "amount")
+    outcome = apply(None, said, "new", "alert", **{n: ORDER[n] for n in kept})
+    assert set(outcome.draft["terms"]) == {"symbols", "trigger"}
+    assert not outcome.rejected
+
+
+def test_turning_an_alert_into_an_order_carries_the_trigger_and_voids_approval():
+    said = "ETH 跌到 2000 美元提醒我，有效 7 天"
+    alert = stored(
+        apply(
+            None,
+            said,
+            "new",
+            "alert",
+            symbols=ORDER["symbols"],
+            trigger=ORDER["trigger"],
+            lasts=ORDER["lasts"],
+        )
+    )
+    alert |= {"offered": 1, "confirmed": 1}
+    change = "改成到时买入 100 美元"
+    outcome = apply(
+        alert,
+        change,
+        "update",
+        "tracking",
+        trade=dict(side="buy", quote="买入"),
+        amount=dict(value=100, unit="usd", quote="100 美元"),
+    )
+    draft = outcome.draft
+    assert draft["kind"] == "tracking" and draft["id"] is None and outcome.changed
+    assert set(draft["terms"]) == {"symbols", "trigger", "lasts", "trade", "amount"}
+    assert draft["offered"] is None and draft["confirmed"] is None
+
+
+@pytest.mark.parametrize(
+    "change,gaps",
+    [
+        (dict(trade=None), ["trade"]),
+        (dict(amount=dict(value=1, unit="contracts", quote="1")), ["amount"]),
+        (dict(leverage=dict(times=5, quote="5")), ["margin"]),
+        (dict(margin=dict(mode="cross", quote="买入")), ["leverage"]),
+        # A detailed order states its expiry and cadence; a dollar order need not.
+        (dict(lasts=None, cadence=None), []),
+        (
+            dict(
+                lasts=None,
+                cadence=None,
+                amount=dict(value="0.5", unit="quantity", quote="0.5"),
+            ),
+            ["lasts", "cadence"],
+        ),
+    ],
+)
+def test_what_a_conditional_order_still_needs(change, gaps):
+    said = ORDER_ASK + "；数量 0.5 ETH；1 张；5 倍"
+    terms = {n: t for n, t in (ORDER | change).items() if t is not None}
+    draft = apply(None, said, "new", "tracking", **terms).draft
+    assert task_state.missing(draft) == gaps
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        (
+            dict(
+                symbols=[
+                    dict(ticker="ETH", quote="ETH"),
+                    dict(ticker="BTC", quote="BTC"),
+                ]
+            ),
+            "one_symbol",
+        ),
+        (
+            dict(trigger=dict(price=2000, other_price=True, quote="跌到 2000 美元")),
+            "other_price",
+        ),
+        (
+            dict(
+                reduce=dict(only=True, quote="买入"),
+                leverage=dict(times=5, quote="5 倍"),
+                margin=dict(mode="cross", quote="买入"),
+            ),
+            "reduce_leverage",
+        ),
+    ],
+)
+def test_orders_that_cannot_run_as_stated(change, reason):
+    said = ORDER_ASK + " BTC 5 倍"
+    draft = apply(None, said, "new", "tracking", **(ORDER | change)).draft
+    assert task_state.blocked(draft) == reason
+    assert task_text.blocked(draft, reason, True).startswith("尚未创建")
+
+
+def test_an_alert_proposal_is_compared_with_the_draft():
+    from app.contracts import Action
+
+    said = "ETH 跌到 2000 美元提醒我"
+    draft = apply(
+        None,
+        said,
+        "new",
+        "alert",
+        symbols=ORDER["symbols"],
+        trigger=dict(price=2000, quote="2000 美元"),
+    ).draft
+    ok = dict(kind="alert", symbol="ETH", threshold=2000, direction="below")
+    assert task_state.alert_mismatch(draft, Action(**ok)) == []
+    # A direction, expiry or cadence the user left open is the model's.
+    loose = ok | dict(direction="above", lasts="today", interval=900)
+    assert task_state.alert_mismatch(draft, Action(**loose)) == []
+    assert task_state.alert_mismatch(draft, Action(**(ok | {"symbol": "BTC"}))) == [
+        "symbols"
+    ]
+    assert task_state.alert_mismatch(draft, Action(**(ok | {"threshold": 2001}))) == [
+        "trigger"
+    ]
+    armed = ok | dict(side="buy", usd=100)
+    assert task_state.alert_mismatch(draft, Action(**armed)) == ["trade"]
+
+
+def test_the_order_recap_says_approval_still_comes_first():
+    draft = order().draft
+    text = task_text.recap(draft, True)
+    assert text.startswith(
+        "请确认条件单条款：标的 ETH；跌到或低于 2,000 美元时触发；买入"
+    )
+    assert "批准前不会下单" in text
+    assert "有效期 7 天" in text and "每 300 秒检查一次" in text
+    assert task_text.cancelled(draft, True) == "已取消待定的条件单，未启动任何任务。"

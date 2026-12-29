@@ -8,6 +8,7 @@ from app import worker
 from app.automation import signals, work
 from app.conversation import agent, streaming
 from app.execution import testnet
+from tests.support.readings import read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
@@ -179,20 +180,22 @@ def test_replacing_pending_buy_only_allows_notification(
 ):
     a, _ = clients
     q = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
+    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    notice = dict(
+        act="new",
+        task="alert",
+        terms=dict(symbols=[dict(ticker="ETH", quote="ETH")], trigger=trigger),
+    )
+    read(monkeypatch, notice, notice)
     model(monkeypatch, prepare(kind="cancel_all"), "OK")
     reply = post(a, "chat", question=q, session_id="s")
     assert not reply["actions"] and not reply["approval"] and not op(a)["trades"]
+    plain = dict(kind="alert", symbol="ETH", threshold=1900, direction="below")
+    # The order the tool adds is refused; only the plain alert is created.
     model(
         monkeypatch,
-        prepare(
-            kind="alert",
-            symbol="ETH",
-            threshold=1900,
-            direction="below",
-            side="buy",
-            usd=20,
-            lasts="24h",
-        ),
+        prepare(**plain, side="buy", usd=20, lasts="24h"),
+        prepare(**plain),
         "OK",
     )
     reply = post(a, "chat", question=q, session_id="s")

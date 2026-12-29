@@ -12,7 +12,7 @@ from app.conversation import agent
 from app.execution import orders, testnet
 from app.market import market_data, markets
 from tests.support.models import bars, call, feed, python_plan
-from tests.support.readings import from_plan, read
+from tests.support.readings import from_action, from_plan, read
 from tests.support.workspace import (
     P,
     command,
@@ -74,15 +74,18 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
     a, _ = clients
     monkeypatch.setattr(signals, "x_token", lambda owner: None)
     monkeypatch.setattr(signals, "quote", lambda s: ("91000", "fixture mid"))
+    alert = dict(kind="alert", symbol="BTC", threshold=90000, direction="below")
     seen = model(
         monkeypatch,
         call("quote", symbol="BTC"),
-        prepare(kind="alert", symbol="BTC", threshold=90000, direction="below"),
+        prepare(**alert),
         prepare(kind="task", query="BTC ETF", source="X"),
         call("workspace_records"),
         "BTC is 91000 (fixture mid). Alert card ready; X is not authorized.",
     )
-    reply = post(a, "chat", question="BTC alert, X news and my tasks", session_id="s")
+    question = "BTC alert below 90000, X news and my tasks"
+    read(monkeypatch, from_action(question, alert))
+    reply = post(a, "chat", question=question, session_id="s")
     (card,) = reply["actions"]
     assert card["kind"] == "alert" and card["state"] == "active"
     assert (
@@ -96,7 +99,8 @@ def test_one_reply_runs_several_intents_independently(clients, monkeypatch):
         if p.part_kind == "tool-return"
     )
     assert alert["status"] == "active"
-    assert refused["error"] == "conflict" and "X" in refused["detail"]
+    # The reading found a price alert asked, so the news search is not written.
+    assert refused["error"] == "policy_blocked" and "news search" in refused["detail"]
     # The model sees this account's own records, including the new draft.
     assert [x["kind"] for x in records["items"]] == ["alert"]
     assert [x["kind"] for x in op(a)["items"]] == ["alert"]
@@ -305,11 +309,17 @@ def test_tracked_task_places_its_approved_order_once_then_ends(
     post(a, "wallet", address=address)
     cfg["agentKey"] = Account.create().key
     model(monkeypatch, prepare(**order), "Done.")
-    reply = post(a, "chat", question="If ETH is above 100 today, buy $20")
+    question = "If ETH is above 100 today, buy $20"
+    read(monkeypatch, from_action(question, order))
+    # Asked while the Testnet mid is below the level: a level already met would
+    # fire at once, so the server would ask to adjust it instead.
+    info["allMids"]["ETH"] = "90"
+    reply = post(a, "chat", question=question)
     approval = reply["approval"]
     assert approval["kind"] == "alert" and op(a)["items"][0]["state"] == "draft"
     # The approval starts the task; the dialog is the only confirmation.
     post(a, "chat/approve", run=approval["run"], approve=True)
+    info["allMids"]["ETH"] = "2000"
     (job,) = op(a)["items"]
     assert job["state"] == "active" and job["result"]["expiresAt"].endswith("+00:00")
     draft = post(b, "prepare", **order)

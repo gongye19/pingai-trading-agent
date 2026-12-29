@@ -47,3 +47,32 @@ CONTRACT = dict(
     leverage=5,
     cross=False,
 )
+
+
+# What the interpreter reads from each message: only the user's own words.
+NVDA = [dict(ticker=COIN, quote="英伟达")]
+QUESTION_READ = dict(
+    act="new",
+    task="tracking",
+    terms=dict(
+        symbols=NVDA,
+        trigger=dict(price=200, quote="到200"),
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=1, unit="contracts", quote="一张合约"),
+        leverage=dict(times=5, quote="五倍杠杆"),
+    ),
+)
+DETAILS_READ = dict(
+    act="update",
+    task="tracking",
+    terms=dict(
+        symbols=[dict(ticker=COIN, quote="xyz:NVDA")],
+        trigger=dict(price=200, direction="above", quote="涨到或高于200美元"),
+        amount=dict(value=1, unit="quantity", quote="实际数量1 NVDA"),
+        leverage=dict(times=5, quote="5倍"),
+        margin=dict(mode="isolated", quote="逐仓"),
+        lasts=dict(period="24h", quote="有效24小时"),
+        cadence=dict(seconds=60, quote="每60秒"),
+    ),
+)
+READINGS = {QUESTION: QUESTION_READ, DETAILS: DETAILS_READ}

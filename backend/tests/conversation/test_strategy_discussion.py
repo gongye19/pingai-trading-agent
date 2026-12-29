@@ -11,7 +11,8 @@ from pydantic_ai.models.function import FunctionModel
 
 from app.conversation import agent, tracking
 from app.market import markets
-from tests.support.models import call, returns, use
+from tests.support.models import call, returns, trading, use
+from tests.support.readings import from_action, read
 
 STRATEGY = "帮我创建一个策略 nvidia每跌3% 就买一张合约"
 ONE_OFF = "英伟达到200就买一张合约 五倍杠杆"
@@ -33,6 +34,19 @@ ASKED = dict(
     threshold=200,
     contracts=1,
     leverage=5,
+)
+# The task reading of ONE_OFF: the server asks from these terms, never from the
+# model's ask_details arguments.
+ONE_OFF_READ = dict(
+    act="new",
+    task="tracking",
+    terms=dict(
+        symbols=[dict(ticker="xyz:NVDA", quote="英伟达")],
+        trigger=dict(price=200, quote="到200"),
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=1, unit="contracts", quote="一张合约"),
+        leverage=dict(times=5, quote="五倍杠杆"),
+    ),
 )
 ORDER_ALERT = dict(
     kind="alert",
@@ -83,7 +97,10 @@ def test_order_wording_goes_to_the_model_which_may_just_answer(monkeypatch, ques
 
 def test_ask_details_conditional_order_asks_only_the_rest_with_a_form(monkeypatch):
     created = written(monkeypatch)
-    seen = use(monkeypatch, call("ask_details", **ASKED), "should not run")
+    read(monkeypatch, ONE_OFF_READ)
+    # The call's own terms are not what the server records or asks from.
+    asked = ASKED | dict(threshold=999, side="sell")
+    seen = use(monkeypatch, call("ask_details", **asked), "should not run")
     deps = ask(ONE_OFF)
     assert len(seen) == 1 and deps.asked
     assert deps.answer.startswith(tracking.ZH)
@@ -100,17 +117,51 @@ def test_ask_details_conditional_order_asks_only_the_rest_with_a_form(monkeypatc
 def test_ask_details_without_an_exact_market_asks_for_it_and_shows_no_form(
     monkeypatch,
 ):
-    use(monkeypatch, call("ask_details", **(ASKED | {"symbol": "NVDA"})))
+    plain = [dict(ticker="NVDA", quote="英伟达")]
+    read(
+        monkeypatch,
+        ONE_OFF_READ | {"terms": ONE_OFF_READ["terms"] | {"symbols": plain}},
+    )
+    use(monkeypatch, call("ask_details", **ASKED))
     deps = ask(ONE_OFF)
     assert "Hyperliquid Testnet 永续合约的准确代码" in deps.answer and deps.form is None
 
 
-def test_ask_details_with_every_term_sends_the_model_to_prepare_action(monkeypatch):
-    whole = ASKED | dict(quantity="1", cross=False, lasts="24h", interval=60)
-    seen = use(monkeypatch, call("ask_details", **whole), "好的。")
+WHOLE = "xyz:NVDA 跌到200就买入实际数量1 NVDA，逐仓5倍，有效24小时，每60秒检查一次"
+WHOLE_ORDER = dict(
+    kind="alert",
+    symbol="xyz:NVDA",
+    side="buy",
+    threshold=200,
+    direction="below",
+    quantity="1",
+    leverage=5,
+    cross=False,
+    lasts="24h",
+    interval=60,
+)
+
+
+def test_ask_details_with_every_term_gets_the_servers_account(monkeypatch):
+    # Nothing is left to ask: the server states the draft instead of sending the
+    # model round again, which could end in no answer at all (00, real GLM run).
+    created = written(monkeypatch)
+    read(monkeypatch, from_action(WHOLE, WHOLE_ORDER))
+    seen = use(monkeypatch, call("ask_details", **ASKED), "好的。")
+    deps = ask(WHOLE)
+    assert len(seen) == 1 and deps.asked and deps.form is None
+    assert (
+        deps.answer.startswith("请确认条件单条款") and "批准前不会下单" in deps.answer
+    )
+    assert not created and not deps.actions and deps.approval is None
+
+
+def test_ask_details_without_a_reading_says_so_and_asks_nothing(monkeypatch):
+    created = written(monkeypatch)
+    use(monkeypatch, call("ask_details", **ASKED))
     deps = ask(ONE_OFF)
-    assert len(seen) == 2 and not deps.asked and deps.form is None
-    assert "Call prepare_action kind alert" in str(seen[-1][-1])
+    assert deps.answer.startswith("未能确认这条消息的意图") and deps.form is None
+    assert not created and not deps.actions
 
 
 def test_ask_details_strategy_returns_the_models_question_and_creates_nothing(
@@ -135,18 +186,28 @@ def test_strategy_ask_details_needs_its_question(monkeypatch):
 )
 def test_a_repeated_rule_proposed_as_one_order_is_still_refused(monkeypatch, question):
     created = written(monkeypatch)
+    read(monkeypatch, dict(act="new", task="strategy"))
     seen = use(monkeypatch, call("prepare_action", action=ORDER_ALERT), "先确认条件。")
     deps = ask(question)
     (refused,) = returns(seen)
-    assert refused["error"] == "policy_blocked" and "Strategy" in refused["detail"]
+    assert refused["error"] == "clarification_required"
+    assert "pending task kind is strategy" in refused["detail"]
     assert not created and not deps.actions and deps.approval is None
 
 
 def test_a_repeated_rule_in_recent_turns_also_refuses_one_order(monkeypatch):
     created = written(monkeypatch)
+    read(
+        monkeypatch,
+        dict(act="new", task="strategy"),
+        dict(act="update", task="strategy"),
+    )
+    use(monkeypatch, "从哪个价格开始算跌幅？")
+    ask(STRATEGY)
     seen = use(monkeypatch, call("prepare_action", action=ORDER_ALERT), "好的。")
     ask("xyz:NVDA，回看一年", [(STRATEGY, "从哪个价格开始算跌幅？")])
-    assert "Strategy" in returns(seen)[0]["detail"] and not created
+    assert "pending task kind is strategy" in returns(seen)[0]["detail"]
+    assert not created
 
 
 @pytest.mark.parametrize("first", ["prepare_action", "ask_details"])
@@ -156,6 +217,7 @@ def test_a_write_beside_ask_details_creates_nothing(monkeypatch, first):
         call("prepare_action", action=ORDER_ALERT | {"side": None, "usd": None}),
         call("ask_details", **ASKED),
     ]
+    read(monkeypatch, ONE_OFF_READ)
     use(monkeypatch, pair if first == "prepare_action" else pair[::-1], "x")
     deps = ask(ONE_OFF)
     assert deps.asked and deps.answer.startswith(tracking.ZH)
@@ -167,13 +229,15 @@ def test_ask_details_after_something_was_created_is_refused(monkeypatch):
     signal = dict(
         kind="alert", symbol="xyz:NVDA", threshold=180, direction="below", lasts="7d"
     )
+    question = "xyz:NVDA 跌到180提醒我，有效7天"
+    read(monkeypatch, from_action(question, signal))
     seen = use(
         monkeypatch,
         call("prepare_action", action=signal),
         call("ask_details", **ASKED),
         "已创建提醒。",
     )
-    deps = ask("xyz:NVDA 跌到180提醒我，有效7天")
+    deps = ask(question)
     assert not deps.asked and deps.form is None and len(seen) == 3
     assert "Something was created" in str(seen[-1][-1])
 
@@ -253,101 +317,60 @@ def test_a_strategy_turn_is_an_ordinary_model_turn(monkeypatch):
 
 
 PERCENT = "If ETH drops 3% today, buy $100 of it."
+PERCENT_ORDER = dict(
+    kind="alert",
+    symbol="ETH",
+    side="buy",
+    basis="utc_open",
+    threshold=3,
+    direction="below",
+    usd=100,
+    lasts="today",
+)
 
 
 @pytest.mark.parametrize(
     "change",
-    [dict(threshold=3), dict(threshold=1940), dict(usd=3), dict(threshold=None)],
+    [
+        dict(basis="price", threshold=3),
+        dict(basis="price", threshold=1940),
+        dict(usd=3),
+        dict(direction="above"),
+    ],
 )
 def test_a_percentage_is_never_a_price_or_an_amount(monkeypatch, change):
     created = written(monkeypatch)
-    terms = dict(symbol="ETH", side="buy", usd=100) | change
-    asks = call("ask_details", intent="conditional_order", **terms)
-    seen = use(monkeypatch, asks, "请说明是相对今天开盘跌 3% 吗？")
-    deps = ask(PERCENT)
-    # The model is told to use the percent-from-open alert, and nothing is asked.
-    assert "basis utc_open" in str(seen[-1][-1]) and not deps.asked
-    assert deps.form is None and not created
-
-
-def test_an_alert_priced_at_a_percentage_is_refused(monkeypatch):
-    created = written(monkeypatch)
-    alert = dict(
-        kind="alert", symbol="ETH", side="buy", usd=100, direction="below", threshold=3
+    read(monkeypatch, from_action(PERCENT, PERCENT_ORDER))
+    seen = use(
+        monkeypatch, call("prepare_action", action=PERCENT_ORDER | change), "好的。"
     )
-    seen = use(monkeypatch, call("prepare_action", action=alert), "好的。")
     deps = ask(PERCENT)
     (refusal,) = returns(seen)
     assert refusal["error"] == "clarification_required"
-    assert "basis utc_open" in refusal["detail"]
+    assert "differs from the user's terms" in refusal["detail"]
     assert not created and not deps.actions and deps.approval is None
 
 
-@pytest.mark.parametrize(
-    "value,texts,expected",
-    [
-        (3, ["If ETH drops 3% today, buy $100"], True),
-        (1940, ["If ETH drops 3% today, buy $100"], True),
-        (100, ["If ETH drops 3% today, buy $100"], False),
-        (3, ["跌3%到3美元"], False),
-        (1900, ["drops to 1900"], False),
-        (1900, ["drops to $1,900, then 3% more"], False),
-        (None, ["3%"], False),
-        ("2.5", ["涨 2.5 ％"], True),
-        (3, ["If ETH drops 3 percent today, buy $100"], True),
-        (3, ["If ETH drops 3 pct today, buy $100"], True),
-        (3, ["If ETH drops 3 per cent today, buy $100"], True),
-        (1940, ["ETH 跌百分之三就买 100 美元"], True),
-        (100, ["ETH 跌百分之三就买 100 美元"], False),
-    ],
-)
-def test_converted(value, texts, expected):
-    assert tracking.converted(value, texts) is expected
-
-
-def test_a_price_equal_to_a_stated_percentage_is_that_percentage():
-    texts = [EN.replace("$100", "$3")]
-    assert tracking.converted(3, texts, price=True)
-    assert not tracking.converted(3, texts)  # As the amount, $3 is what they wrote.
-
-
-EN = "If ETH drops 3% today, buy $100 of it."
-ZH = "ETH 今天跌百分之三就买 100 美元"
-
-
-@pytest.mark.parametrize(
-    "texts,basis,threshold,usd,expected",
-    [
-        ([EN], "price", 100, 100, True),
-        ([EN], "utc_open", 5, 100, True),
-        ([EN], "utc_open", 3, 3, True),
-        ([EN], "utc_open", 3, 100, False),
-        ([EN.replace("$100", "$3")], "utc_open", 3, 3, False),
-        (["When ETH hits 100, buy $100"], "price", 100, 100, False),
-        (["If ETH drops to 1,940, buy $100"], "price", 1940.0, 100, False),
-        (["If ETH drops, buy $100"], "price", 100, 100, True),
-        ([ZH], "utc_open", 3, 100, False),
-        ([ZH], "utc_open", 5, 100, True),
-        ([ZH.replace("百分之三", "三个点")], "utc_open", 3, 100, False),
-        ([ZH.replace("三", "三点五")], "utc_open", 3.5, 100, False),
-        ([EN], "price", None, None, False),
-    ],
-)
-def test_each_figure_keeps_its_role(texts, basis, threshold, usd, expected):
-    assert tracking.misread(texts, basis, threshold=threshold, usd=usd) is expected
+def test_the_percent_move_order_itself_goes_to_review(monkeypatch):
+    runs, sent, _ = trading(monkeypatch)
+    read(monkeypatch, from_action(PERCENT, PERCENT_ORDER))
+    use(monkeypatch, call("prepare_action", action=PERCENT_ORDER))
+    deps = ask(PERCENT)
+    assert deps.approval and len(runs.rows) == 1 and not sent
 
 
 @pytest.mark.parametrize(
     "again",
     [dict(threshold=3), dict(threshold=1940), dict(usd=3), dict(threshold=None)],
 )
-def test_asking_wrong_twice_ends_with_the_servers_note(monkeypatch, again):
+def test_asking_with_wrong_terms_gets_the_drafts_terms(monkeypatch, again):
     created = written(monkeypatch)
-    first = call("ask_details", intent="conditional_order", symbol="ETH", threshold=3)
+    # Every term is in the draft; the terms in the call are never used.
+    read(monkeypatch, from_action(PERCENT, PERCENT_ORDER))
     terms = dict(symbol="ETH", side="buy", usd=100, threshold=1900) | again
-    second = call("ask_details", intent="conditional_order", **terms)
-    use(monkeypatch, first, second)
+    seen = use(monkeypatch, call("ask_details", intent="conditional_order", **terms))
     deps = ask(PERCENT)
-    # No error reaches the user: the server's note, no form, nothing written.
-    assert deps.answer == agent.NOTHING[1] and deps.form is None
+    # The server's own recap of the stored terms, no form, nothing written.
+    assert len(seen) == 1 and deps.answer.startswith("Please confirm")
+    assert "3%" in deps.answer and "1940" not in deps.answer and deps.form is None
     assert not created and not deps.actions and deps.approval is None

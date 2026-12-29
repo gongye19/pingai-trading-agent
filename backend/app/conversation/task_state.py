@@ -1,4 +1,5 @@
-"""Rules for a pending idea check or strategy backtest. No database, no model.
+"""Rules for a pending idea check, strategy backtest, price alert or conditional
+order (tracking). No database, no model.
 
 A draft holds terms the user stated (source user) and terms the assistant offered
 for missing ones (source offer). A reading changes it only with words found in
@@ -20,6 +21,34 @@ from app.conversation.interpreter import TERMS, Reading, Terms
 REQUIRED = {
     "strategy": ("symbols", "window", "side", "entry", "hold", "capital", "amount"),
     "idea": ("symbols", "window", "hypothesis"),
+    "alert": ("symbols", "trigger"),
+    "tracking": ("symbols", "trigger", "trade", "amount"),
+}
+# The terms each kind of task holds. A term a reading gives for another kind is
+# not part of this task and is left out.
+WATCH = ("symbols", "trigger", "lasts", "cadence")
+KINDS = {
+    "strategy": (
+        "symbols",
+        "window",
+        "side",
+        "entry",
+        "basis",
+        "hold",
+        "capital",
+        "amount",
+        "benchmark",
+    ),
+    "idea": ("symbols", "window", "benchmark", "hypothesis"),
+    "alert": WATCH,
+    "tracking": (*WATCH, "trade", "amount", "leverage", "margin", "reduce"),
+}
+# Terms carried over when the user turns a pending task into another kind.
+CARRIED = {
+    "strategy": ("symbols", "window"),
+    "idea": ("symbols", "window"),
+    "alert": WATCH,
+    "tracking": WATCH,
 }
 START = frozenset({"new", "update", "confirm"})
 MAX_HOLD = 365
@@ -54,22 +83,43 @@ JOINS = frozenset(".,")
 SIGNS = frozenset("-−")
 SCALES = frozenset("km万千百亿")
 # The unit written right beside a number in the user's words (spaces removed,
-# lower case). Dollars are the only unit an amount in usd or the capital may name;
-# shares, contracts, percent or another currency beside the same number conflict.
+# lower case). A dollar amount or price may name only dollars; a quantity only the
+# asset; a percent move only a percent. Another unit beside the same number
+# conflicts, and nothing is guessed.
 AFTER = (
-    ("usd", re.compile(r"\$|美元|美金|usdc?|dollars?|bucks")),
+    ("usd", re.compile(r"\$|美元|美金|usdc?(?![a-z])|dollars?|bucks|u(?![a-z])")),
+    ("percent", re.compile(r"%|percent|pct")),
+    ("contract", re.compile(r"张|手|contracts?|lots?")),
+    ("base", re.compile(r"股|份|枚|个币|shares?|units?|coins?")),
     (
-        "other",
+        "currency",
+        re.compile(r"[€£¥]|欧元|英镑|日元|人民币|港[币元]|元|eur|gbp|jpy|cny|rmb|hkd"),
+    ),
+    # A length of time or a multiple is never a price, a size or a percent.
+    (
+        "time",
         re.compile(
-            r"[%€£¥]|股|张|手|份|枚|个币|欧元|英镑|日元|人民币|港[币元]|元|"
-            r"percent|shares?|contracts?|lots?|units?|coins?|eur|gbp|jpy|cny|rmb|hkd"
+            r"天|日|周|星期|个?月|季度|年|秒|分钟|分鐘|小时|小時|钟头|"
+            r"days?|weeks?|months?|quarters?|years?|secs?|seconds?|mins?|minutes?|"
+            r"hours?|hrs?|[dhw](?![a-z])"
         ),
     ),
+    ("multiple", re.compile(r"倍|[x×](?![a-z])")),
 )
 BEFORE = (
     ("usd", re.compile(r"(?:\$|usdc?|美元|美金)$")),
-    ("other", re.compile(r"(?:[€£¥]|百分之|eur|gbp|jpy|cny|rmb|hkd|人民币|港[币元])$")),
+    ("percent", re.compile(r"百分之$")),
+    ("currency", re.compile(r"(?:[€£¥]|eur|gbp|jpy|cny|rmb|hkd|人民币|港[币元])$")),
+    ("multiple", re.compile(r"(?:杠杆|槓桿|leverage) ?(?:[:=]|为|是|设为|设成)?$")),
 )
+UNITS = frozenset(kind for kind, _ in AFTER)
+# Units that may not stand beside each kind of figure.
+FOREIGN = {
+    "usd": UNITS - {"usd"},
+    "quantity": UNITS - {"base"},
+    "contracts": UNITS - {"contract"},
+    "percent": UNITS - {"percent"},
+}
 DIGIT = {c: n for n, c in enumerate("零一二三四五六七八九")} | {"〇": 0, "两": 2}
 SMALL = {"十": 10, "百": 100, "千": 1000}
 LARGE = {"万": 10_000, "亿": 100_000_000}
@@ -191,24 +241,77 @@ def located(quote, said):
     return next(places(quote, said), None) is not None
 
 
-def units(number, quote, said):
-    """The units the user wrote beside this number, wherever the quote stands."""
-    q, s = plain(quote), plain(said)
-    found = set()
+def spaced(text):
+    """The text as plain() reads it, but with each run of spaces kept as one word
+    break, and where each character of plain(text) stands in it."""
+    out, index = [], []
+    for c in unicodedata.normalize("NFKC", text):
+        if c.isspace():
+            if out and out[-1] != " ":
+                out.append(" ")
+            continue
+        for folded in c.casefold():
+            index.append(len(out))
+            out.append(folded)
+    return "".join(out), index
+
+
+def beside(number, quote, said):
+    """For each place the quote states this number: the user's words before it and
+    after it, lower case. A space only ends a word ("15 USD instead"); the spaces
+    right beside the number are dropped."""
+    q = plain(quote)
+    text, index = spaced(said)
     for start in places(quote, said):
         for i, j, value in tokens(q):
-            if value != number:
-                continue
-            for kind, pattern in AFTER:
-                if pattern.match(s, start + j):
-                    found.add(kind)
-            for kind, pattern in BEFORE:
-                if pattern.search(s, 0, start + i):
-                    found.add(kind)
+            if value == number:
+                before = text[: index[start + i]].rstrip()
+                yield before, text[index[start + j - 1] + 1 :].lstrip()
+
+
+def units(number, quote, said, assets=()):
+    """The units the user wrote beside this number, wherever the quote stands. The
+    name of the asset itself right after a bare number counts as a quantity of that
+    asset; after a written unit it names what is bought ($25 ETH is dollars)."""
+    found = set()
+    for before, after in beside(number, quote, said):
+        here = {kind for kind, pattern in AFTER if pattern.match(after)}
+        here |= {kind for kind, pattern in BEFORE if pattern.search(before)}
+        if not here and any(after.startswith(a) for a in assets):
+            here.add("base")
+        found |= here
     return found
 
 
-def verified(name, term, said):
+# A length of time written right after a number: 每 300 秒, every 5 minutes, 24小时.
+# A Latin unit ends at any non-letter, Chinese included: 24h内, 每5min检查.
+SECONDS = (
+    (1, re.compile(r"秒|seconds?|secs?(?![a-z])|s(?![a-z])")),
+    (60, re.compile(r"分钟|分鐘|分(?!之)|minutes?|mins?(?![a-z])")),
+    (3600, re.compile(r"小时|小時|钟头|hours?|hrs?(?![a-z])|h(?![a-z])")),
+)
+# "每分钟", "every hour": a unit with no number is one of it.
+EACH = re.compile(
+    r"(?:每|every)(?:一|个|個|one|a)?(秒|分钟|分鐘|小时|小時|second|minute|hour)"
+)
+
+
+def timed(quote, said):
+    """Every length of time in seconds written in the quote with its own unit."""
+    found = set()
+    for _, _, number in tokens(plain(quote)):
+        for _, after in beside(number, quote, said):
+            found |= {number * k for k, rx in SECONDS if rx.match(after)}
+    for word in EACH.findall(plain(quote)):
+        found |= {k for k, rx in SECONDS if rx.match(word)}
+    return found
+
+
+# The unit an order's size must be written with: the trade is placed as stated.
+ORDER_UNITS = {"usd": "usd", "quantity": "base", "contracts": "contract"}
+
+
+def verified(name, term, said, kind=None, assets=()):
     """The quote is in the user's words and states the term's numbers."""
     if name == "symbols":
         return all(verified("symbol", t, said) for t in term)
@@ -216,6 +319,12 @@ def verified(name, term, said):
         return False
     quote = unicodedata.normalize("NFKC", term.quote)
     numbers = figures(quote)
+
+    def alone(number, unit):
+        """The number is written, and no other kind of unit stands beside it."""
+        beside_it = units(number, quote, said, assets)
+        return number in numbers and not beside_it & FOREIGN[unit]
+
     if name == "window":
         return term.days in durations(quote)
     if name == "entry":
@@ -224,15 +333,54 @@ def verified(name, term, said):
         return term.sessions is None or term.sessions in numbers
     if name == "hold":
         return term.to_end or term.sessions in numbers | durations(quote)
-    # Where the same number is written with two kinds of unit, nothing is guessed.
     if name == "capital":
-        return term.usd in numbers and "other" not in units(term.usd, quote, said)
+        return alone(term.usd, "usd")
     if name == "amount":
-        if term.value not in numbers:
-            return False
-        beside = units(term.value, quote, said)
-        return ("other" if term.unit == "usd" else "usd") not in beside
+        if kind == "tracking":
+            # An order's size names its own unit; a bare number is never guessed.
+            need = ORDER_UNITS[term.unit]
+            if need not in units(term.value, quote, said, assets):
+                return False
+        return alone(term.value, term.unit)
+    if name == "trigger":
+        if term.basis == "utc_open":
+            return alone(term.price, "percent") and "percent" in units(
+                term.price, quote, said
+            )
+        return alone(term.price, "usd")
+    if name == "leverage":
+        # Written as a multiple: 5倍, 5x, leverage 5.
+        return "multiple" in units(term.times, quote, said, assets)
+    if name == "lasts":
+        days = {"today": None, "24h": 1, "7d": 7, "30d": 30}[term.period]
+        if days is None:  # Today, with no other length written beside it.
+            return not durations(quote) and not timed(quote, said)
+        return days in durations(quote) or (
+            days == 1 and 24 * 3600 in timed(quote, said)
+        )
+    if name == "cadence":
+        return term.seconds in timed(quote, said)
     return True
+
+
+# A number the user wrote once cannot fill two of these terms.
+MONEY = {"capital": "usd", "amount": "value", "trigger": "price", "leverage": "times"}
+
+
+def doubled(accepted, said):
+    """Terms whose number was written fewer times than the terms that use it."""
+    claims = {}
+    for name, field_name in MONEY.items():
+        if name in accepted:
+            number = Decimal(str(accepted[name]["value"][field_name]))
+            claims.setdefault(number, []).append(name)
+    written = [v for _, _, v in tokens(unicodedata.normalize("NFKC", said))]
+    return [
+        name
+        for number, names in claims.items()
+        if len(names) > written.count(number)
+        for name in names
+    ]
 
 
 def dumped(term):
@@ -313,12 +461,16 @@ def apply(draft, reading: Reading | None, said, question, started=None):
         return Outcome(draft, act if reading.task != "none" else "other")
     kind = reading.task
     accepted, rejected = {}, []
-    for name in sorted(changes, key=TERMS.index):
+    assets = named(reading, draft, started)
+    for name in sorted(changes & set(KINDS[kind]), key=TERMS.index):
         term = getattr(reading.terms, name)
-        if verified(name, term, said):
+        if verified(name, term, said, kind, assets):
             accepted[name] = {"value": dumped(term), "source": "user"}
         else:
             rejected.append(name)
+    for name in doubled(accepted, said):
+        del accepted[name]
+        rejected.append(name)
     changing = act != "new"
     if changing and draft and draft["kind"] == kind:
         base = draft
@@ -326,9 +478,10 @@ def apply(draft, reading: Reading | None, said, question, started=None):
         # A change after a finished run tests the same terms again, changed.
         base = fresh(kind, started["question"], started["terms"])
     elif changing and (draft or started):
-        # Another kind of task about the same assets and period.
-        source = (draft or started)["terms"]
-        shared = {n: source[n] for n in ("symbols", "window") if n in source}
+        # Another kind of task about the same assets (and period or trigger).
+        source = draft or started
+        carried = set(CARRIED[kind]) & set(CARRIED[source["kind"]])
+        shared = {n: t for n, t in source["terms"].items() if n in carried}
         base = fresh(kind, question, shared)
     else:
         base = fresh(kind, question)
@@ -348,6 +501,17 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     return Outcome(new, act, changed=changed, rejected=rejected)
 
 
+def named(reading, *drafts):
+    """The assets in play, by the names a user writes beside a quantity: ETH for
+    ETH or ETH-USD, NVDA for xyz:NVDA."""
+    tickers = [t.ticker for t in reading.terms.symbols or ()]
+    for draft in drafts:
+        tickers += [s["ticker"] for s in value(draft, "symbols") or ()]
+    return frozenset(
+        plain(t.rsplit(":", 1)[-1].removesuffix("-USD")) for t in tickers if t
+    )
+
+
 def postponed(draft):
     return draft | {"offered": None, "confirmed": None}
 
@@ -355,6 +519,14 @@ def postponed(draft):
 def missing(draft):
     terms = draft["terms"]
     gaps = [n for n in REQUIRED[draft["kind"]] if n not in terms]
+    if draft["kind"] == "tracking":
+        amount = value(draft, "amount")
+        if amount and amount["unit"] == "contracts":
+            gaps.append("amount")  # The base quantity per contract is the user's.
+        if ("leverage" in terms) != ("margin" in terms):
+            gaps.append("margin" if "leverage" in terms else "leverage")
+        if detailed(draft):
+            gaps += [n for n in ("lasts", "cadence") if n not in terms]
     if draft["kind"] == "strategy":
         entry, basis = value(draft, "entry"), value(draft, "basis")
         if entry and entry.get("pct") is not None and not basis:
@@ -364,8 +536,30 @@ def missing(draft):
     return gaps
 
 
+def detailed(draft):
+    """A conditional order beyond a dollar amount: leverage, margin, a quantity or
+    contracts, or reduce-only. The user states its expiry and cadence too; a plain
+    dollar order may leave them to the approval card."""
+    terms = draft["terms"]
+    amount = value(draft, "amount") or {}
+    return bool(
+        {"leverage", "margin", "reduce"} & terms.keys()
+        or amount.get("unit", "usd") != "usd"
+    )
+
+
 def blocked(draft):
     """Why a complete draft cannot run as the user stated it, or None."""
+    if draft["kind"] in ("alert", "tracking"):
+        symbols, trigger = value(draft, "symbols"), value(draft, "trigger") or {}
+        if symbols and len(symbols) > 1:
+            return "one_symbol"
+        if trigger.get("other_price"):
+            return "other_price"
+        if draft["kind"] == "tracking":
+            if (value(draft, "reduce") or {}).get("only") and value(draft, "leverage"):
+                return "reduce_leverage"
+        return None
     if draft["kind"] != "strategy":
         return None
     window, hold = value(draft, "window"), value(draft, "hold")
@@ -509,6 +703,31 @@ def idea_mismatch(draft, idea):
         wrong.append("symbols")
     if idea.days != value(draft, "window")["days"]:
         wrong.append("window")
+    return wrong
+
+
+def alert_mismatch(draft, action):
+    """Terms where a proposed price alert (one that only notifies) differs from the
+    draft. A direction, expiry or cadence the user left open is the model's."""
+    wrong = []
+    symbol = value(draft, "symbols")[0]["ticker"]
+    trigger = value(draft, "trigger")
+    if ticker(action.symbol) != ticker(symbol):
+        wrong.append("symbols")
+    if (
+        action.basis != trigger.get("basis", "price")
+        or action.threshold is None
+        or Decimal(str(action.threshold)) != Decimal(str(trigger["price"]))
+        or (trigger.get("direction") and action.direction != trigger["direction"])
+    ):
+        wrong.append("trigger")
+    if action.side or action.usd or action.quantity or action.leverage:
+        wrong.append("trade")
+    lasts, cadence = value(draft, "lasts"), value(draft, "cadence")
+    if lasts and action.lasts != lasts["period"]:
+        wrong.append("lasts")
+    if cadence and action.interval != cadence["seconds"]:
+        wrong.append("cadence")
     return wrong
 
 

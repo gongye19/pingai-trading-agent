@@ -102,6 +102,7 @@ class Deps:
     stream_protocol: bool = False
     live_answer: bool = False
     review_failed: bool = False
+    executed: bool = False  # An approved trade or start ran in this run.
     # Evidence fetched before the model for an opinion or a market worry.
     research: dict | None = None
     # The user's earlier messages, oldest first, ending with interrupted ones.

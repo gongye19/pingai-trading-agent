@@ -61,9 +61,20 @@ class Drafts:
         if row["state"] == "started" and not row["work_id"]:
             row["state"] = "open"
 
+    def retire(self, owner, key):
+        row = self.find(owner, key)
+        if row["state"] == "started" and row["kind"] in ("alert", "tracking"):
+            row["state"] = "cancelled"
+
+    def retire_work(self, owner, work_id):
+        for row in self.rows:
+            if row["owner"] == owner and row.get("work_id") == str(work_id):
+                if row["state"] == "started" and row["kind"] in ("alert", "tracking"):
+                    row["state"] = "cancelled"
+
 
 def install(monkeypatch):
     store = Drafts()
-    for name in ("current", "save", "start", "link", "reopen"):
+    for name in ("current", "save", "start", "link", "reopen", "retire", "retire_work"):
         monkeypatch.setattr(drafts, name, getattr(store, name))
     return store

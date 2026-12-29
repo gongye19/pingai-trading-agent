@@ -63,3 +63,69 @@ def test_a_new_draft_supersedes_the_open_one(clients):
     with pytest.raises(Conflict):
         drafts.save(a, "s", fresh(14), None)
     assert drafts.current(a, "s") == replaced
+
+
+@pytest.fixture
+def at_ten(tmp_path, monkeypatch):
+    """The test schema is built with migrations up to 010 only; the real migrate
+    is returned for the upgrade. Requested before clients, which builds it."""
+    from app import database
+
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for path in (database.ROOT / "migrations").glob("*.sql"):
+        if path.name < "011":
+            (migrations / path.name).symlink_to(path)
+    migrate = database.migrate
+
+    def upgrade_to_ten():
+        with monkeypatch.context() as root:
+            root.setattr(database, "ROOT", tmp_path)
+            migrate()
+
+    monkeypatch.setattr(database, "migrate", upgrade_to_ten)
+    return migrate
+
+
+def test_upgrade_to_011_keeps_old_drafts_and_admits_alerts(at_ten, clients):
+    import psycopg
+
+    a, _ = owners(clients)
+    idea = drafts.save(a, "old", fresh(), None)
+    strategy = task_state.fresh("strategy", "测试策略", fresh()["terms"])
+    started = drafts.save(a, "ran", strategy, None)
+    assert drafts.start(a, started)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        drafts.save(a, "new", task_state.fresh("tracking", "ETH"), None)
+    at_ten()
+    at_ten()  # Applied once.
+    assert drafts.current(a, "old") == idea
+    assert drafts.current(a, "ran") == started | {"state": "started"}
+    order = drafts.save(
+        a, "new", task_state.fresh("tracking", "ETH 到 2000 就买"), None
+    )
+    alert = drafts.save(
+        a, "note", task_state.fresh("alert", "ETH 到 2000 提醒我"), None
+    )
+    assert (order["kind"], alert["kind"]) == ("tracking", "alert")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        drafts.save(a, "bad", task_state.fresh("trade", "x"), None)
+
+
+def test_a_decided_or_passed_order_is_not_carried_on(clients):
+    a, _ = owners(clients)
+    order = drafts.save(a, "s", task_state.fresh("tracking", "ETH 到 2000 就买"), None)
+    assert drafts.start(a, order)
+    card = uuid4()
+    drafts.link(a, order["id"], card)
+    drafts.retire_work(a, uuid4())  # Another card: no change.
+    assert drafts.current(a, "s")["state"] == "started"
+    drafts.retire_work(a, card)
+    assert drafts.current(a, "s") is None
+    # Backtests and ideas keep their started draft for a follow-up change.
+    idea = drafts.save(a, "i", fresh(), None)
+    assert drafts.start(a, idea)
+    drafts.link(a, idea["id"], card)
+    drafts.retire_work(a, card)
+    drafts.retire(a, idea["id"])
+    assert drafts.current(a, "i")["state"] == "started"

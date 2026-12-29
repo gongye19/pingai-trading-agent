@@ -592,3 +592,252 @@ def test_a_model_question_never_claims_a_start(monkeypatch, lab, reading_):
     use(monkeypatch, call("ask_details", intent="strategy", question=false))
     answer = chat.say("还是过去90天，算了").answer
     assert "已启动" not in answer and not lab
+
+
+# Price alerts and conditional orders (INT-02 S2).
+@pytest.fixture
+def desk(monkeypatch):
+    """Alerts and order reviews that would be created, recorded instead."""
+    from decimal import Decimal
+
+    from app.conversation import tracking
+    from app.market import markets
+
+    made = []
+    monkeypatch.setattr(markets, "venue", lambda c: {"coin": c} if c == "ETH" else None)
+    monkeypatch.setattr(tracking, "mid", lambda coin: Decimal("2100"))
+
+    def dispatch(owner, action, session, background=False, **_):
+        made.append(action)
+        return {"id": f"card-{len(made)}", "kind": action.kind, "state": "active"}
+
+    monkeypatch.setattr(agent.tools, "dispatch", dispatch)
+    return made
+
+
+ETH = [dict(ticker="ETH", quote="ETH")]
+ALERT_ASK = "ETH 跌到 2000 美元提醒我"
+PLAIN_ALERT = dict(kind="alert", symbol="ETH", threshold=2000, direction="below")
+
+
+def test_an_alert_starts_once_from_the_users_words(monkeypatch, desk):
+    trigger = dict(price=2000, direction="below", quote="跌到 2000 美元")
+    reading_ = dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger))
+    again = dict(act="confirm", task="alert")
+    read(monkeypatch, reading_, again)
+    use(monkeypatch, call("prepare_action", action=PLAIN_ALERT), "已创建提醒。")
+    chat = Chat()
+    done = chat.say(ALERT_ASK)
+    assert [a.threshold for a in desk] == [2000] and done.actions
+    # The same draft cannot start a second alert.
+    seen = use(monkeypatch, call("prepare_action", action=PLAIN_ALERT), "好的。")
+    chat.say("确认")
+    assert len(desk) == 1 and returns(seen)[0]["error"] == "clarification_required"
+
+
+def test_an_alert_without_its_price_says_what_is_missing(monkeypatch, desk):
+    read(monkeypatch, dict(act="new", task="alert", terms=dict(symbols=ETH)))
+    use(monkeypatch, "好的，我会在 ETH 到价时提醒你。")
+    done = Chat().say("ETH 到价提醒我")
+    assert done.answer == "尚未创建。已记录：标的 ETH。还缺：触发价格。"
+    assert not desk
+
+
+def test_a_conditional_order_missing_its_size_gets_the_servers_question(
+    monkeypatch, desk
+):
+    terms = dict(
+        symbols=ETH,
+        trigger=dict(price=2000, quote="到 2000"),
+        trade=dict(side="buy", quote="买"),
+    )
+    read(monkeypatch, dict(act="new", task="tracking", terms=terms))
+    # The model claims it is done; the server's question replaces that.
+    use(monkeypatch, "已为你设置条件单。")
+    done = Chat().say("ETH 到 2000 就买")
+    assert done.answer.startswith("请确认这笔条件单。") and "已设置" not in done.answer
+    assert "现为 2100，按跌到或低于 2000 美元时触发" in done.answer
+    assert done.form["symbol"] == "ETH" and done.form["missing"] == ["size"]
+    assert not desk
+
+
+def test_postponing_an_order_creates_nothing_and_says_what_is_kept(monkeypatch, desk):
+    order = dict(PLAIN_ALERT, side="buy", usd=100)
+    ask = "ETH 跌到 2000 美元就买 100 美元，先别建"
+    terms = dict(
+        symbols=ETH,
+        trigger=dict(price=2000, direction="below", quote="跌到 2000 美元"),
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=100, unit="usd", quote="100 美元"),
+    )
+    read(monkeypatch, dict(act="defer", task="tracking", terms=terms))
+    seen = use(monkeypatch, call("prepare_action", action=order), "好的。")
+    done = Chat().say(ask)
+    assert not desk and returns(seen)[0]["held"]
+    assert done.answer.startswith("好的，先不开始。已记录：标的 ETH；跌到或低于 2,000")
+
+
+ORDER_ASK = "ETH 跌到 2000 美元就买 100 美元"
+ORDER = dict(PLAIN_ALERT, side="buy", usd=100)
+ORDER_TERMS = dict(
+    symbols=ETH,
+    trigger=dict(price=2000, direction="below", quote="跌到 2000 美元"),
+    trade=dict(side="buy", quote="买"),
+    amount=dict(value=100, unit="usd", quote="100 美元"),
+)
+
+
+@pytest.mark.parametrize(
+    "replies,made,server",
+    [
+        # An alert card was made: it is never a fill.
+        ([call("prepare_action", action=PLAIN_ALERT), "已成交。"], 1, "卡片"),
+        # Nothing was made: nothing was executed or started either.
+        (["已启动监控并成交。"], 0, "本轮未创建或执行任何操作"),
+    ],
+)
+def test_an_unprefixed_answer_cannot_claim_a_fill(
+    monkeypatch, desk, replies, made, server
+):
+    trigger = dict(price=2000, direction="below", quote="跌到 2000 美元")
+    reading_ = dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger))
+    read(monkeypatch, reading_ if made else dict(act="other", task="none"))
+    seen = use(monkeypatch, *replies)
+    done = Chat().say(ALERT_ASK if made else "ETH 现在怎么样")
+    assert len(desk) == made and "成交" not in done.answer and server in done.answer
+    assert "Say only what the tool results show" in str(seen[-1][-1])
+
+
+def test_a_fill_read_from_the_account_may_be_reported(monkeypatch):
+    monkeypatch.setattr(
+        agent.tools, "order_status", lambda owner, oid: {"status": "filled"}
+    )
+    read(monkeypatch, dict(act="other", task="none"))
+    use(monkeypatch, call("order_status", oid="7"), "订单 7 已成交。")
+    assert Chat().say("订单 7 成交了吗").answer == "订单 7 已成交。"
+
+
+@pytest.mark.parametrize(
+    "reading_,question",
+    [
+        (dict(act="new", task="alert", terms=dict(symbols=ETH)), "ETH 到价提醒我"),
+        (dict(act="defer", task="none"), "每小时找 ETH 新闻的事先放一边"),
+        (dict(act="discuss", task="none"), "每小时找 ETH 新闻值得做吗"),
+        (None, "每小时找 ETH 新闻"),
+    ],
+)
+def test_a_news_search_needs_a_reading_that_asks_for_one(
+    monkeypatch, desk, reading_, question
+):
+    news = dict(kind="task", query="ETH", source="Hacker News", interval=3600)
+    monkeypatch.setattr(agent.intent, "judge", lambda *a: _true())
+    read(monkeypatch, reading_)
+    seen = use(monkeypatch, call("prepare_action", action=news), "好的。")
+    Chat().say(question)
+    (refusal,) = returns(seen)
+    assert refusal["held"] and "Nothing" in refusal["detail"] and not desk
+
+
+def test_a_news_search_the_reading_found_asked_is_created(monkeypatch, desk):
+    news = dict(kind="task", query="ETH", source="Hacker News", interval=3600)
+    monkeypatch.setattr(agent.intent, "judge", lambda *a: _true())
+    read(monkeypatch, dict(act="new", task="none"))
+    use(monkeypatch, call("prepare_action", action=news), "已创建。")
+    Chat().say("每小时在 Hacker News 上找 ETH 的消息")
+    assert [a.kind for a in desk] == ["task"]
+
+
+async def _true():
+    return True
+
+
+def test_a_failed_order_start_is_stated_by_the_server(monkeypatch, desk):
+    from app.errors import AddressRequired
+
+    def unbound(*a, **k):
+        raise AddressRequired()
+
+    monkeypatch.setattr(agent.tools, "dispatch", unbound)
+    read(monkeypatch, dict(act="new", task="tracking", terms=ORDER_TERMS))
+    # The model invents its own reason; the server's check is what is shown.
+    use(
+        monkeypatch,
+        call("prepare_action", action=ORDER),
+        "ETH 未列入 Hyperliquid，建议改为 24 小时。",
+    )
+    done = Chat().say(ORDER_ASK)
+    assert done.answer.startswith("尚未创建。已记录：标的 ETH")
+    assert done.answer.endswith("请先在「连接」中绑定 Testnet 公共地址。")
+    assert "未列入" not in done.answer and done.access == "address"
+
+
+def test_a_ready_order_the_model_did_not_create_gets_the_servers_recap(
+    monkeypatch, desk
+):
+    read(monkeypatch, dict(act="new", task="tracking", terms=ORDER_TERMS))
+    use(monkeypatch, "ETH 未列入 Hyperliquid，建议改为 24 小时。")
+    done = Chat().say(ORDER_ASK)
+    assert done.answer.startswith("请确认条件单条款") and "未列入" not in done.answer
+    assert not desk
+
+
+def test_research_only_states_that_orders_are_unavailable(monkeypatch, desk):
+    monkeypatch.setenv("RAILWAY_PROJECT_ID", "fixture")
+    monkeypatch.setenv("PINGAI_WORKSPACE_MODE", "research")
+    read(monkeypatch, dict(act="new", task="tracking", terms=ORDER_TERMS))
+    seen = use(monkeypatch, call("prepare_action", action=ORDER), "请核对。")
+    done = Chat().say(ORDER_ASK)
+    assert returns(seen)[0]["error"] == "policy_blocked" and not desk
+    assert done.answer.startswith("本环境仅供研究") and done.form is None
+
+
+NEWS = dict(kind="task", query="ETH", source="Hacker News", interval=3600)
+
+
+@pytest.mark.parametrize("second", [dict(query="BTC"), dict(interval=7200), {}])
+def test_one_request_writes_at_most_one_scheduled_search(monkeypatch, desk, second):
+    # The judge agreeing twice cannot add a second, different task (04).
+    monkeypatch.setattr(agent.intent, "judge", lambda *a: _true())
+    read(monkeypatch, dict(act="new", task="none"))
+    seen = use(
+        monkeypatch,
+        call("prepare_action", action=NEWS),
+        call("prepare_action", action=NEWS | second),
+        "好的。",
+    )
+    Chat().say("每小时在 Hacker News 上找 ETH 的消息")
+    _, refused = returns(seen)
+    assert [a.kind for a in desk] == ["task"] and refused["reason"] == "budget"
+
+
+def test_replacing_a_pending_buy_with_an_alert_trades_nothing(monkeypatch, desk):
+    # "Cancel the pending buy" means the review card, which the server voids; the
+    # reading found only the alert, so no exchange order is cancelled (fork, S2).
+    monkeypatch.setattr(agent.intent, "judge", lambda *a: _true())
+    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    question = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
+    terms = dict(symbols=[dict(ticker="ETH", quote="ETH")], trigger=trigger)
+    read(monkeypatch, dict(act="new", task="alert", terms=terms))
+    seen = use(
+        monkeypatch, call("prepare_action", action=dict(kind="cancel_all")), "好"
+    )
+    done = Chat().say(question)
+    (refused,) = returns(seen)
+    assert "not a trade" in refused["detail"] and not desk and done.approval is None
+
+
+def test_a_trade_asked_beside_an_alert_passes_the_reading_gate(monkeypatch, desk):
+    # The reading names the trade beside the alert; later checks still apply.
+    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    terms = dict(symbols=[dict(ticker="ETH", quote="ETH")], trigger=trigger)
+    asked = dict(act="new", task="alert", terms=terms, also=["trade"])
+    alone = dict(act="new", task="alert", terms=terms)
+    close = dict(kind="close", symbol="BTC")
+    question = "ETH 低于 1900 美元提醒我，另外现在平掉 BTC"
+    found = []
+    for reading_ in (asked, alone):
+        read(monkeypatch, reading_)
+        seen = use(monkeypatch, call("prepare_action", action=close), "好")
+        Chat(session=str(len(found))).say(question)
+        found.append("not a trade" in returns(seen)[0].get("detail", ""))
+    assert found == [False, True] and not desk

@@ -302,10 +302,13 @@ def test_steps_name_each_call_in_safe_words_only():
     ]
     for i, (name, args) in enumerate(calls):
         steps(FunctionToolCallEvent(ToolCallPart(name, args, tool_call_id=f"c{i}")))
+        alert = isinstance(args, dict) and args.get("action", {}).get("kind") == "alert"
         if name in streaming.DRAFTED:
             # A backtest or idea check shows its step once the server ran it.
             ran = ToolReturnPart(name, {"status": "running"}, tool_call_id=f"c{i}")
             steps(FunctionToolResultEvent(ran))
+        elif alert:
+            steps.running.add(f"c{i}")  # Let through; its step shows when it ends.
     out[:] = [e for e in out if e["status"] == "start"]
     starts = [(e["action"], e.get("symbol")) for e in out]
     assert starts == [
@@ -321,14 +324,12 @@ def test_steps_name_each_call_in_safe_words_only():
         ("start_idea_check", "BTC · ETH"),
         ("start_backtest", "^NDX"),
         ("prepare_trade", "ETH"),
-        ("prepare_order_alert", "ETH"),
-        ("start_alert", "ETH"),
         ("start_task", None),
         ("control_task", None),
         ("prepare_publish", None),
         ("save_memory", None),
     ]
-    assert [e["step"] for e in out] == list(range(1, 18))
+    assert [e["step"] for e in out] == list(range(1, 16))
     assert {e["action"] for e in out} <= streaming.ACTIONS
     shown = json.dumps(out)
     hidden = ("secret", "private", "Nvidia", "like", "c1", "NVDA", "divorce", "lawyer")
@@ -358,8 +359,10 @@ def test_steps_name_each_call_in_safe_words_only():
     # Prepared for review counts as done; a read cut off by the time limit failed.
     done = {e["action"]: e["status"] for e in out}
     assert done["prepare_trade"] == done["prepare_publish"] == "done"
+    assert done["prepare_order_alert"] == "done"
     assert done["find_hyperliquid_market"] == done["start_alert"] == "failed"
-    assert "check_price" not in done and len(out) == 12
+    # The two alerts that got past the server show their start, then the end.
+    assert "check_price" not in done and len(out) == 14
     cut = {e["reason"] for e in out if e["status"] == "failed"}
     assert cut == {"budget"} and all(
         "reason" not in e for e in out if e["status"] == "done"
@@ -374,7 +377,8 @@ def test_an_approved_stream_sends_only_the_approved_call():
     ):
         call = ToolCallPart("prepare_action", {"action": action}, tool_call_id=str(i))
         steps(FunctionToolCallEvent(call))
-    assert [e["action"] for e in out] == ["start_publish", "start_alert"]
+    # A new alert after the approved call shows once the server lets it run.
+    assert [e["action"] for e in out] == ["start_publish"]
     again = streaming.Steps(out.append, approved=True)
     call = ToolCallPart("prepare_action", {"action": ORDER}, tool_call_id="x")
     again(FunctionToolCallEvent(call))

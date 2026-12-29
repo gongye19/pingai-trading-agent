@@ -3,6 +3,7 @@
 import pytest
 
 from app import database
+from tests.support.readings import read
 from tests.support.workspace import P, model, op, post, prepare
 
 
@@ -23,13 +24,26 @@ def test_old_split_review_is_not_authority(clients, signed_exchange, monkeypatch
             lasts="24h",
         )
         question = "ETH 涨到 2000 买20美元，有效24小时"
+        terms = dict(
+            symbols=[dict(ticker="ETH", quote="ETH")],
+            trigger=dict(price=2000, direction="above", quote="涨到 2000"),
+            trade=dict(side="buy", quote="买"),
+            amount=dict(value=20, unit="usd", quote="20美元"),
+            lasts=dict(period="24h", quote="有效24小时"),
+        )
+        read(monkeypatch, dict(act="new", task="tracking", terms=terms))
+        # A Testnet mid below the level, so the rise is not already met.
+        signed_exchange[2]["allMids"]["ETH"] = "1900"
     model(monkeypatch, action, "ok")
     reply = post(a, "chat", session_id="s", question=question)
     (card,) = reply["actions"]
     run = reply["approval"]["run"]
     with database.connect() as db:
+        # A run from before S2: split terms, never checked against a draft. Runs
+        # since S2 carry trackingChecked once every term matched the draft.
         db.execute(
-            "UPDATE agent_runs SET question=%s WHERE id=%s",
+            "UPDATE agent_runs SET question=%s, carry=carry - 'trackingChecked' "
+            "WHERE id=%s",
             ("ETH 到2000就买一张合约 五倍杠杆", run),
         )
     if kind == "leverage":

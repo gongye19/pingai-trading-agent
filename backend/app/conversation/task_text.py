@@ -1,4 +1,5 @@
-"""Server-written replies about a pending idea check or backtest.
+"""Server-written replies about a pending idea check, backtest, price alert or
+conditional order.
 
 A confirmation question is generated from the stored draft, so a "yes" can only
 approve exactly the version it describes. Suggested terms are marked as such.
@@ -19,6 +20,33 @@ NAMES = {
     "amount": ("每笔金额", "amount per trade"),
     "benchmark": ("对比基准", "benchmark"),
     "hypothesis": ("要验证的假设", "claim to check"),
+    "trigger": ("触发价格", "trigger price"),
+    "trade": ("买入还是卖出", "buy or sell"),
+    "leverage": ("杠杆倍数", "leverage"),
+    "margin": ("逐仓还是全仓", "isolated or cross margin"),
+    "lasts": ("有效期", "expiry"),
+    "cadence": ("检查频率", "check interval"),
+    "reduce": ("只减仓还是开仓", "reduce only or open"),
+}
+# Labels that differ for a price alert or a conditional order.
+WATCH_NAMES = {
+    "amount": (
+        "实际数量或美元金额，二选一",
+        "exact quantity or USD amount, one of them",
+    ),
+}
+WATCH = frozenset({"alert", "tracking"})
+NOUN = {
+    "strategy": ("回测", "backtest"),
+    "idea": ("验证", "check"),
+    "alert": ("提醒", "alert"),
+    "tracking": ("条件单", "conditional order"),
+}
+LASTS = {
+    "today": ("今天（UTC）", "today (UTC)"),
+    "24h": ("24 小时", "24 hours"),
+    "7d": ("7 天", "7 days"),
+    "30d": ("30 天", "30 days"),
 }
 BASIS = {
     "previous_close": ("较前收", "the previous close"),
@@ -28,9 +56,9 @@ BASIS = {
     "last_buy": ("较上次买入价", "the last buy price"),
 }
 UNREAD = (
-    "未能确认这条消息的意图，未启动任何任务。请再说一次，或回复「确认」。",
-    "I couldn't confirm what this message asks, so nothing started. Please say it "
-    "again, or reply confirm.",
+    "未能确认这条消息的意图，未启动任何任务。请把要补充或修改的内容完整再说一次。",
+    "I couldn't confirm what this message asks, so nothing started. Please say the "
+    "whole request again, with anything you added or changed.",
 )
 UNCHANGED = (
     "未能确认这条消息是否改动了待定条款，条款保持不变，未启动任何任务。",
@@ -78,6 +106,25 @@ BLOCKED = {
         "尚未开始。策略回测区间至少 7 天。",
         "Nothing started. A strategy backtest needs a look-back of at least 7 days.",
     ),
+    "watch_one_symbol": (
+        "尚未创建。一个提醒或条件单只跟踪一个标的，请选择一个。",
+        "Nothing created. An alert or conditional order tracks one symbol; please "
+        "choose one.",
+    ),
+    "other_price": (
+        "尚未创建。提醒和条件单只按实时价格触发（Hyperliquid Testnet 中间价或股票行情"
+        "报价），不能按收盘价、标记价或指数价触发，也不会改用其他价格。请改用实时价格，"
+        "或取消。",
+        "Nothing created. Alerts and conditional orders fire on the live price (the "
+        "Hyperliquid Testnet mid or the stock quote), not on a close, mark or index "
+        "price, and no other price will be substituted. Use the live price, or "
+        "cancel.",
+    ),
+    "reduce_leverage": (
+        "尚未创建。只减仓的条件单不能同时调整杠杆。请去掉杠杆，或改为开仓。",
+        "Nothing created. A reduce-only conditional order cannot change leverage. "
+        "Drop the leverage, or open a position instead.",
+    ),
 }
 UNITS = {"contracts": ("合约张数", "contracts"), "quantity": ("数量", "quantities")}
 
@@ -90,8 +137,9 @@ def number(text):
     return f"{Decimal(str(text)).normalize():,f}"
 
 
-def names(terms, zh):
-    return ("、" if zh else ", ").join(pick(NAMES[n], zh) for n in terms)
+def names(terms, zh, kind=None):
+    labels = NAMES | (WATCH_NAMES if kind in WATCH else {})
+    return ("、" if zh else ", ").join(pick(labels[n], zh) for n in terms)
 
 
 def missing(terms, zh):
@@ -108,14 +156,15 @@ def rejected(terms, zh):
 
 
 def cancelled(draft, zh):
-    strategy = draft["kind"] == "strategy"
+    noun = pick(NOUN[draft["kind"]], zh)
     if zh:
-        return f"已取消待定的{'回测' if strategy else '验证'}，未启动任何任务。"
-    kind = "backtest" if strategy else "check"
-    return f"Cancelled the pending {kind}. Nothing started."
+        return f"已取消待定的{noun}，未启动任何任务。"
+    return f"Cancelled the pending {noun}. Nothing started."
 
 
 def blocked(draft, reason, zh):
+    if draft["kind"] in WATCH and reason == "one_symbol":
+        reason = "watch_one_symbol"
     window = value(draft, "window") or {}
     unit = (value(draft, "amount") or {}).get("unit", "contracts")
     return pick(BLOCKED[reason], zh).format(
@@ -181,8 +230,95 @@ def hold_text(draft, zh):
     return f"hold each for {sessions} sessions, then {'buy back' if short else 'sell'}"
 
 
+def trigger_text(trigger, zh):
+    price = number(trigger["price"])
+    way = trigger.get("direction")
+    if trigger.get("basis") == "utc_open":
+        move = {"above": ("涨", "rise"), "below": ("跌", "drop")}.get(way)
+        if zh:
+            return f"较 UTC 当日开盘{move[0] if move else '变动'} {price}% 时触发"
+        return f"fires on a {price}% {move[1] if move else 'move'} from the UTC open"
+    if way == "above":
+        return (
+            f"涨到或高于 {price} 美元时触发" if zh else f"fires at or above {price} USD"
+        )
+    if way == "below":
+        return (
+            f"跌到或低于 {price} 美元时触发" if zh else f"fires at or below {price} USD"
+        )
+    return f"触发价 {price} 美元" if zh else f"trigger level {price} USD"
+
+
+def watch_terms(draft, zh):
+    """A price alert's or conditional order's terms, as stored."""
+    parts = []
+
+    def add(name, text):
+        parts.append(text + suggested(draft, name, zh))
+
+    if symbols := value(draft, "symbols"):
+        tickers = ", ".join(s["ticker"] for s in symbols)
+        add("symbols", f"标的 {tickers}" if zh else tickers)
+    if trigger := value(draft, "trigger"):
+        add("trigger", trigger_text(trigger, zh))
+    if trade := value(draft, "trade"):
+        add(
+            "trade",
+            pick(("买入", "buy") if trade["side"] == "buy" else ("卖出", "sell"), zh),
+        )
+    if amount := value(draft, "amount"):
+        size = number(amount["value"])
+        add(
+            "amount",
+            {
+                "usd": f"{size} 美元" if zh else f"{size} USD",
+                "quantity": f"实际数量 {size}" if zh else f"quantity {size}",
+                "contracts": f"{size} 张" if zh else f"{size} contract(s)",
+            }[amount["unit"]],
+        )
+    if leverage := value(draft, "leverage"):
+        add(
+            "leverage", f"{leverage['times']} 倍杠杆" if zh else f"{leverage['times']}x"
+        )
+    if margin := value(draft, "margin"):
+        cross = margin["mode"] == "cross"
+        add("margin", pick(("全仓", "cross") if cross else ("逐仓", "isolated"), zh))
+    if (reduce := value(draft, "reduce")) is not None:
+        only = reduce["only"]
+        add(
+            "reduce", pick(("只减仓", "reduce only") if only else ("开仓", "opens"), zh)
+        )
+    if lasts := value(draft, "lasts"):
+        period = pick(LASTS[lasts["period"]], zh)
+        add("lasts", f"有效期 {period}" if zh else f"valid for {period}")
+    if cadence := value(draft, "cadence"):
+        add(
+            "cadence",
+            f"每 {cadence['seconds']} 秒检查一次"
+            if zh
+            else f"checks every {cadence['seconds']}s",
+        )
+    return ("；" if zh else "; ").join(parts)
+
+
 def recap(draft, zh):
     """The one confirmation question for this exact draft version."""
+    if draft["kind"] in WATCH:
+        noun, terms = pick(NOUN[draft["kind"]], zh), watch_terms(draft, zh)
+        if draft["kind"] == "tracking":
+            after = (
+                "回复「确认」后生成审批卡片，批准前不会下单"
+                if zh
+                else "Reply confirm for an approval card; nothing is ordered before "
+                "you approve it"
+            )
+        else:
+            after = "回复「确认」后创建" if zh else "Reply confirm to create it"
+        if zh:
+            return f"请确认{noun}条款：{terms}。{after}，或直接说要改的条款。"
+        return (
+            f"Please confirm the {noun}: {terms}. {after}, or tell me what to change."
+        )
     symbols = ", ".join(s["ticker"] for s in value(draft, "symbols"))
     days = value(draft, "window")["days"]
     window = (f"过去 {days} 天" if zh else f"the past {days} days") + suggested(
@@ -224,6 +360,8 @@ def recap(draft, zh):
 
 def recorded(draft, zh):
     """The terms the server holds, as stored, whether or not they are complete."""
+    if draft["kind"] in WATCH:
+        return watch_terms(draft, zh)
     terms, parts = draft["terms"], []
     side = (value(draft, "side") or {}).get("side")
     if "symbols" in terms:
@@ -282,6 +420,8 @@ def recorded(draft, zh):
 
 
 def needed(draft, gaps, zh):
+    if draft["kind"] in WATCH:
+        return names(dict.fromkeys(gaps), zh, draft["kind"])
     basis = value(draft, "basis") or {}
     if basis.get("kind") == "sma" and basis.get("include_today") is None:
         label = pick(
@@ -296,14 +436,49 @@ def progress(draft, gaps, zh, deferred=False):
     """What the server holds and what it still needs; nothing has started."""
     kept = recorded(draft, zh)
     later = pick(READY_LATER, zh) if deferred and not gaps else ""
+    watch = draft["kind"] in WATCH
     if zh:
-        text = "好的，先不开始。" if deferred else "尚未开始。"
+        text = (
+            "好的，先不开始。" if deferred else "尚未创建。" if watch else "尚未开始。"
+        )
         text += f"已记录：{kept}。" if kept else ""
         return text + (f"还缺：{needed(draft, gaps, zh)}。" if gaps else "") + later
-    text = "OK, not starting yet. " if deferred else "Nothing started. "
+    text = (
+        "OK, not starting yet. "
+        if deferred
+        else "Nothing created. "
+        if watch
+        else "Nothing started. "
+    )
     text += f"Recorded: {kept}. " if kept else ""
     text += f"Still needed: {needed(draft, gaps, zh)}. " if gaps else ""
     return (text + later).strip()
+
+
+RESEARCH_ONLY = (
+    "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。",
+    "This site is research only, without orders or order tracking. I can set a "
+    "price alert that only notifies you instead.",
+)
+ACCESS = {
+    "address": (
+        "请先在「连接」中绑定 Testnet 公共地址。",
+        "Connect your public Testnet account address in Connections.",
+    ),
+    "signing": (
+        "请先在「连接」中启用 Testnet API 钱包。",
+        "Enable a Testnet API Wallet for this account in Connections.",
+    ),
+}
+
+
+def failed(draft, failure, zh):
+    """A start the server tried and could not complete, in the server's words."""
+    reason = ACCESS.get(failure.get("access")) or (
+        f"服务端检查未通过：{failure['detail']}",
+        f"The server check failed: {failure['detail']}",
+    )
+    return progress(draft, [], zh) + ("" if zh else " ") + pick(reason, zh)
 
 
 def hold_to_end(draft):

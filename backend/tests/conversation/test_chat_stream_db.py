@@ -2,6 +2,7 @@
 
 from app.conversation import agent
 from tests.support.http import NDJSON, stream
+from tests.support.readings import read
 from tests.support.streaming import step, streamed, tool
 from tests.support.workspace import P, model, post
 
@@ -121,16 +122,33 @@ def test_notification_progress_and_persisted_action_agree(
         side="buy",
         usd=100,
     )
-    for q, expected in [
-        ("ETH 跌 5% 提醒我，先不买", "start_alert"),
-        ("ETH 跌 5% 买 100 美元并提醒我", "prepare_order_alert"),
+    symbols = [dict(ticker="ETH", quote="ETH")]
+    trigger = dict(price=5, basis="utc_open", direction="below", quote="跌 5%")
+    notice = dict(symbols=symbols, trigger=trigger)
+    order = notice | dict(
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=100, unit="usd", quote="100 美元"),
+    )
+    for q, expected, reading in [
+        ("ETH 跌 5% 提醒我，先不买", None, dict(task="alert", terms=notice)),
+        (
+            "ETH 跌 5% 买 100 美元并提醒我",
+            "prepare_order_alert",
+            dict(task="tracking", terms=order),
+        ),
     ]:
+        read(monkeypatch, dict(act="new") | reading)
         streamed(monkeypatch, [tool("prepare_action", action=action)], ["OK."])
         lines = stream(a, "chat", question=q, session_id="eth")
-        assert [line["action"] for line in lines if "step" in line] == [
-            expected,
-            expected,
-        ]
+        steps = [line["action"] for line in lines if "step" in line]
+        if expected is None:
+            # A notice was asked: the model's order is refused before it begins,
+            # so no step shows and nothing is kept (INT-02 S2).
+            reply = lines[-1]["reply"]
+            assert steps == [] and not reply["actions"] and not reply["approval"]
+            assert not signed_exchange[-1]
+            continue
+        assert steps == [expected, expected]
         start, done = [x for x in lines if "step" in x]
         # The terms show once the server accepted the proposal.
         assert start["symbol"] == "ETH" and "detail" not in start

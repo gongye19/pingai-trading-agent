@@ -6,6 +6,7 @@ import pytest
 
 from app.conversation import agent
 from tests.support.models import call, returns, trading, use
+from tests.support.readings import from_action, read
 
 ORDER = dict(kind="order", symbol="ETH", side="buy", usd=100)
 
@@ -65,6 +66,8 @@ def test_wrong_direct_order_is_blocked(monkeypatch, question):
 )
 def test_explicit_orders_still_require_review(monkeypatch, question, action):
     runs, sent, _ = trading(monkeypatch)
+    if action["kind"] == "alert":
+        read(monkeypatch, from_action(question, action))
     use(monkeypatch, call("prepare_action", action=action))
     done = asyncio.run(agent.ask(question, [], owner="u"))
     assert done.approval and len(runs.rows) == 1 and not sent

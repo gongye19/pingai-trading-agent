@@ -5,10 +5,44 @@ import pytest
 from tests.support.http import stream
 from tests.support.models import call
 from tests.support.nvda import COIN, configure
+from tests.support.readings import by_question
 from tests.support.workspace import model, op, post, prepare
 
 QUESTION = "帮我跟踪xyz:NVDA 合约价格到200就买"
 TERMS = "入20美元，有效24小时，每60秒检查一次，只触发一次。"
+TRIGGERS = (
+    ("涨到或高于", "above"),
+    ("跌到或低于", "below"),
+    ("涨到", "above"),
+    ("跌到", "below"),
+    ("到", None),
+)
+
+
+def understood(text, act="new"):
+    """What the interpreter reads from these messages: only the terms written."""
+    word, direction = next((w, d) for w, d in TRIGGERS if w + "200" in text)
+    trigger = dict(price=200, quote=word + "200")
+    if direction:
+        trigger["direction"] = direction
+    terms = dict(
+        symbols=[dict(ticker=COIN, quote="xyz:NVDA")],
+        trigger=trigger,
+        trade=dict(side="buy", quote="买"),
+    )
+    if "20美元" in text:
+        terms["amount"] = dict(value=20, unit="usd", quote="20美元")
+    if "有效24小时" in text:
+        terms["lasts"] = dict(period="24h", quote="有效24小时")
+    if "每60秒" in text:
+        terms["cadence"] = dict(seconds=60, quote="每60秒")
+    return dict(act=act, task="tracking", terms=terms)
+
+
+def follow_up(a, monkeypatch, text):
+    """The user's completed terms, read as a change to the pending order."""
+    by_question(monkeypatch, {text: understood(text, "update")})
+    return post(a, "chat", session_id="conditional", question=text)
 
 
 def remember(a, reply):
@@ -40,6 +74,7 @@ def ask(a, venue, monkeypatch, mid, question, proposed, *, streaming=False, firs
         interval=60,
     )
     seen = model(monkeypatch, *first, action, "请确认。")
+    by_question(monkeypatch, {question: understood(question)})
     body = dict(session_id="conditional", question=question)
     if streaming:
         *events, done = stream(a, "chat", **body)
@@ -136,7 +171,7 @@ def test_form_quotes_the_exact_market_without_inventing_size(
     remember(a, reply)
     trigger = "涨到或高于" if direction == "above" else "跌到或低于"
     text = f"Hyperliquid Testnet xyz:NVDA 永续合约，中间价{trigger}200美元就买" + TERMS
-    result = post(a, "chat", session_id="conditional", question=text)
+    result = follow_up(a, monkeypatch, text)
     (card,) = result["actions"]
     (saved,) = op(a)["items"]
     assert card["id"] == saved["id"] == result["approval"]["id"]
@@ -216,11 +251,20 @@ def test_recheck_form_submission(
     remember(a, reply)
     signed_exchange[2]["allMids"][COIN] = mid
     text = "Hyperliquid Testnet xyz:NVDA 永续合约，中间价跌到或低于200美元就买" + terms
-    result = post(a, "chat", session_id="conditional", question=text)
+    result = follow_up(a, monkeypatch, text)
     state = op(a)
     assert not signed_exchange[-1] and not state["trades"]
     assert not result["approval"] and not result["actions"] and not state["items"]
     assert len(seen) == 2 and result["answer"]
+    if gap != "trigger":
+        # A dollar-sized order needs no stated cadence or expiry (INT-02 S2): the
+        # server recaps only the user's own terms, asks for no default and writes
+        # nothing until the user confirms.
+        answer = result["answer"]
+        assert answer.startswith("请确认条件单条款") and not result.get("alertForm")
+        assert ("每 60 秒" in answer) == (gap == "expiry")
+        assert ("有效期 24 小时" in answer) == (gap == "cadence")
+        return
     form = result["alertForm"]
     assert form["price"] == mid and form["direction"] == "below"
     assert form["usd"] == 20 and form["symbol"] == COIN

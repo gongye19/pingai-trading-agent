@@ -15,6 +15,7 @@ from app.market import hyperliquid
 from tests.support.http import stream
 from tests.support.models import returns
 from tests.support.proposals import proposal
+from tests.support.readings import from_action, read
 from tests.support.streaming import streamed
 from tests.support.workspace import P, command, model, op, post, prepare, wait_for_job
 
@@ -161,6 +162,7 @@ def test_chat_cannot_confirm_an_earlier_grant(
     if conditional:
         order.update(kind="alert", direction="below", threshold=1900, lasts="today")
         question = "今天ETH跌到1900买入20美元ETH"
+        read(monkeypatch, from_action(question, order))
     seen = model(monkeypatch, prepare(**order), "Review again.")
     reply = post(a, "chat", session_id="one", question=question)
     (card,) = reply["actions"]
@@ -196,7 +198,7 @@ def test_current_grant_starts_alert_without_model_continuation(
 ):
     a, _ = clients
     grant = authorize()
-    alert = prepare(
+    terms = dict(
         kind="alert",
         symbol="ETH",
         direction="below",
@@ -205,10 +207,10 @@ def test_current_grant_starts_alert_without_model_continuation(
         usd=20,
         lasts="24h",
     )
-    seen = model(monkeypatch, alert, "Unexpected continuation")
-    reply = post(
-        a, "chat", session_id="one", question="24小时内ETH跌到1900买入20美元ETH"
-    )
+    question = "24小时内ETH跌到1900买入20美元ETH"
+    read(monkeypatch, from_action(question, terms))
+    seen = model(monkeypatch, prepare(**terms), "Unexpected continuation")
+    reply = post(a, "chat", session_id="one", question=question)
     (card,) = reply["actions"]
     assert card["state"] == "draft" and card["spec"]["agentId"] == grant
     assert len(seen) == 1

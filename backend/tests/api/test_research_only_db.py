@@ -20,6 +20,8 @@ from tests.api.test_public import HEADERS, configure
 from tests.support.http import stream
 from tests.support.models import call
 from tests.support.proposals import proposal
+from tests.support.readings import from_action
+from tests.support.readings import read as read_as
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 ORDER_ALERT = dict(
@@ -263,6 +265,7 @@ def test_old_approval_cannot_resume_into_a_trade(
     if kind == "alert":
         action = ORDER_ALERT | dict(direction="below", threshold=1900, lasts="today")
         question = "今天跌到1900买入20美元ETH"
+        read_as(monkeypatch, from_action(question, action))
     seen = model(monkeypatch, prepare(**action), "done")
     approval = post(a, "chat", session_id="s", question=question)["approval"]
     owner = UUID(post(a, "identity")["id"])

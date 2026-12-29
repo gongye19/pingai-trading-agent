@@ -1,4 +1,5 @@
-"""Stored drafts of pending idea checks and backtests, per account and conversation.
+"""Stored drafts of pending idea checks, backtests, price alerts and conditional
+orders, per account and conversation.
 
 At most one open draft per conversation. A write names the version it replaces,
 so a concurrent change is a conflict, never a silent overwrite. Starting moves an
@@ -119,4 +120,26 @@ def reopen(owner, key):
             """UPDATE task_drafts SET state='open',updated=now()
             WHERE owner=%s AND id=%s AND state='started' AND work_id IS NULL""",
             (owner, key),
+        )
+
+
+def retire(owner, key):
+    """A started alert's or order's terms are not carried into later messages."""
+    with connect() as db:
+        db.execute(
+            """UPDATE task_drafts SET state='cancelled',updated=now()
+            WHERE owner=%s AND id=%s AND state='started'
+            AND kind IN ('alert','tracking')""",
+            (owner, key),
+        )
+
+
+def retire_work(owner, work_id):
+    """The card from this draft was approved or declined: its terms end there."""
+    with connect() as db:
+        db.execute(
+            """UPDATE task_drafts SET state='cancelled',updated=now()
+            WHERE owner=%s AND work_id=%s AND state='started'
+            AND kind IN ('alert','tracking')""",
+            (owner, work_id),
         )

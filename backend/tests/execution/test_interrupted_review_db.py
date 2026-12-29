@@ -10,6 +10,7 @@ import pytest
 
 from app.conversation import agent, tools
 from tests.support.http import stream
+from tests.support.readings import from_action, read
 from tests.support.streaming import streamed, tool
 from tests.support.workspace import P, model, op, post
 
@@ -37,6 +38,12 @@ def test_late_review(clients, signed_exchange, monkeypatch, question, action):
     a, _ = clients
     submitted = signed_exchange[-1]
     token = dict(session_id="edit", request_id=str(uuid4()))
+    if action["kind"] == "alert":
+        read(
+            monkeypatch,
+            from_action(question, action),
+            dict(act="cancel", task="tracking"),
+        )
     model(monkeypatch, "fixture")
     streamed(monkeypatch, ["Review", tool("prepare_action", action=action)])
     written = Event()

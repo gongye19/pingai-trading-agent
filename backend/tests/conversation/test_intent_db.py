@@ -5,9 +5,19 @@ from uuid import uuid4
 import pytest
 
 from app.conversation import agent, intent
+from tests.support.readings import read
 from tests.support.workspace import model, op, post, prepare
 
 ORDER = dict(kind="order", symbol="ETH", side="buy", usd=20)
+
+
+def alert(symbol, quote, price, said, direction=None, **extra):
+    """The reading of a notify-only alert, each term in the user's own words."""
+    trigger = dict(price=price, quote=said)
+    if direction:
+        trigger["direction"] = direction
+    symbols = [dict(ticker=symbol, quote=quote)]
+    return dict(act="new", task="alert", terms=dict(symbols=symbols, trigger=trigger))
 
 
 def verdict(monkeypatch, answer):
@@ -57,8 +67,9 @@ def test_earlier_is_the_last_two_user_messages(clients, monkeypatch):
     chat = dict(id="s", title="t", scope={"entry": "workspace"}, turns=turns)
     post(a, "sessions", version=0, sessions=[chat], trials=[])
     seen = verdict(monkeypatch, False)
-    alert = dict(kind="alert", symbol="ETH", direction="below", threshold=1900)
-    model(monkeypatch, prepare(**alert), "好的。")
+    read(monkeypatch, alert("ETH", "ETH", 1900, "跌到1900", "below"))
+    notice = dict(kind="alert", symbol="ETH", direction="below", threshold=1900)
+    model(monkeypatch, prepare(**notice), "好的。")
     post(a, "chat", session_id="s", question="ETH 跌到1900提醒我")
     assert seen[0][1] == ("二", "三")
 
@@ -70,6 +81,8 @@ def test_earlier_ends_with_the_interrupted_messages(clients, monkeypatch):
     post(a, "sessions", version=0, sessions=[chat], trials=[])
     seen = verdict(monkeypatch, False)
     task = dict(kind="task", source="Hacker News", query="NVDA", interval=3600)
+    # A news search is none of the drafted tasks; the judge decides from the words.
+    read(monkeypatch, dict(act="other", task="none"))
     model(monkeypatch, prepare(**task), "好的。")
     prior = ["每小时检索 NVDA", "取消，不创建任务，只讨论"]
     post(
@@ -95,6 +108,15 @@ DAILY = dict(
 )
 
 
+def daily(drop, today, task="alert", **terms):
+    """The reading of a move from the UTC open today, in the user's words."""
+    trigger = dict(price=3, basis="utc_open", direction="below", quote=drop)
+    symbols = [dict(ticker="ETH", quote="ETH")]
+    lasts = dict(period="today", quote=today)
+    stated = dict(symbols=symbols, trigger=trigger, lasts=lasts) | terms
+    return dict(act="new", task=task, terms=stated)
+
+
 @pytest.mark.parametrize(
     "question,terms",
     [
@@ -113,24 +135,35 @@ def test_a_notice_under_order_words_is_a_plain_alert(
 ):
     a, _ = clients
     seen = verdict(monkeypatch, True)
+    zh = "跌" in question
+    read(monkeypatch, daily("跌 3%" if zh else "drops 3%", "今天" if zh else "today"))
     model(monkeypatch, prepare(**DAILY, **terms), "OK.")
     reply = post(a, "chat", session_id="s", question=question)
+    assert not reply["approval"] and not op(a)["trades"] and not signed_exchange[-1]
+    if terms:
+        # The reading holds a notice only: the model's order is refused before the
+        # check, never stripped into an alert or sent for review (INT-02 S2).
+        assert not op(a)["items"] and not reply["actions"] and not seen
+        return
     (item,) = op(a)["items"]
-    assert item["state"] == "active" and not reply["approval"]
+    assert item["state"] == "active"
     assert not item["spec"].get("side") and not item["spec"].get("usd")
-    # The check sees the alert after its order terms are dropped.
-    assert not seen[0][2].get("side") and not signed_exchange[-1]
+    assert not seen[0][2].get("side")
 
 
-def test_an_order_that_lost_its_side_is_left_to_the_check(clients, monkeypatch):
+def test_an_order_that_lost_its_side_is_refused(clients, monkeypatch):
     a, _ = clients
-    seen = verdict(monkeypatch, False)
+    seen = verdict(monkeypatch, True)
+    trade = dict(side="buy", quote="buy")
+    amount = dict(value=100, unit="usd", quote="$100")
+    reading = daily("drops 3%", "today", "tracking", trade=trade, amount=amount)
+    read(monkeypatch, reading)
     model(monkeypatch, prepare(**DAILY), "OK.")
     question = "If ETH drops 3% today, buy $100 of it."
     reply = post(a, "chat", session_id="s", question=question)
-    assert not op(a)["items"] and not reply["approval"]
-    (call,) = seen
-    assert call[0] == question and not call[2].get("side")
+    assert not op(a)["items"] and not reply["approval"] and not op(a)["trades"]
+    # The user asked for an order: a bare alert is refused before the check.
+    assert not seen
 
 
 def test_review_card_count_is_not_a_contract_size(
@@ -143,6 +176,15 @@ def test_review_card_count_is_not_a_contract_size(
         "跌 7% 时买入 20 美元 BTC，每 15 分钟检查。仅生成待复核的草稿，等我本人审批。"
     )
     proposal = DAILY | dict(symbol="BTC", side="buy", usd=20, threshold=7, interval=900)
+    terms = dict(
+        symbols=[dict(ticker="BTC", quote="BTC")],
+        trigger=dict(price=7, basis="utc_open", direction="below", quote="跌 7%"),
+        trade=dict(side="buy", quote="买入"),
+        amount=dict(value=20, unit="usd", quote="20 美元"),
+        lasts=dict(period="today", quote="今天"),
+        cadence=dict(seconds=900, quote="每 15 分钟"),
+    )
+    read(monkeypatch, dict(act="new", task="tracking", terms=terms))
     model(monkeypatch, prepare(**proposal), "请审批。")
     reply = post(a, "chat", session_id="s", question=question)
     assert len(seen) == 1 and seen[0][0] == question
@@ -154,11 +196,19 @@ def test_review_card_count_is_not_a_contract_size(
 
 
 def test_card_and_actual_contract_counts_are_distinct():
-    from app.conversation import tracking
+    from app.conversation import task_state, tracking
+    from app.conversation.interpreter import Reading
 
     text = "一张审批卡，今天 BTC 跌到 30000 买入两张合约"
     assert tracking.extended(text)
-    assert tracking.terms(text, "BTC")["contracts"] == 2
+    amount = dict(value=2, unit="contracts", quote="两张合约")
+    reading = dict(act="new", task="tracking", terms=dict(amount=amount))
+    draft = task_state.apply(None, Reading.model_validate(reading), text, text).draft
+    assert tracking.from_draft(draft)["contracts"] == 2
+    # Two contracts are never read as a quantity of two coins.
+    amount |= dict(unit="quantity")
+    outcome = task_state.apply(None, Reading.model_validate(reading), text, text)
+    assert outcome.rejected == ["amount"]
 
 
 def test_unresolved_contract_units_never_ask_for_a_price_for_a_daily_move(
@@ -184,16 +234,31 @@ def test_company_notice_cannot_switch_to_a_derivative(clients, monkeypatch, symb
 
 
 @pytest.mark.parametrize(
-    ("question", "symbol"),
+    ("question", "symbol", "reading"),
     [
-        ("帮我盯着nvidia，价格到200提醒我", "NVDA"),
-        ("请创建美股 NVDA 的价格提醒，股价涨到 200 美元通知我。", "NVDA"),
-        ("Alert me when xyz:NVDA rises to $200", "xyz:NVDA"),
+        (
+            "帮我盯着nvidia，价格到200提醒我",
+            "NVDA",
+            alert("NVDA", "nvidia", 200, "到200"),
+        ),
+        (
+            "请创建美股 NVDA 的价格提醒，股价涨到 200 美元通知我。",
+            "NVDA",
+            alert("NVDA", "NVDA", 200, "涨到 200 美元", "above"),
+        ),
+        (
+            "Alert me when xyz:NVDA rises to $200",
+            "xyz:NVDA",
+            alert("xyz:NVDA", "xyz:NVDA", 200, "rises to $200", "above"),
+        ),
     ],
 )
-def test_unbound_signal_keeps_the_market(clients, monkeypatch, question, symbol):
+def test_unbound_signal_keeps_the_market(
+    clients, monkeypatch, question, symbol, reading
+):
     a, b = clients
     seen = verdict(monkeypatch, True)
+    read(monkeypatch, reading)
     model(
         monkeypatch,
         prepare(kind="alert", symbol=symbol, direction="above", threshold=200),
@@ -212,6 +277,7 @@ def test_daily_limit_during_confirmation_is_not_an_intent_refusal(clients, monke
     a, _ = clients
     detail = "Daily AI request limit reached. Resets at 00:00 UTC."
     verdict(monkeypatch, agent.public_access.Limit(detail))
+    read(monkeypatch, alert("NVDA", "NVDA", 200, "到 200"))
     model(
         monkeypatch,
         prepare(kind="alert", symbol="NVDA", direction="above", threshold=200),

@@ -19,6 +19,7 @@ from tests.api.test_public import HEADERS, configure
 from tests.conversation.test_chat_stream import sse
 from tests.experiments.test_idea_dedupe_db import ask
 from tests.support.http import stream
+from tests.support.readings import from_action, read
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
@@ -191,6 +192,7 @@ def test_quota_allows_only_owner_to_decline_once(
     if conditional:
         action.update(kind="alert", direction="below", threshold=1900, lasts="today")
         question = "今天跌到1900买入20美元ETH"
+        read(monkeypatch, from_action(question, action))
     seen = model(monkeypatch, prepare(**action), "unexpected model call")
     approval = post(web, "chat", question=question, session_id="s")["approval"]
     monkeypatch.setenv("PINGAI_SITE_DAILY_REQUESTS", "0")
@@ -241,7 +243,7 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
     web.post(P + "identity").raise_for_status()
     post(web, "wallet", address=address)
     cfg["agentKey"] = Account.create().key
-    alert = prepare(
+    terms = dict(
         kind="alert",
         symbol="ETH",
         side="buy",
@@ -250,6 +252,9 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
         threshold=1900,
         lasts="today",
     )
+    question = "今天跌到1900买入20美元ETH"
+    read(monkeypatch, from_action(question, terms), from_action(question, terms))
+    alert = prepare(**terms)
     seen = model(monkeypatch, alert, alert, "last credit")
 
     def model_usage():
@@ -260,9 +265,7 @@ def test_expired_approval_and_one_authorized_activation(web, exchange, monkeypat
         return [row["used"] for row in rows]
 
     def create(session):
-        reply = post(
-            web, "chat", question="今天跌到1900买入20美元ETH", session_id=session
-        )
+        reply = post(web, "chat", question=question, session_id=session)
         approval = reply["approval"]
         return approval["id"], dict(run=approval["run"], approve=True)
 

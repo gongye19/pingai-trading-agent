@@ -5,7 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 from app import worker
 from app.automation import signals, work
+from tests.support.readings import read
 from tests.support.workspace import force_due, model, op, post, prepare, wait_for_job
+
+ETH = [dict(ticker="ETH", quote="ETH")]
 
 
 def context(seen):
@@ -39,7 +42,13 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
     a, b = clients
     alert = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
     model(monkeypatch, alert, "核对提醒")
-    (draft,) = post(a, "chat", session_id="s", question="低于1900提醒")["actions"]
+    # The coin is named: a reading keeps only what the user wrote (INT-02 S2).
+    trigger = dict(price=1900, direction="below", quote="低于1900")
+    read(
+        monkeypatch,
+        dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger)),
+    )
+    (draft,) = post(a, "chat", session_id="s", question="ETH 低于1900提醒")["actions"]
     job = draft
     assert job["state"] == "active"
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))
@@ -88,7 +97,21 @@ def test_approval_trigger_and_uncertain_receipt(clients, signed_exchange, monkey
         lasts="today",
     )
     model(monkeypatch, action, "已批准")
-    approval = post(a, "chat", session_id="s", question="ETH 上涨时买入")["approval"]
+    # Every term in the user's words; the Testnet mid is below the level, so the
+    # rise is not met yet when the review is made (INT-02 S2).
+    question = "ETH 涨到 1900 时买入 20 美元，今天有效"
+    terms = dict(
+        symbols=ETH,
+        trigger=dict(price=1900, direction="above", quote="涨到 1900"),
+        trade=dict(side="buy", quote="买入"),
+        amount=dict(value=20, unit="usd", quote="20 美元"),
+        lasts=dict(period="today", quote="今天有效"),
+    )
+    read(monkeypatch, dict(act="new", task="tracking", terms=terms))
+    mids = signed_exchange[2]["allMids"]
+    mids["ETH"], mid = "1800", mids["ETH"]
+    approval = post(a, "chat", session_id="s", question=question)["approval"]
+    mids["ETH"] = mid
     (item,) = post(a, "chat/approve", run=approval["run"], approve=True)["evidence"]
     assert item["state"] == "active" and item["id"] == approval["id"]
     monkeypatch.setattr(signals, "quote", lambda s: ("2000", "fixture"))

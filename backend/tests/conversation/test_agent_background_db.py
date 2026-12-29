@@ -8,7 +8,7 @@ from app import worker
 from app.automation import signals
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan
-from tests.support.readings import from_plan, read
+from tests.support.readings import from_action, from_plan, read
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
@@ -33,6 +33,12 @@ def test_plain_signal_runs_from_chat(
     news = dict(title="NVDA update", url="https://example.org/fixture")
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1899", "fixture"))
     monkeypatch.setattr(signals, "headlines", lambda *args: [news])
+    # A scheduled search is none of the drafted tasks.
+    search = dict(act="new", task="none")
+    read(
+        monkeypatch,
+        from_action(question, action) if action["kind"] == "alert" else search,
+    )
     model(monkeypatch, prepare(**action), "好的。")
     reply = post(a, "chat", session_id="signals", question=question)
     assert not reply["approval"]
@@ -76,21 +82,30 @@ def test_order_stays_pending_then_changes_to_alert_only(
     a, b = clients
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1899", "fixture"))
     rule = dict(kind="alert", symbol="ETH", direction="below", threshold=1900)
-    armed = prepare(**rule, side="buy", usd=20, lasts="24h")
-    model(monkeypatch, armed, "收到。")
-    first = post(
-        a, "chat", session_id="edit", question="24 小时内 ETH 跌到 1900 买 20 美元"
+    order = dict(rule, side="buy", usd=20, lasts="24h")
+    ask = "24 小时内 ETH 跌到 1900 买 20 美元"
+    change = "取消买单，改成 ETH 跌到 1900 只提醒"
+    # The change turns the waiting order into an alert, restating its terms.
+    notice = dict(
+        act="update",
+        task="alert",
+        terms=dict(
+            symbols=[dict(ticker="ETH", quote="ETH")],
+            trigger=dict(price=1900, direction="below", quote="跌到 1900"),
+        ),
     )
+    read(monkeypatch, from_action(ask, order), notice)
+    model(monkeypatch, prepare(**order), "收到。")
+    first = post(a, "chat", session_id="edit", question=ask)
     (pending,) = first["actions"]
     assert pending["state"] == "draft" and pending["id"] == first["approval"]["id"]
     decision = dict(run=first["approval"]["run"], approve=True)
     assert b.post(P + "chat/approve", json=decision).status_code == 404
     assert not worker.once() and not signed_exchange[-1]
 
-    model(monkeypatch, prepare(**rule), "好的。")
-    reply = post(
-        a, "chat", session_id="edit", question="取消买单，改成 ETH 跌到 1900 只提醒"
-    )
+    # The order's 24-hour window carries into the alert it becomes.
+    model(monkeypatch, prepare(**rule, lasts="24h"), "好的。")
+    reply = post(a, "chat", session_id="edit", question=change)
     assert not reply["approval"]
     (alert,) = reply["actions"]
     assert a.post(P + "chat/approve", json=decision).status_code == 409
@@ -112,6 +127,8 @@ def test_declining_order_does_not_stop_independent_search(
     task = prepare(kind="task", source="Hacker News", query="AI", interval=3600)
     order = prepare(kind="order", symbol="ETH", side="buy", usd=20)
     monkeypatch.setattr(signals, "headlines", lambda *args: [])
+    # A scheduled search and an immediate order: neither is a drafted task.
+    read(monkeypatch, dict(act="new", task="none"))
     model(monkeypatch, task, order, "收到。")
     reply = post(
         a,

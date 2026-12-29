@@ -3,6 +3,7 @@ declined creates nothing; a reminder that only declines buying still starts."""
 
 import pytest
 
+from tests.support.readings import read
 from tests.support.workspace import model, op, post, prepare
 
 ALERT = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
@@ -28,6 +29,10 @@ def test_declined_watch_is_not_created(clients, monkeypatch, question):
 def test_reminder_that_declines_buying_still_starts(clients, monkeypatch):
     a, _ = clients
     model(monkeypatch, ALERT, "Watching ETH.")
+    trigger = dict(price=1900, direction="below", quote="跌到 1900")
+    symbols = [dict(ticker="ETH", quote="ETH")]
+    terms = dict(symbols=symbols, trigger=trigger)
+    read(monkeypatch, dict(act="new", task="alert", terms=terms))
     reply = post(a, "chat", session_id="x", question="提醒我 ETH 跌到 1900，不要买")
     (item,) = op(a)["items"]
     assert item["kind"] == "alert" and item["state"] == "active"

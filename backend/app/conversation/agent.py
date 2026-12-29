@@ -61,18 +61,19 @@ from app.contracts import (
     Plan,
     Suggestion,
     dangerous,
-    notification_only,
 )
 from app.conversation import (
     answer_stream,
     approvals,
     chat_turns,
     controls,
+    drafts,
     evidence,
     follow_up,
     intent,
     reads,
     task_state,
+    task_text,
     tasks,
     tools,
     tracking,
@@ -338,13 +339,6 @@ OFFER_TERMS = """Suggest values only for the terms context.task still misses, su
 one appropriate look-back or whether a moving average includes today's close. The
 server asks the user to confirm the whole draft and the reply ends. Never call it
 with another tool or to replace a term the user stated."""
-PERCENT_MOVE = (
-    "Each figure keeps the role the user wrote it in. A price or amount must be a "
-    "number they wrote: never turn a percentage into one, never use the budget as the "
-    "price too, and never ask for a price instead. A move of the percent they wrote "
-    "from today's UTC open is prepare_action kind alert with basis utc_open and "
-    "threshold that percent; otherwise ask in text. Nothing was created."
-)
 ASKING = {
     "error": "policy_blocked",
     "detail": "ask_details was called in the same response, so nothing is created.",
@@ -368,6 +362,26 @@ NOTHING = (
     "本轮未创建或执行任何操作。请换个说法或补充条款后重试。",
     "Nothing was created or run in this reply. Rephrase or add the missing terms.",
 )
+
+
+# Records of real orders an answer may report from.
+ACCOUNT_READS = frozenset(
+    {"testnet_account", "testnet_history", "order_status", "workspace_records"}
+)
+
+
+def attested(ctx):
+    """An approved trade ran in this run, the model read the account's orders, or
+    the conversation's own trade records are in its context."""
+    d = ctx.deps
+    if d.executed or any(r.get("kind") == "trade" for r in d.decisions or ()):
+        return True
+    return any(
+        isinstance(p, ToolCallPart) and p.tool_name in ACCOUNT_READS
+        for m in ctx.messages
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+    )
 
 
 def refused(ctx):
@@ -616,27 +630,15 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
         return details.question.strip()
     if public_access.research_only():
         deps.asked = True
-        return (
-            "本环境仅供研究，不提供下单和带单跟踪。可以改为到价提醒，只通知，不交易。"
-            if re.search(r"[一-鿿]", deps.question)
-            else "This site is research only, without orders or order tracking. "
-            "I can set a price alert that only notifies you instead."
-        )
-    said = tracking.segments(deps.question, deps.history)
-    # The form takes only a price the user wrote, never one for a percentage.
-    if (details.threshold is None and tracking.percent_in(said)) or tracking.misread(
-        said, threshold=details.threshold, usd=details.usd, quantity=details.quantity
-    ):
-        raise ModelRetry(PERCENT_MOVE)
-    found = await asyncio.to_thread(tracking.resolve, tracking.stated(details))
-    if not tracking.gaps(found):
-        raise ModelRetry(
-            "Every term is stated. Call prepare_action kind alert with exactly "
-            "these terms, or answer in text."
-        )
+        zh = bool(re.search(r"[一-鿿]", deps.question))
+        return task_text.pick(task_text.RESEARCH_ONLY, zh)
+    if not deps.task:
+        raise ModelRetry("Answer in text. Nothing is asked for or created here.")
+    # The server asks from the stored draft, never from the terms in this call.
+    text, found = await deps.task.ask_order()
     deps.asked = True
-    deps.form = tracking.form(found)
-    return tracking.clarify(deps.question, found)
+    deps.form = tracking.form(found) if found else None
+    return text
 
 
 async def offer_terms(
@@ -738,6 +740,8 @@ def build(model, model_settings=None):
             outcome = await asyncio.to_thread(execute, deps.owner, meta)
             if "error" in outcome:
                 deps.review_failed = True
+            else:
+                deps.executed = True
             return outcome
         if asking_details(ctx):
             return ASKING
@@ -745,80 +749,50 @@ def build(model, model_settings=None):
         said = tracking.unquoted(deps.question)
         if explaining(ctx.deps.question) or deps.research is not None:
             return read_only
-        if controls.replace_order_with_notice(deps.question):
-            if action.kind != "alert":
-                return read_only
-            action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
         if action.kind in ("alert", "task") and declined_watch(deps.question):
             return {
                 "error": "policy_blocked",
                 "detail": "The user declined this watch or only asked what it means. "
                 "Explain without creating it.",
             }
-        # A notification request cannot gain order terms from a tool suggestion.
-        if action.kind == "alert" and action.side and notification_only(deps.question):
-            action = action.model_copy(update=dict(side=None, usd=None, reduce=None))
-        if action.kind == "alert" and not action.side and ":" in action.symbol:
-            # Never silently substitute a DEX derivative for a company share.
-            if action.symbol.lower() not in said.lower() and not re.search(
-                r"合约|永续|测试网|\b(?:hyperliquid|perps?|perpetuals?|testnet)\b",
-                said,
-                re.I,
-            ):
-                return {
-                    "error": "clarification_required",
-                    "detail": "No derivative requested. Use the plain equity ticker "
-                    "for a company price notification, or clarify the market.",
-                }
         if action.kind == "leverage" and not tracking.leverage_only(said):
             return {
                 "error": "clarification_required",
                 "detail": "This leverage belongs to the requested order. Never change "
                 "it separately. Ask for missing terms or propose one alert.",
             }
-        order = action.kind == "alert" and bool(action.side)
-        if order and tracking.repeating(deps.question, deps.history):
+        claim = None
+        if action.kind == "alert":
+            # The user's words, read into the stored draft, decide whether this only
+            # notifies or also trades, and every term of it.
+            if not deps.task:
+                return read_only
+            refusal, unmet = await deps.task.watch(action)
+            if refusal:
+                deps.unmet = unmet or deps.unmet
+                return refusal
+            deps.tracking_checked = deps.tracking_checked or bool(action.side)
+            claim = deps.task
+        elif action.kind == "task" and not deps.control:
+            # A scheduled search is written only for what the reading found asked.
+            if refusal := await deps.task.search() if deps.task else read_only:
+                return refusal
+        elif action.kind in TRADES and deps.task and not deps.control:
+            # Beside a drafted task, a trade only when the reading found one asked.
+            if refusal := await deps.task.trade():
+                return refusal
+        unread_kind = action.kind not in TRADES | {"alert", "task"}
+        if (
+            deps.task
+            and not deps.control
+            and unread_kind
+            and (await deps.task.watching())
+        ):
             return {
                 "error": "policy_blocked",
-                "detail": "A repeated rule is a Strategy, not one order alert. Keep "
-                "its repetition and size, clarify it, then backtest it with "
-                "propose_strategy. Nothing was created.",
+                "detail": "The user asked for a conditional order. Preserve it as "
+                "one alert. Nothing was created.",
             }
-        if action.kind == "alert" and tracking.misread(
-            tracking.segments(deps.question, deps.history),
-            action.basis,
-            threshold=action.threshold,
-            usd=action.usd,
-            quantity=action.quantity,
-        ):
-            return {"error": "clarification_required", "detail": PERCENT_MOVE}
-        typed = tracking.segments(deps.question, deps.history)
-        continued = len(typed) > 1
-        conditional = continued or tracking.requested(said)
-        # A notify-only alert under order words is left to the intent check below,
-        # which tells "only notify me" from an order that lost its side.
-        if conditional and not deps.control and action.kind != "alert":
-            if not controls.replace_order_with_notice(deps.question):
-                return {
-                    "error": "policy_blocked",
-                    "detail": "Preserve the conditional order as one alert.",
-                }
-        if order and (
-            continued
-            or tracking.extended(said)
-            or action.quantity is not None
-            or action.leverage is not None
-            or action.reduce is not None
-        ):
-            found = await asyncio.to_thread(
-                tracking.resolve, tracking.merged(typed, action.symbol)
-            )
-            if reason := tracking.mismatch(found, action):
-                # This clarification form only supports an absolute price.
-                if tracking.gaps(found) and not tracking.percent_in(typed):
-                    deps.unmet = found
-                return {"error": "clarification_required", "detail": reason}
-            deps.tracking_checked = True
         if reason := trade_intent.refusal(said, action):
             return {"error": "policy_blocked", "detail": reason}
         if len(deps.actions) >= MAX_CARDS:
@@ -864,6 +838,14 @@ def build(model, model_settings=None):
                 await asyncio.to_thread(
                     trade_intent.check_market, deps.question, action
                 )
+            if claim:
+                if not await claim.claim():
+                    return {
+                        "error": "policy_blocked",
+                        "detail": "Already created from these terms. Nothing new "
+                        "was created.",
+                    }
+                tasks.running(ctx.tool_call_id)  # From here a cut-off shows as failed.
             card = await chat_turns.write(
                 tools.dispatch,
                 deps.owner,
@@ -873,8 +855,15 @@ def build(model, model_settings=None):
                 interrupted=deps.actions.append,
             )
         except Exception as exc:
+            if claim and claim.started:
+                await claim.release()
+                claim.failure = failure(exc) | {"access": getattr(exc, "access", None)}
             deps.access = getattr(exc, "access", deps.access)
             return failure(exc) | {"note": "Nothing was created."}
+        if claim:
+            await claim.link(card["id"])
+        if action.kind == "task" and deps.task:
+            deps.task.searched = True
         if not any(c.get("id") == card.get("id") for c in deps.actions):
             deps.actions.append(card)
         if action.kind in ("task", "alert") and card.get("state") in (
@@ -1086,6 +1075,21 @@ def build(model, model_settings=None):
         if not answer.strip():
             raise ModelRetry("Write the answer for the user.")
         d = ctx.deps
+        if not d.live_answer and not attested(ctx):
+            # Only the server attests to a trade, with or without the stream
+            # prefix. A card made here is never a fill; with none, nothing ran.
+            made = d.actions or d.plan or d.suggestion or d.approval or d.memory_saved
+            try:
+                answer_stream.check_receipt(
+                    answer,
+                    pattern=answer_stream.TRADED if made else answer_stream.RECEIPT,
+                )
+            except answer_stream.MixedReply:
+                raise ModelRetry(
+                    "No order was placed, filled, bought or sold in this reply"
+                    + ("." if made else " and nothing was executed or started.")
+                    + " Say only what the tool results show."
+                ) from None
         if d.control or d.asked:
             return answer
         if d.swapped:
@@ -1510,6 +1514,8 @@ async def resume(owner, key, approve, events=None) -> Deps:
         row = await asyncio.to_thread(approvals.claim, owner, key)
     (pending,) = row["pending"]
     meta = {k: pending[k] for k in ("id", "kind")}
+    # Decided either way: the order's terms are not carried into later messages.
+    await asyncio.to_thread(drafts.retire_work, owner, meta["id"])
     if approvals.unsafe_legacy(row):
         await public_access.unused()
         await asyncio.to_thread(approvals.abandon, owner, None, row["carry"]["actions"])

@@ -1,4 +1,5 @@
 from tests.support.models import call
+from tests.support.readings import by_question
 from tests.support.workspace import command, model, op, post, prepare
 
 
@@ -6,6 +7,12 @@ def test_repeated_signal_preserves_paused_state(clients, monkeypatch):
     a, _ = clients
     action = prepare(
         kind="alert", symbol="ETH", direction="below", threshold=1900, lasts="24h"
+    )
+    trigger = dict(price=1900, direction="below", quote="跌到 1900")
+    terms = dict(symbols=[dict(ticker="ETH", quote="ETH")], trigger=trigger)
+    by_question(
+        monkeypatch,
+        {"ETH 跌到 1900 提醒我": dict(act="new", task="alert", terms=terms)},
     )
 
     def request():

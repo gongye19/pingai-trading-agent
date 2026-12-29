@@ -34,7 +34,6 @@ import asyncio
 import json
 import logging
 from collections import Counter
-from dataclasses import replace
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -50,7 +49,7 @@ from pydantic_ai.messages import (
     TextPartDelta,
 )
 
-from app.contracts import TRADES, dangerous, notification_only
+from app.contracts import TRADES, dangerous
 from app.conversation import progress as details
 from app.conversation import tasks
 from app.conversation.agent import idea_object, plan_object
@@ -270,9 +269,16 @@ def failed(part):
     return isinstance(content, dict) and "error" in content
 
 
-# A backtest or idea check shows a step only once the server lets it run: a draft
-# still waiting for the user's terms or confirmation is not a failed action.
+# A backtest, idea check or alert shows a step only once the server lets it run: a
+# draft still waiting for the user's terms or confirmation is not a failed action.
 DRAFTED = frozenset({"propose_strategy", "validate_idea"})
+
+
+def drafted(part, proposing):
+    if part.tool_name in DRAFTED:
+        return True
+    action = arguments(part).get("action") if proposing else None
+    return isinstance(action, dict) and action.get("kind") == "alert"
 
 
 def held(part):
@@ -319,7 +325,7 @@ class Steps:
             shown = {} if kept else asked
             start = {"action": key, "status": "start"} | shown
             start |= {"symbol": symbol} if symbol else {}
-            if event.part.tool_name in DRAFTED:
+            if drafted(event.part, proposing):
                 self.open[event.tool_call_id] = None, key, kept, start
                 return
             self.count += 1
@@ -401,22 +407,6 @@ def relay(*steps, text=None):
     async def handle(ctx, events):
         live = text is not None and not getattr(getattr(ctx, "deps", None), "writes", 0)
         async for event in events:
-            # Describe the permitted notification, not an invented order. Only
-            # change the progress copy, leaving the model transcript intact.
-            if (
-                isinstance(event, FunctionToolCallEvent)
-                and event.part.tool_name == "prepare_action"
-                and notification_only(
-                    getattr(getattr(ctx, "deps", None), "question", "")
-                )
-            ):
-                args = arguments(event.part)
-                action = args.get("action")
-                if isinstance(action, dict) and action.get("kind") == "alert":
-                    part = replace(
-                        event.part, args=args | {"action": action | {"side": None}}
-                    )
-                    event = replace(event, part=part)
             if live or (
                 text is not None
                 and getattr(getattr(ctx, "deps", None), "live_answer", False)

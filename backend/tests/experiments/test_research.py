@@ -36,8 +36,8 @@ from tests.support.models import (
     trading,
     use,
 )
+from tests.support.readings import from_action, read, strategy
 from tests.support.readings import idea as idea_reading
-from tests.support.readings import read, strategy
 
 
 def test_parity_and_execution_clock():
@@ -404,11 +404,27 @@ def test_plain_cards_need_no_dialog_and_one_approval_per_reply(monkeypatch):
         call("prepare_action", action=dict(kind="close", symbol="ETH")),
         "Closed.",
     )
-    done = ask("BTC alert, X news, close ETH", owner="u")
+    question = "BTC alert at 1, X news, close ETH"
+    # The reading names the alert and the two separate requests beside it.
+    read(monkeypatch, from_action(question, alert) | {"also": ["news", "trade"]})
+    done = ask(question, owner="u")
     first, refused = returns(seen)
     assert first["status"] == "card_ready_for_user"
     assert refused["error"] == "invalid" and "Nothing was created" in refused["note"]
     assert done.approval["kind"] == "trade" and len(runs.rows) == 1
+    # Read as the alert alone, neither the search nor the trade is written.
+    seen = use(
+        monkeypatch,
+        call("prepare_action", action=alert),
+        call("prepare_action", action=dict(kind="task", query="ETH", source="X")),
+        call("prepare_action", action=dict(kind="close", symbol="ETH")),
+        "Done.",
+    )
+    read(monkeypatch, from_action(question, alert))
+    done = ask(question, owner="u", session="s2")
+    _, search, close = returns(seen)
+    assert "news search" in search["detail"] and "not a trade" in close["detail"]
+    assert done.approval is None and len(runs.rows) == 1
     armed = dict(alert, side="buy", usd=20, lasts="today")
     assert agent.dangerous(Action(**armed)) and not agent.dangerous(Action(**alert))
 
@@ -529,7 +545,8 @@ def test_tool_budget_asks_for_an_answer_and_limits_keep_cards(monkeypatch):
         call("quote", symbol="ETH"),
         "never reached",
     )
-    done = ask("alert and more", owner="u")
+    read(monkeypatch, from_action("ETH alert below 1 and more", alert))
+    done = ask("ETH alert below 1 and more", owner="u")
     assert done.answer == agent.INCOMPLETE and done.actions == [
         {"id": 1, "kind": "alert"}
     ]

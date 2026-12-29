@@ -1,8 +1,11 @@
 """Access depends on the requested capability, never a client-side flag."""
 
+import re
+
 from app.execution import testnet
 from tests.support.models import call
 from tests.support.proposals import proposal
+from tests.support.readings import from_action, read
 from tests.support.workspace import P, command, model, op, post, prepare
 
 
@@ -14,10 +17,20 @@ def test_unbound_research_and_signals_offer_connection_only_for_private_reads(
         kind="alert", direction="below", threshold=5, basis="utc_open", symbol="ETH"
     )
     task = dict(kind="task", source="Hacker News", query="NVDA")
-    model(monkeypatch, prepare(**reminder), prepare(**task), "Started.")
-    reply = post(a, "chat", session_id="s", question="Alert me and schedule a search")
-    assert not reply.get("access") and not reply["approval"]
-    assert [c["state"] for c in reply["actions"]] == ["active", "active"]
+    # Each is asked in its own words; neither needs a bound account.
+    asks = [
+        ("Alert me if ETH drops 5% today", reminder, from_action),
+        ("Schedule a Hacker News search for NVDA", task, None),
+    ]
+    for question, action, reading in asks:
+        read(
+            monkeypatch,
+            reading(question, action) if reading else dict(act="new", task="none"),
+        )
+        model(monkeypatch, prepare(**action), "Started.")
+        reply = post(a, "chat", session_id="s", question=question)
+        assert not reply.get("access") and not reply["approval"]
+        assert [c["state"] for c in reply["actions"]] == ["active"]
     model(monkeypatch, call("testnet_account"), "Connect an address.")
     reply = post(a, "chat", question="What are my positions?")
     assert reply["access"] == "address" and not reply["actions"]
@@ -107,14 +120,26 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
             "Tell me if NVDA falls 5%, don't buy",
         ]
     ):
+        name = next((n for n in ("英伟达", "NVDA") if n in question), None)
+        read(
+            monkeypatch,
+            notice(question, "NVDA", name),
+            notice(question, "xyz:NVDA", "xyz:NVDA"),
+        )
         model(monkeypatch, prepare(**alert, side="buy", usd=20), "OK")
         # A Testnet derivative must not silently stand in for the stock.
         refused = post(a, "chat", question=question, session_id=f"stock-{i}")
         assert not refused["approval"] and not refused.get("access")
         assert not refused["actions"] and len(op(a)["items"]) == i
 
-        # An explicitly chosen perpetual still creates a notification only.
-        model(monkeypatch, prepare(**alert, side="buy", usd=20), "OK")
+        # An explicitly chosen perpetual still creates a notification only: the
+        # order the tool adds is refused, and only the plain alert is created.
+        model(
+            monkeypatch,
+            prepare(**alert, side="buy", usd=20),
+            prepare(**alert),
+            "OK",
+        )
         reply = post(
             a, "chat", question="xyz:NVDA " + question, session_id=f"notice-{i}"
         )
@@ -124,6 +149,16 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
         assert card["spec"]["basis"] == "utc_open"
         assert not {"account", "side", "usd", "reduce"}.intersection(card["spec"])
     assert not op(a)["trades"]
+
+
+def notice(question, ticker, name):
+    """The reading of a request to be told about a 5% drop from the UTC open."""
+    move = re.search(r"跌了?5%|falls 5%", question)[0]
+    trigger = dict(price=5, basis="utc_open", direction="below", quote=move)
+    terms = dict(trigger=trigger)
+    if name:
+        terms["symbols"] = [dict(ticker=ticker, quote=name)]
+    return dict(act="new", task="alert", terms=terms)
 
 
 def test_concurrent_bind_does_not_report_another_address_as_connected(

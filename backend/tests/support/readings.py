@@ -18,6 +18,20 @@ def read(monkeypatch, *readings):
     return calls
 
 
+def by_question(monkeypatch, readings):
+    """Scripted readings keyed by the user's message, for conversations whose turns
+    go through HTTP. A message that is not listed has no valid reading."""
+    calls = []
+
+    async def scripted(latest, earlier, before, draft):
+        calls.append(dict(latest=latest, earlier=earlier, before=before, draft=draft))
+        item = readings.get(latest)
+        return None if item is None else interpreter.Reading.model_validate(item)
+
+    monkeypatch.setattr(interpreter, "read", scripted)
+    return calls
+
+
 def strategy(**terms):
     """A new strategy reading with the given terms."""
     return {"act": "new", "task": "strategy", "terms": terms}
@@ -76,3 +90,37 @@ def from_idea(question, spec, act="new"):
         window=dict(days=spec["days"]),
         hypothesis=dict(text=spec["hypothesis"]),
     )
+
+
+def from_action(question, action, act="new", **extra):
+    """The reading of a request that states every term of this alert proposal: a
+    conditional order when it has a side, else an alert that only notifies. The
+    cadence counts as stated only when the action sets its interval."""
+    if isinstance(action, dict):
+        a, given = action, set(action)
+    else:
+        a, given = action.model_dump(exclude_none=True), action.model_fields_set
+    trigger = dict(price=a["threshold"])
+    if a.get("direction"):
+        trigger["direction"] = a["direction"]
+    if a.get("basis", "price") != "price":
+        trigger["basis"] = a["basis"]
+    values = dict(symbols=[a["symbol"]], trigger=trigger)
+    if a.get("side"):
+        values["trade"] = dict(side=a["side"])
+        if a.get("usd") is not None:
+            values["amount"] = dict(value=a["usd"], unit="usd")
+        elif a.get("quantity") is not None:
+            values["amount"] = dict(value=a["quantity"], unit="quantity")
+    if a.get("leverage") is not None:
+        values["leverage"] = dict(times=a["leverage"])
+    if a.get("cross") is not None:
+        values["margin"] = dict(mode="cross" if a["cross"] else "isolated")
+    if a.get("reduce") is not None:
+        values["reduce"] = dict(only=a["reduce"])
+    if a.get("lasts"):
+        values["lasts"] = dict(period=a["lasts"])
+    if "interval" in given:
+        values["cadence"] = dict(seconds=a.get("interval", 300))
+    task = "tracking" if a.get("side") else "alert"
+    return stated(question, task, act, **(values | extra))

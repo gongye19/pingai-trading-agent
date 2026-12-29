@@ -1,4 +1,5 @@
-"""One reply's view of the conversation's pending idea check or backtest.
+"""One reply's view of the conversation's pending idea check, backtest, price
+alert or conditional order.
 
 The reading starts with the reply and runs beside the main model, so ordinary
 answers are not delayed by it. A tool that would start or offer something, and
@@ -13,12 +14,14 @@ import re
 
 from pydantic_ai import ModelRetry
 
+from app import public_access
 from app.conversation import (
     chat_turns,
     drafts,
     interpreter,
     task_state,
     task_text,
+    tracking,
 )
 from app.errors import Conflict
 
@@ -47,7 +50,10 @@ DETAIL = {
     "size. Nothing started.",
     "basis_unsupported": "The last buy price is not a supported basis. Never "
     "substitute another. Nothing started.",
-    "one_symbol": "A strategy backtest takes one symbol. Nothing started.",
+    "one_symbol": "One symbol only. Nothing started.",
+    "other_price": "Alerts fire on the live price only. Never substitute another "
+    "price. Nothing created.",
+    "reduce_leverage": "A reduce-only order cannot change leverage. Nothing created.",
     "amount_over_capital": "The amount per trade exceeds the capital. Nothing started.",
     "window_too_short": "A strategy backtest needs at least 7 days. Nothing started.",
 }
@@ -69,7 +75,13 @@ class Turn:
         self.started = False
         self.refused = False  # A start was refused: no further start this reply.
         self.asked = False  # The model asked its own question about the draft.
+        self.answered = False  # The server already wrote this reply's answer.
+        self.form = None  # Editable terms for a conditional order still missing some.
+        self.failure = None  # The server's error when a claimed start failed.
         self.task_named = None  # The kind of task the reading says this is about.
+        self.act_named = None  # What the reading says the message does with it.
+        self.also = ()  # Separate requests the reading found in the same message.
+        self.searched = False  # A scheduled search was written this reply.
 
     @property
     def stored(self):
@@ -105,8 +117,19 @@ class Turn:
         except Exception:
             reading = None
         self.task_named = reading.task if reading else None
+        self.act_named = reading.act if reading else None
+        self.also = tuple(reading.also) if reading else ()
         opened = self.prior if self.open_before else None
         started = self.prior if self.prior and not opened else None
+        if started and started["kind"] in task_text.WATCH:
+            # A started alert's or order's terms carry only into the next message,
+            # and only when it changes them while the card still waits (turning
+            # the order into an alert or the reverse is a change). They then live
+            # on in that change alone, so cancelling it cannot bring them back.
+            await self.retire(started)
+            carried = reading and reading.act in ("update", "defer")
+            if not (carried and reading.task in task_text.WATCH):
+                started = None
         outcome = task_state.apply(opened, reading, self.said, self.question, started)
         if outcome.changed and outcome.draft:
             try:
@@ -115,6 +138,10 @@ class Turn:
                 outcome = task_state.Outcome(opened, None)
         self.outcome = outcome
         return outcome
+
+    async def retire(self, draft):
+        if self.stored and draft.get("id"):
+            await chat_turns.write(drafts.retire, self.owner, draft["id"])
 
     async def save(self, draft, previous):
         if not self.stored:
@@ -137,10 +164,15 @@ class Turn:
         if outcome.act is None:
             return UNREAD
         if not draft or draft["state"] != "open" or draft["kind"] != kind:
+            pending = (
+                f" The user's pending task kind is {draft['kind']}."
+                if draft and draft["state"] == "open"
+                else ""
+            )
             return HELD | {
                 "error": "clarification_required",
                 "detail": f"No pending {kind} from the user's words in this "
-                "conversation. Nothing started.",
+                f"conversation.{pending} Nothing started.",
             }
         if outcome.act not in task_state.START:
             return HELD | {
@@ -149,10 +181,14 @@ class Turn:
                 "Answer in text.",
             }
         if gaps := task_state.missing(draft):
+            ask = (
+                "Ask the user"
+                if kind in task_text.WATCH
+                else "Ask the user, or suggest values with offer_terms"
+            )
             return HELD | {
                 "error": "clarification_required",
-                "detail": f"Missing: {', '.join(gaps)}. Ask the user, or suggest "
-                "values with offer_terms. Nothing started.",
+                "detail": f"Missing: {', '.join(gaps)}. {ask}. Nothing started.",
             }
         if outcome.rejected:
             return HELD | {
@@ -169,6 +205,123 @@ class Turn:
                 "ask. Nothing started.",
             }
         return None
+
+    async def watching(self):
+        """This message asks for a conditional order: one order, kept as one alert."""
+        outcome = await self.settle()
+        return outcome.act in task_state.START and self.task_named == "tracking"
+
+    async def search(self):
+        """None when a scheduled news search may be proposed: the reading found one
+        asked for now, as the message's task or beside another. At most one is
+        written per reply. The judge still checks the user's words after this."""
+        await self.settle()
+        if self.act_named is None:
+            return UNREAD
+        if self.searched:
+            return HELD | {
+                "error": "policy_blocked",
+                "reason": "budget",
+                "detail": "One scheduled search per reply. Nothing more was "
+                "created. Ask about any other one after this.",
+            }
+        return self.beside("news", "a scheduled news search")
+
+    async def trade(self):
+        """None when an immediate trade may be proposed beside the message's task:
+        with no drafted task read, the judge alone decides as before."""
+        await self.settle()
+        if self.act_named is None or self.task_named == "none":
+            return None
+        return self.beside("trade", "a trade")
+
+    def beside(self, kind, noun):
+        if kind in self.also:
+            return None
+        if self.task_named == "none" and kind == "news":
+            if self.act_named in ("cancel", "defer", "discuss"):
+                return HELD | {
+                    "error": "policy_blocked",
+                    "detail": "The user did not ask to start anything now. Nothing "
+                    "was created. Answer in text.",
+                }
+            return None
+        return HELD | {
+            "error": "policy_blocked",
+            "detail": f"The user asked for a {task_text.NOUN[self.task_named][1]}, "
+            f"not {noun}. Nothing was created.",
+        }
+
+    async def order_gaps(self, draft):
+        """What a conditional order still needs, read against the Testnet market."""
+        found = await asyncio.to_thread(tracking.resolve, tracking.from_draft(draft))
+        return tracking.gaps(found), found
+
+    async def watch(self, action):
+        """None when this proposed alert is the user's open alert or conditional
+        order exactly as the draft holds it, else an error for the model. With a
+        conditional order still missing terms, also the terms to ask about."""
+        kind = "tracking" if action.side else "alert"
+        if kind == "tracking" and public_access.research_only():
+            # No orders here: nothing to ask about, and the server says so.
+            await self.settle()
+            return HELD | {
+                "error": "policy_blocked",
+                "detail": "This site is research only, without orders. Nothing "
+                "was created.",
+            }, None
+        refusal = await self._gate(kind)
+        draft = self.outcome.draft
+        found = None
+        pending = (
+            kind == "tracking"
+            and self.outcome.act in task_state.START
+            and draft
+            and draft["state"] == "open"
+            and draft["kind"] == kind
+            and not task_state.blocked(draft)
+        )
+        gaps = []
+        if pending:
+            # Read once: the Testnet mid may set a direction the user left open.
+            gaps, found = await self.order_gaps(draft)
+            if gaps and not refusal:
+                refusal = HELD | {
+                    "error": "clarification_required",
+                    "detail": f"Ask the user for: {', '.join(gaps)}. Nothing created.",
+                }
+        if refusal:
+            return refusal, found if gaps else None
+        if kind == "alert":
+            if wrong := task_state.alert_mismatch(draft, action):
+                return self.mismatch(wrong), None
+            return None, None
+        if reason := tracking.mismatch(found, action):
+            return HELD | {"error": "clarification_required", "detail": reason}, None
+        return None, None
+
+    async def ask_order(self):
+        """The server's question for the pending conditional order."""
+        outcome = await self.settle()
+        draft = outcome.draft
+        self.answered = True
+        if outcome.act is None:
+            return task_text.pick(task_text.UNREAD, self.zh), None
+        if not draft or draft["state"] != "open" or draft["kind"] != "tracking":
+            self.answered = False
+            raise ModelRetry(
+                "No conditional order is pending from the user's words. Answer in text."
+            )
+        if reason := task_state.blocked(draft):
+            return task_text.blocked(draft, reason, self.zh), None
+        gaps, found = await self.order_gaps(draft)
+        if not gaps:
+            # Nothing to ask: the server states the draft, as for any question
+            # the model writes about it, instead of sending the model round again.
+            self.asked = True
+            said = await self.state(outcome)
+            return said[0] if said else task_text.progress(draft, [], self.zh), None
+        return tracking.clarify(self.question, found), found
 
     def mismatch(self, names):
         return HELD | {
@@ -204,6 +357,11 @@ class Turn:
         """Suggest values for missing terms; returns the server's question."""
         self.attempted = True
         outcome = await self.settle()
+        if outcome.draft and outcome.draft["kind"] in task_text.WATCH:
+            raise ModelRetry(
+                "Suggestions are for idea checks and backtests only. The server asks "
+                "for an alert's or order's missing terms. Answer in text."
+            )
         if outcome.act is None:
             self.offered = True
             return task_text.pick(task_text.UNREAD, self.zh)
@@ -256,11 +414,19 @@ class Turn:
         """The server states what this message did to the draft. The model's words
         about a draft are never trusted to state it, streamed or not."""
         outcome = await self.settle()
-        if self.started or self.offered or deps.approval:
+        if self.started or self.offered or self.answered or deps.approval:
+            return
+        if deps.unmet:
+            # The server's own question for the conditional order already stands.
+            if outcome.rejected:
+                note = task_text.rejected(outcome.rejected, self.zh)
+                deps.answer = joined(deps.answer, note)
             return
         if deps.asked and not self.asked:
-            return  # A conditional-order question; not about this draft.
+            return  # A question the server wrote; not about this draft.
         deps.answer = await self.reply(outcome, deps.answer)
+        if self.form:
+            deps.form = self.form
 
     async def reply(self, outcome, answer):
         if said := await self.state(outcome):
@@ -282,6 +448,9 @@ class Turn:
             return (task_text.pick(task_text.UNCHANGED, zh), True) if live else None
         if outcome.cancelled:
             return task_text.cancelled(draft, zh), True
+        if live and draft["kind"] == "tracking" and public_access.research_only():
+            # No orders here: no form and no question about an order's terms.
+            return task_text.pick(task_text.RESEARCH_ONLY, zh), True
         named = (draft or {}).get("kind"), "none"
         about = live and (outcome.changed or self.task_named in named)
         if outcome.act == "defer" and about:
@@ -294,15 +463,27 @@ class Turn:
         if live and moved and outcome.act in task_state.START:
             if reason := task_state.blocked(draft):
                 return task_text.blocked(draft, reason, zh), True
-            if gaps := task_state.missing(draft):
+            if draft["kind"] == "tracking":
+                gaps, found = await self.order_gaps(draft)
+                if gaps:
+                    self.form = tracking.form(found)
+                    return tracking.clarify(self.question, found), True
+            elif gaps := task_state.missing(draft):
                 return task_text.progress(draft, gaps, zh), True
             confirmed = draft["confirmed"] == draft["version"]
             asking = task_state.needs_confirmation(draft) or outcome.act == "confirm"
             if asking and not confirmed:
                 return await self.ask_to_confirm(draft, draft), True
+            if self.failure:
+                # The server's own error, never the model's account of it.
+                return task_text.failed(draft, self.failure, zh), True
+            if draft["kind"] in task_text.WATCH and not self.attempted:
+                # Ready, yet the model neither created it nor may say why: the
+                # server recaps the terms, and the user's confirmation creates it.
+                return await self.ask_to_confirm(draft, draft), True
             if self.attempted or self.asked:
-                # Nothing started. A failed start keeps the model's account of why;
-                # a question of its own about the draft is replaced.
+                # Nothing started. A refused start keeps the model's account of
+                # why; a question of its own about the draft is replaced.
                 return task_text.progress(draft, [], zh), self.asked
             return None
         if outcome.act == "confirm" and self.attempted:

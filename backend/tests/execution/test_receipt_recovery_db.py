@@ -15,6 +15,8 @@ from app.contracts import Decision
 from app.conversation import streaming
 from app.execution import testnet
 from tests.support.http import NDJSON
+from tests.support.readings import from_action
+from tests.support.readings import read as read_as
 from tests.support.streaming import streamed
 from tests.support.workspace import P, force_due, model, op, post, prepare, wait_for_job
 
@@ -119,7 +121,7 @@ def test_utc_trigger_equality_after_missing_open(clients, signed_exchange, monke
 
     monkeypatch.setattr(work, "datetime", Clock)
     monkeypatch.setattr(signals, "datetime", Clock)
-    alert = prepare(
+    terms = dict(
         kind="alert",
         symbol="ETH",
         direction="below",
@@ -129,8 +131,9 @@ def test_utc_trigger_equality_after_missing_open(clients, signed_exchange, monke
         usd=100,
         lasts="today",
     )
-    model(monkeypatch, alert, "已确认。")
+    model(monkeypatch, prepare(**terms), "已确认。")
     question = "今天 ETH 相对 UTC 开盘跌 3% 就买 100 美元"
+    read_as(monkeypatch, from_action(question, terms))
     card = post(a, "chat", session_id="utc", question=question)["approval"]
     choice = dict(run=card["run"], approve=True)
     assert b.post(P + "chat/approve", json=choice).status_code == 404

@@ -2,10 +2,34 @@
 
 import pytest
 
+from tests.support.readings import read
 from tests.support.workspace import P, model, op, post, prepare
 
+ETH = [dict(ticker="ETH", quote="ETH")]
+# 今天跌到1900买入20美元ETH, every term in the user's words.
+ORDER_READ = dict(
+    act="new",
+    task="tracking",
+    terms=dict(
+        symbols=ETH,
+        trigger=dict(price=1900, direction="below", quote="跌到1900"),
+        trade=dict(side="buy", quote="买入"),
+        amount=dict(value=20, unit="usd", quote="20美元"),
+        lasts=dict(period="today", quote="今天"),
+    ),
+)
 
-def test_ambiguous_buy_then_alert_only(clients, signed_exchange, monkeypatch):
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "改主意了，ETH 今天相对 UTC 开盘跌 3% 只提醒，不买",
+        # The coin was named only in the earlier, undrafted order message.
+        "改主意了，今天相对 UTC 开盘跌 3% 只提醒，不买",
+    ],
+    ids=["names-coin", "coin-earlier"],
+)
+def test_ambiguous_buy_then_alert_only(clients, signed_exchange, monkeypatch, change):
     a, _ = clients
     _, _, _, submitted = signed_exchange
     # Missing USD must prompt for clarification before creating even a draft.
@@ -28,13 +52,21 @@ def test_ambiguous_buy_then_alert_only(clients, signed_exchange, monkeypatch):
         lasts="today",
     )
     model(monkeypatch, alert, "请核对提醒")
-    reply = post(
-        a,
-        "chat",
-        session_id="intent",
-        question="改主意了，今天相对 UTC 开盘跌 3% 只提醒，不买",
-    )
+    trigger = dict(price=3, basis="utc_open", direction="below", quote="跌 3%")
+    terms = dict(trigger=trigger, lasts=dict(period="today", quote="今天"))
+    named = "ETH" in change
+    if named:
+        terms["symbols"] = ETH
+    read(monkeypatch, dict(act="new", task="alert", terms=terms))
+    reply = post(a, "chat", session_id="intent", question=change)
     assert not reply["approval"]
+    if not named:
+        # Only this message's words are evidence: the server asks for the coin
+        # instead of taking it from the model (INT-02 S2).
+        assert reply["answer"].startswith("尚未创建。") and "标的" in reply["answer"]
+        assert not reply["actions"] and not op(a)["items"]
+        assert not op(a)["trades"] and not submitted
+        return
     (card,) = reply["actions"]
     assert card["kind"] == "alert" and card["state"] == "active"
     spec = card["spec"]
@@ -73,6 +105,11 @@ def test_replace_pending_buy_with_alert(
         assert op(a)["trades"][0]["state"] == "rejected"
     alert = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
     model(monkeypatch, alert, "请核对提醒")
+    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    read(
+        monkeypatch,
+        dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger)),
+    )
     correction = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
     change = post(a, "chat", session_id="intent", question=correction)
     (card,) = change["actions"]
@@ -121,6 +158,7 @@ def test_replaced_conditional_cannot_be_armed(clients, signed_exchange, monkeypa
         lasts="today",
     )
     model(monkeypatch, action, "新问题")
+    read(monkeypatch, ORDER_READ, dict(act="cancel", task="tracking"))
     first = post(a, "chat", session_id="s", question="今天跌到1900买入20美元ETH")
     card = first["actions"][0]
     post(a, "chat", session_id="s", question="不要买了，先看看")
@@ -146,6 +184,7 @@ def test_chat_continuation_preserves_active_tracking(
         lasts="today",
     )
     model(monkeypatch, action, "已启动", "说明")
+    read(monkeypatch, ORDER_READ, dict(act="discuss", task="tracking"))
     first = post(a, "chat", session_id="s", question="今天跌到1900买入20美元ETH")
     post(a, "chat/approve", run=first["approval"]["run"], approve=True)
     before = op(a)["items"]
