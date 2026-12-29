@@ -45,7 +45,7 @@ class StrategyProposal(Plan):
         rising = self.direction == "rises"
         periods = re.findall(
             r"(\d+)\s*[-个]?\s*(?:天|日|交易日|days?|sessions?)\s*"
-            r"(?:的)?(?:均价|均线|移动平均|平均|"
+            r"(?:的)?(?:收盘均价|均价|均线|移动平均|平均|"
             r"(?:simple )?moving average|mean|sma)",
             self.condition,
             re.I,
@@ -66,13 +66,17 @@ class StrategyProposal(Plan):
             or (
                 today
                 and re.search(
-                    r"不含(?:当日|今日|今天)|excluding today", self.condition, re.I
+                    r"不包?含(?:当日|当天|今日|今天)|excluding today",
+                    self.condition,
+                    re.I,
                 )
             )
             or (
                 not today
                 and re.search(
-                    r"(?<!不)含(?:当日|今日|今天)|including today", self.condition, re.I
+                    r"(?<!不)(?<!不包)含(?:当日|当天|今日|今天)|including today",
+                    self.condition,
+                    re.I,
                 )
             )
         ):

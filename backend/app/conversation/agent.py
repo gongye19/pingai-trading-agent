@@ -278,7 +278,11 @@ If a recurring purchase has no exit rule, ask how long to hold each purchase.
 Never invent a one-day exit. For holding through the end of a historical test,
 explain how a fixed hold as long as the look-back can model this and ask for
 confirmation before using it. Ask in one short sentence with the actual number of
-calendar days, e.g. "确认回测过去 N 天，每笔持有 N 个交易日到期末吗？".
+calendar days. If a moving average is involved, combine all terms into ONE
+yes/no question. Preserve the user's inclusion choice. If unspecified, offer
+including the signal day's close explicitly and wait for consent. Never add
+another question about inclusion. Replace N and M with the actual periods:
+"确认回测过去 N 天，M 日均价包含当日收盘价，每笔持有 N 个交易日到期末吗？".
 Never estimate calendar dates. The report supplies the actual range.
 For a single percentage above/below a simple moving average, always use mode
 "dsl" with an object for basis, no code or checks. For example 3% below the
@@ -586,6 +590,24 @@ def plan_object(value):
     return decoded(value, "plan")
 
 
+def check_mean_offer(answer: str):
+    """A single yes cannot confirm a backtest and separately choose its basis."""
+    if (
+        len(re.findall(r"[?？]+", answer)) > 1
+        and re.search(r"确认|confirm", answer, re.I)
+        and re.search(r"回测|backtest", answer, re.I)
+        and re.search(r"均价|均线|moving average|\bSMA\b", answer, re.I)
+        and re.search(
+            r"(?:包?含|计入)(?:当日|当天|今天|今日)|includ\w* today", answer, re.I
+        )
+    ):
+        raise ModelRetry(
+            "Ask ONE yes/no question containing the selected backtest duration, "
+            "holding rule, and whether the mean includes today's close. "
+            "Honor any explicit exclusion. Do not start yet."
+        )
+
+
 async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     """Ask the user for what is still missing. Ends the reply; writes nothing."""
     deps = ctx.deps
@@ -599,6 +621,7 @@ async def ask_details(ctx: RunContext[Deps], details: Details) -> str:
     if details.intent == "strategy":
         if not (details.question or "").strip():
             raise ModelRetry("Put the one short question in question.")
+        check_mean_offer(details.question)
         deps.asked = True
         return details.question.strip()
     if public_access.research_only():
@@ -1079,6 +1102,8 @@ def build(model, model_settings=None):
                 "rewrite the answer as an offer without saying a card is ready."
             )
         created = d.actions or d.plan or d.suggestion or d.approval or d.memory_saved
+        if d.writes and not created and not d.reads and not refused(ctx):
+            check_mean_offer(answer)
         if d.writes and refused(ctx) and not created:
             # A refused write: only the server says what happened, never the model.
             if d.unmet:

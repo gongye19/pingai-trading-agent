@@ -118,3 +118,44 @@ def test_self_test_diagnostics_do_not_log_prices_or_code(monkeypatch, caplog):
     assert not d.plan_id and "reason=self_test" in caplog.text
     assert "98765" not in caplog.text and "signal(closes)" not in caplog.text
     assert "expected True, got False" in str(returns(seen)[0])
+
+
+@pytest.mark.parametrize("tool", [False, True])
+def test_clarify_mean_and_holding_in_one_question(monkeypatch, tool):
+    ambiguous = (
+        "回测过去90天，持有到期末。均价默认不含当天。"
+        "确认按这个方式回测吗？另外均价是否要包含当天？"
+    )
+    offer = (
+        "确认回测过去 90 天，10 日均价包含当日收盘价，每笔持有 90 个交易日到期末吗？"
+    )
+
+    def answer(question):
+        return (
+            call("ask_details", intent="strategy", question=question)
+            if tool
+            else question
+        )
+
+    seen = use(monkeypatch, answer(ambiguous), answer(offer))
+    d = asyncio.run(
+        agent.ask(
+            "相对过去10天均价，买入后不卖出。初始资金10000吧",
+            [("GOOGL 回测过去90天", "基准是什么？")],
+            owner="u",
+            session="s",
+        )
+    )
+    assert len(seen) == 2 and d.answer == offer and not d.plan_id
+    d.question = "确认"
+    d.window_offer = d.answer
+    assert agent.chosen_window(d, 90, "确认", hold_to_end=True)
+    assert not agent.chosen_window(d, 10, "确认", hold_to_end=True)
+
+
+@pytest.mark.parametrize("today,word", [(False, "不包含当天"), (True, "包含当天")])
+def test_explicit_inclusion_agrees_with_basis(today, word):
+    condition = f"收盘价低于10个交易日收盘均价3%（{word}）"
+    proposal(today=today, condition=condition).materialize()
+    with pytest.raises(InvalidSignal):
+        proposal(today=not today, condition=condition).materialize()
