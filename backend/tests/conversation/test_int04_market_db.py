@@ -1,9 +1,14 @@
 """INT-04. Independent readings and proposals for market, trigger and size changes."""
 
+import asyncio
+import json
+
+import httpx
 import pytest
 
-from app import worker
-from app.market import market_data
+from app import database, worker
+from app.conversation import agent
+from app.market import market_data, markets
 from tests.support.http import stream
 from tests.support.models import call
 from tests.support.nvda import COIN, configure
@@ -14,6 +19,52 @@ readings = pytest.importorskip(
 )
 if not hasattr(readings, "from_news"):
     pytest.skip("Requires S3a market terms", allow_module_level=True)
+
+interpreter = pytest.importorskip("app.conversation.interpreter")
+READ = interpreter.read
+
+
+@pytest.fixture
+def wire(monkeypatch):
+    """Exercise actual reading validation without helper-injected defaults."""
+    calls = []
+    current = {}
+
+    def respond(req):
+        assert (
+            req.url.host == "fixture.invalid" and req.url.path == "/v4/chat/completions"
+        )
+        body = json.loads(req.content)
+        assert [t["function"]["name"] for t in body["tools"]] == ["reading"]
+        calls.append(json.loads(body["messages"][-1]["content"])["latest"])
+        fn = dict(name="reading", arguments=json.dumps(current))
+        tool = dict(type="function", id="wire", function=fn)
+        message = dict(role="assistant", content=None, tool_calls=[tool])
+        choice = dict(index=0, message=message, finish_reason="tool_calls")
+        return httpx.Response(
+            200,
+            json=dict(
+                id="fake",
+                object="chat.completion",
+                created=1,
+                model="glm-5.4",
+                choices=[choice],
+            ),
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    monkeypatch.setattr(interpreter, "read", READ)
+    glm = agent.glm
+    monkeypatch.setattr(
+        agent,
+        "glm",
+        lambda *args: glm("glm-5.4", "fixture", "https://fixture.invalid/v4", http),
+    )
+    try:
+        yield current, calls
+    finally:
+        asyncio.run(http.aclose())
+
 
 ORDER = dict(
     kind="alert", symbol="ETH", side="buy", direction="below", threshold=1900, usd=25
@@ -38,12 +89,20 @@ def request(symbol="ETH", trigger=None, amount=True, market=None):
 
 
 @pytest.fixture
-def chat(clients, monkeypatch, signed_exchange):
+def chat(clients, monkeypatch, signed_exchange, wire):
     a = clients[0]
     sent = configure(signed_exchange, monkeypatch)
 
-    def ask(q, r, proposal=None, *, streaming=False):
-        seen = readings.read(monkeypatch, r)
+    def ask(q, r, proposal=None, *, streaming=False, market="auto"):
+        current, seen = wire
+        current.clear()
+        seen.clear()
+        current.update(r)
+        current.pop("market", None)
+        if market == "auto":
+            market = r["terms"].get("market", {}).get("kind", "unstated")
+        if market is not None:
+            current["market"] = market
         step = (
             prepare(**proposal)
             if proposal
@@ -58,7 +117,7 @@ def chat(clients, monkeypatch, signed_exchange):
         else:
             reply = post(a, "chat", **body)
         snap = op(a)
-        assert len(seen) == 1 and not sent and not snap["trades"]
+        assert seen == [q] and not sent and not snap["trades"]
         assert not [item for item in snap["items"] if item["state"] == "active"]
         if not reply["approval"]:
             assert not reply["actions"]
@@ -76,6 +135,7 @@ def test_follow_up_amount_cannot_switch_market(chat, market, streaming):
     first = chat(
         f"ETH {word}跌到 1900 美元就买",
         request(amount=False, market=market),
+        market=market,
         streaming=streaming,
     )
     assert not first["approval"]
@@ -112,7 +172,7 @@ def test_spot_does_not_select_a_perp(chat, market, case):
         r["terms"]["market"] = dict(
             kind=market, quote="现股" if case == "equity" else "spot"
         )
-    reply = chat(q, r, proposal)
+    reply = chat(q, r, proposal, market=market)
     assert not reply.get("alertForm") and not reply["approval"]
 
 
@@ -178,7 +238,7 @@ def test_asset_change_retires_prior_review(clients, chat, case):
         proposal = NVDA | dict(symbol="ETH")
     if case == "old-price":
         proposal = NVDA | dict(threshold=1900)
-    reply = chat(q, r, proposal)
+    reply = chat(q, r, proposal, market="perp")
     a = clients[0]
     assert a.post(P + "chat/approve", json=old).status_code == 409
     if case == "correct":
@@ -254,7 +314,7 @@ def test_price_notice_reads_the_selected_market(
         trigger=dict(price=190, direction="below", direction_quote="跌到"),
         market=dict(kind="spot" if equity else "perp"),
     )
-    readings.read(monkeypatch, r)
+    readings.read(monkeypatch, r | dict(market=r["terms"]["market"]["kind"]))
     model(monkeypatch, prepare(**proposal), "Noted.")
     reply = post(a, "chat", question=q, session_id="price")
     assert not reply["approval"] and len(reply["actions"]) == 1
@@ -285,9 +345,10 @@ def test_direction_with_no_evidence_cannot_be_approved(chat, word, proposed):
 
 
 @pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("lookup_failed", [True, False])
 @pytest.mark.parametrize("symbol", ["NVDA", COIN])
 def test_explicit_perp_must_not_use_stock_data(
-    clients, monkeypatch, signed_exchange, streaming, symbol
+    clients, monkeypatch, signed_exchange, streaming, symbol, lookup_failed
 ):
     """A bare ticker can be clarified or resolved to a perp, never to a stock."""
     a = clients[0]
@@ -310,15 +371,23 @@ def test_explicit_perp_must_not_use_stock_data(
     )
     r["terms"]["symbols"][0]["quote"] = "NVDA"
     r["terms"]["market"]["quote"] = "永续"
-    readings.read(monkeypatch, r)
+    readings.read(monkeypatch, r | dict(market=r["terms"]["market"]["kind"]))
     model(monkeypatch, prepare(**proposal), "Noted.")
     body = dict(question=q, session_id="reverse")
-    if streaming:
-        *_, done = stream(a, "chat", **body)
-        assert done["type"] == "done"
-        reply = done["reply"]
-    else:
-        reply = post(a, "chat", **body)
+
+    def down(ticker):
+        raise TimeoutError("Testnet market lookup timed out")
+
+    # The market list can recover before the worker's first poll.
+    with monkeypatch.context() as m:
+        if lookup_failed:
+            m.setattr(markets, "venue", down)
+        if streaming:
+            *_, done = stream(a, "chat", **body)
+            assert done["type"] == "done"
+            reply = done["reply"]
+        else:
+            reply = post(a, "chat", **body)
     assert not reply["approval"] and not reply.get("alertForm")
     if reply["actions"]:
         wait_for_job(worker.once)
@@ -326,7 +395,7 @@ def test_explicit_perp_must_not_use_stock_data(
         assert item["result"]["price"] == "195" and not stocks
         assert item["spec"]["symbol"] == COIN and not item["spec"].get("side")
     else:
-        assert symbol == "NVDA" and not op(a)["items"]
+        assert (symbol == "NVDA" or lookup_failed) and not op(a)["items"]
     assert not sent and not op(a)["trades"]
 
 
@@ -355,6 +424,118 @@ def test_replacement_quote_includes_the_previous_symbol(clients, chat, ticker):
             trigger=DIP | dict(price=190, quote="跌到 190"),
         ),
     )
-    reply = chat(q, r, NVDA | dict(symbol=ticker))
+    reply = chat(q, r, NVDA | dict(symbol=ticker), market="perp")
     assert bool(reply["approval"]) == (ticker == COIN)
     assert clients[0].post(P + "chat/approve", json=old).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "top,term",
+    [
+        ("spot", None),
+        ("spot", "perp"),
+        ("perp", "spot"),
+        ("unstated", "spot"),
+        (None, "perp"),
+        ("invalid", "perp"),
+    ],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+def test_market_conflict_blocks_later_amount(chat, top, term, streaming):
+    q = "ETH 只做现货，不要永续，跌到 1900 美元就买。"
+    first = chat(q, request(amount=False, market=term), market=top, streaming=streaming)
+    second = chat(
+        "金额改成 25 美元。",
+        dict(
+            act="update",
+            task="tracking",
+            terms=dict(amount=dict(value=25, unit="usd", quote="25 美元")),
+        ),
+        ORDER,
+        streaming=streaming,
+    )
+    for reply in first, second:
+        assert not reply.get("alertForm") and not reply["approval"]
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+def test_unstated_labels_the_testnet_market(chat, streaming):
+    ans = chat(
+        "ETH 跌到 1900 美元就买。",
+        request(amount=False),
+        market="unstated",
+        streaming=streaming,
+    )
+    assert ans["alertForm"]["market"] == "perp"
+    assert ans["alertForm"]["missing"] == ["size"]
+    assert "Hyperliquid Testnet" in ans["answer"] and "永续" in ans["answer"]
+
+
+@pytest.mark.parametrize("term", [None, "spot"])
+def test_spot_correction_expires_pending_perp(clients, chat, term):
+    first = chat("ETH 永续跌到 1900 美元就买 25 美元。", request(market="perp"), ORDER)
+    terms = dict(market=dict(kind="spot", quote="现货")) if term else {}
+    second = chat(
+        "我改主意了，只做现货。",
+        dict(act="update", task="tracking", terms=terms),
+        ORDER,
+        market="spot",
+    )
+    assert not second.get("alertForm") and not second["approval"]
+    old = dict(run=first["approval"]["run"], approve=True)
+    assert clients[0].post(P + "chat/approve", json=old).status_code == 409
+
+
+@pytest.mark.parametrize("market", [None, "crypto", "perp", "unstated"])
+def test_market_required_on_the_wire(chat, market):
+    """A valid term does not rescue an absent or unknown top-level field."""
+    reply = chat(
+        "ETH 永续跌到 1900 美元就买 25 美元。",
+        request(market="perp"),
+        ORDER,
+        market=market,
+    )
+    with database.connect() as db:
+        rows = db.execute(
+            "select kind, state from task_drafts where session_id = 'market'"
+        ).fetchall()
+    if market in ("perp", "unstated"):
+        assert reply["approval"]["kind"] == "alert"
+        assert len(rows) == 1 and rows[0]["kind"] == "tracking"
+    else:
+        assert not rows and not reply["approval"] and not reply.get("alertForm")
+
+
+@pytest.mark.parametrize(
+    "change", ["unquoted", "wrong-quote", "stated", "clear", "clear-perp"]
+)
+def test_only_quoted_perp_can_replace_spot(clients, chat, change):
+    first = chat("ETH 现货跌到 1900 美元就买。", request(amount=False), market="spot")
+    assert not first.get("alertForm") and not first["approval"]
+    q = "金额改成 25 美元。"
+    terms = dict(amount=dict(value=25, unit="usd", quote="25 美元"))
+    if change in ("wrong-quote", "stated"):
+        terms["market"] = dict(kind="perp", quote="永续")
+    if change == "stated":
+        q += "改成 Testnet 永续。"
+    r = dict(act="update", task="tracking", terms=terms)
+    if change.startswith("clear"):
+        r["clear"] = ["market"]
+    second = chat(q, r, ORDER, market="unstated" if change == "clear" else "perp")
+    if change == "stated":
+        assert second["approval"]["kind"] == "alert"
+        (draft,) = op(clients[0])["items"]
+        assert draft["spec"]["symbol"] == "ETH" and draft["spec"]["usd"] == 25
+    else:
+        assert not second.get("alertForm") and not second["approval"]
+
+
+@pytest.mark.parametrize("dex", ["abc", "xyz"])
+def test_symbol_quote_starts_inside_the_venue_code(chat, dex):
+    q = f"只选 {dex}:NVDA 永续，跌到 190 美元就买 25 美元。"
+    r = request(
+        symbol=COIN, trigger=DIP | dict(price=190, quote="跌到 190"), market="perp"
+    )
+    r["terms"]["symbols"][0]["quote"] = "NVDA"
+    reply = chat(q, r, NVDA)
+    assert bool(reply["approval"]) == (dex == "xyz")

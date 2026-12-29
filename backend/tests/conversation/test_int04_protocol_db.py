@@ -38,7 +38,7 @@ def encode(obj):
 
 
 def arguments(case):
-    args = dict(act="new", task="strategy", terms=TERMS)
+    args = dict(act="new", market="unstated", task="strategy", terms=TERMS)
     raw = encode(TERMS)
     if case == "ask":
         return encode(
@@ -47,11 +47,17 @@ def arguments(case):
         )
     if case in ("yes", "dup-confirm"):
         prefix = '"act":"cancel",' if case == "dup-confirm" else ""
-        return "{" + prefix + '"act":"confirm","task":"strategy","terms":"{}"}'
+        return (
+            "{"
+            + prefix
+            + '"act":"confirm","market":"unstated","task":"strategy","terms":"{}"}'
+        )
     if case == "other":
-        return encode(dict(act="other", task="none", terms="{}"))
+        return encode(dict(act="other", market="unstated", task="none", terms="{}"))
     if case == "nested-string":
         return encode(args | {"terms": {k: encode(v) for k, v in TERMS.items()}})
+    if case == "dup-market":
+        return '{"market":"spot",' + encode(args)[1:]
     if case == "dup-act":
         return '{"act":"cancel",' + encode(args)[1:]
     if case == "dup-terms":
@@ -122,7 +128,10 @@ def send(client, monkeypatch, case, question=Q, *, hold=2):
                 args = arguments("yes")
             message["tool_calls"] = [output("reading", args)]
             if case == "duplicate-call":
-                other = output("reading", encode(dict(act="cancel", task="strategy")))
+                other = output(
+                    "reading",
+                    encode(dict(act="cancel", market="unstated", task="strategy")),
+                )
                 message["tool_calls"].append(other | dict(id="other"))
         elif case not in ("other", "ask") and requests.count("main") == 1:
             message["tool_calls"] = [
@@ -191,6 +200,7 @@ def saved():
         "length",
         "content_filter",
         "broken-outer",
+        "dup-market",
         "dup-act",
         "dup-terms",
         "dup-inner",

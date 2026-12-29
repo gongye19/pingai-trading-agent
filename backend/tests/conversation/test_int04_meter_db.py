@@ -87,7 +87,13 @@ def test_tracking_call_budget_and_replay(clients, exchange, monkeypatch, cap):
         if "reading" in tools:
             calls.append("reading")
             message = response(
-                "reading", dict(act="new", task="tracking", terms=json.dumps(TERMS))
+                "reading",
+                dict(
+                    act="new",
+                    market="unstated",
+                    task="tracking",
+                    terms=json.dumps(TERMS),
+                ),
             )
         elif "prepare_action" in tools and "propose" not in calls:
             calls.append("propose")
