@@ -631,3 +631,118 @@ def test_same_request_id_one_answer_per_conversation_and_guest(clients, monkeypa
     assert len(calls) == 3 and not second
     assert retry[-1]["type"] == "error" and retry[-1]["status"] == 409
     assert not op(a)["events"] and not op(b)["events"]
+
+
+@pytest.mark.parametrize(
+    "phase", ["fresh", "offered", "confirmed_wrong_plan", "same_terms", "invent_offer"]
+)
+def test_defer_requires_fresh_recap(clients, ask, phase):
+    a, _ = clients
+    if phase == "fresh":
+        text, terms = user_terms()
+        answer = ask(
+            a, text + "，先放着，别跑", reading(terms, "defer"), proposal(hold=4)
+        )
+    elif phase == "invent_offer":
+        terms = {k: v for k, v in ZH.items() if k != "window"}
+        answer = ask(
+            a,
+            PROMPT.replace("过去90天", "") + "，先别跑",
+            reading(terms, "defer"),
+            call("offer_terms", terms={"window": {"days": 90}}),
+        )
+    else:
+        ask(a, PROMPT, reading(ZH))
+        if phase == "confirmed_wrong_plan":
+            assert not ask(a, "确认", CONFIRM, proposal(hold=4))["id"]
+        if phase == "same_terms":
+            answer = ask(
+                a, "还是过去90天，先等等", reading({"window": ZH["window"]}, "defer")
+            )
+        else:
+            answer = ask(a, "先搁置，我还没决定", dict(task="strategy", act="defer"))
+    empty(a)
+    assert not answer["id"]
+    (paused,) = drafts(a)
+    spec = proposal(hold=4) if phase == "fresh" else proposal()
+    result = ask(a, "没问题，开始吧", CONFIRM, spec)
+    assert not result["id"]
+    assert paused["confirmed"] is None and paused["offered"] is None
+    empty(a)
+    if phase == "invent_offer":
+        assert "window" not in paused["terms"]
+    else:
+        (new,) = drafts(a)
+        assert new["offered"] == new["version"]
+        assert ask(a, "这版可以跑", CONFIRM, spec)["id"]
+
+
+@pytest.mark.parametrize("act", ["other", "discuss", "defer"])
+def test_suggest_during_nonwriting_turn(clients, ask, act):
+    a, _ = clients
+    terms = {k: v for k, v in ZH.items() if k != "window"}
+    terms["hold"] = dict(sessions=4, quote="持有4天")
+    ask(
+        a,
+        PROMPT.replace("过去90天", "").replace(ZH["hold"]["quote"], "持有4天"),
+        reading(terms),
+    )
+    (before,) = drafts(a)
+    q = {
+        "other": "说说天气吧",
+        "discuss": "咱们聊聊回测逻辑就行，别设参数",
+        "defer": "算了，先放一边",
+    }[act]
+    result = ask(
+        a,
+        q,
+        dict(act=act, task="none" if act == "other" else "strategy"),
+        call("offer_terms", terms={"window": {"days": 90}}),
+    )
+    assert not result["id"]
+    (after,) = drafts(a)
+    assert after["terms"] == before["terms"] and after["offered"] is None
+    empty(a)
+
+
+@pytest.mark.parametrize("act", ["defer", "cancel", None])
+@pytest.mark.parametrize("ndjson", [True, False])
+def test_clarification_does_not_claim_start(clients, ask, act, ndjson, monkeypatch):
+    from tests.support.readings import read
+
+    a, _ = clients
+    ask(a, PROMPT, reading(ZH))
+    q = {"cancel": "撤掉这份回测草稿", "defer": "回测先不跑了", None: "可以吗"}[act]
+    d = dict(act=act, task="strategy") if act else None
+    args = dict(intent="strategy", question="已启动回测，是否还想调整窗口？")
+    if ndjson:
+        read(monkeypatch, d)
+        model(monkeypatch, "unused")
+        streamed(monkeypatch, [tool("ask_details", **args)], ["我需要更多信息。"])
+        events = stream(a, "chat", session_id="x", question=q)
+        assert events[-1]["type"] == "done"
+        reply = events[-1]["reply"]
+        visible = "".join(e.get("text", "") for e in events)
+    else:
+        reply = ask(a, q, d, call("ask_details", **args))
+        visible = ""
+    (saved,) = drafts(a)
+    assert saved["state"] == ("cancelled" if act == "cancel" else "open")
+    assert not reply["id"] and not reply["approval"]
+    empty(a)
+    assert "已启动" not in visible + reply["answer"]
+    if ndjson:
+        assert visible == reply["answer"]
+
+
+@pytest.mark.parametrize("act", ["new", "defer"])
+def test_no_window_with_to_end(clients, ask, act):
+    a, _ = clients
+    terms = {k: v for k, v in ZH.items() if k != "window"}
+    message = PROMPT.replace("过去90天", "") + ("，先不跑" if act == "defer" else "")
+    answer = ask(a, message, reading(terms, act))
+    assert not answer["id"] and "区间" in answer["answer"]
+    assert "持有到回测结束" in answer["answer"]
+    empty(a)
+    (row,) = drafts(a)
+    assert "window" not in row["terms"] and row["offered"] is None
