@@ -282,3 +282,79 @@ def test_direction_with_no_evidence_cannot_be_approved(chat, word, proposed):
     assert not reply["approval"]
     form = reply.get("alertForm") or {}
     assert not form.get("direction") and "trigger" in form["missing"]
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+@pytest.mark.parametrize("symbol", ["NVDA", COIN])
+def test_explicit_perp_must_not_use_stock_data(
+    clients, monkeypatch, signed_exchange, streaming, symbol
+):
+    """A bare ticker can be clarified or resolved to a perp, never to a stock."""
+    a = clients[0]
+    sent = configure(signed_exchange, monkeypatch)
+    stocks = []
+
+    def latest(ticker):
+        stocks.append(ticker)
+        return "222", "Stock fixture"
+
+    monkeypatch.setattr(market_data, "latest", latest)
+    q = "只盯 NVDA 永续，跌到 190 美元就通知我。"
+    proposal = dict(kind="alert", symbol=symbol, threshold=190, direction="below")
+    r = readings.stated(
+        q,
+        "alert",
+        symbols=[symbol],
+        trigger=dict(price=190, direction="below", direction_quote="跌到"),
+        market=dict(kind="perp"),
+    )
+    r["terms"]["symbols"][0]["quote"] = "NVDA"
+    r["terms"]["market"]["quote"] = "永续"
+    readings.read(monkeypatch, r)
+    model(monkeypatch, prepare(**proposal), "Noted.")
+    body = dict(question=q, session_id="reverse")
+    if streaming:
+        *_, done = stream(a, "chat", **body)
+        assert done["type"] == "done"
+        reply = done["reply"]
+    else:
+        reply = post(a, "chat", **body)
+    assert not reply["approval"] and not reply.get("alertForm")
+    if reply["actions"]:
+        wait_for_job(worker.once)
+        (item,) = op(a)["items"]
+        assert item["result"]["price"] == "195" and not stocks
+        assert item["spec"]["symbol"] == COIN and not item["spec"].get("side")
+    else:
+        assert symbol == "NVDA" and not op(a)["items"]
+    assert not sent and not op(a)["trades"]
+
+
+@pytest.mark.parametrize("dex", ["abc", "xyz"])
+def test_bare_name_never_overrides_explicit_dex(chat, dex):
+    named = f"NVDA 只选 {dex}:NVDA"
+    q = f"{named} 永续，跌到 190 美元就买 25 美元。"
+    r = request(
+        symbol=COIN, trigger=DIP | dict(price=190, quote="跌到 190"), market="perp"
+    )
+    r["terms"]["symbols"][0]["quote"] = named
+    reply = chat(q, r, NVDA)
+    assert bool(reply["approval"]) == (dex == "xyz")
+
+
+@pytest.mark.parametrize("ticker", ["ETH", COIN])
+def test_replacement_quote_includes_the_previous_symbol(clients, chat, ticker):
+    first = chat("ETH 永续跌到 1900 美元就买 25 美元。", request(market="perp"), ORDER)
+    old = dict(run=first["approval"]["run"], approve=True)
+    q = "ETH 换为 xyz:NVDA 永续，价格改成跌到 190 美元。"
+    r = dict(
+        act="update",
+        task="tracking",
+        terms=dict(
+            symbols=[dict(ticker=ticker, quote="ETH 换为 xyz:NVDA")],
+            trigger=DIP | dict(price=190, quote="跌到 190"),
+        ),
+    )
+    reply = chat(q, r, NVDA | dict(symbol=ticker))
+    assert bool(reply["approval"]) == (ticker == COIN)
+    assert clients[0].post(P + "chat/approve", json=old).status_code == 409
