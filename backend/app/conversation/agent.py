@@ -203,7 +203,9 @@ context.running lists the ones started here that have not finished: say each is
 still running, give no result or figures until context.results has it, answer what
 can be said without its result, and never start it again.
 4. Signals are notifications and scheduled research. "Track the price and tell me"
-is a Signal. Use prepare_action kind alert without side, usd or reduce.
+is a Signal. Use prepare_action kind alert without side, usd or reduce. A news
+search on a schedule is prepare_action kind task with exactly the query, source and
+interval or dailyAt in context.task; when terms are missing the server asks.
 For stock price alerts use the plain equity ticker (Nvidia → NVDA), basis price.
 Use search_symbols if needed and quote that ticker to resolve an unspecified
 direction relative to the target. Never substitute a Testnet perp or call
@@ -774,9 +776,14 @@ def build(model, model_settings=None):
             deps.tracking_checked = deps.tracking_checked or bool(action.side)
             claim = deps.task
         elif action.kind == "task" and not deps.control:
-            # A scheduled search is written only for what the reading found asked.
-            if refusal := await deps.task.search() if deps.task else read_only:
+            # A scheduled search comes from the stored draft, or beside another
+            # task only when the reading found one asked.
+            if not deps.task:
+                return read_only
+            refusal, drafted = await deps.task.search(action)
+            if refusal:
                 return refusal
+            claim = deps.task if drafted else None
         elif action.kind in TRADES and deps.task and not deps.control:
             # Beside a drafted task, a trade only when the reading found one asked.
             if refusal := await deps.task.trade():

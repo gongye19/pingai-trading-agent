@@ -8,7 +8,7 @@ from app import worker
 from app.automation import signals
 from app.market import market_data
 from tests.support.models import bars, call, feed, plan
-from tests.support.readings import from_action, from_plan, read
+from tests.support.readings import from_action, from_news, from_plan, read
 from tests.support.workspace import P, model, op, post, prepare, wait_for_job
 
 
@@ -33,12 +33,8 @@ def test_plain_signal_runs_from_chat(
     news = dict(title="NVDA update", url="https://example.org/fixture")
     monkeypatch.setattr(signals, "quote", lambda symbol: ("1899", "fixture"))
     monkeypatch.setattr(signals, "headlines", lambda *args: [news])
-    # A scheduled search is none of the drafted tasks.
-    search = dict(act="new", task="none")
-    read(
-        monkeypatch,
-        from_action(question, action) if action["kind"] == "alert" else search,
-    )
+    reading = from_action if action["kind"] == "alert" else from_news
+    read(monkeypatch, reading(question, action))
     model(monkeypatch, prepare(**action), "好的。")
     reply = post(a, "chat", session_id="signals", question=question)
     assert not reply["approval"]
@@ -91,7 +87,12 @@ def test_order_stays_pending_then_changes_to_alert_only(
         task="alert",
         terms=dict(
             symbols=[dict(ticker="ETH", quote="ETH")],
-            trigger=dict(price=1900, direction="below", quote="跌到 1900"),
+            trigger=dict(
+                price=1900,
+                direction="below",
+                direction_quote="跌到 1900",
+                quote="跌到 1900",
+            ),
         ),
     )
     read(monkeypatch, from_action(ask, order), notice)
@@ -127,15 +128,12 @@ def test_declining_order_does_not_stop_independent_search(
     task = prepare(kind="task", source="Hacker News", query="AI", interval=3600)
     order = prepare(kind="order", symbol="ETH", side="buy", usd=20)
     monkeypatch.setattr(signals, "headlines", lambda *args: [])
-    # A scheduled search and an immediate order: neither is a drafted task.
-    read(monkeypatch, dict(act="new", task="none"))
+    question = "每小时在 Hacker News 检索 AI，另外现在买 20 美元 ETH。"
+    # The scheduled search, and the immediate order as a separate request.
+    search = dict(kind="task", source="Hacker News", query="AI", interval=3600)
+    read(monkeypatch, from_news(question, search) | {"also": ["trade"]})
     model(monkeypatch, task, order, "收到。")
-    reply = post(
-        a,
-        "chat",
-        session_id="mixed",
-        question="每小时在 Hacker News 检索 AI，另外现在买 20 美元 ETH。",
-    )
+    reply = post(a, "chat", session_id="mixed", question=question)
     approval = reply["approval"]
     (trade,) = op(a)["trades"]
     assert trade["id"] == approval["id"] and trade["state"] == "review"

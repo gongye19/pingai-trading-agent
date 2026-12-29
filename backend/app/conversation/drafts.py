@@ -129,7 +129,7 @@ def retire(owner, key):
         db.execute(
             """UPDATE task_drafts SET state='cancelled',updated=now()
             WHERE owner=%s AND id=%s AND state='started'
-            AND kind IN ('alert','tracking')""",
+            AND kind IN ('alert','tracking','news')""",
             (owner, key),
         )
 
@@ -140,6 +140,6 @@ def retire_work(owner, work_id):
         db.execute(
             """UPDATE task_drafts SET state='cancelled',updated=now()
             WHERE owner=%s AND work_id=%s AND state='started'
-            AND kind IN ('alert','tracking')""",
+            AND kind IN ('alert','tracking','news')""",
             (owner, work_id),
         )

@@ -27,6 +27,15 @@ NAMES = {
     "lasts": ("有效期", "expiry"),
     "cadence": ("检查频率", "check interval"),
     "reduce": ("只减仓还是开仓", "reduce only or open"),
+    "search": ("检索内容", "what to search for"),
+    "source": (
+        "来源（Hacker News、Yahoo Finance 或 X）",
+        "source (Hacker News, Yahoo Finance or X)",
+    ),
+    "daily": ("每天的时间", "time each day"),
+    "schedule": ("检索频率或每天的时间", "how often, or the time each day"),
+    "direction": ("涨到还是跌到时触发", "on a rise to it or a fall to it"),
+    "market": ("永续还是现货", "perp or spot"),
 }
 # Labels that differ for a price alert or a conditional order.
 WATCH_NAMES = {
@@ -35,12 +44,17 @@ WATCH_NAMES = {
         "exact quantity or USD amount, one of them",
     ),
 }
+# Labels that differ for a scheduled search.
+NEWS_NAMES = {"cadence": ("检索频率", "how often to search")}
 WATCH = frozenset({"alert", "tracking"})
+# Tasks that are created rather than started, and end with their card.
+CREATED = WATCH | {"news"}
 NOUN = {
     "strategy": ("回测", "backtest"),
     "idea": ("验证", "check"),
     "alert": ("提醒", "alert"),
     "tracking": ("条件单", "conditional order"),
+    "news": ("定时检索", "scheduled search"),
 }
 LASTS = {
     "today": ("今天（UTC）", "today (UTC)"),
@@ -76,6 +90,18 @@ NOTHING_OFFERED = (
     "There are no terms awaiting confirmation, so nothing started.",
 )
 BLOCKED = {
+    "news_schedule": (
+        "尚未创建。同时给了检索频率和每天的时间，请二选一：按固定频率，还是每天固定时间。",
+        "Nothing created. Both an interval and a daily time were given; choose one: "
+        "a fixed interval, or a fixed time each day.",
+    ),
+    "spot_market": (
+        "尚未创建。Hyperliquid Testnet 的条件单和币种提醒只按永续合约执行，"
+        "不能按现货或现股下单，也不会改成永续。可以改成永续合约，或改为只通知的股价提醒。",
+        "Nothing created. Hyperliquid Testnet conditional orders and coin alerts run "
+        "on perpetuals only; they cannot use spot or the share itself, and will not "
+        "be switched to a perp. Choose the perp, or a notify-only share price alert.",
+    ),
     "hold_to_end_too_long": (
         "尚未开始。持有到期末需要每笔持有 {days} 个交易日，超过回测上限 365，"
         "不能安全表达，也不会截断成 365 天提前卖出。请把回测区间缩短到 365 天以内，"
@@ -139,6 +165,7 @@ def number(text):
 
 def names(terms, zh, kind=None):
     labels = NAMES | (WATCH_NAMES if kind in WATCH else {})
+    labels |= NEWS_NAMES if kind == "news" else {}
     return ("、" if zh else ", ").join(pick(labels[n], zh) for n in terms)
 
 
@@ -259,6 +286,9 @@ def watch_terms(draft, zh):
     if symbols := value(draft, "symbols"):
         tickers = ", ".join(s["ticker"] for s in symbols)
         add("symbols", f"标的 {tickers}" if zh else tickers)
+    if market := value(draft, "market"):
+        spot = market["kind"] == "spot"
+        add("market", pick(("现货", "spot") if spot else ("永续", "perp"), zh))
     if trigger := value(draft, "trigger"):
         add("trigger", trigger_text(trigger, zh))
     if trade := value(draft, "trade"):
@@ -301,10 +331,42 @@ def watch_terms(draft, zh):
     return ("；" if zh else "; ").join(parts)
 
 
+def every(seconds, zh):
+    for size, zh_unit, en_unit in ((3600, "小时", "h"), (60, "分钟", "min")):
+        if seconds % size == 0:
+            n = seconds // size
+            return f"每 {n} {zh_unit}" if zh else f"every {n}{en_unit}"
+    return f"每 {seconds} 秒" if zh else f"every {seconds}s"
+
+
+def news_terms(draft, zh):
+    """A scheduled search's terms, as stored."""
+    parts = []
+    if search := value(draft, "search"):
+        parts.append(f"检索 {search['query']}" if zh else f"search {search['query']}")
+    if source := value(draft, "source"):
+        parts.append(f"来源 {source['name']}" if zh else f"on {source['name']}")
+    if cadence := value(draft, "cadence"):
+        parts.append(every(cadence["seconds"], zh))
+    if daily := value(draft, "daily"):
+        zone = daily.get("zone")
+        where = zone or ("香港时间" if zh else "HKT")
+        parts.append(
+            f"每天 {daily['at']}（{where}）"
+            if zh
+            else f"daily at {daily['at']} {where}"
+        )
+    return ("；" if zh else "; ").join(parts)
+
+
+def created_terms(draft, zh):
+    return news_terms(draft, zh) if draft["kind"] == "news" else watch_terms(draft, zh)
+
+
 def recap(draft, zh):
     """The one confirmation question for this exact draft version."""
-    if draft["kind"] in WATCH:
-        noun, terms = pick(NOUN[draft["kind"]], zh), watch_terms(draft, zh)
+    if draft["kind"] in CREATED:
+        noun, terms = pick(NOUN[draft["kind"]], zh), created_terms(draft, zh)
         if draft["kind"] == "tracking":
             after = (
                 "回复「确认」后生成审批卡片，批准前不会下单"
@@ -360,8 +422,8 @@ def recap(draft, zh):
 
 def recorded(draft, zh):
     """The terms the server holds, as stored, whether or not they are complete."""
-    if draft["kind"] in WATCH:
-        return watch_terms(draft, zh)
+    if draft["kind"] in CREATED:
+        return created_terms(draft, zh)
     terms, parts = draft["terms"], []
     side = (value(draft, "side") or {}).get("side")
     if "symbols" in terms:
@@ -420,7 +482,7 @@ def recorded(draft, zh):
 
 
 def needed(draft, gaps, zh):
-    if draft["kind"] in WATCH:
+    if draft["kind"] in CREATED:
         return names(dict.fromkeys(gaps), zh, draft["kind"])
     basis = value(draft, "basis") or {}
     if basis.get("kind") == "sma" and basis.get("include_today") is None:
@@ -436,7 +498,7 @@ def progress(draft, gaps, zh, deferred=False):
     """What the server holds and what it still needs; nothing has started."""
     kept = recorded(draft, zh)
     later = pick(READY_LATER, zh) if deferred and not gaps else ""
-    watch = draft["kind"] in WATCH
+    watch = draft["kind"] in CREATED
     if zh:
         text = (
             "好的，先不开始。" if deferred else "尚未创建。" if watch else "尚未开始。"

@@ -32,7 +32,12 @@ MORE = dict(
     terms=dict(
         symbols=[dict(ticker="xyz:NVDA", quote="xyz:NVDA")],
         amount=dict(value=1, unit="quantity", quote="实际数量1 NVDA"),
-        trigger=dict(price=200, direction="above", quote="涨到或高于200美元"),
+        trigger=dict(
+            price=200,
+            direction="above",
+            direction_quote="涨到或高于200美元",
+            quote="涨到或高于200美元",
+        ),
         margin=dict(mode="isolated", quote="逐仓"),
         leverage=dict(times=5, quote="5倍"),
         lasts=dict(period="24h", quote="有效24小时"),
@@ -227,7 +232,9 @@ def test_met_stated_direction_is_kept_and_not_started(
         task="tracking",
         terms=dict(
             symbols=[dict(ticker="xyz:NVDA", quote="xyz:NVDA")],
-            trigger=dict(price=200, direction=direction, quote=f"{word}200"),
+            trigger=dict(
+                price=200, direction=direction, direction_quote=word, quote=f"{word}200"
+            ),
             trade=dict(side="buy", quote="买入"),
             amount=dict(value=20, unit="usd", quote="20美元"),
         ),
@@ -235,7 +242,8 @@ def test_met_stated_direction_is_kept_and_not_started(
     terms = found((question, reading))
     assert (terms["direction"], terms["met"], terms["auto"]) == (direction, True, False)
     assert tracking.gaps(terms) == ["trigger"]
-    assert tracking.form(terms)["direction"] == direction
+    # Already met: the form does not prefill the direction; the user chooses (04).
+    assert tracking.form(terms)["direction"] is None
     assert "立即触发" in tracking.clarify(question, terms)
 
 
@@ -273,7 +281,12 @@ def test_submitted_form_text_is_complete(monkeypatch, size, amount, margin, term
     question = ZH_FORM.format(size=size, margin=margin)
     said = dict(
         symbols=[dict(ticker="xyz:NVDA", quote="xyz:NVDA")],
-        trigger=dict(price=200, direction="below", quote="跌到或低于 200 美元"),
+        trigger=dict(
+            price=200,
+            direction="below",
+            direction_quote="跌到或低于 200 美元",
+            quote="跌到或低于 200 美元",
+        ),
         trade=dict(side="buy", quote="买入"),
         amount=amount,
         lasts=dict(period="7d", quote="有效 7 天"),
@@ -327,7 +340,9 @@ def plain_reading(side="buy", **extra):
         task="tracking",
         terms=dict(
             symbols=[dict(ticker="xyz:NVDA", quote="xyz:NVDA")],
-            trigger=dict(price=200, direction="below", quote="跌到200"),
+            trigger=dict(
+                price=200, direction="below", direction_quote="跌到200", quote="跌到200"
+            ),
             trade=dict(side=side, quote="买入"),
             amount=dict(value=20, unit="usd", quote="20美元"),
             lasts=dict(period="24h", quote="有效24小时"),
@@ -380,7 +395,11 @@ def test_a_percent_move_order_is_compared_as_a_percent():
         terms=dict(
             symbols=[dict(ticker="ETH", quote="ETH")],
             trigger=dict(
-                price=3, direction="below", basis="utc_open", quote="drops 3%"
+                price=3,
+                direction="below",
+                direction_quote="drops",
+                basis="utc_open",
+                quote="drops 3%",
             ),
             trade=dict(side="buy", quote="buy"),
             amount=dict(value=100, unit="usd", quote="$100"),

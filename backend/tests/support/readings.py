@@ -103,6 +103,7 @@ def from_action(question, action, act="new", **extra):
     trigger = dict(price=a["threshold"])
     if a.get("direction"):
         trigger["direction"] = a["direction"]
+        trigger["direction_quote"] = question
     if a.get("basis", "price") != "price":
         trigger["basis"] = a["basis"]
     values = dict(symbols=[a["symbol"]], trigger=trigger)
@@ -124,3 +125,15 @@ def from_action(question, action, act="new", **extra):
         values["cadence"] = dict(seconds=a.get("interval", 300))
     task = "tracking" if a.get("side") else "alert"
     return stated(question, task, act, **(values | extra))
+
+
+def from_news(question, action, act="new", **extra):
+    """The reading of a request that states every term of this scheduled search:
+    its query, source and interval or daily time. Every quote is the question."""
+    a = action if isinstance(action, dict) else action.model_dump(exclude_none=True)
+    values = dict(search=dict(query=a["query"]), source=dict(name=a["source"]))
+    if a.get("dailyAt"):
+        values["daily"] = dict(at=a["dailyAt"])
+    else:
+        values["cadence"] = dict(seconds=a.get("interval", 300))
+    return stated(question, "news", act, **(values | extra))

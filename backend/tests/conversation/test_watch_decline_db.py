@@ -29,7 +29,9 @@ def test_declined_watch_is_not_created(clients, monkeypatch, question):
 def test_reminder_that_declines_buying_still_starts(clients, monkeypatch):
     a, _ = clients
     model(monkeypatch, ALERT, "Watching ETH.")
-    trigger = dict(price=1900, direction="below", quote="跌到 1900")
+    trigger = dict(
+        price=1900, direction="below", direction_quote="跌到 1900", quote="跌到 1900"
+    )
     symbols = [dict(ticker="ETH", quote="ETH")]
     terms = dict(symbols=symbols, trigger=trigger)
     read(monkeypatch, dict(act="new", task="alert", terms=terms))

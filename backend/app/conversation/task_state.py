@@ -23,10 +23,11 @@ REQUIRED = {
     "idea": ("symbols", "window", "hypothesis"),
     "alert": ("symbols", "trigger"),
     "tracking": ("symbols", "trigger", "trade", "amount"),
+    "news": ("search", "source"),
 }
 # The terms each kind of task holds. A term a reading gives for another kind is
 # not part of this task and is left out.
-WATCH = ("symbols", "trigger", "lasts", "cadence")
+WATCH = ("symbols", "trigger", "lasts", "cadence", "market")
 KINDS = {
     "strategy": (
         "symbols",
@@ -42,6 +43,7 @@ KINDS = {
     "idea": ("symbols", "window", "benchmark", "hypothesis"),
     "alert": WATCH,
     "tracking": (*WATCH, "trade", "amount", "leverage", "margin", "reduce"),
+    "news": ("search", "source", "cadence", "daily"),
 }
 # Terms carried over when the user turns a pending task into another kind.
 CARRIED = {
@@ -49,6 +51,7 @@ CARRIED = {
     "idea": ("symbols", "window"),
     "alert": WATCH,
     "tracking": WATCH,
+    "news": ("search", "source", "daily"),
 }
 START = frozenset({"new", "update", "confirm"})
 MAX_HOLD = 365
@@ -292,7 +295,8 @@ SECONDS = (
 )
 # "每分钟", "every hour": a unit with no number is one of it.
 EACH = re.compile(
-    r"(?:每|every)(?:一|个|個|one|a)?(秒|分钟|分鐘|小时|小時|second|minute|hour)"
+    r"(?:每|every|oncean?|oncea|per|an?)(?:一|个|個|one|a)?"
+    r"(秒|分钟|分鐘|小时|小時|second|minute|hour)|(hour|minute)ly"
 )
 
 
@@ -302,7 +306,8 @@ def timed(quote, said):
     for _, _, number in tokens(plain(quote)):
         for _, after in beside(number, quote, said):
             found |= {number * k for k, rx in SECONDS if rx.match(after)}
-    for word in EACH.findall(plain(quote)):
+    for words in EACH.findall(plain(quote)):
+        word = "".join(words)
         found |= {k for k, rx in SECONDS if rx.match(word)}
     return found
 
@@ -317,6 +322,10 @@ def verified(name, term, said, kind=None, assets=()):
         return all(verified("symbol", t, said) for t in term)
     if not located(term.quote, said):
         return False
+    if name == "symbol":
+        return named_as(term.ticker, term.quote)
+    if name == "search":
+        return plain(term.query) in plain(said)
     quote = unicodedata.normalize("NFKC", term.quote)
     numbers = figures(quote)
 
@@ -360,7 +369,73 @@ def verified(name, term, said, kind=None, assets=()):
         )
     if name == "cadence":
         return term.seconds in timed(quote, said)
-    return True
+    if name == "source":
+        return bool(SOURCES[term.name].search(spaced(quote)[0]))
+    if name == "daily":
+        return term.at in clock(quote)
+    return True  # A search topic: its words are the user's; the judge checks it.
+
+
+# A code the user typed for an asset: xyz:NVDA, BTC, btc, ETH-USD. A longer word
+# in lower or mixed case (Bitcoin, Nvidia, tesla) is a name, read by meaning.
+CODE = re.compile(
+    r"(?<![A-Za-z0-9])(?:[A-Za-z]+:[A-Za-z0-9]+|[A-Z][A-Z0-9]{1,9}(?:-USD)?"
+    r"|[a-z]{2,4}(?:-usd)?)(?![A-Za-z0-9])"
+)
+
+
+def named_as(ticker, quote):
+    """No asset code typed in the quote names another asset than the ticker. A
+    code with its dex (xyz:NVDA) must be that exact market; a bare code (NVDA,
+    ETH) matches the same coin on any listing (xyz:NVDA, ETH-USD)."""
+    codes = CODE.findall(unicodedata.normalize("NFKC", quote))
+
+    def base(code):
+        return code.casefold().rsplit(":", 1)[-1].removesuffix("-usd")
+
+    def same(code):
+        if ":" in code:
+            return code.casefold() == ticker.casefold()
+        return base(code) == base(ticker)
+
+    return not codes or any(same(c) for c in codes)
+
+
+# Where a scheduled search reads: the name the user wrote for it.
+SOURCES = {
+    "Hacker News": re.compile(r"hacker ?news|(?<![a-z])hn(?![a-z])|黑客新闻"),
+    "Yahoo Finance": re.compile(r"yahoo|雅虎"),
+    "X": re.compile(r"(?<![a-z.])x(?![a-z])|twitter|推特"),
+}
+# A time of day: 9:30, 9点, 9点半, 9点15分, 9pm. 下午/晚上/pm moves 1-11 to the
+# afternoon. Written-out numerals are not read: the server asks again.
+CLOCK = re.compile(
+    r"(?P<h>\d{1,2}) ?(?:[:：] ?(?P<m>\d{2})|(?:点|點|时|時) ?"
+    r"(?:(?P<cm>\d{1,2}) ?分?|(?P<half>半))?)? ?(?P<ap>[ap]\.?m\.?)?"
+)
+LATER = re.compile(r"下午|晚上|傍晚|夜里|夜間|p\.?m")
+
+
+CN_CLOCK = re.compile(r"([零〇一二两三四五六七八九十]+)(?=点|點|时|時|分)")
+
+
+def clock(quote):
+    """Every time of day written in the quote, as HH:MM."""
+    text = CN_CLOCK.sub(lambda m: str(int(chinese(m[1]))), spaced(quote)[0])
+    found = set()
+    for m in CLOCK.finditer(text):
+        if not (m["m"] or m["ap"] or re.match(r"\d{1,2} ?(?:点|點|时|時)", m[0])):
+            continue  # A bare number is not a time.
+        hour = int(m["h"])
+        minute = int(m["m"] or m["cm"] or (30 if m["half"] else 0))
+        later = (m["ap"] or "").startswith("p") or bool(LATER.search(text))
+        if later and hour < 12:
+            hour += 12
+        elif (m["ap"] or "").startswith("a") and hour == 12:
+            hour = 0
+        if hour < 24 and minute < 60:
+            found.add(f"{hour:02d}:{minute:02d}")
+    return found
 
 
 # A number the user wrote once cannot fill two of these terms.
@@ -466,6 +541,14 @@ def apply(draft, reading: Reading | None, said, question, started=None):
         term = getattr(reading.terms, name)
         if verified(name, term, said, kind, assets):
             accepted[name] = {"value": dumped(term), "source": "user"}
+            if (
+                name == "trigger"
+                and term.direction
+                and not (term.direction_quote and located(term.direction_quote, said))
+            ):
+                # A direction without the user's words for it is asked, never
+                # taken and never turned around from the price.
+                accepted[name]["value"] |= {"direction": None, "unsure": True}
         else:
             rejected.append(name)
     for name in doubled(accepted, said):
@@ -501,6 +584,28 @@ def apply(draft, reading: Reading | None, said, question, started=None):
     return Outcome(new, act, changed=changed, rejected=rejected)
 
 
+def news_mismatch(draft, action):
+    """The terms of a proposed scheduled search that differ from the draft. A daily
+    time is in the default zone: the user cannot state another one yet."""
+    wrong = []
+    search, source = value(draft, "search"), value(draft, "source")
+    if plain(action.query or "") != plain(search["query"]):
+        wrong.append("search")
+    if action.source != source["name"]:
+        wrong.append("source")
+    cadence, daily = value(draft, "cadence"), value(draft, "daily")
+    zone = (daily or {}).get("zone") or type(action).model_fields["zone"].default
+    if daily and (action.dailyAt != daily["at"] or action.zone != zone):
+        wrong.append("daily")
+    if cadence and (
+        action.dailyAt is not None or action.interval != cadence["seconds"]
+    ):
+        wrong.append("cadence")
+    if action.symbol or action.side or action.threshold or action.usd:
+        wrong.append("search")
+    return list(dict.fromkeys(wrong))
+
+
 def named(reading, *drafts):
     """The assets in play, by the names a user writes beside a quantity: ETH for
     ETH or ETH-USD, NVDA for xyz:NVDA."""
@@ -527,6 +632,10 @@ def missing(draft):
             gaps.append("margin" if "leverage" in terms else "leverage")
         if detailed(draft):
             gaps += [n for n in ("lasts", "cadence") if n not in terms]
+    if draft["kind"] == "news" and not {"cadence", "daily"} & terms.keys():
+        gaps.append("schedule")
+    if (value(draft, "trigger") or {}).get("unsure"):
+        gaps.append("direction")
     if draft["kind"] == "strategy":
         entry, basis = value(draft, "entry"), value(draft, "basis")
         if entry and entry.get("pct") is not None and not basis:
@@ -550,6 +659,15 @@ def detailed(draft):
 
 def blocked(draft):
     """Why a complete draft cannot run as the user stated it, or None."""
+    if draft["kind"] == "news" and {"cadence", "daily"} <= draft["terms"].keys():
+        return "news_schedule"
+    if (value(draft, "market") or {}).get("kind") == "spot":
+        symbols = value(draft, "symbols") or ()
+        # Testnet orders are perps; a spot alert cannot watch a perp's mid. A
+        # symbol not checked against Hyperliquid counts as listed there.
+        listed = any(":" in s["ticker"] or s.get("listed", True) for s in symbols)
+        if draft["kind"] == "tracking" or listed:
+            return "spot_market"
     if draft["kind"] in ("alert", "tracking"):
         symbols, trigger = value(draft, "symbols"), value(draft, "trigger") or {}
         if symbols and len(symbols) > 1:

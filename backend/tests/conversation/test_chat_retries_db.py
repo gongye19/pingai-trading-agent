@@ -8,7 +8,9 @@ def test_repeated_signal_preserves_paused_state(clients, monkeypatch):
     action = prepare(
         kind="alert", symbol="ETH", direction="below", threshold=1900, lasts="24h"
     )
-    trigger = dict(price=1900, direction="below", quote="跌到 1900")
+    trigger = dict(
+        price=1900, direction="below", direction_quote="跌到 1900", quote="跌到 1900"
+    )
     terms = dict(symbols=[dict(ticker="ETH", quote="ETH")], trigger=trigger)
     by_question(
         monkeypatch,

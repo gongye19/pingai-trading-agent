@@ -43,7 +43,9 @@ def test_followup_never_replaces_observations_with_current_price(clients, monkey
     alert = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
     model(monkeypatch, alert, "核对提醒")
     # The coin is named: a reading keeps only what the user wrote (INT-02 S2).
-    trigger = dict(price=1900, direction="below", quote="低于1900")
+    trigger = dict(
+        price=1900, direction="below", direction_quote="低于1900", quote="低于1900"
+    )
     read(
         monkeypatch,
         dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger)),
@@ -102,7 +104,12 @@ def test_approval_trigger_and_uncertain_receipt(clients, signed_exchange, monkey
     question = "ETH 涨到 1900 时买入 20 美元，今天有效"
     terms = dict(
         symbols=ETH,
-        trigger=dict(price=1900, direction="above", quote="涨到 1900"),
+        trigger=dict(
+            price=1900,
+            direction="above",
+            direction_quote="涨到 1900",
+            quote="涨到 1900",
+        ),
         trade=dict(side="buy", quote="买入"),
         amount=dict(value=20, unit="usd", quote="20 美元"),
         lasts=dict(period="today", quote="今天有效"),

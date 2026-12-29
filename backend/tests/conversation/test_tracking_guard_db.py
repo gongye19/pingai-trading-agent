@@ -26,7 +26,12 @@ def test_old_split_review_is_not_authority(clients, signed_exchange, monkeypatch
         question = "ETH 涨到 2000 买20美元，有效24小时"
         terms = dict(
             symbols=[dict(ticker="ETH", quote="ETH")],
-            trigger=dict(price=2000, direction="above", quote="涨到 2000"),
+            trigger=dict(
+                price=2000,
+                direction="above",
+                direction_quote="涨到 2000",
+                quote="涨到 2000",
+            ),
             trade=dict(side="buy", quote="买"),
             amount=dict(value=20, unit="usd", quote="20美元"),
             lasts=dict(period="24h", quote="有效24小时"),

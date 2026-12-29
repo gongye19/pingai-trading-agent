@@ -12,7 +12,9 @@ ORDER_READ = dict(
     task="tracking",
     terms=dict(
         symbols=ETH,
-        trigger=dict(price=1900, direction="below", quote="跌到1900"),
+        trigger=dict(
+            price=1900, direction="below", direction_quote="跌到1900", quote="跌到1900"
+        ),
         trade=dict(side="buy", quote="买入"),
         amount=dict(value=20, unit="usd", quote="20美元"),
         lasts=dict(period="today", quote="今天"),
@@ -52,7 +54,13 @@ def test_ambiguous_buy_then_alert_only(clients, signed_exchange, monkeypatch, ch
         lasts="today",
     )
     model(monkeypatch, alert, "请核对提醒")
-    trigger = dict(price=3, basis="utc_open", direction="below", quote="跌 3%")
+    trigger = dict(
+        price=3,
+        basis="utc_open",
+        direction="below",
+        direction_quote="跌 3%",
+        quote="跌 3%",
+    )
     terms = dict(trigger=trigger, lasts=dict(period="today", quote="今天"))
     named = "ETH" in change
     if named:
@@ -105,7 +113,12 @@ def test_replace_pending_buy_with_alert(
         assert op(a)["trades"][0]["state"] == "rejected"
     alert = prepare(kind="alert", symbol="ETH", direction="below", threshold=1900)
     model(monkeypatch, alert, "请核对提醒")
-    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    trigger = dict(
+        price=1900,
+        direction="below",
+        direction_quote="低于 1900 美元",
+        quote="低于 1900 美元",
+    )
     read(
         monkeypatch,
         dict(act="new", task="alert", terms=dict(symbols=ETH, trigger=trigger)),

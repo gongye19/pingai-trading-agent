@@ -562,7 +562,12 @@ def test_postponing_voids_an_offer_or_confirmation(state, terms):
 ORDER_ASK = "ETH 跌到 2000 美元就买入 100 美元，有效 7 天，每 5 分钟检查一次"
 ORDER = dict(
     symbols=[dict(ticker="ETH", quote="ETH")],
-    trigger=dict(price=2000, direction="below", quote="跌到 2000 美元"),
+    trigger=dict(
+        price=2000,
+        direction="below",
+        direction_quote="跌到 2000 美元",
+        quote="跌到 2000 美元",
+    ),
     trade=dict(side="buy", quote="买入"),
     amount=dict(value=100, unit="usd", quote="100 美元"),
     lasts=dict(period="7d", quote="有效 7 天"),
@@ -862,3 +867,205 @@ def test_the_order_recap_says_approval_still_comes_first():
     assert "批准前不会下单" in text
     assert "有效期 7 天" in text and "每 300 秒检查一次" in text
     assert task_text.cancelled(draft, True) == "已取消待定的条件单，未启动任何任务。"
+
+
+NEWS_ASK = "每小时在 Hacker News 上找 ETH 的新闻"
+NEWS_TERMS = dict(
+    search=dict(query="ETH", quote="ETH 的新闻"),
+    source=dict(name="Hacker News", quote="Hacker News"),
+    cadence=dict(seconds=3600, quote="每小时"),
+)
+
+
+@pytest.mark.parametrize(
+    "said,term,ok",
+    [
+        (
+            "在 Hacker News 上找",
+            dict(source=dict(name="Hacker News", quote="Hacker News")),
+            True,
+        ),
+        ("在 HN 上找", dict(source=dict(name="Hacker News", quote="HN")), True),
+        ("在推特上找", dict(source=dict(name="X", quote="推特")), True),
+        ("在 X 上找", dict(source=dict(name="X", quote="X")), True),
+        (
+            "在 Hacker News 上找",
+            dict(source=dict(name="X", quote="Hacker News")),
+            False,
+        ),
+        ("找 next 消息", dict(source=dict(name="X", quote="next")), False),
+        (
+            "在雅虎财经找",
+            dict(source=dict(name="Yahoo Finance", quote="雅虎财经")),
+            True,
+        ),
+        ("每天早上9点", dict(daily=dict(at="09:00", quote="每天早上9点")), True),
+        ("每天晚上9点", dict(daily=dict(at="21:00", quote="每天晚上9点")), True),
+        ("每天晚上9点", dict(daily=dict(at="09:00", quote="每天晚上9点")), False),
+        ("每天 9:30", dict(daily=dict(at="09:30", quote="每天 9:30")), True),
+        ("每天 9 次", dict(daily=dict(at="09:00", quote="每天 9 次")), False),
+        ("每两小时", dict(cadence=dict(seconds=7200, quote="每两小时")), True),
+        ("每 2 小时", dict(cadence=dict(seconds=7200, quote="每 2 小时")), True),
+        ("每 2 小时", dict(cadence=dict(seconds=3600, quote="每 2 小时")), False),
+    ],
+)
+def test_news_terms_are_checked_against_the_users_words(said, term, ok):
+    outcome = apply(None, said, "new", "news", **term)
+    (name,) = term
+    assert (name in outcome.draft["terms"]) is ok
+
+
+def test_what_a_scheduled_search_still_needs():
+    def gaps(**terms):
+        draft = apply(None, NEWS_ASK + " 每天9点", "new", "news", **terms).draft
+        return task_state.missing(draft), task_state.blocked(draft)
+
+    source, cadence = NEWS_TERMS["source"], NEWS_TERMS["cadence"]
+    search = NEWS_TERMS["search"]
+    daily = dict(at="09:00", quote="每天9点")
+    assert gaps(search=search) == (["source", "schedule"], None)
+    assert gaps(search=search, source=source, daily=daily) == ([], None)
+    both = gaps(search=search, source=source, cadence=cadence, daily=daily)
+    assert both == ([], "news_schedule")
+    # Terms read for another kind are not part of a scheduled search.
+    other = apply(None, NEWS_ASK, "new", "news", trigger=dict(price=1, quote="1"))
+    assert "trigger" not in other.draft["terms"]
+
+
+@pytest.mark.parametrize(
+    "change,wrong",
+    [
+        ({}, []),
+        (dict(query="BTC"), ["search"]),
+        (dict(source="X"), ["source"]),
+        (dict(interval=7200), ["cadence"]),
+        (dict(dailyAt="09:00"), ["cadence"]),
+        (dict(symbol="ETH", side="buy"), ["search"]),
+    ],
+)
+def test_a_proposed_search_is_compared_with_the_draft(change, wrong):
+    from app.contracts import Action
+
+    draft = apply(None, NEWS_ASK, "new", "news", **NEWS_TERMS).draft
+    base = dict(kind="task", query="eth", source="Hacker News", interval=3600)
+    action = Action(**(base | change))
+    assert task_state.news_mismatch(draft, action) == wrong
+
+
+def test_a_daily_search_runs_in_the_default_zone():
+    from app.contracts import Action
+
+    terms = dict(NEWS_TERMS, daily=dict(at="09:00", quote="每天9点"))
+    del terms["cadence"]
+    draft = apply(None, NEWS_ASK + " 每天9点", "new", "news", **terms).draft
+    base = dict(kind="task", query="ETH", source="Hacker News", dailyAt="09:00")
+    assert task_state.news_mismatch(draft, Action(**base)) == []
+    moved = Action(**base, zone="America/New_York")
+    assert task_state.news_mismatch(draft, moved) == ["daily"]
+    assert task_text.recap(draft, True).startswith(
+        "请确认定时检索条款：检索 ETH；来源 Hacker News；每天 09:00（香港时间）"
+    )
+
+
+@pytest.mark.parametrize(
+    "said,ticker,quote,ok",
+    [
+        ("换到 xyz:NVDA 永续", "ETH", "xyz:NVDA", False),
+        ("aaa:NVDA 永续", "xyz:NVDA", "aaa:NVDA", False),
+        ("xyz:ETH 跌到 1900", "ETH", "xyz:ETH", False),
+        ("btc 跌到 1900", "ETH", "btc", False),
+        ("NVDA 跌到 190", "xyz:NVDA", "NVDA", True),
+        ("英伟达跌到 190", "xyz:NVDA", "英伟达", True),
+        ("Bitcoin 跌到 1900", "BTC-USD", "Bitcoin", True),
+    ],
+)
+def test_a_typed_asset_code_must_be_the_ticker(said, ticker, quote, ok):
+    symbols = [dict(ticker=ticker, quote=quote)]
+    outcome = apply(None, said, "new", "alert", symbols=symbols)
+    assert ("symbols" in outcome.draft["terms"]) is ok
+
+
+def test_spot_is_never_turned_into_a_perp():
+    said = "ETH 现货跌到 1900 美元就买 25 美元"
+    terms = dict(
+        symbols=[dict(ticker="ETH", quote="ETH")],
+        market=dict(kind="spot", quote="现货"),
+        trigger=dict(price=1900, quote="1900 美元"),
+        trade=dict(side="buy", quote="买"),
+        amount=dict(value=25, unit="usd", quote="25 美元"),
+    )
+    order = apply(None, said, "new", "tracking", **terms).draft
+    assert task_state.blocked(order) == "spot_market"
+    assert task_text.blocked(order, "spot_market", True).startswith("尚未创建")
+    # A later change to the amount keeps the stated market, and the block.
+    more = dict(amount=dict(value=30, unit="usd", quote="30 美元"))
+    later = apply(order | {"id": 1}, "金额改成 30 美元", "update", "tracking", **more)
+    assert task_state.blocked(later.draft) == "spot_market"
+    # A notify-only alert on a share's own price is fine; on a listed coin it is not.
+    alert = {n: terms[n] for n in ("symbols", "market", "trigger")}
+    draft = apply(None, said, "new", "alert", **alert).draft
+    assert task_state.blocked(draft) == "spot_market"
+    stock = draft["terms"]["symbols"]["value"][0] | {"listed": False}
+    draft["terms"]["symbols"]["value"] = [stock]
+    assert task_state.blocked(draft) is None
+
+
+def test_a_direction_without_the_users_words_is_asked():
+    said = "ETH 到 1900 美元提醒我"
+    unproven = dict(price=1900, direction="above", quote="1900 美元")
+    draft = apply(None, said, "new", "alert", symbols=ETH_ONLY, trigger=unproven).draft
+    trigger = draft["terms"]["trigger"]["value"]
+    assert trigger["direction"] is None and trigger["unsure"]
+    assert task_state.missing(draft) == ["direction"]
+    cited = unproven | dict(direction_quote="到")
+    draft = apply(None, said, "new", "alert", symbols=ETH_ONLY, trigger=cited).draft
+    assert draft["terms"]["trigger"]["value"]["direction"] == "above"
+
+
+ETH_ONLY = [dict(ticker="ETH", quote="ETH")]
+
+
+@pytest.mark.parametrize(
+    "said,term,ok",
+    [
+        (
+            "Hacker News 上找 ETH 新闻",
+            dict(search=dict(query="ETH", quote="ETH")),
+            True,
+        ),
+        (
+            "Hacker News 上找 BTC 新闻",
+            dict(search=dict(query="ETH", quote="BTC")),
+            False,
+        ),
+        ("每天八点半", dict(daily=dict(at="08:30", quote="每天八点半")), True),
+        (
+            "纽约时间每天 8:30",
+            dict(daily=dict(at="08:30", zone="America/New_York", quote="每天 8:30")),
+            True,
+        ),
+        ("search hourly", dict(cadence=dict(seconds=3600, quote="hourly")), True),
+        ("once an hour", dict(cadence=dict(seconds=3600, quote="once an hour")), True),
+    ],
+)
+def test_more_news_terms_against_the_users_words(said, term, ok):
+    outcome = apply(None, said, "new", "news", **term)
+    (name,) = term
+    assert (name in outcome.draft["terms"]) is ok
+
+
+def test_a_named_zone_is_the_searchs_zone():
+    from app.contracts import Action
+
+    said = "纽约时间每天 8:30 在 Hacker News 上找 ETH"
+    terms = dict(
+        search=dict(query="ETH", quote="ETH"),
+        source=dict(name="Hacker News", quote="Hacker News"),
+        daily=dict(at="08:30", zone="America/New_York", quote="每天 8:30"),
+    )
+    draft = apply(None, said, "new", "news", **terms).draft
+    base = dict(kind="task", query="ETH", source="Hacker News", dailyAt="08:30")
+    assert task_state.news_mismatch(draft, Action(**base)) == ["daily"]
+    there = Action(**base, zone="America/New_York")
+    assert task_state.news_mismatch(draft, there) == []
+    assert "America/New_York" in task_text.recap(draft, True)

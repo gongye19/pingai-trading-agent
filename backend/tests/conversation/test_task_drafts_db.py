@@ -65,26 +65,54 @@ def test_a_new_draft_supersedes_the_open_one(clients):
     assert drafts.current(a, "s") == replaced
 
 
-@pytest.fixture
-def at_ten(tmp_path, monkeypatch):
-    """The test schema is built with migrations up to 010 only; the real migrate
-    is returned for the upgrade. Requested before clients, which builds it."""
+def built_before(name, tmp_path, monkeypatch):
+    """The test schema is built with the migrations before `name` only; the real
+    migrate is returned for the upgrade. Requested before clients, which builds it."""
     from app import database
 
     migrations = tmp_path / "migrations"
     migrations.mkdir()
     for path in (database.ROOT / "migrations").glob("*.sql"):
-        if path.name < "011":
+        if path.name < name:
             (migrations / path.name).symlink_to(path)
     migrate = database.migrate
 
-    def upgrade_to_ten():
+    def upgrade_partly():
         with monkeypatch.context() as root:
             root.setattr(database, "ROOT", tmp_path)
             migrate()
 
-    monkeypatch.setattr(database, "migrate", upgrade_to_ten)
+    monkeypatch.setattr(database, "migrate", upgrade_partly)
     return migrate
+
+
+@pytest.fixture
+def at_ten(tmp_path, monkeypatch):
+    return built_before("011", tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def at_eleven(tmp_path, monkeypatch):
+    return built_before("012", tmp_path, monkeypatch)
+
+
+def test_upgrade_to_012_keeps_old_drafts_and_admits_searches(at_eleven, clients):
+    import psycopg
+
+    a, _ = owners(clients)
+    idea = drafts.save(a, "old", fresh(), None)
+    order = drafts.save(
+        a, "order", task_state.fresh("tracking", "ETH 到 2000 就买"), None
+    )
+    with pytest.raises(psycopg.errors.CheckViolation):
+        drafts.save(a, "news", task_state.fresh("news", "每小时找 ETH 新闻"), None)
+    at_eleven()
+    at_eleven()  # Applied once.
+    assert drafts.current(a, "old") == idea and drafts.current(a, "order") == order
+    news = drafts.save(a, "news", task_state.fresh("news", "每小时找 ETH 新闻"), None)
+    assert news["kind"] == "news"
+    with pytest.raises(psycopg.errors.CheckViolation):
+        drafts.save(a, "bad", task_state.fresh("trade", "x"), None)
 
 
 def test_upgrade_to_011_keeps_old_drafts_and_admits_alerts(at_ten, clients):

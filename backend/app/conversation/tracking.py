@@ -103,6 +103,8 @@ def from_draft(draft):
         symbol=frozenset(s["ticker"] for s in symbols["value"]) if symbols else None,
         side=term("trade").get("side"),
         direction=trigger.get("direction"),
+        # A direction the reading gave without the user's words: asked.
+        unsure=bool(trigger.get("unsure")),
         # Tracking compares the Testnet mid. Another price source must be clarified.
         source=False if trigger.get("other_price") else None,
         threshold=Decimal(str(trigger["price"])) if trigger else None,
@@ -194,7 +196,7 @@ def resolve(found):
     if found["direction"] in ("above", "below"):
         above = found["direction"] == "above"
         found["met"] = now >= level if above else now <= level
-    elif found["direction"] is None and now != level:
+    elif found["direction"] is None and now != level and not found.get("unsure"):
         found["direction"] = "below" if now > level else "above"
         found["auto"] = True
     return found
@@ -211,7 +213,9 @@ def form(found):
     if not exact(found["symbol"]) or found.get("basis", "price") != "price":
         return None
     (coin,) = found["symbol"]
-    direction = found["direction"] if found["direction"] in ("above", "below") else None
+    # A direction the mid already meets is the user's to choose again.
+    stated = found["direction"] in ("above", "below") and not found.get("met")
+    direction = found["direction"] if stated else None
     out = dict(
         symbol=coin,
         side=found["side"] or None,

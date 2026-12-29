@@ -49,6 +49,10 @@ TERMS = (
     "lasts",
     "cadence",
     "reduce",
+    "search",
+    "source",
+    "daily",
+    "market",
 )
 Name = Literal[TERMS]
 LONGEST = 8000  # Characters of one JSON-encoded nested value.
@@ -188,6 +192,11 @@ class Hypothesis(Term):
 class Trigger(Term):
     price: Decimal = Field(gt=0, le=10_000_000_000)
     direction: Literal["above", "below"] | None = None
+    direction_quote: str = Field(
+        default="",
+        max_length=100,
+        description="The user's exact words that state the direction",
+    )
     basis: Literal["price", "utc_open"] = "price"
     other_price: StrictBool = False
 
@@ -216,6 +225,37 @@ class Reduce(Term):
     only: StrictBool
 
 
+class Search(Term):
+    query: str = Field(min_length=1, max_length=150, description="What to search for")
+
+
+class Source(Term):
+    name: Literal["Hacker News", "Yahoo Finance", "X"]
+
+
+class Daily(Term):
+    at: str = Field(
+        pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$", description="HH:MM, 24-hour clock"
+    )
+    zone: str | None = Field(
+        default=None,
+        max_length=60,
+        description="IANA zone, only when the user named one",
+    )
+
+    @model_validator(mode="after")
+    def known_zone(self):
+        if self.zone is not None:
+            from zoneinfo import ZoneInfo
+
+            ZoneInfo(self.zone)  # An unknown zone is not a reading.
+        return self
+
+
+class Market(Term):
+    kind: Literal["perp", "spot"]
+
+
 class Terms(Strict):
     symbols: nested(list[nested(SymbolTerm)] | None) = Field(
         default=None, min_length=1, max_length=6
@@ -236,6 +276,10 @@ class Terms(Strict):
     lasts: nested(Lasts | None) = None
     cadence: nested(Cadence | None) = None
     reduce: nested(Reduce | None) = None
+    search: nested(Search | None) = None
+    source: nested(Source | None) = None
+    daily: nested(Daily | None) = None
+    market: nested(Market | None) = None
 
 
 # Separate requests in the same message, besides the task read above.
@@ -244,7 +288,7 @@ Also = Literal["trade", "news", "alert", "tracking", "idea", "strategy"]
 
 class Reading(Strict):
     act: Literal["new", "update", "confirm", "cancel", "defer", "discuss", "other"]
-    task: Literal["idea", "strategy", "alert", "tracking", "none"] = "none"
+    task: Literal["idea", "strategy", "alert", "tracking", "news", "none"] = "none"
     terms: nested(Terms) = Field(default_factory=Terms)
     clear: nested(list[Name]) = Field(default_factory=list, max_length=len(TERMS))
     also: nested(list[Also]) = Field(default_factory=list, max_length=6)
@@ -263,8 +307,9 @@ task: idea = check a claim against past data ("how did X do", "does Y follow Z",
 rule, holding, capital, size per trade), including a rule that buys or sells
 again on every move. alert = be notified once when a price condition is met,
 without trading. tracking = one Testnet order placed once, automatically, when a
-price condition is met. none = anything else: research, quotes, immediate orders,
-news tasks, account questions, chat.
+price condition is met. news = a news or post search repeated on a schedule
+(every hour, every day at 9:00). none = anything else: research, quotes,
+immediate orders, a one-off news lookup, account questions, chat.
 
 act, judged from what the user means, never from particular words:
 - new: starts a new task of that kind, even with terms missing.
@@ -309,16 +354,26 @@ character. Leave a term out when unsure.
 - benchmark: an asset to compare against, or ticker null when the user rules one
   out.
 - hypothesis: for an idea, the claim to check in the user's words.
-- trigger: the price level of an alert or tracking order; direction above or
-  below only when the user said rises to or falls to; basis utc_open with price
-  as the percent for a percentage move from the UTC daily open; other_price true
-  when the user ties it to a mark, last trade, close or index price.
+- trigger: the price level of an alert or tracking order. direction above or
+  below only when the user's words say rises to or falls to, with direction_quote
+  copying those words; reaching a price ("到 1900") gives no direction. basis
+  utc_open with price as the percent for a percentage move from the UTC daily open.
+  The Testnet mid price is the default; other_price true only when the user ties
+  it to a mark, last trade, close or index price.
+- market: perp or spot when the user says which (perpetual or contract, or spot
+  coin or the share itself); leave it out otherwise.
 - trade: buy or sell when the tracking order fires.
 - leverage: the leverage multiple for that order. margin: cross or isolated.
 - lasts: how long the alert or order stays armed: today, 24h, 7d or 30d.
 - cadence: how often to check, in seconds.
 - reduce: only true when the order may only reduce or close a position, false
   when it explicitly opens one.
+- search: for news, what to search for, copied from the user's own words.
+- source: for news, Hacker News, Yahoo Finance or X (Twitter), only when named.
+- cadence, for news: how often to search, in seconds. daily: the time of day
+  (HH:MM, 24-hour) for a search once every day, only when the user gave a time,
+  with zone only when the user named a time zone. Weekly or monthly schedules are
+  neither: leave cadence and daily out.
 clear: terms the user withdraws without replacing them.
 also: other separate requests the same message makes to act now, besides task:
 trade (an immediate order, close, cancelling exchange orders or a leverage change),

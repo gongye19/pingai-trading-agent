@@ -123,7 +123,13 @@ def test_notification_progress_and_persisted_action_agree(
         usd=100,
     )
     symbols = [dict(ticker="ETH", quote="ETH")]
-    trigger = dict(price=5, basis="utc_open", direction="below", quote="跌 5%")
+    trigger = dict(
+        price=5,
+        basis="utc_open",
+        direction="below",
+        direction_quote="跌 5%",
+        quote="跌 5%",
+    )
     notice = dict(symbols=symbols, trigger=trigger)
     order = notice | dict(
         trade=dict(side="buy", quote="买"),

@@ -67,7 +67,12 @@ DETAILS_READ = dict(
     task="tracking",
     terms=dict(
         symbols=[dict(ticker=COIN, quote="xyz:NVDA")],
-        trigger=dict(price=200, direction="above", quote="涨到或高于200美元"),
+        trigger=dict(
+            price=200,
+            direction="above",
+            direction_quote="涨到或高于200美元",
+            quote="涨到或高于200美元",
+        ),
         amount=dict(value=1, unit="quantity", quote="实际数量1 NVDA"),
         leverage=dict(times=5, quote="5倍"),
         margin=dict(mode="isolated", quote="逐仓"),

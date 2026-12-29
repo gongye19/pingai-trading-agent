@@ -180,7 +180,12 @@ def test_replacing_pending_buy_only_allows_notification(
 ):
     a, _ = clients
     q = "取消刚才那笔待批买单，改为 ETH 低于 1900 美元只提醒，别买"
-    trigger = dict(price=1900, direction="below", quote="低于 1900 美元")
+    trigger = dict(
+        price=1900,
+        direction="below",
+        direction_quote="低于 1900 美元",
+        quote="低于 1900 美元",
+    )
     notice = dict(
         act="new",
         task="alert",

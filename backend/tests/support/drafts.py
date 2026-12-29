@@ -63,13 +63,17 @@ class Drafts:
 
     def retire(self, owner, key):
         row = self.find(owner, key)
-        if row["state"] == "started" and row["kind"] in ("alert", "tracking"):
+        if row["state"] == "started" and row["kind"] in ("alert", "tracking", "news"):
             row["state"] = "cancelled"
 
     def retire_work(self, owner, work_id):
         for row in self.rows:
             if row["owner"] == owner and row.get("work_id") == str(work_id):
-                if row["state"] == "started" and row["kind"] in ("alert", "tracking"):
+                if row["state"] == "started" and row["kind"] in (
+                    "alert",
+                    "tracking",
+                    "news",
+                ):
                     row["state"] = "cancelled"
 
 

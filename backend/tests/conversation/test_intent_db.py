@@ -15,7 +15,7 @@ def alert(symbol, quote, price, said, direction=None, **extra):
     """The reading of a notify-only alert, each term in the user's own words."""
     trigger = dict(price=price, quote=said)
     if direction:
-        trigger["direction"] = direction
+        trigger |= dict(direction=direction, direction_quote=said)
     symbols = [dict(ticker=symbol, quote=quote)]
     return dict(act="new", task="alert", terms=dict(symbols=symbols, trigger=trigger))
 
@@ -81,8 +81,14 @@ def test_earlier_ends_with_the_interrupted_messages(clients, monkeypatch):
     post(a, "sessions", version=0, sessions=[chat], trials=[])
     seen = verdict(monkeypatch, False)
     task = dict(kind="task", source="Hacker News", query="NVDA", interval=3600)
-    # A news search is none of the drafted tasks; the judge decides from the words.
-    read(monkeypatch, dict(act="other", task="none"))
+    # Read from all three messages, the search reaches the judge, which must also
+    # see the cancellation typed last.
+    terms = dict(
+        search=dict(query="NVDA", quote="检索 NVDA"),
+        cadence=dict(seconds=3600, quote="每小时"),
+        source=dict(name="Hacker News", quote="Hacker News"),
+    )
+    read(monkeypatch, dict(act="new", task="news", terms=terms))
     model(monkeypatch, prepare(**task), "好的。")
     prior = ["每小时检索 NVDA", "取消，不创建任务，只讨论"]
     post(
@@ -110,7 +116,9 @@ DAILY = dict(
 
 def daily(drop, today, task="alert", **terms):
     """The reading of a move from the UTC open today, in the user's words."""
-    trigger = dict(price=3, basis="utc_open", direction="below", quote=drop)
+    trigger = dict(
+        price=3, basis="utc_open", direction="below", direction_quote=drop, quote=drop
+    )
     symbols = [dict(ticker="ETH", quote="ETH")]
     lasts = dict(period="today", quote=today)
     stated = dict(symbols=symbols, trigger=trigger, lasts=lasts) | terms
@@ -178,7 +186,13 @@ def test_review_card_count_is_not_a_contract_size(
     proposal = DAILY | dict(symbol="BTC", side="buy", usd=20, threshold=7, interval=900)
     terms = dict(
         symbols=[dict(ticker="BTC", quote="BTC")],
-        trigger=dict(price=7, basis="utc_open", direction="below", quote="跌 7%"),
+        trigger=dict(
+            price=7,
+            basis="utc_open",
+            direction="below",
+            direction_quote="跌 7%",
+            quote="跌 7%",
+        ),
         trade=dict(side="buy", quote="买入"),
         amount=dict(value=20, unit="usd", quote="20 美元"),
         lasts=dict(period="today", quote="今天"),

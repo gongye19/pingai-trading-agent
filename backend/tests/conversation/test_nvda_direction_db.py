@@ -24,7 +24,7 @@ def understood(text, act="new"):
     word, direction = next((w, d) for w, d in TRIGGERS if w + "200" in text)
     trigger = dict(price=200, quote=word + "200")
     if direction:
-        trigger["direction"] = direction
+        trigger |= dict(direction=direction, direction_quote=word + "200")
     terms = dict(
         symbols=[dict(ticker=COIN, quote="xyz:NVDA")],
         trigger=trigger,
@@ -194,7 +194,10 @@ def test_already_met_direction_is_not_reversed(
     assert not items and not reply["approval"] and not reply["actions"]
     assert reply["answer"].startswith("请确认这笔条件单")
     form = reply["alertForm"]
-    assert form["direction"] == wanted and "trigger" in form["missing"]
+    # A stated direction the mid already meets is neither reversed nor prefilled:
+    # the user chooses again (INT-02 S3).
+    assert form["direction"] is None and "trigger" in form["missing"]
+    assert "已满足" in reply["answer"]
 
 
 @pytest.mark.parametrize(
@@ -215,8 +218,8 @@ def test_asking_keeps_an_already_met_direction(
     )
     assert not items and not reply["approval"] and not reply["actions"]
     form = reply["alertForm"]
-    assert form["direction"] == wanted and form["price"] == mid
-    assert "trigger" in form["missing"]
+    assert form["direction"] is None and form["price"] == mid
+    assert "trigger" in form["missing"] and "已满足" in reply["answer"]
 
 
 @pytest.mark.parametrize(
@@ -266,7 +269,8 @@ def test_recheck_form_submission(
         assert ("有效期 24 小时" in answer) == (gap == "cadence")
         return
     form = result["alertForm"]
-    assert form["price"] == mid and form["direction"] == "below"
+    # The mid now meets the stated direction, so the form leaves it to the user.
+    assert form["price"] == mid and form["direction"] is None
     assert form["usd"] == 20 and form["symbol"] == COIN
     assert form["lasts"] == lasts and form["interval"] == interval
     assert form["missing"] == [gap]

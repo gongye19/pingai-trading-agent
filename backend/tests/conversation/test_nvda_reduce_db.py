@@ -22,6 +22,7 @@ def understood(question, text, buying):
         trigger=dict(
             price=200,
             direction="below" if buying else "above",
+            direction_quote="跌到200" if buying else "涨到200",
             quote="跌到200" if buying else "涨到200",
         ),
         trade=dict(

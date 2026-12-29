@@ -5,7 +5,7 @@ import re
 from app.execution import testnet
 from tests.support.models import call
 from tests.support.proposals import proposal
-from tests.support.readings import from_action, read
+from tests.support.readings import from_action, from_news, read
 from tests.support.workspace import P, command, model, op, post, prepare
 
 
@@ -16,17 +16,14 @@ def test_unbound_research_and_signals_offer_connection_only_for_private_reads(
     reminder = dict(
         kind="alert", direction="below", threshold=5, basis="utc_open", symbol="ETH"
     )
-    task = dict(kind="task", source="Hacker News", query="NVDA")
+    task = dict(kind="task", source="Hacker News", query="NVDA", interval=3600)
     # Each is asked in its own words; neither needs a bound account.
     asks = [
         ("Alert me if ETH drops 5% today", reminder, from_action),
-        ("Schedule a Hacker News search for NVDA", task, None),
+        ("Search Hacker News for NVDA every hour", task, from_news),
     ]
     for question, action, reading in asks:
-        read(
-            monkeypatch,
-            reading(question, action) if reading else dict(act="new", task="none"),
-        )
+        read(monkeypatch, reading(question, action))
         model(monkeypatch, prepare(**action), "Started.")
         reply = post(a, "chat", session_id="s", question=question)
         assert not reply.get("access") and not reply["approval"]
@@ -154,7 +151,9 @@ def test_price_notification_has_no_order_even_if_tool_adds_one(clients, monkeypa
 def notice(question, ticker, name):
     """The reading of a request to be told about a 5% drop from the UTC open."""
     move = re.search(r"跌了?5%|falls 5%", question)[0]
-    trigger = dict(price=5, basis="utc_open", direction="below", quote=move)
+    trigger = dict(
+        price=5, basis="utc_open", direction="below", direction_quote=move, quote=move
+    )
     terms = dict(trigger=trigger)
     if name:
         terms["symbols"] = [dict(ticker=ticker, quote=name)]

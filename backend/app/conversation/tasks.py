@@ -56,6 +56,10 @@ DETAIL = {
     "reduce_leverage": "A reduce-only order cannot change leverage. Nothing created.",
     "amount_over_capital": "The amount per trade exceeds the capital. Nothing started.",
     "window_too_short": "A strategy backtest needs at least 7 days. Nothing started.",
+    "news_schedule": "Both an interval and a daily time are stated. The server asks "
+    "the user to choose one. Nothing created.",
+    "spot_market": "The user asked for spot or the share itself. Testnet runs perps "
+    "only; never substitute a perp. Nothing created.",
 }
 
 
@@ -121,16 +125,22 @@ class Turn:
         self.also = tuple(reading.also) if reading else ()
         opened = self.prior if self.open_before else None
         started = self.prior if self.prior and not opened else None
-        if started and started["kind"] in task_text.WATCH:
+        if started and started["kind"] in task_text.CREATED:
             # A started alert's or order's terms carry only into the next message,
             # and only when it changes them while the card still waits (turning
             # the order into an alert or the reverse is a change). They then live
             # on in that change alone, so cancelling it cannot bring them back.
             await self.retire(started)
             carried = reading and reading.act in ("update", "defer")
-            if not (carried and reading.task in task_text.WATCH):
+            if not (carried and reading.task in task_text.CREATED):
                 started = None
         outcome = task_state.apply(opened, reading, self.said, self.question, started)
+        if (
+            outcome.changed
+            and outcome.draft
+            and outcome.draft["kind"] in task_text.WATCH
+        ):
+            outcome.draft = await asyncio.to_thread(listed, outcome.draft)
         if outcome.changed and outcome.draft:
             try:
                 outcome.draft = await self.save(outcome.draft, opened)
@@ -183,7 +193,7 @@ class Turn:
         if gaps := task_state.missing(draft):
             ask = (
                 "Ask the user"
-                if kind in task_text.WATCH
+                if kind in task_text.CREATED
                 else "Ask the user, or suggest values with offer_terms"
             )
             return HELD | {
@@ -197,7 +207,8 @@ class Turn:
                 f"{', '.join(outcome.rejected)}. Nothing started.",
             }
         if reason := task_state.blocked(draft):
-            return HELD | {"error": "policy_blocked", "detail": DETAIL[reason]}
+            detail = DETAIL.get(reason, "The terms cannot run as stated.")
+            return HELD | {"error": "policy_blocked", "detail": detail}
         if not task_state.ready(draft, outcome.act):
             return HELD | {
                 "error": "clarification_required",
@@ -211,41 +222,56 @@ class Turn:
         outcome = await self.settle()
         return outcome.act in task_state.START and self.task_named == "tracking"
 
-    async def search(self):
-        """None when a scheduled news search may be proposed: the reading found one
-        asked for now, as the message's task or beside another. At most one is
-        written per reply. The judge still checks the user's words after this."""
+    async def search(self, action):
+        """(refusal, drafted). A scheduled search is written from the user's stored
+        draft exactly as it holds it, once per version; beside another drafted
+        task, only when the reading names one in also. At most one per reply. The
+        judge still checks the user's words after this."""
         await self.settle()
         if self.act_named is None:
-            return UNREAD
+            return UNREAD, False
         if self.searched:
             return HELD | {
                 "error": "policy_blocked",
                 "reason": "budget",
                 "detail": "One scheduled search per reply. Nothing more was "
                 "created. Ask about any other one after this.",
-            }
-        return self.beside("news", "a scheduled news search")
+            }, False
+        if self.task_named == "news":
+            if refusal := await self.gate("news"):
+                return refusal, False
+            if wrong := task_state.news_mismatch(self.outcome.draft, action):
+                return self.mismatch(wrong), False
+            return None, True
+        return self.beside("news", "a scheduled news search"), False
 
     async def trade(self):
-        """None when an immediate trade may be proposed beside the message's task:
-        with no drafted task read, the judge alone decides as before."""
+        """None when an immediate trade may be proposed beside the message's task.
+        With no drafted task read, the judge alone decides as before, except that
+        a message that postpones or only discusses never trades. Cancelling with
+        no task named may be about exchange orders, so the judge reads it."""
         await self.settle()
+        if self.act_named in ("defer", "discuss"):
+            return self.beside("trade", "a trade")
         if self.act_named is None or self.task_named == "none":
             return None
         return self.beside("trade", "a trade")
 
     def beside(self, kind, noun):
+        if self.act_named in ("cancel", "defer", "discuss"):
+            return HELD | {
+                "error": "policy_blocked",
+                "detail": "The user did not ask to start anything now. Nothing was "
+                "created. Answer in text.",
+            }
         if kind in self.also:
             return None
-        if self.task_named == "none" and kind == "news":
-            if self.act_named in ("cancel", "defer", "discuss"):
-                return HELD | {
-                    "error": "policy_blocked",
-                    "detail": "The user did not ask to start anything now. Nothing "
-                    "was created. Answer in text.",
-                }
-            return None
+        if self.task_named == "none":
+            return HELD | {
+                "error": "policy_blocked",
+                "detail": f"The user did not ask for {noun} now. Nothing was "
+                "created. Answer in text.",
+            }
         return HELD | {
             "error": "policy_blocked",
             "detail": f"The user asked for a {task_text.NOUN[self.task_named][1]}, "
@@ -357,7 +383,7 @@ class Turn:
         """Suggest values for missing terms; returns the server's question."""
         self.attempted = True
         outcome = await self.settle()
-        if outcome.draft and outcome.draft["kind"] in task_text.WATCH:
+        if outcome.draft and outcome.draft["kind"] in task_text.CREATED:
             raise ModelRetry(
                 "Suggestions are for idea checks and backtests only. The server asks "
                 "for an alert's or order's missing terms. Answer in text."
@@ -477,7 +503,7 @@ class Turn:
             if self.failure:
                 # The server's own error, never the model's account of it.
                 return task_text.failed(draft, self.failure, zh), True
-            if draft["kind"] in task_text.WATCH and not self.attempted:
+            if draft["kind"] in task_text.CREATED and not self.attempted:
                 # Ready, yet the model neither created it nor may say why: the
                 # server recaps the terms, and the user's confirmation creates it.
                 return await self.ask_to_confirm(draft, draft), True
@@ -493,6 +519,25 @@ class Turn:
             # is never shown: the server states what it holds.
             return task_text.progress(draft, task_state.missing(draft), zh), True
         return None
+
+
+def listed(draft):
+    """Mark each symbol of an alert or order that Hyperliquid lists, so a spot
+    request on a listed coin is refused. A failed lookup counts as listed."""
+    from app.market import markets
+
+    def mark(symbol):
+        try:
+            return symbol | {"listed": bool(markets.venue(symbol["ticker"]))}
+        except Exception:
+            return symbol | {"listed": True}
+
+    entry = draft["terms"].get("symbols")
+    if not entry:
+        return draft
+    symbols = [mark(s) for s in entry["value"]]
+    terms = draft["terms"] | {"symbols": entry | {"value": symbols}}
+    return draft | {"terms": terms}
 
 
 def joined(answer, note):

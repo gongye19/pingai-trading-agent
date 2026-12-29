@@ -69,7 +69,13 @@ def test_utc_alert_keeps_only_requested_terms(
     # What each message states, in the user's own words.
     terms = dict(
         symbols=[dict(ticker="ETH", quote="ETH")],
-        trigger=dict(price=3, basis="utc_open", direction="below", quote="跌 3%"),
+        trigger=dict(
+            price=3,
+            basis="utc_open",
+            direction="below",
+            direction_quote="跌 3%",
+            quote="跌 3%",
+        ),
         lasts=dict(period="today", quote="今天"),
     )
     if buy:
